@@ -116,7 +116,15 @@ while (!player.Finished)
         switch (Console.ReadKey(true).KeyChar)
         {
             case 'n': player.Skip(); break;
-            case 'd': player.SwitchDevice((player.DeviceIndex + 1 + deviceCount + 1) % (deviceCount + 1) - 1); break;
+            case 'd':
+            {
+                // Cycle through real devices only (index -1 "OS default" is one of them, so resolve it first).
+                deviceCount = Native.ka_device_count(player.E);
+                int cur = player.DeviceIndex;
+                if (cur < 0) for (int i = 0; i < deviceCount; i++) if (Native.DeviceName(player.E, i).isDefault) cur = i;
+                player.SwitchDevice((Math.Max(cur, 0) + 1) % deviceCount);
+                break;
+            }
             case 'g': gcStress = !gcStress; player.Say($"GC stress {(gcStress ? "ON" : "off")}"); break;
             case 'q': goto done;
         }
