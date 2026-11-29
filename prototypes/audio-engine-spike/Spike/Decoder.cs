@@ -84,6 +84,9 @@ public sealed unsafe class Decoder : IDisposable
         return got;
     }
 
+    // AVERROR(EAGAIN): errno EAGAIN is 11 on Linux/Windows but 35 on macOS
+    static readonly int AvErrorEagain = OperatingSystem.IsMacOS() ? -35 : -11;
+
     bool Produce()
     {
         while (true)
@@ -104,7 +107,7 @@ public sealed unsafe class Decoder : IDisposable
                 continue;
             }
             if (r == ffmpeg.AVERROR_EOF) { _decoderEof = true; continue; }
-            if (r != ffmpeg.EAGAIN && r != -11) Check(r, "receive");
+            if (r != AvErrorEagain) Check(r, "receive");
             if (_demuxEof) { _decoderEof = true; continue; }
 
             r = ffmpeg.av_read_frame(_fmt, _pkt);
