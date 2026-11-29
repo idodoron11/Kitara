@@ -60,7 +60,17 @@ public sealed unsafe class Decoder : IDisposable
             Resampler = ffmpeg.av_opt_set(_swr, "resampler", "soxr", 0) >= 0 ? "soxr" : "swr";
             if (Resampler == "soxr") ffmpeg.av_opt_set_int(_swr, "precision", 28, 0);
         }
-        Check(ffmpeg.swr_init(_swr), "swr init");
+        if (ffmpeg.swr_init(_swr) < 0 && Resampler == "soxr")
+        {
+            // FFmpeg built without libsoxr (e.g. Homebrew): av_opt_set accepted the name but init fails. Rebuild with the built-in swr resampler.
+            ffmpeg.swr_free(&swr);
+            Check(ffmpeg.swr_alloc_set_opts2(&swr, &outLayout, AVSampleFormat.AV_SAMPLE_FMT_FLT, outRate,
+                                             &inLayout, _cc->sample_fmt, SourceRate, 0, null), "swr alloc");
+            _swr = swr;
+            Resampler = "swr";
+            Check(ffmpeg.swr_init(_swr), "swr init");
+        }
+        else Check(ffmpeg.swr_init(_swr), "swr init");
         _pkt = ffmpeg.av_packet_alloc();
         _frame = ffmpeg.av_frame_alloc();
     }
