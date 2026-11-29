@@ -4,7 +4,10 @@
 //   Spike gen <dir>                    generate synthetic gapless/crossfade test tracks (needs ffmpeg on PATH or next to Spike)
 //   Spike play [opts] <files...>       play a queue
 //     --crossfade <ms>   crossfade instead of gapless
-//     --exclusive        exclusive output (WASAPI exclusive; on macOS: hog mode + nominal rate)
+//     --exclusive        exclusive output (WASAPI exclusive; on macOS: hog mode + nominal rate).
+//                        macOS: needs an explicit --device, and only built-in / USB devices are touched
+//                        (never HDMI, DisplayPort, Bluetooth, virtual...). Rates the device does not list are
+//                        never requested. Changes are undone on exit, signals, crashes and the next start.
 //     --no-track-rate    exclusive at the device's default format (stock miniaudio), not the track's rate
 //     --device <i>       output device index (default: OS default)
 //     --period <ms>      device period (default 10)
@@ -32,7 +35,13 @@ switch (argList[0])
         using var p = new Player(new());
         int n = Native.ka_device_count(p.E);
         Console.WriteLine($"backend: {Native.Stats(p.E).Backend}");
-        for (int i = 0; i < n; i++) { var (name, def) = Native.DeviceName(p.E, i); Console.WriteLine($"  [{i}] {name}{(def ? "  (default)" : "")}"); }
+        for (int i = 0; i < n; i++)
+        {
+            var (name, def) = Native.DeviceName(p.E, i);
+            string safe = "";
+            if (OperatingSystem.IsMacOS()) safe = Native.MacDeviceSafe(p.E, i, out var tr) ? $"  [{tr}: --exclusive allowed]" : $"  [{tr}: shared only]";
+            Console.WriteLine($"  [{i}] {name}{(def ? "  (default)" : "")}{safe}");
+        }
         return 0;
     }
     case "gen": return Gen.Run(argList.Count > 1 ? argList[1] : "testaudio");
@@ -66,15 +75,48 @@ using var player = new Player(files)
 };
 int deviceCount = Native.ka_device_count(player.E);
 
+// macOS safety net first: undo what a previously killed run left behind, and make sure that everything this run
+// changes is put back on every exit path (normal end, exceptions, SIGINT/SIGTERM/SIGHUP/SIGQUIT).
+var signalRegistrations = new List<System.Runtime.InteropServices.PosixSignalRegistration>();
+if (OperatingSystem.IsMacOS())
+{
+    Native.ka_mac_recover(player.E);
+    AppDomain.CurrentDomain.ProcessExit += (_, _) => Native.ka_mac_restore(0);
+    AppDomain.CurrentDomain.UnhandledException += (_, _) => Native.ka_mac_restore(0);
+    foreach (var sig in new[] { System.Runtime.InteropServices.PosixSignal.SIGINT, System.Runtime.InteropServices.PosixSignal.SIGTERM,
+                                System.Runtime.InteropServices.PosixSignal.SIGHUP, System.Runtime.InteropServices.PosixSignal.SIGQUIT })
+        signalRegistrations.Add(System.Runtime.InteropServices.PosixSignalRegistration.Create(sig, ctx => { ctx.Cancel = true; Native.ka_mac_restore(0); Environment.Exit(130); }));
+}
+
 // macOS exclusive = Kitara takes hog mode and sets the nominal rate itself; miniaudio just opens the device.
+// Only on an explicitly chosen built-in / USB device, only at a rate the device lists; anything else stays shared.
 if (player.Exclusive && OperatingSystem.IsMacOS())
 {
-    int pid = Native.ka_mac_hog(player.E, player0.device, 1);
-    player.Say($"macOS hog mode: owner pid now {pid} (this process {Environment.ProcessId})");
-    using var probe = new Decoder(files[0], 48000);
-    double r = Native.ka_mac_set_rate(player.E, player0.device, probe.SourceRate);
-    player.Say($"macOS nominal rate set to {probe.SourceRate}, device reports {r}");
-    player.Exclusive = false; // miniaudio has no hog mode; shared open on a hogged device owned by us
+    player.Exclusive = false; // miniaudio has no hog mode; shared open (on a device we own, if we got it)
+    string transport = "";
+    if (player0.device < 0)
+        player.Say("macOS --exclusive REFUSED: pass --device <n> (see `Spike list`); the system default device is never modified. Playing shared.");
+    else if (!Native.MacDeviceSafe(player.E, player0.device, out transport))
+        player.Say($"macOS --exclusive REFUSED: device is {transport}; only built-in/USB devices may be hogged or re-rated. Playing shared, device untouched.");
+    else
+    {
+        int pid = Native.ka_mac_hog(player.E, player0.device, 1);
+        if (pid != Environment.ProcessId)
+            player.Say($"macOS hog mode not taken (code/owner {pid}); device left as is. Playing shared.");
+        else
+        {
+            player.Say($"macOS hog mode: owner pid now {pid} (this process {Environment.ProcessId}), device is {transport}");
+            using var probe = new Decoder(files[0], 48000);
+            if (Native.ka_mac_rate_supported(player.E, player0.device, probe.SourceRate) == 1)
+            {
+                double before = Native.ka_mac_get_rate(player.E, player0.device);
+                double r = Native.ka_mac_set_rate(player.E, player0.device, probe.SourceRate);
+                player.Say($"macOS nominal rate {before} -> requested {probe.SourceRate}, device reports {r} (original is restored on exit)");
+            }
+            else
+                player.Say($"macOS device does not list {probe.SourceRate} Hz; its rate is left alone and Kitara resamples");
+        }
+    }
 }
 
 // Shared mode opens at the device's own rate (0) so Kitara resamples with soxr, not miniaudio.
@@ -157,7 +199,7 @@ Console.WriteLine($"backend {fin.Backend}, device '{fin.DeviceName}', {(fin.Excl
                   $"device {fin.DeviceSampleRate} Hz {KaStats.FormatName(fin.DeviceFormat)}, period {fin.PeriodFrames} x{fin.Periods}");
 Console.WriteLine($"frames played {fin.FramesPlayed}, underrun events {fin.UnderrunEvents} ({fin.UnderrunFrames} frames of inserted silence)");
 Console.WriteLine($"managed GC pause total during run: {(GC.GetTotalPauseDuration() - pause0).TotalMilliseconds:F0} ms, gen2 collections {GC.CollectionCount(2)}");
-if (OperatingSystem.IsMacOS() && player0.exclusive) Native.ka_mac_hog(player.E, player0.device, 0);
+if (OperatingSystem.IsMacOS()) Native.ka_mac_restore(0);
 return 0;
 
 void Flush()

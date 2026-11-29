@@ -252,51 +252,223 @@ KA_API void ka_get_stats(ka_engine* e, ka_stats* s)
     }
 }
 
-/* ---- macOS only: hog mode + nominal rate, done by Kitara itself around miniaudio ---- */
+/* ---- macOS only: hog mode + nominal rate, done by Kitara itself around miniaudio ----
+ *
+ * SAFETY RULES (this code touches real hardware state that outlives the process; a bad rate request once left an
+ * HDMI/DisplayPort monitor's audio unable to start until the cable was replugged):
+ *  1. Only devices whose transport is built-in or USB may be hogged or have their rate changed. HDMI, DisplayPort,
+ *     Bluetooth, AirPlay, Thunderbolt, virtual, aggregate and unknown transports are refused (shared playback is fine).
+ *  2. A rate is only requested if the device lists it in kAudioDevicePropertyAvailableNominalSampleRates.
+ *  3. The original rate is saved to a recovery file BEFORE the change and restored on every exit path
+ *     (ka_mac_restore) and, after SIGKILL/crash, at the next start (ka_mac_recover). Hog mode is released by the OS on
+ *     process death, and explicitly by ka_mac_restore.
+ *  4. The system default device is never resolved implicitly: callers must pass an explicit device index.
+ *  5. If the rate does not settle at the requested value within 3 s, the original rate is put back.
+ */
 #if defined(__APPLE__)
 #include <CoreAudio/CoreAudio.h>
 #include <unistd.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
-static AudioDeviceID ka_mac_device(ka_engine* e, int index)
+static struct { int active; AudioDeviceID dev; Float64 originalRate; int hogged; } ka_mac_saved;
+
+static void ka_mac_state_path(char* out, size_t n)
+{
+    const char* o = getenv("KITARA_SPIKE_STATE");
+    if (o && *o) { snprintf(out, n, "%s", o); return; }
+    const char* t = getenv("TMPDIR");
+    snprintf(out, n, "%s%skitara-spike-restore.txt", t && *t ? t : "/tmp/", (t && *t && t[strlen(t) - 1] == '/') ? "" : (t && *t ? "/" : ""));
+}
+
+static AudioDeviceID ka_mac_device_by_uid(const char* utf8)
 {
     AudioDeviceID dev = kAudioObjectUnknown;
     UInt32 size = sizeof(dev);
-    if (index < 0 || (ma_uint32)index >= e->playbackCount) {
-        AudioObjectPropertyAddress a = { kAudioHardwarePropertyDefaultOutputDevice, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
-        AudioObjectGetPropertyData(kAudioObjectSystemObject, &a, 0, NULL, &size, &dev);
-    } else {
-        CFStringRef uid = CFStringCreateWithCString(NULL, e->playbackInfos[index].id.coreaudio, kCFStringEncodingUTF8);
-        AudioObjectPropertyAddress a = { kAudioHardwarePropertyTranslateUIDToDevice, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
-        AudioObjectGetPropertyData(kAudioObjectSystemObject, &a, sizeof(uid), &uid, &size, &dev);
-        CFRelease(uid);
-    }
+    CFStringRef uid = CFStringCreateWithCString(NULL, utf8, kCFStringEncodingUTF8);
+    if (!uid) return kAudioObjectUnknown;
+    AudioObjectPropertyAddress a = { kAudioHardwarePropertyTranslateUIDToDevice, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+    if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &a, sizeof(uid), &uid, &size, &dev) != noErr) dev = kAudioObjectUnknown;
+    CFRelease(uid);
     return dev;
 }
 
-/* on=1 takes hog mode for this process, on=0 releases it. Returns the hog owner pid afterwards (-1 = free), or <-1 on error. */
+/* Explicit devices only (rule 4): a negative / out-of-range index never resolves to the system default. */
+static AudioDeviceID ka_mac_device(ka_engine* e, int index)
+{
+    if (index < 0 || (ma_uint32)index >= e->playbackCount) return kAudioObjectUnknown;
+    return ka_mac_device_by_uid(e->playbackInfos[index].id.coreaudio);
+}
+
+static int ka_mac_uid_of(AudioDeviceID dev, char* out, size_t n)
+{
+    CFStringRef uid = NULL; UInt32 size = sizeof(uid);
+    AudioObjectPropertyAddress a = { kAudioDevicePropertyDeviceUID, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+    if (AudioObjectGetPropertyData(dev, &a, 0, NULL, &size, &uid) != noErr || !uid) return 0;
+    int ok = CFStringGetCString(uid, out, (CFIndex)n, kCFStringEncodingUTF8);
+    CFRelease(uid);
+    return ok;
+}
+
+static Float64 ka_mac_rate_of(AudioDeviceID dev)
+{
+    Float64 r = 0; UInt32 size = sizeof(r);
+    AudioObjectPropertyAddress a = { kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+    AudioObjectGetPropertyData(dev, &a, 0, NULL, &size, &r);
+    return r;
+}
+
+static int ka_mac_rate_listed(AudioDeviceID dev, double rate)
+{
+    AudioObjectPropertyAddress a = { kAudioDevicePropertyAvailableNominalSampleRates, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+    UInt32 size = 0;
+    if (AudioObjectGetPropertyDataSize(dev, &a, 0, NULL, &size) != noErr || size == 0) return 0;
+    AudioValueRange* r = (AudioValueRange*)malloc(size);
+    int ok = 0;
+    if (r && AudioObjectGetPropertyData(dev, &a, 0, NULL, &size, r) == noErr)
+        for (UInt32 i = 0; i < size / sizeof(*r); i++) if (rate >= r[i].mMinimum - 0.5 && rate <= r[i].mMaximum + 0.5) { ok = 1; break; }
+    free(r);
+    return ok;
+}
+
+/* Waits (max 3 s) for the nominal rate to settle at `want`. Returns the last rate read. */
+static Float64 ka_mac_write_rate(AudioDeviceID dev, Float64 want)
+{
+    AudioObjectPropertyAddress a = { kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+    Float64 r = want;
+    AudioObjectSetPropertyData(dev, &a, 0, NULL, sizeof(r), &r);
+    for (int i = 0; i < 60; i++) { ma_sleep(50); r = ka_mac_rate_of(dev); if (r > want - 0.5 && r < want + 0.5) break; }
+    return r;
+}
+
+/* Returns 1 and the transport's name in `why` if the device may be hogged / re-rated; 0 otherwise (`why` says why). */
+KA_API int ka_mac_device_safe(ka_engine* e, int index, char* why, int len)
+{
+    AudioDeviceID dev = ka_mac_device(e, index);
+    if (dev == kAudioObjectUnknown) { snprintf(why, (size_t)len, "no explicit device"); return 0; }
+    UInt32 t = 0, size = sizeof(t);
+    AudioObjectPropertyAddress a = { kAudioDevicePropertyTransportType, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+    AudioObjectGetPropertyData(dev, &a, 0, NULL, &size, &t);
+    const char* name; int ok = 0;
+    switch (t) {
+        case kAudioDeviceTransportTypeBuiltIn:    name = "built-in"; ok = 1; break;
+        case kAudioDeviceTransportTypeUSB:        name = "USB"; ok = 1; break;
+        case kAudioDeviceTransportTypeHDMI:       name = "HDMI"; break;
+        case kAudioDeviceTransportTypeDisplayPort:name = "DisplayPort"; break;
+        case kAudioDeviceTransportTypeBluetooth:
+        case kAudioDeviceTransportTypeBluetoothLE:name = "Bluetooth"; break;
+        case kAudioDeviceTransportTypeAirPlay:    name = "AirPlay"; break;
+        case kAudioDeviceTransportTypeThunderbolt:name = "Thunderbolt"; break;
+        case kAudioDeviceTransportTypeVirtual:    name = "virtual"; break;
+        case kAudioDeviceTransportTypeAggregate:  name = "aggregate"; break;
+        default:                                  name = "unknown transport"; break;
+    }
+    snprintf(why, (size_t)len, "%s", name);
+    return ok;
+}
+
+KA_API int ka_mac_rate_supported(ka_engine* e, int index, double rate)
+{
+    AudioDeviceID dev = ka_mac_device(e, index);
+    return dev != kAudioObjectUnknown && ka_mac_rate_listed(dev, rate);
+}
+
+KA_API double ka_mac_get_rate(ka_engine* e, int index)
+{
+    AudioDeviceID dev = ka_mac_device(e, index);
+    return dev == kAudioObjectUnknown ? 0 : ka_mac_rate_of(dev);
+}
+
+/* Puts everything we changed back. Safe to call any number of times, from any exit path; does not use the engine. */
+KA_API void ka_mac_restore(ka_engine* e)
+{
+    (void)e;
+    if (!ka_mac_saved.active) return;
+    AudioDeviceID dev = ka_mac_saved.dev;
+    if (ka_mac_saved.originalRate > 0 && ka_mac_rate_of(dev) != ka_mac_saved.originalRate && ka_mac_rate_listed(dev, ka_mac_saved.originalRate))
+        ka_mac_write_rate(dev, ka_mac_saved.originalRate);
+    if (ka_mac_saved.hogged) {
+        AudioObjectPropertyAddress h = { kAudioDevicePropertyHogMode, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
+        pid_t pid = 0; UInt32 size = sizeof(pid);
+        if (AudioObjectGetPropertyData(dev, &h, 0, NULL, &size, &pid) == noErr && pid == getpid()) {
+            pid_t none = -1; AudioObjectSetPropertyData(dev, &h, 0, NULL, sizeof(none), &none);
+        }
+    }
+    char path[1024]; ka_mac_state_path(path, sizeof(path)); remove(path);
+    memset(&ka_mac_saved, 0, sizeof(ka_mac_saved));
+}
+
+/* Call once at start: if a previous run died before restoring (SIGKILL, crash), put its saved rate back. */
+KA_API void ka_mac_recover(ka_engine* e)
+{
+    (void)e;
+    char path[1024]; ka_mac_state_path(path, sizeof(path));
+    FILE* f = fopen(path, "r");
+    if (!f) return;
+    char uid[256] = {0}; double rate = 0;
+    int got = fscanf(f, "%255[^\n]\n%lf", uid, &rate);
+    fclose(f);
+    if (got == 2 && rate > 0) {
+        AudioDeviceID dev = ka_mac_device_by_uid(uid);
+        if (dev != kAudioObjectUnknown && ka_mac_rate_of(dev) != rate && ka_mac_rate_listed(dev, rate)) ka_mac_write_rate(dev, rate);
+    }
+    remove(path);
+}
+
+/* Remembers the device's current rate (and writes the recovery file) the first time we touch a device. 0 = refuse. */
+static int ka_mac_begin(AudioDeviceID dev)
+{
+    if (ka_mac_saved.active) return ka_mac_saved.dev == dev; /* one device per run */
+    char uid[256];
+    if (!ka_mac_uid_of(dev, uid, sizeof(uid))) return 0;
+    char path[1024]; ka_mac_state_path(path, sizeof(path));
+    FILE* f = fopen(path, "w");
+    if (!f) return 0; /* cannot guarantee recovery, so do not touch the device */
+    Float64 cur = ka_mac_rate_of(dev);
+    fprintf(f, "%s\n%.0f\n", uid, cur);
+    fclose(f);
+    ka_mac_saved.active = 1; ka_mac_saved.dev = dev; ka_mac_saved.originalRate = cur; ka_mac_saved.hogged = 0;
+    return 1;
+}
+
+/* on=1 takes hog mode for this process, on=0 releases it. Returns the hog owner pid afterwards (-1 = free), or:
+ * -2 cannot read, -3 set refused, -4 device not allowed (see ka_mac_device_safe), -5 owned by another process (not touched). */
 KA_API int ka_mac_hog(ka_engine* e, int index, int on)
 {
     AudioDeviceID dev = ka_mac_device(e, index);
+    if (dev == kAudioObjectUnknown) return -4;
     AudioObjectPropertyAddress a = { kAudioDevicePropertyHogMode, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
     pid_t pid = 0; UInt32 size = sizeof(pid);
     if (AudioObjectGetPropertyData(dev, &a, 0, NULL, &size, &pid) != noErr) return -2;
-    if ((on && pid != getpid()) || (!on && pid == getpid())) {
-        pid_t want = on ? getpid() : -1;
+    if (!on) { ka_mac_restore(e); AudioObjectGetPropertyData(dev, &a, 0, NULL, &size, &pid); return (int)pid; }
+    char why[64];
+    if (!ka_mac_device_safe(e, index, why, sizeof(why))) return -4;
+    if (pid != -1 && pid != getpid()) return -5;
+    if (pid != getpid()) {
+        if (!ka_mac_begin(dev)) return -4;
+        pid_t want = getpid();
         if (AudioObjectSetPropertyData(dev, &a, 0, NULL, sizeof(want), &want) != noErr) return -3;
+        ka_mac_saved.hogged = 1;
         AudioObjectGetPropertyData(dev, &a, 0, NULL, &size, &pid);
     }
     return (int)pid;
 }
 
-/* Sets the device's nominal (hardware) sample rate; returns the rate read back. */
+/* Sets the device's nominal (hardware) sample rate. Returns the rate read back, or a negative code and changes
+ * NOTHING: -1 device not allowed, -2 rate not offered by the device, -3 cannot save recovery state.
+ * If the rate does not settle, the original is restored and that rate is returned. */
 KA_API double ka_mac_set_rate(ka_engine* e, int index, double rate)
 {
     AudioDeviceID dev = ka_mac_device(e, index);
-    AudioObjectPropertyAddress a = { kAudioDevicePropertyNominalSampleRate, kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain };
-    Float64 r = rate; UInt32 size = sizeof(r);
-    if (rate > 0) AudioObjectSetPropertyData(dev, &a, 0, NULL, sizeof(r), &r);
-    ma_sleep(200); /* rate change is asynchronous */
-    AudioObjectGetPropertyData(dev, &a, 0, NULL, &size, &r);
+    char why[64];
+    if (dev == kAudioObjectUnknown || !ka_mac_device_safe(e, index, why, sizeof(why))) return -1;
+    if (!(rate > 0)) return ka_mac_rate_of(dev);
+    if (!ka_mac_rate_listed(dev, rate)) return -2;
+    if (ka_mac_rate_of(dev) == rate) return rate;
+    if (!ka_mac_begin(dev)) return -3;
+    Float64 r = ka_mac_write_rate(dev, rate);
+    if (!(r > rate - 0.5 && r < rate + 0.5)) { ka_mac_write_rate(dev, ka_mac_saved.originalRate); r = ka_mac_rate_of(dev); }
     return r;
 }
 #endif
