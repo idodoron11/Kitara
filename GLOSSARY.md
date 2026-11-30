@@ -19,3 +19,25 @@ _Avoid_: Phase 3, Phase 4, plugins tier
 **Dropped**:
 Behaviour of MusicBee that Kitara deliberately does not reproduce.
 _Avoid_: out of scope, won't do
+
+## Settings
+
+**Preference**:
+A choice the user makes in the preferences dialog that applies to every **Library**.
+_Avoid_: option, config, application setting
+
+**Library setting**:
+A choice that belongs to one **Library** and moves with it, such as organisation rules or monitored folders.
+_Avoid_: library preference, per-library option
+
+**UI state**:
+What Kitara remembers about its windows on its own, such as positions, splitter sizes, open tabs and the last preferences tab; safe to lose.
+_Avoid_: session, dialog state, preference
+
+**Default**:
+The value a **Preference** or **Library setting** has until the user changes it; MusicBee's factory value unless Kitara deliberately differs.
+_Avoid_: factory setting, initial value
+
+**Portable mode**:
+A way of running Kitara where all its data lives beside the executable instead of in the user's profile.
+_Avoid_: portable install, USB mode
