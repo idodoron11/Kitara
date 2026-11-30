@@ -41,3 +41,37 @@ _Avoid_: factory setting, initial value
 **Portable mode**:
 A way of running Kitara where all its data lives beside the executable instead of in the user's profile.
 _Avoid_: portable install, USB mode
+
+## Library
+
+**Library**:
+A named collection of **Tracks** with its own database, **Library settings** and folder; one library is open at a time.
+_Avoid_: collection, database, catalogue
+
+**Track**:
+One entry in a **Library**: a file, one sub-track of a cue sheet, or a stream.
+_Avoid_: song, file, item, entry
+
+**Section**:
+The part of the **Library** a **Track** belongs to: Music, Inbox, Podcasts, Audiobooks, Video or Radio.
+_Avoid_: category, library type
+
+**Multi-value field**:
+A field that holds an ordered list of values, such as several artists or genres.
+_Avoid_: list tag, split field
+
+**Not written**:
+The state of a **Track** whose tag change is saved in the **Library** but not yet in its file.
+_Avoid_: dirty, pending, unsaved
+
+**Dead link**:
+A **Track** whose file is gone while the drive or share it lived on is present.
+_Avoid_: missing track, broken link, orphan
+
+**Not accessible**:
+The state of a **Track** whose drive or share is missing; it is never treated as a **Dead link**.
+_Avoid_: offline, unavailable, missing
+
+**Play event**:
+One counted play or skip of a **Track**, kept in its play history.
+_Avoid_: scrobble, listen, history entry
