@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Avalonia.LogicalTree;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
@@ -17,6 +18,7 @@ public partial class VariantD : UserControl
     List<Album> _all = new();
     Shell? _shell;
     bool _filling;
+    string _view = "tracks";
 
     public VariantD()
     {
@@ -43,6 +45,15 @@ public partial class VariantD : UserControl
             PlayingList.ItemsSource = tracks.Take(40).Select((t, i) => new PlayingItem(ReferenceEquals(t, s.Current) ? "◁" : "", $"{i + 1}.", t.Title)).ToList();
             BuildArtists(); BuildBrowser(); Refresh();
         };
+        Loaded += (_, _) =>
+        {
+            if (Program.Opts.View != "albums") return;
+            foreach (var t in Nav.GetLogicalDescendants().OfType<TreeViewItem>()) t.IsSelected = (t.Tag as string) == "albums";
+        };
+        Nav.SelectionChanged += (_, _) =>
+        {
+            if ((Nav.SelectedItem as TreeViewItem)?.Tag is string tag) SetView(tag);
+        };
         ArtistList.SelectionChanged += (_, _) => { if (!_filling) { FillFrom(0); Refresh(); } };
         BigBtn.Click += (_, _) =>
         {
@@ -51,6 +62,13 @@ public partial class VariantD : UserControl
             BuildArtists(); FillFrom(0); Refresh();
             ListTitle.Text = $"Tracks  ({_all.Sum(a => a.Tracks.Count):N0} tracks generated, grouped and bound in {sw.ElapsedMilliseconds} ms)";
         };
+    }
+
+    void SetView(string tag)
+    {
+        _view = tag; Albums.IsVisible = tag == "albums"; Tracks.IsVisible = tag == "tracks";
+        ListTitle.Text = tag == "albums" ? "Albums" : "Tracks";
+        Refresh();
     }
 
     void BuildArtists()
@@ -123,6 +141,7 @@ public partial class VariantD : UserControl
     void Refresh()
     {
         if (_cols[2] is null) return;
-        Tracks.List.ItemsSource = FakeLibrary.FlattenByAlbum(Filtered(3), _shell?.Current);
+        if (_view == "albums") Albums.SetAlbums(Filtered(3));
+        else Tracks.List.ItemsSource = FakeLibrary.FlattenByAlbum(Filtered(3), _shell?.Current);
     }
 }

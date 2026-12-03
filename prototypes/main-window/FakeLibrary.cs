@@ -24,6 +24,7 @@ public sealed class Album
     public required string Genre { get; init; }
     public int Year { get; init; }
     public required IBrush Cover { get; init; }
+    public Color Tint { get; init; }
     public bool HasCover { get; init; }
     public string Initials => string.Concat(Title.Split(' ').Take(2).Select(w => w[0]));
     public List<Track> Tracks { get; } = new();
@@ -67,6 +68,8 @@ public static class FakeLibrary
     static readonly string[] First = ["Big", "Red", "Black", "Silver", "Quiet", "Golden", "Paper", "Glass", "Velvet", "Electric", "Hollow", "Northern", "Wild", "Lonely", "Midnight", "Broken", "Bright", "Distant", "Little", "Blue"];
     static readonly string[] Second = ["Machine", "Rivers", "Coffee", "Pumas", "Sparrows", "Lanterns", "Harbour", "Engines", "Orchard", "Tides", "Saints", "Echoes", "Wolves", "Hearts", "Satellites", "Mountains", "Kings", "Signals", "Shadows", "Parade"];
     static readonly string[] People = ["Bill Withers", "Billy Idol", "Billy Joe Royal", "Billy Joel", "Billy Sharp", "Blackfield", "Alicia Ramos", "Ana Torres", "Ben Hale", "Carla Moon", "Dexter Pike", "Elena Voss", "Felix Grey", "Gina Lowe", "Hugo Marsh", "Iris Bell", "Jonah Reed", "Kira Stone", "Leo Hart", "Maya Quinn", "Nico Vale", "Omar Field", "Petra Lund", "Quinn Ashby", "Rosa Lind", "Sam Kerr", "Tara Wells", "Uma Price", "Victor Lane", "Wes Arden"];
+    static readonly string[] HePeople = ["איה כורם", "גיל בר הדס", "אביגיל רוז", "יהלי סובול", "אלמה גוב"];
+    static readonly string[] HeWords = ["עכשיו", "זה", "ברור", "מלחמה", "יומיומית", "בסוף", "אתה", "תחזור", "אליי", "מלון", "דמוקרטיה", "טנגו", "סוף", "האהבה", "מי", "באש", "המגדל", "שירים", "לילה", "ים"];
     static readonly string[] Genres = ["Indie", "R&B", "Rock", "Jazz", "Pop", "Electronic", "Folk", "Soul", "Classical", "Hip-Hop", "Blues", "Country"];
     static readonly string[] Words = ["Ain't", "No", "Sunshine", "Heartaches", "Steal", "Away", "Hush", "Save", "The", "Last", "Dance", "Cherry", "Hill", "Park", "I", "Won't", "Run", "From", "It", "Bitter", "Taste", "Lean", "On", "Me", "Lovely", "Day", "Grandma's", "Hands", "Morning", "Train", "River", "Song", "Stay", "Golden", "Hour", "Night", "Drive", "Slow", "Burn", "Home"];
 
@@ -80,7 +83,10 @@ public static class FakeLibrary
             string artist = i < People.Length * 3
                 ? (rng.Next(3) == 0 ? $"{First[rng.Next(First.Length)]} {Second[rng.Next(Second.Length)]}" : People[rng.Next(Math.Min(People.Length, artistPool))])
                 : $"{People[rng.Next(People.Length)]} {i / People.Length}";
-            string title = rng.Next(4) == 0 ? artist : $"{First[rng.Next(First.Length)]} {Second[rng.Next(Second.Length)]}";
+            bool he = rng.Next(6) == 0;
+            if (he) artist = HePeople[rng.Next(HePeople.Length)];
+            string title = he ? string.Join(' ', Enumerable.Range(0, 2 + rng.Next(3)).Select(_ => HeWords[rng.Next(HeWords.Length)]))
+                : rng.Next(4) == 0 ? artist : $"{First[rng.Next(First.Length)]} {Second[rng.Next(Second.Length)]}";
             var hue = rng.NextDouble() * 360;
             var c1 = HsvColor.ToRgb(hue, 0.55, 0.85);
             var c2 = HsvColor.ToRgb((hue + 40) % 360, 0.75, 0.45);
@@ -88,6 +94,7 @@ public static class FakeLibrary
             {
                 AlbumArtist = artist, Title = title, Genre = Genres[rng.Next(Genres.Length)], Year = 1965 + rng.Next(60),
                 HasCover = rng.Next(8) != 0,
+                Tint = HsvColor.ToRgb(hue, 0.75, 0.62),
                 Cover = new LinearGradientBrush
                 {
                     StartPoint = new Avalonia.RelativePoint(0, 0, Avalonia.RelativeUnit.Relative),
@@ -101,7 +108,8 @@ public static class FakeLibrary
                 int n = 1 + rng.Next(12);
                 for (int t = 1; t <= n; t++)
                 {
-                    var w = Enumerable.Range(0, 1 + rng.Next(4)).Select(_ => Words[rng.Next(Words.Length)]);
+                    var pool = he ? HeWords : Words;
+                    var w = Enumerable.Range(0, 1 + rng.Next(4)).Select(_ => pool[rng.Next(pool.Length)]);
                     a.Tracks.Add(new Track(artist, artist, title, a.Year, a.Genre, d, t, string.Join(' ', w),
                         TimeSpan.FromSeconds(20 + rng.Next(400)), rng.Next(6), rng.Next(3) == 0 ? "FLAC" : "M4A"));
                 }

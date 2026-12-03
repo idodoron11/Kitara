@@ -22,6 +22,8 @@ public sealed class Options
     public string Theme = "light";
     public int Width = 1280, Height = 800;
     public int Albums = 60;
+    public string? View;         // --view albums: open variant D on the "Releases" playlist (Albums view)
+    public int OpenAlbum = -1;   // --open N: expand album N in the Albums view
     public string? ShotDir;      // --shot <dir>: render every variant x theme to PNG, then exit
     public bool InterFont;       // --inter: force the bundled Inter font (snapshot-test font)
 
@@ -40,6 +42,8 @@ public sealed class Options
                     o.Width = int.Parse(p[0]); o.Height = int.Parse(p[1]); break;
                 case "--albums": o.Albums = int.Parse(Next()); break;
                 case "--shot": o.ShotDir = Next(); break;
+                case "--view": o.View = Next(); break;
+                case "--open": o.OpenAlbum = int.Parse(Next()); break;
                 case "--inter": o.InterFont = true; break;
             }
         }
