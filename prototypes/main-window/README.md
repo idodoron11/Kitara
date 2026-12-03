@@ -11,6 +11,7 @@ Icons are placeholder glyphs; the real build uses Fluent UI System Icons.
 
 ```
 dotnet run --project prototypes/main-window -- [--variant A|B|C|D] [--theme light|dark] [--size 1280x800] [--albums 60]
+dotnet run --project prototypes/main-window -- --variant D --view albums --open 6   # "Releases" playlist, Albums view, album 6 expanded
 dotnet run --project prototypes/main-window -- --shot <dir>    # render every variant x theme to PNG, then exit
 ```
 
@@ -24,10 +25,17 @@ design) switches variants: **Ctrl+Left / Ctrl+Right**, **Ctrl+T** toggles Kitara
 |---|---|---|
 | A | MusicBee 3.7 factory layout: no navigator; Album Artist filter panel; Album & Tracks with A-Z bar; right sidebar Playing Tracks + Track Information; player bar at the bottom | `default-music-playing-1280x800`, `darkcyan-music-playing-1280x800` |
 | B | Navigator tree; column browser Genre / Artist / Album (factory columns) over a grouped track list (TreeDataGrid fork, group headers flattened into rows); same right sidebar; "load 100k rows" button | `default-inbox-playing-1280x800` (track columns) |
-| D (default) | The owner's MusicBee arrangement, an A + B mix: navigator; Artist filter panel; "Tracks" = column browser Genre / Artist / Year over a track list grouped by album with **full-width** headers (custom drawn virtualised list, resizable columns); Playing Tracks as a list (# / Title / Love, Find box) + Track Information; flat light player bar | owner's screenshot (2026-12-03) |
+| D (default) | The owner's MusicBee arrangement, an A + B mix: navigator; Artist filter panel; "Tracks" = column browser Genre / Artist / Year over a track list grouped by album with **full-width** headers (custom drawn virtualised list, resizable columns); Playing Tracks as a list (# / Title / Love, Find box) + Track Information; flat light player bar. The navigator picks the main-panel view: Music = Tracks (grouped list), playlist "Releases" = Albums (cover grid, tracks expanded in place under the clicked album on a panel tinted from the artwork, notch pointing at it, tracks in columns of 5) | owner's screenshots (2026-12-03) |
 | C | Tabs in the caption bar; player on top (PlayerTopFlat rows); Album Covers layout; tabbed now-playing sidebar; status bar at the bottom | `default-playlists-playing-1280x800` (artwork layout) |
 
 ## What Avalonia made hard (so far)
+
+- **Covers grid with tracks in place (UI-10 InPlace):** no built-in virtualising wrap panel that can insert a
+  full-width element mid-grid. Variant D chunks albums into rows by the available width and puts rows plus the
+  expanded panel into one `VirtualizingStackPanel`; the panel is just another item after the selected row.
+  Rows are re-chunked on resize. Works, but keyboard navigation across the grid has to be written by hand.
+- **Mixed right-to-left text:** Hebrew titles shape and order correctly in `TextBlock` and in `FormattedText`
+  (drawn rows) with no extra work; alignment stays left, as in MusicBee.
 
 - **Group headers in the track list:** the TreeDataGrid fork has no full-width row. A header row's text is
   clipped to the first column (see variant B, "Alicia R…"). Variant D solves it with the research's fallback:

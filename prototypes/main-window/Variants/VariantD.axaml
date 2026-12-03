@@ -32,8 +32,8 @@
         <Border DockPanel.Dock="Top" Height="20" Background="{DynamicResource K.PanelHeaderBg}">
           <TextBlock Classes="panelheader" Text="Library - Kitara Demo"/>
         </Border>
-        <TreeView Background="Transparent">
-          <TreeViewItem IsSelected="True"><TreeViewItem.Header><StackPanel Orientation="Horizontal"><PathIcon Classes="nav" Data="{StaticResource I.Note}"/><TextBlock Classes="nav" Text="Music"/></StackPanel></TreeViewItem.Header></TreeViewItem>
+        <TreeView x:Name="Nav" Background="Transparent">
+          <TreeViewItem Tag="tracks" IsSelected="True"><TreeViewItem.Header><StackPanel Orientation="Horizontal"><PathIcon Classes="nav" Data="{StaticResource I.Note}"/><TextBlock Classes="nav" Text="Music"/></StackPanel></TreeViewItem.Header></TreeViewItem>
           <TreeViewItem><TreeViewItem.Header><StackPanel Orientation="Horizontal"><PathIcon Classes="nav" Data="{StaticResource I.Headphones}"/><TextBlock Classes="nav" Text="Podcasts"/></StackPanel></TreeViewItem.Header></TreeViewItem>
           <TreeViewItem><TreeViewItem.Header><StackPanel Orientation="Horizontal"><PathIcon Classes="nav" Data="{StaticResource I.List}"/><TextBlock Classes="nav" Text="Audiobooks"/></StackPanel></TreeViewItem.Header></TreeViewItem>
           <TreeViewItem><TreeViewItem.Header><StackPanel Orientation="Horizontal"><PathIcon Classes="nav" Data="{StaticResource I.Speaker}"/><TextBlock Classes="nav" Text="Radio"/></StackPanel></TreeViewItem.Header></TreeViewItem>
@@ -45,6 +45,7 @@
             <TreeViewItem><TreeViewItem.Header><StackPanel Orientation="Horizontal"><PathIcon Classes="nav" Data="{StaticResource I.Layout}"/><TextBlock Classes="nav" Text="Playlist Explorer"/></StackPanel></TreeViewItem.Header></TreeViewItem>
             <TreeViewItem><TreeViewItem.Header><StackPanel Orientation="Horizontal"><PathIcon Classes="nav" Data="{StaticResource I.Headphones}"/><TextBlock Classes="nav" Text="Auto DJ"/></StackPanel></TreeViewItem.Header></TreeViewItem>
             <TreeViewItem><TreeViewItem.Header><StackPanel Orientation="Horizontal"><PathIcon Classes="nav" Data="{StaticResource I.List}"/><TextBlock Classes="nav" Text="Recently Added"/></StackPanel></TreeViewItem.Header></TreeViewItem>
+            <TreeViewItem Tag="albums"><TreeViewItem.Header><StackPanel Orientation="Horizontal"><PathIcon Classes="nav" Data="{StaticResource I.List}"/><TextBlock Classes="nav" Text="Releases"/></StackPanel></TreeViewItem.Header></TreeViewItem>
             <TreeViewItem><TreeViewItem.Header><StackPanel Orientation="Horizontal"><PathIcon Classes="nav" Data="{StaticResource I.List}"/><TextBlock Classes="nav" Text="Top 25 Most Played"/></StackPanel></TreeViewItem.Header></TreeViewItem>
           </TreeViewItem>
           <TreeViewItem IsExpanded="True"><TreeViewItem.Header><TextBlock Classes="nav" Text="Services"/></TreeViewItem.Header>
@@ -87,6 +88,7 @@
         <Grid Grid.Row="1" x:Name="Browser" ColumnDefinitions="*,1,*,1,*" Background="{DynamicResource K.ColBrowserBg}"/>
         <GridSplitter Grid.Row="2" ResizeDirection="Rows" Background="{DynamicResource K.GridLine}"/>
         <local:GroupedTrackList Grid.Row="3" x:Name="Tracks"/>
+        <local:AlbumsView Grid.Row="3" x:Name="Albums" IsVisible="False"/>
       </Grid>
       <GridSplitter Grid.Column="5" ResizeDirection="Columns"/>
       <!-- Right sidebar: Playing Tracks list + Track Information -->
