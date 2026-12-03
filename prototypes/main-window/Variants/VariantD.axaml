@@ -18,7 +18,7 @@
     </Style>
     <Style Selector="TextBlock.nav"><Setter Property="FontSize" Value="13"/><Setter Property="VerticalAlignment" Value="Center"/></Style>
     <Style Selector="PathIcon.nav"><Setter Property="Width" Value="13"/><Setter Property="Height" Value="13"/><Setter Property="Margin" Value="0,0,8,0"/></Style>
-    <Style Selector="ListBox.tracks ListBoxItem:pointerover /template/ ContentPresenter">
+    <Style Selector="ListBox.tracks ListBoxItem:pointerover:not(:selected) /template/ ContentPresenter">
       <Setter Property="Background" Value="Transparent"/>
     </Style>
     <Style Selector="TextBlock.colhdr"><Setter Property="FontSize" Value="13"/><Setter Property="Foreground" Value="{DynamicResource K.ListHeaderFg}"/><Setter Property="VerticalAlignment" Value="Center"/></Style>
