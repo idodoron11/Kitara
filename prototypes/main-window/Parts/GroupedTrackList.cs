@@ -54,10 +54,28 @@ public sealed class TrackRowView : Control
     readonly ColumnSet _cols;
     public TrackRowView(ColumnSet cols) { _cols = cols; Height = 26; }
 
+    IDisposable? _selSub;
+
     protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
-    { base.OnAttachedToVisualTree(e); _cols.Changed += InvalidateVisual; }
+    {
+        base.OnAttachedToVisualTree(e);
+        _cols.Changed += InvalidateVisual;
+        // Redraw exactly when this row's own item changes selection (the list's SelectionChanged can fire before the container updates).
+        _selSub = this.FindAncestorOfType<ListBoxItem>()?.GetObservable(ListBoxItem.IsSelectedProperty).Subscribe(new Obs(this));
+    }
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
-    { base.OnDetachedFromVisualTree(e); _cols.Changed -= InvalidateVisual; }
+    {
+        base.OnDetachedFromVisualTree(e);
+        _cols.Changed -= InvalidateVisual;
+        _selSub?.Dispose(); _selSub = null;
+    }
+
+    sealed class Obs(Control c) : IObserver<bool>
+    {
+        public void OnNext(bool v) => c.InvalidateVisual();
+        public void OnError(Exception e) { }
+        public void OnCompleted() { }
+    }
     protected override void OnDataContextChanged(EventArgs e) { base.OnDataContextChanged(e); InvalidateVisual(); }
 
     public override void Render(DrawingContext ctx)
