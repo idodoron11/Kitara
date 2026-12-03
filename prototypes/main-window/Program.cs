@@ -18,13 +18,14 @@ public static class Program
 
 public sealed class Options
 {
-    public string Variant = "D";
+    public string Variant = "F";
     public string Theme = "light";
     public int Width = 1280, Height = 800;
     public int Albums = 60;
     public string? View;         // --view albums: open variant D on the "Releases" playlist (Albums view)
     public int OpenAlbum = -1;   // --open N: expand album N in the Albums view
     public string? ShotDir;      // --shot <dir>: render every variant x theme to PNG, then exit
+    public string? ExerciseDir;  // --exercise <dir>: scripted live changes on the config shell, snapshots + timings
     public bool InterFont;       // --inter: force the bundled Inter font (snapshot-test font)
 
     public static Options Parse(string[] a)
@@ -44,6 +45,7 @@ public sealed class Options
                 case "--shot": o.ShotDir = Next(); break;
                 case "--view": o.View = Next(); break;
                 case "--open": o.OpenAlbum = int.Parse(Next()); break;
+                case "--exercise": o.ExerciseDir = Next(); break;
                 case "--inter": o.InterFont = true; break;
             }
         }

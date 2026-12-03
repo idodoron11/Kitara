@@ -2,14 +2,14 @@
 <UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="using:KitaraProto" x:Class="KitaraProto.PlayerBar">
   <DockPanel>
-    <Border DockPanel.Dock="Top" Height="17" Background="{DynamicResource K.StatusBg}">
+    <Border x:Name="Status" DockPanel.Dock="Top" Height="17" Background="{DynamicResource K.StatusBg}">
       <DockPanel Margin="12,0">
         <DockPanel.Styles><Style Selector="TextBlock"><Setter Property="FontSize" Value="11"/><Setter Property="Foreground" Value="{DynamicResource K.StatusFg}"/><Setter Property="VerticalAlignment" Value="Center"/></Style></DockPanel.Styles>
         <TextBlock DockPanel.Dock="Right" Text="{Binding StatusRight}"/>
         <TextBlock Text="Auto-DJ has been started"/>
       </DockPanel>
     </Border>
-    <Border Height="40" Background="{DynamicResource K.PlayerBg}" BorderBrush="{DynamicResource K.PlayerBorder}" BorderThickness="0,1,0,0">
+    <Border x:Name="Player" Height="40" Background="{DynamicResource K.PlayerBg}" BorderBrush="{DynamicResource K.PlayerBorder}" BorderThickness="0,1,0,0">
       <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto" Margin="22,0,8,0" TextElement.Foreground="{DynamicResource K.PlayerFg}">
         <Grid.Styles>
           <Style Selector="PathIcon"><Setter Property="Foreground" Value="{DynamicResource K.PlayerFg}"/></Style>

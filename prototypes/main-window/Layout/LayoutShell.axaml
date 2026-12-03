@@ -1,0 +1,26 @@
+<!-- PROTOTYPE: the config-driven main window. Everything inside Root is built in code from a LayoutConfig. -->
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="KitaraProto.Layout.LayoutShell">
+  <UserControl.Styles>
+    <Style Selector="TreeViewItem">
+      <Setter Property="MinHeight" Value="26"/>
+      <Setter Property="Padding" Value="0"/>
+      <Setter Property="Foreground" Value="{DynamicResource K.PanelFg}"/>
+    </Style>
+    <Style Selector="TreeViewItem:selected /template/ Border#PART_LayoutRoot">
+      <Setter Property="Background" Value="{DynamicResource K.Lowlight}"/>
+    </Style>
+    <Style Selector="TreeViewItem:selected:pointerover /template/ Border#PART_LayoutRoot">
+      <Setter Property="Background" Value="{DynamicResource K.Lowlight}"/>
+    </Style>
+    <Style Selector="TextBlock.nav"><Setter Property="FontSize" Value="13"/><Setter Property="VerticalAlignment" Value="Center"/></Style>
+    <Style Selector="PathIcon.nav"><Setter Property="Width" Value="13"/><Setter Property="Height" Value="13"/><Setter Property="Margin" Value="0,0,8,0"/></Style>
+    <Style Selector="ListBox.tracks ListBoxItem:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="Transparent"/>
+    </Style>
+    <Style Selector="TextBlock.tab"><Setter Property="Foreground" Value="{DynamicResource K.TabFg}"/><Setter Property="Margin" Value="17,0"/><Setter Property="VerticalAlignment" Value="Center"/><Setter Property="Cursor" Value="Hand"/></Style>
+    <Style Selector="TextBlock.tab.on"><Setter Property="Foreground" Value="{DynamicResource K.TabActiveFg}"/><Setter Property="FontWeight" Value="Bold"/></Style>
+    <Style Selector="GridSplitter"><Setter Property="Background" Value="{DynamicResource K.PanelBg}"/><Setter Property="MinWidth" Value="2"/><Setter Property="MinHeight" Value="2"/></Style>
+  </UserControl.Styles>
+  <DockPanel x:Name="Root"/>
+</UserControl>

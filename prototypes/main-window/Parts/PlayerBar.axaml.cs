@@ -6,6 +6,9 @@ namespace KitaraProto;
 public partial class PlayerBar : UserControl
 {
     public PlayerBar() => InitializeComponent();
+    /// <summary>The config-driven shell places the status bar and the main player as separate panels.</summary>
+    public static PlayerBar StatusOnly() { var p = new PlayerBar(); p.Player.IsVisible = false; return p; }
+    public static PlayerBar PlayerOnly() { var p = new PlayerBar(); p.Status.IsVisible = false; return p; }
 }
 
 /// <summary>Fake spectrum: random bars, redrawn ~12 times a second.</summary>
