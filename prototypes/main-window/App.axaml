@@ -206,6 +206,10 @@
       <Setter Property="Background" Value="{DynamicResource K.Highlight}"/>
       <Setter Property="Foreground" Value="{DynamicResource K.HighlightFg}"/>
     </Style>
+    <!-- Album and Tracks rows (plain Grids): alternating-row look, selected = Highlight (see RowSelect.cs) -->
+    <Style Selector="Grid.trk"><Setter Property="Background" Value="{DynamicResource K.ContentAlt}"/></Style>
+    <Style Selector="Grid.trk.sel"><Setter Property="Background" Value="{DynamicResource K.Highlight}"/></Style>
+    <Style Selector="Grid.trk.sel > TextBlock"><Setter Property="Foreground" Value="{DynamicResource K.HighlightFg}"/></Style>
     <Style Selector="TextBlock.sub">
       <Setter Property="Foreground" Value="{DynamicResource K.PanelFg2}"/>
       <Setter Property="FontSize" Value="11"/>
