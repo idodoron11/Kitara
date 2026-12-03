@@ -1,0 +1,39 @@
+<!-- PROTOTYPE: right sidebar, top slot Playing Tracks (UI-22), bottom slot Track Information + artwork (UI-23). -->
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="KitaraProto.RightSidebar" Background="{DynamicResource K.PanelBg}">
+  <Grid RowDefinitions="20,276,2,*">
+    <Border Background="{DynamicResource K.PanelHeaderBg}">
+      <TextBlock Classes="panelheader" Text="Playing Tracks  [DJ]"/>
+    </Border>
+    <ListBox Grid.Row="1" Classes="plain" ItemsSource="{Binding Playing}" SelectedIndex="1">
+      <ListBox.ItemTemplate>
+        <DataTemplate>
+          <Grid ColumnDefinitions="48,*,Auto" Height="46" Margin="4,0,8,0">
+            <Border Width="42" Height="42" Background="{Binding $parent[UserControl].DataContext.CurrentAlbum.Cover}"/>
+            <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="4,0">
+              <TextBlock Text="{Binding Title}" TextTrimming="CharacterEllipsis"/>
+              <TextBlock Text="{Binding Artist}" Classes="sub" FontSize="12" TextTrimming="CharacterEllipsis"/>
+            </StackPanel>
+            <TextBlock Grid.Column="2" Text="{Binding LengthText}" Margin="0,6,0,0"/>
+          </Grid>
+        </DataTemplate>
+      </ListBox.ItemTemplate>
+    </ListBox>
+    <Border Grid.Row="2" Background="{DynamicResource K.SubSplit}"/>
+    <DockPanel Grid.Row="3">
+      <Border DockPanel.Dock="Top" Height="20" Background="{DynamicResource K.PanelHeaderBg}">
+        <TextBlock Classes="panelheader" Text="Track Information"/>
+      </Border>
+      <StackPanel DockPanel.Dock="Top" Margin="6,8,6,0" Spacing="4" TextElement.Foreground="{DynamicResource K.PanelFg}">
+        <TextBlock Text="{Binding Current.Title}" FontWeight="SemiBold" Foreground="{DynamicResource K.PanelFg}"/>
+        <TextBlock Text="{Binding Current.Artist}" Foreground="{DynamicResource K.PanelFg}"/>
+        <TextBlock Text="{Binding Current.Album}" Foreground="{DynamicResource K.PanelFg}"/>
+        <TextBlock Text="{Binding Current.Year}" Foreground="{DynamicResource K.PanelFg}"/>
+        <TextBlock Text="{Binding CurrentFormat}" FontSize="10" Foreground="{DynamicResource K.PanelFg}"/>
+      </StackPanel>
+      <Viewbox Margin="4,14,4,4" VerticalAlignment="Top" Stretch="Uniform">
+        <Border Width="240" Height="240" Background="{Binding CurrentAlbum.Cover}"/>
+      </Viewbox>
+    </DockPanel>
+  </Grid>
+</UserControl>

@@ -1,0 +1,50 @@
+<!-- PROTOTYPE: factory header = caption bar (menu as a single button, UI-02) + tab row (UI-03). -->
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="KitaraProto.FactoryHeader">
+  <DockPanel>
+    <Border DockPanel.Dock="Top" Height="30" Background="{DynamicResource K.Caption}" x:Name="Caption">
+      <DockPanel>
+        <Button Classes="flat" Foreground="{DynamicResource K.CaptionFg}" Margin="8,0,0,0" ToolTip.Tip="Main menu">
+          <PathIcon Data="{StaticResource I.Menu}"/>
+        </Button>
+        <Button Classes="flat" Foreground="{DynamicResource K.CaptionFg}" Padding="6,2">
+          <StackPanel Orientation="Horizontal" Spacing="3">
+            <TextBlock Text="Kitara" FontWeight="SemiBold" FontSize="13" Foreground="{DynamicResource K.CaptionFg}"/>
+            <PathIcon Data="{StaticResource I.Chevron}" Width="12" Height="12"/>
+          </StackPanel>
+        </Button>
+        <Border/>
+      </DockPanel>
+    </Border>
+    <Border Height="24" Background="{DynamicResource K.TabsBg}" BorderBrush="{DynamicResource K.TabsBorder}" BorderThickness="0,0,0,1">
+      <DockPanel>
+        <DockPanel.Styles>
+          <Style Selector="TextBlock.tab"><Setter Property="Foreground" Value="{DynamicResource K.TabFg}"/><Setter Property="Margin" Value="17,0"/><Setter Property="VerticalAlignment" Value="Center"/></Style>
+          <Style Selector="TextBlock.tab.on"><Setter Property="Foreground" Value="{DynamicResource K.TabActiveFg}"/><Setter Property="FontWeight" Value="Bold"/></Style>
+        </DockPanel.Styles>
+        <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Margin="12,0,0,0">
+          <Button Classes="flat" Foreground="{DynamicResource K.CaptionFgDim}" Padding="4,2"><PathIcon Data="{StaticResource I.Back}" Width="15" Height="15"/></Button>
+          <Button Classes="flat" Foreground="{DynamicResource K.CaptionFgDim}" Padding="4,2"><PathIcon Data="{StaticResource I.Fwd}" Width="15" Height="15"/></Button>
+          <TextBlock Classes="tab on" Text="MUSIC"/>
+          <TextBlock Classes="tab" Text="INBOX"/>
+          <TextBlock Classes="tab" Text="NOW PLAYING"/>
+          <TextBlock Classes="tab" Text="PLAYLISTS"/>
+          <TextBlock Classes="tab" Text="MUSIC EXPLORER"/>
+          <TextBlock Classes="tab" Text="PODCASTS"/>
+          <Button Classes="flat" Foreground="{DynamicResource K.CaptionFgDim}" Padding="4,2"><PathIcon Data="{StaticResource I.Plus}" Width="13" Height="13"/></Button>
+        </StackPanel>
+        <Border DockPanel.Dock="Right" Width="145" Height="19" Margin="0,0,4,0" Background="{DynamicResource K.SearchBg}"
+                BorderBrush="{DynamicResource K.SearchBdr}" BorderThickness="1">
+          <DockPanel>
+            <PathIcon DockPanel.Dock="Right" Data="{StaticResource I.Search}" Width="14" Height="14" Margin="0,0,4,0" Foreground="{DynamicResource K.HeaderCtl}"/>
+            <TextBlock Text="search" Foreground="{DynamicResource K.SearchFg}" VerticalAlignment="Center" Margin="4,0"/>
+          </DockPanel>
+        </Border>
+        <Button DockPanel.Dock="Right" Classes="flat" Foreground="{DynamicResource K.HeaderCtl}" Margin="0,0,16,0" ToolTip.Tip="Panel layout">
+          <PathIcon Data="{StaticResource I.Layout}" Width="14" Height="14"/>
+        </Button>
+        <Border/>
+      </DockPanel>
+    </Border>
+  </DockPanel>
+</UserControl>

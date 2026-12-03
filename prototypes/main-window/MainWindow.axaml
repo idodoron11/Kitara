@@ -1,0 +1,26 @@
+<!-- PROTOTYPE: host window. Variants swap inside Host; the floating switcher is not part of the design. -->
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="KitaraProto.MainWindow"
+        Title="Kitara (prototype)"
+        Background="{DynamicResource K.Window}"
+        ExtendClientAreaToDecorationsHint="True"
+        ExtendClientAreaTitleBarHeightHint="30">
+  <Grid>
+    <ContentControl x:Name="Host"/>
+    <Border x:Name="Switcher" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,70"
+            Background="#E6101010" CornerRadius="16" Padding="6,3" BoxShadow="0 2 10 0 #80000000">
+      <StackPanel Orientation="Horizontal" Spacing="4">
+        <StackPanel.Styles>
+          <Style Selector="Button"><Setter Property="Foreground" Value="White"/><Setter Property="Background" Value="Transparent"/><Setter Property="Padding" Value="8,2"/></Style>
+          <Style Selector="TextBlock"><Setter Property="Foreground" Value="White"/><Setter Property="VerticalAlignment" Value="Center"/></Style>
+        </StackPanel.Styles>
+        <Button x:Name="PrevVariant" Content="◀"/>
+        <TextBlock x:Name="VariantLabel" MinWidth="260" TextAlignment="Center" FontWeight="SemiBold"/>
+        <Button x:Name="NextVariant" Content="▶"/>
+        <Button x:Name="ThemeBtn"/>
+        <TextBlock Text="Ctrl+← →  ·  Ctrl+T theme  ·  F12 snapshot" Foreground="#A0A0A0" Margin="6,0"/>
+      </StackPanel>
+    </Border>
+  </Grid>
+</Window>

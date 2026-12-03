@@ -1,0 +1,116 @@
+<!-- PROTOTYPE variant C: tabs in the caption bar (UI-03 "in the title bar", menu as button), player on top
+     (PlayerTopFlat skin rows), main panel = Artwork (album covers) layout (UI-10), right sidebar = tabbed
+     now-playing panels (NowPlayingTabsBar rows); no left panel; status bar at the bottom. -->
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="using:KitaraProto" x:Class="KitaraProto.VariantC">
+  <DockPanel>
+    <!-- Caption bar with tabs -->
+    <Border DockPanel.Dock="Top" Height="30" Background="{DynamicResource K.Caption}" x:Name="Caption">
+      <DockPanel>
+        <DockPanel.Styles>
+          <Style Selector="TextBlock.tab"><Setter Property="Foreground" Value="#9B9B9B"/><Setter Property="Margin" Value="14,0"/><Setter Property="VerticalAlignment" Value="Center"/></Style>
+          <Style Selector="TextBlock.tab.on"><Setter Property="Foreground" Value="#F5F5F5"/><Setter Property="FontWeight" Value="Bold"/></Style>
+        </DockPanel.Styles>
+        <Button Classes="flat" Foreground="{DynamicResource K.CaptionFg}" Margin="8,0,4,0"><PathIcon Data="{StaticResource I.Menu}"/></Button>
+        <TextBlock Classes="tab on" Text="MUSIC"/>
+        <TextBlock Classes="tab" Text="INBOX"/>
+        <TextBlock Classes="tab" Text="NOW PLAYING"/>
+        <TextBlock Classes="tab" Text="PLAYLISTS"/>
+        <TextBlock Classes="tab" Text="MUSIC EXPLORER"/>
+        <Button Classes="flat" Foreground="#969696"><PathIcon Data="{StaticResource I.Plus}" Width="13" Height="13"/></Button>
+        <Border DockPanel.Dock="Right" Width="138"/>
+        <Border DockPanel.Dock="Right" Width="160" Height="20" Margin="0,0,12,0" Background="{DynamicResource K.SearchBg}" CornerRadius="1">
+          <DockPanel>
+            <PathIcon DockPanel.Dock="Right" Data="{StaticResource I.Search}" Width="14" Height="14" Margin="0,0,4,0" Foreground="{DynamicResource K.SearchFg}"/>
+            <TextBlock Text="search" Foreground="{DynamicResource K.SearchFg}" VerticalAlignment="Center" Margin="6,0"/>
+          </DockPanel>
+        </Border>
+        <Border/>
+      </DockPanel>
+    </Border>
+    <!-- Player on top -->
+    <Border DockPanel.Dock="Top" Height="56" Background="{DynamicResource K.TopPlayerBg}" BorderBrush="{DynamicResource K.Splitter}" BorderThickness="0,0,0,1">
+      <Grid ColumnDefinitions="Auto,Auto,*,Auto" Margin="10,0">
+        <Grid.Styles>
+          <Style Selector="PathIcon"><Setter Property="Foreground" Value="{DynamicResource K.TopPlayerFg}"/></Style>
+          <Style Selector="TextBlock"><Setter Property="Foreground" Value="{DynamicResource K.TopPlayerFg}"/></Style>
+        </Grid.Styles>
+        <StackPanel Orientation="Horizontal" Spacing="8">
+          <Button Classes="flat"><PathIcon Data="{StaticResource I.Prev}"/></Button>
+          <Button Classes="flat"><PathIcon Data="{StaticResource I.Pause}" Width="22" Height="22"/></Button>
+          <Button Classes="flat"><PathIcon Data="{StaticResource I.Next}"/></Button>
+        </StackPanel>
+        <Border Grid.Column="1" Width="44" Height="44" Margin="24,0,10,0" Background="{Binding CurrentAlbum.Cover}"/>
+        <Grid Grid.Column="2" RowDefinitions="Auto,Auto,Auto" VerticalAlignment="Center">
+          <TextBlock Text="{Binding Current.Title}" FontWeight="SemiBold" FontSize="13"/>
+          <DockPanel Grid.Row="1">
+            <TextBlock DockPanel.Dock="Right" Text="{Binding PositionText}"/>
+            <TextBlock Text="{Binding Current.Artist}" Opacity="0.75"/>
+          </DockPanel>
+          <ProgressBar Grid.Row="2" Height="3" MinHeight="3" Margin="0,4,0,0" Maximum="1" Value="{Binding Progress}" CornerRadius="0"
+                       Background="{DynamicResource K.TopPlayerTrack}" Foreground="{DynamicResource K.TopPlayerFill}"/>
+        </Grid>
+        <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="4" Margin="24,0,0,0">
+          <PathIcon Data="{StaticResource I.Volume}" Width="14" Height="14"/>
+          <Slider Width="80" Value="40" Maximum="100" VerticalAlignment="Center" Margin="0,-12"/>
+          <Button Classes="flat"><PathIcon Data="{StaticResource I.Eq}"/></Button>
+          <Button Classes="flat"><PathIcon Data="{StaticResource I.Mini}"/></Button>
+        </StackPanel>
+      </Grid>
+    </Border>
+    <!-- Status bar -->
+    <Border DockPanel.Dock="Bottom" Height="18" Background="{DynamicResource K.StatusBg}">
+      <DockPanel Margin="12,0">
+        <DockPanel.Styles><Style Selector="TextBlock"><Setter Property="FontSize" Value="11"/><Setter Property="Foreground" Value="{DynamicResource K.StatusFg}"/><Setter Property="VerticalAlignment" Value="Center"/></Style></DockPanel.Styles>
+        <TextBlock DockPanel.Dock="Right" Text="{Binding StatusRight}"/>
+        <TextBlock Text="Auto-DJ has been started"/>
+      </DockPanel>
+    </Border>
+    <Grid ColumnDefinitions="*,4,280">
+      <!-- Artwork layout -->
+      <DockPanel Background="{DynamicResource K.ContentBg}">
+        <Border DockPanel.Dock="Top" Height="20" Background="{DynamicResource K.PanelHeaderBg}">
+          <DockPanel>
+            <TextBlock Classes="panelheader" Text="Album Covers" Width="160"/>
+            <local:AzBar/>
+          </DockPanel>
+        </Border>
+        <ScrollViewer>
+          <ItemsControl ItemsSource="{Binding Albums}" Margin="10,8">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <StackPanel Width="150" Margin="6,6,6,10">
+                  <Panel Width="140" Height="140" HorizontalAlignment="Left">
+                    <Border Background="{Binding Cover}" IsVisible="{Binding HasCover}"/>
+                    <Border Background="{DynamicResource K.NoCover}" IsVisible="{Binding !HasCover}">
+                      <TextBlock Text="No Cover Art" Foreground="{DynamicResource K.NoCoverFg}" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+                  </Panel>
+                  <TextBlock Text="{Binding Title}" Margin="0,4,0,0" Foreground="{DynamicResource K.ContentFg}" TextTrimming="CharacterEllipsis"/>
+                  <TextBlock Text="{Binding AlbumArtist}" Foreground="{DynamicResource K.ContentFg2}" TextTrimming="CharacterEllipsis"/>
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </DockPanel>
+      <GridSplitter Grid.Column="1" ResizeDirection="Columns"/>
+      <!-- Tabbed now-playing sidebar -->
+      <TabControl Grid.Column="2" Background="{DynamicResource K.PanelBg}" Padding="0" Margin="0">
+        <TabControl.Styles>
+          <Style Selector="TabItem"><Setter Property="FontSize" Value="12"/><Setter Property="MinHeight" Value="26"/><Setter Property="Padding" Value="10,0"/></Style>
+        </TabControl.Styles>
+        <TabItem Header="Playing">
+          <local:RightSidebar/>
+        </TabItem>
+        <TabItem Header="Lyrics">
+          <TextBlock Margin="10" Text="(lyrics)" Foreground="{DynamicResource K.PanelFg2}"/>
+        </TabItem>
+        <TabItem Header="Artist">
+          <TextBlock Margin="10" Text="(biography)" Foreground="{DynamicResource K.PanelFg2}"/>
+        </TabItem>
+      </TabControl>
+    </Grid>
+  </DockPanel>
+</UserControl>

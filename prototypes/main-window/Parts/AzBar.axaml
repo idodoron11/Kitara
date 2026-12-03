@@ -1,0 +1,10 @@
+<!-- PROTOTYPE: A-Z jump bar (UI-15). -->
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="KitaraProto.AzBar">
+  <ItemsControl ItemsSource="{Binding Letters}">
+    <ItemsControl.ItemsPanel><ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+    <ItemsControl.ItemTemplate>
+      <DataTemplate><TextBlock Text="{Binding}" Width="21" TextAlignment="Center" Foreground="{DynamicResource K.AzFg}" VerticalAlignment="Center" Cursor="Hand"/></DataTemplate>
+    </ItemsControl.ItemTemplate>
+  </ItemsControl>
+</UserControl>

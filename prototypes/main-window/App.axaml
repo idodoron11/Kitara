@@ -1,0 +1,212 @@
+<!-- PROTOTYPE: throwaway. Theme tokens below come from docs/spec/data/default-skin-elements.tsv
+     (Kitara Light) and darkcyan-skin-elements.tsv (Kitara Dark); the skin row is in each comment. -->
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="KitaraProto.App">
+  <Application.Resources>
+    <ResourceDictionary>
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+          <Color x:Key="SystemAccentColor">#505050</Color>
+          <SolidColorBrush x:Key="K.Window" Color="#FFFFFF"/>             <!-- ApplicationBackColour -->
+          <SolidColorBrush x:Key="K.Caption" Color="#3C3C3C"/>            <!-- 42662102 (caption bar) -->
+          <SolidColorBrush x:Key="K.CaptionFg" Color="#E1E1E1"/>          <!-- TitlebarActiveForeColour -->
+          <SolidColorBrush x:Key="K.CaptionFgDim" Color="#969696"/>       <!-- TabInCaptionBarBlended -->
+          <SolidColorBrush x:Key="K.TabsBg" Color="#E6E6E6"/>             <!-- TabsBar.Background -->
+          <SolidColorBrush x:Key="K.TabFg" Color="#000000"/>              <!-- TabsBar.Tab.Default fg -->
+          <SolidColorBrush x:Key="K.TabActiveFg" Color="#000000"/>        <!-- TabsBar.Tab.Highlight fg -->
+          <SolidColorBrush x:Key="K.TabsBorder" Color="#DADADA"/>         <!-- TabsBar.BorderLine -->
+          <SolidColorBrush x:Key="K.HeaderCtl" Color="#505050"/>          <!-- header icons (sampled) -->
+          <SolidColorBrush x:Key="K.SearchBg" Color="#F9F9F9"/>           <!-- Controls.SearchBox.Default -->
+          <SolidColorBrush x:Key="K.SearchFg" Color="#5A5A5A"/>           <!-- Controls.SearchBox.Lowlight -->
+          <SolidColorBrush x:Key="K.SearchBdr" Color="#828282"/>          <!-- Panel.SearchBox bdr -->
+          <SolidColorBrush x:Key="K.PanelHeaderBg" Color="#FBFBFB"/>      <!-- HeaderBar -->
+          <SolidColorBrush x:Key="K.PanelHeaderFg" Color="#A0A0A0"/>      <!-- HeaderBar fg -->
+          <SolidColorBrush x:Key="K.PanelBg" Color="#F8F8F8"/>            <!-- Panel.Body.Default -->
+          <SolidColorBrush x:Key="K.PanelFg" Color="#000000"/>
+          <SolidColorBrush x:Key="K.PanelFg2" Color="#9B9B9B"/>           <!-- FilterPanel.Default fg2 -->
+          <SolidColorBrush x:Key="K.Highlight" Color="#F5ECAC"/>          <!-- Panel.Body.Highlight -->
+          <SolidColorBrush x:Key="K.HighlightFg" Color="#000000"/>
+          <SolidColorBrush x:Key="K.Lowlight" Color="#E6E6E6"/>           <!-- Panel.Body.Lowlight -->
+          <SolidColorBrush x:Key="K.ContentBg" Color="#FFFFFF"/>          <!-- Content[TrackDetail].Body.Default -->
+          <SolidColorBrush x:Key="K.ContentAlt" Color="#F9F9F9"/>         <!-- ListAlternating.Default -->
+          <SolidColorBrush x:Key="K.ContentFg" Color="#000000"/>
+          <SolidColorBrush x:Key="K.ContentFg2" Color="#A0A0A0"/>         <!-- 57201746 (secondary text) -->
+          <SolidColorBrush x:Key="K.ListHeaderBg" Color="#F8F8F8"/>       <!-- Content[TrackDetail].Body.ListHeader -->
+          <SolidColorBrush x:Key="K.ListHeaderFg" Color="#000000"/>
+          <SolidColorBrush x:Key="K.GridLine" Color="#E1E1E1"/>
+          <SolidColorBrush x:Key="K.AlbumHeaderFg" Color="#000000"/>      <!-- Content[AlbumAndTracks].Header -->
+          <SolidColorBrush x:Key="K.ArtistSplitter" Color="#E6E6E6"/>     <!-- ArtistSplitterLineLR (sampled) -->
+          <SolidColorBrush x:Key="K.AzFg" Color="#323232"/>               <!-- AzBar.Default -->
+          <SolidColorBrush x:Key="K.ColBrowserBg" Color="#F8F8F8"/>       <!-- ColumnBrowser.Default -->
+          <SolidColorBrush x:Key="K.ColBrowserHeaderBg" Color="#F5F5F5"/> <!-- ColumnBrowser.ListHeader -->
+          <SolidColorBrush x:Key="K.ColBrowserHeaderFg" Color="#000000"/>
+          <SolidColorBrush x:Key="K.StatusBg" Color="#FCFCFC"/>           <!-- Panel.StatusBarInPanel -->
+          <SolidColorBrush x:Key="K.StatusFg" Color="#A5A5A5"/>
+          <SolidColorBrush x:Key="K.Splitter" Color="#E1E1E1"/>           <!-- sampled panel separator -->
+          <SolidColorBrush x:Key="K.SubSplit" Color="#EBEBEB"/>           <!-- Panel.ChildHeader bdr -->
+          <!-- Player bar: the reference shows an OS blur (desktop shows through); solid approximation. -->
+          <SolidColorBrush x:Key="K.PlayerBg" Color="#74756A"/>
+          <SolidColorBrush x:Key="K.PlayerFg" Color="#F0F0F0"/>
+          <SolidColorBrush x:Key="K.PlayerFg2" Color="#C8C8C8"/>
+          <SolidColorBrush x:Key="K.PlayerTrack" Color="#A8A8A0"/>
+          <SolidColorBrush x:Key="K.PlayerFill" Color="#EBEBE9"/>
+          <SolidColorBrush x:Key="K.TopPlayerBg" Color="#F5F5F5"/>        <!-- PlayerTopFlat.Background -->
+          <SolidColorBrush x:Key="K.TopPlayerFg" Color="#2B2B2B"/>        <!-- PlayerTopFlat.Control.Default -->
+          <SolidColorBrush x:Key="K.TopPlayerTrack" Color="#CBCBCB"/>     <!-- PlayerTopFlat.ProgressBarMiddle -->
+          <SolidColorBrush x:Key="K.TopPlayerFill" Color="#5A5A5A"/>      <!-- PlayerTopFlat.ProgressBar fg -->
+          <SolidColorBrush x:Key="K.NoCover" Color="#E6E6E6"/>
+          <SolidColorBrush x:Key="K.NoCoverFg" Color="#8C8C8C"/>
+          <SolidColorBrush x:Key="K.Accent" Color="#F5ECAC"/>
+          <SolidColorBrush x:Key="K.StarOn" Color="#646464"/>             <!-- Panel.StarRating fg -->
+          <SolidColorBrush x:Key="K.StarOff" Color="#C8C8C8"/>            <!-- Panel.StarRating fg2 -->
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+          <Color x:Key="SystemAccentColor">#1BA1E2</Color>
+          <SolidColorBrush x:Key="K.Window" Color="#292929"/>
+          <SolidColorBrush x:Key="K.Caption" Color="#141414"/>
+          <SolidColorBrush x:Key="K.CaptionFg" Color="#F5F5F5"/>
+          <SolidColorBrush x:Key="K.CaptionFgDim" Color="#696969"/>
+          <SolidColorBrush x:Key="K.TabsBg" Color="#141414"/>
+          <SolidColorBrush x:Key="K.TabFg" Color="#696969"/>
+          <SolidColorBrush x:Key="K.TabActiveFg" Color="#EBEBEB"/>
+          <SolidColorBrush x:Key="K.TabsBorder" Color="#141414"/>
+          <SolidColorBrush x:Key="K.HeaderCtl" Color="#EBEBEB"/>          <!-- CaptionBar.HeaderControl.Default -->
+          <SolidColorBrush x:Key="K.SearchBg" Color="#141414"/>           <!-- CaptionBar.SearchBox.NotActivated -->
+          <SolidColorBrush x:Key="K.SearchFg" Color="#DCDCDC"/>
+          <SolidColorBrush x:Key="K.SearchBdr" Color="#828282"/>          <!-- Controls.SearchBoxSplitter -->
+          <SolidColorBrush x:Key="K.PanelHeaderBg" Color="#202020"/>
+          <SolidColorBrush x:Key="K.PanelHeaderFg" Color="#C8C8C8"/>
+          <SolidColorBrush x:Key="K.PanelBg" Color="#252525"/>
+          <SolidColorBrush x:Key="K.PanelFg" Color="#B6B6B6"/>
+          <SolidColorBrush x:Key="K.PanelFg2" Color="#6E6E6E"/>
+          <SolidColorBrush x:Key="K.Highlight" Color="#1BA1E2"/>
+          <SolidColorBrush x:Key="K.HighlightFg" Color="#F5F5F5"/>
+          <SolidColorBrush x:Key="K.Lowlight" Color="#363636"/>
+          <SolidColorBrush x:Key="K.ContentBg" Color="#292929"/>
+          <SolidColorBrush x:Key="K.ContentAlt" Color="#2C2C2C"/>
+          <SolidColorBrush x:Key="K.ContentFg" Color="#B6B6B6"/>
+          <SolidColorBrush x:Key="K.ContentFg2" Color="#6E6E6E"/>
+          <SolidColorBrush x:Key="K.ListHeaderBg" Color="#292929"/>
+          <SolidColorBrush x:Key="K.ListHeaderFg" Color="#555555"/>
+          <SolidColorBrush x:Key="K.GridLine" Color="#333333"/>
+          <SolidColorBrush x:Key="K.AlbumHeaderFg" Color="#C8C8C8"/>
+          <SolidColorBrush x:Key="K.ArtistSplitter" Color="#373737"/>
+          <SolidColorBrush x:Key="K.AzFg" Color="#919191"/>
+          <SolidColorBrush x:Key="K.ColBrowserBg" Color="#272727"/>
+          <SolidColorBrush x:Key="K.ColBrowserHeaderBg" Color="#292929"/>
+          <SolidColorBrush x:Key="K.ColBrowserHeaderFg" Color="#555555"/>
+          <SolidColorBrush x:Key="K.StatusBg" Color="#202020"/>           <!-- Panel.StatusBar.Default -->
+          <SolidColorBrush x:Key="K.StatusFg" Color="#6E6E6E"/>
+          <SolidColorBrush x:Key="K.Splitter" Color="#292929"/>
+          <SolidColorBrush x:Key="K.SubSplit" Color="#202020"/>
+          <SolidColorBrush x:Key="K.PlayerBg" Color="#141414"/>           <!-- PlayerFlat.Background -->
+          <SolidColorBrush x:Key="K.PlayerFg" Color="#E6E6E6"/>
+          <SolidColorBrush x:Key="K.PlayerFg2" Color="#5F5F5F"/>
+          <SolidColorBrush x:Key="K.PlayerTrack" Color="#555555"/>        <!-- PlayerFlat.ProgressBar bg -->
+          <SolidColorBrush x:Key="K.PlayerFill" Color="#1BA1E2"/>         <!-- PlayerFlat.ProgressBar fg -->
+          <SolidColorBrush x:Key="K.TopPlayerBg" Color="#141414"/>
+          <SolidColorBrush x:Key="K.TopPlayerFg" Color="#E6E6E6"/>
+          <SolidColorBrush x:Key="K.TopPlayerTrack" Color="#555555"/>
+          <SolidColorBrush x:Key="K.TopPlayerFill" Color="#1BA1E2"/>
+          <SolidColorBrush x:Key="K.NoCover" Color="#3C3C3C"/>
+          <SolidColorBrush x:Key="K.NoCoverFg" Color="#6E6E6E"/>
+          <SolidColorBrush x:Key="K.Accent" Color="#1BA1E2"/>
+          <SolidColorBrush x:Key="K.StarOn" Color="#B6B6B6"/>
+          <SolidColorBrush x:Key="K.StarOff" Color="#4A4A4A"/>
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+
+      <!-- Placeholder glyphs, 24x24. The real build uses Fluent UI System Icons (Regular). -->
+      <StreamGeometry x:Key="I.Menu">M3,6H21V7.5H3Z M3,11.25H21V12.75H3Z M3,16.5H21V18H3Z</StreamGeometry>
+      <StreamGeometry x:Key="I.Prev">M5,5H6.5V19H5Z M19,5V19L8,12Z</StreamGeometry>
+      <StreamGeometry x:Key="I.Next">M17.5,5H19V19H17.5Z M5,5V19L16,12Z</StreamGeometry>
+      <StreamGeometry x:Key="I.Play">M7,4V20L20,12Z</StreamGeometry>
+      <StreamGeometry x:Key="I.Pause">M7,4H9V20H7Z M15,4H17V20H15Z</StreamGeometry>
+      <StreamGeometry x:Key="I.Volume">M3,9H7L12,4V20L7,15H3Z M15,7.5L16,6.5C19.5,9.5 19.5,14.5 16,17.5L15,16.5C17.8,14 17.8,10 15,7.5Z</StreamGeometry>
+      <StreamGeometry x:Key="I.Search">F1 M10,3A7,7 0 1 1 10,17A7,7 0 1 1 10,3Z M10,4.5A5.5,5.5 0 1 0 10,15.5A5.5,5.5 0 1 0 10,4.5Z M15,16L16,15L21,20L20,21Z</StreamGeometry>
+      <StreamGeometry x:Key="I.Back">M11,5L12,6L7,11.25H21V12.75H7L12,18L11,19L4,12Z</StreamGeometry>
+      <StreamGeometry x:Key="I.Fwd">M13,5L12,6L17,11.25H3V12.75H17L12,18L13,19L20,12Z</StreamGeometry>
+      <StreamGeometry x:Key="I.Plus">M11.25,4H12.75V11.25H20V12.75H12.75V20H11.25V12.75H4V11.25H11.25Z</StreamGeometry>
+      <StreamGeometry x:Key="I.Layout">F1 M3,3H21V21H3Z M4.5,4.5V19.5H9V4.5Z M10.5,4.5V11.25H19.5V4.5Z M10.5,12.75V19.5H19.5V12.75Z</StreamGeometry>
+      <StreamGeometry x:Key="I.Eq">M6,3H7.5V21H6Z M3.5,14H10V15.5H3.5Z M11.25,3H12.75V21H11.25Z M8.75,8H15.25V9.5H8.75Z M16.5,3H18V21H16.5Z M14,16H20.5V17.5H14Z</StreamGeometry>
+      <StreamGeometry x:Key="I.Mini">M5,11.25H19V12.75H5Z</StreamGeometry>
+      <StreamGeometry x:Key="I.Headphones">F1 M12,3C7,3 3,7 3,12V19H8V13H4.5V12C4.5,7.9 7.9,4.5 12,4.5C16.1,4.5 19.5,7.9 19.5,12V13H16V19H21V12C21,7 17,3 12,3Z</StreamGeometry>
+      <StreamGeometry x:Key="I.Scrobble">F1 M7,7A5,5 0 1 0 7,17L8,15.5A3.5,3.5 0 1 1 7,8.5Z M14,9C14,7 16,6.5 17.5,7L18,8.5C17,8 15.5,8 15.5,9C15.5,11 20,10.5 20,14C20,16.5 17,17.5 14.5,16.5L15,15C16.5,15.7 18.5,15.5 18.5,14C18.5,12 14,12.5 14,9Z</StreamGeometry>
+      <StreamGeometry x:Key="I.Star">M12,2.5L14.9,8.6L21.5,9.3L16.6,13.8L18,20.4L12,17L6,20.4L7.4,13.8L2.5,9.3L9.1,8.6Z</StreamGeometry>
+      <StreamGeometry x:Key="I.Speaker">M3,9H7L12,4V20L7,15H3Z</StreamGeometry>
+      <StreamGeometry x:Key="I.Chevron">M6,9L7,8L12,13L17,8L18,9L12,15Z</StreamGeometry>
+      <StreamGeometry x:Key="I.Folder">F1 M2,5H9L11,7H22V19H2Z M3.5,8.5V17.5H20.5V8.5Z</StreamGeometry>
+      <StreamGeometry x:Key="I.Note">M9,4H20V16.5A2.5,2.5 0 1 1 18.5,14.2V7.5H10.5V18.5A2.5,2.5 0 1 1 9,16.2Z</StreamGeometry>
+      <StreamGeometry x:Key="I.List">M3,5H5V7H3Z M7,5.25H21V6.75H7Z M3,11H5V13H3Z M7,11.25H21V12.75H7Z M3,17H5V19H3Z M7,17.25H21V18.75H7Z</StreamGeometry>
+    </ResourceDictionary>
+  </Application.Resources>
+
+  <Application.Styles>
+    <FluentTheme/>
+    <StyleInclude Source="avares://TreeDataGrid.Avalonia/Themes/Fluent.axaml"/>
+
+    <Style Selector="TextBlock">
+      <Setter Property="FontSize" Value="12"/>
+    </Style>
+    <Style Selector="PathIcon">
+      <Setter Property="Width" Value="16"/>
+      <Setter Property="Height" Value="16"/>
+    </Style>
+    <!-- Flat icon button used across header, player and panels. -->
+    <Style Selector="Button.flat">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Padding" Value="6,4"/>
+      <Setter Property="CornerRadius" Value="2"/>
+      <Setter Property="Foreground" Value="{Binding $parent.Foreground}"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+    </Style>
+    <Style Selector="Button.flat:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="#22808080"/>
+      <Setter Property="Foreground" Value="{Binding $parent[Button].Foreground}"/>
+    </Style>
+    <Style Selector="Button.flat:pressed /template/ ContentPresenter">
+      <Setter Property="Background" Value="#44808080"/>
+    </Style>
+    <!-- Plain list items: MusicBee rows have no rounded hover pill. -->
+    <Style Selector="ListBox.plain">
+      <Setter Property="Background" Value="Transparent"/>
+      <Setter Property="BorderThickness" Value="0"/>
+      <Setter Property="Padding" Value="0"/>
+    </Style>
+    <Style Selector="ListBox.plain ListBoxItem">
+      <Setter Property="Padding" Value="0"/>
+      <Setter Property="MinHeight" Value="0"/>
+      <Setter Property="CornerRadius" Value="0"/>
+      <Setter Property="Foreground" Value="{DynamicResource K.PanelFg}"/>
+    </Style>
+    <Style Selector="ListBox.plain ListBoxItem:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource K.Lowlight}"/>
+    </Style>
+    <Style Selector="ListBox.plain ListBoxItem:selected /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource K.Highlight}"/>
+      <Setter Property="Foreground" Value="{DynamicResource K.HighlightFg}"/>
+    </Style>
+    <Style Selector="ListBox.plain ListBoxItem:selected:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource K.Highlight}"/>
+    </Style>
+    <Style Selector="ListBox.plain ListBoxItem:selected:focus /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource K.Highlight}"/>
+    </Style>
+    <Style Selector="TextBlock.sub">
+      <Setter Property="Foreground" Value="{DynamicResource K.PanelFg2}"/>
+      <Setter Property="FontSize" Value="11"/>
+    </Style>
+    <Style Selector="TextBlock.panelheader">
+      <Setter Property="Foreground" Value="{DynamicResource K.PanelHeaderFg}"/>
+      <Setter Property="VerticalAlignment" Value="Center"/>
+      <Setter Property="Margin" Value="6,0"/>
+    </Style>
+    <Style Selector="GridSplitter">
+      <Setter Property="Background" Value="{DynamicResource K.Splitter}"/>
+      <Setter Property="MinWidth" Value="2"/>
+      <Setter Property="MinHeight" Value="2"/>
+    </Style>
+  </Application.Styles>
+</Application>

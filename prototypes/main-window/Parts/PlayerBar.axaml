@@ -1,0 +1,44 @@
+<!-- PROTOTYPE: main player bar + status bar (UI-24, UI-27). Factory player sits at the bottom. -->
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="using:KitaraProto" x:Class="KitaraProto.PlayerBar">
+  <DockPanel>
+    <Border DockPanel.Dock="Top" Height="17" Background="{DynamicResource K.StatusBg}">
+      <DockPanel Margin="12,0">
+        <DockPanel.Styles><Style Selector="TextBlock"><Setter Property="FontSize" Value="11"/><Setter Property="Foreground" Value="{DynamicResource K.StatusFg}"/><Setter Property="VerticalAlignment" Value="Center"/></Style></DockPanel.Styles>
+        <TextBlock DockPanel.Dock="Right" Text="{Binding StatusRight}"/>
+        <TextBlock Text="Auto-DJ has been started"/>
+      </DockPanel>
+    </Border>
+    <Border Height="40" Background="{DynamicResource K.PlayerBg}">
+      <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto" Margin="22,0,8,0" TextElement.Foreground="{DynamicResource K.PlayerFg}">
+        <Grid.Styles>
+          <Style Selector="PathIcon"><Setter Property="Foreground" Value="{DynamicResource K.PlayerFg}"/></Style>
+          <Style Selector="TextBlock"><Setter Property="Foreground" Value="{DynamicResource K.PlayerFg}"/><Setter Property="VerticalAlignment" Value="Center"/></Style>
+        </Grid.Styles>
+        <StackPanel Orientation="Horizontal" Spacing="12">
+          <Button Classes="flat"><PathIcon Data="{StaticResource I.Prev}"/></Button>
+          <Button Classes="flat" x:Name="PlayPause"><PathIcon Data="{StaticResource I.Pause}" Width="18" Height="18"/></Button>
+          <Button Classes="flat"><PathIcon Data="{StaticResource I.Next}"/></Button>
+        </StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="50,0,0,0" Spacing="4">
+          <PathIcon Data="{StaticResource I.Volume}" Width="14" Height="14"/>
+          <Slider Width="70" Value="10" Maximum="100" VerticalAlignment="Center" Margin="0,-12"/>
+        </StackPanel>
+        <Grid Grid.Column="2" Margin="56,0,40,0" RowDefinitions="*,Auto" ColumnDefinitions="Auto,*,Auto">
+          <TextBlock Text="★★★★★" Foreground="{DynamicResource K.PlayerFg2}" FontSize="13"/>
+          <TextBlock Grid.Column="1" Text="{Binding NowPlayingText}" HorizontalAlignment="Center" FontSize="12"/>
+          <TextBlock Grid.Column="2" Text="{Binding PositionText}"/>
+          <ProgressBar Grid.Row="1" Grid.ColumnSpan="3" Height="2" MinHeight="2" Margin="0,0,0,7" Maximum="1" Value="{Binding Progress}"
+                       Background="{DynamicResource K.PlayerTrack}" Foreground="{DynamicResource K.PlayerFill}" CornerRadius="0"/>
+        </Grid>
+        <StackPanel Grid.Column="3" Orientation="Horizontal" Spacing="6">
+          <Button Classes="flat" ToolTip.Tip="Equaliser"><PathIcon Data="{StaticResource I.Eq}"/></Button>
+          <Button Classes="flat" ToolTip.Tip="Scrobbling"><PathIcon Data="{StaticResource I.Scrobble}"/></Button>
+          <Button Classes="flat" ToolTip.Tip="Mini player"><PathIcon Data="{StaticResource I.Mini}"/></Button>
+          <Button Classes="flat" ToolTip.Tip="Output device"><PathIcon Data="{StaticResource I.Headphones}"/></Button>
+        </StackPanel>
+        <local:Spectrum Grid.Column="4" Width="34" Height="22" Margin="40,0,0,0"/>
+      </Grid>
+    </Border>
+  </DockPanel>
+</UserControl>

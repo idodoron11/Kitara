@@ -1,0 +1,81 @@
+<!-- PROTOTYPE variant B: classic navigator layout. Left sidebar = navigator tree (UI-04);
+     main panel = column browser Genre | Artist | Album (UI-13, factory columns) above a grouped track list
+     (UI-07/08, TreeDataGrid fork, group headers flattened into rows); right sidebar as factory. -->
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="using:KitaraProto" x:Class="KitaraProto.VariantB">
+  <UserControl.Styles>
+    <Style Selector="TreeViewItem">
+      <Setter Property="MinHeight" Value="22"/>
+      <Setter Property="Padding" Value="0"/>
+      <Setter Property="FontSize" Value="12"/>
+      <Setter Property="Foreground" Value="{DynamicResource K.PanelFg}"/>
+    </Style>
+    <Style Selector="TreeViewItem:selected /template/ Border#PART_LayoutRoot">
+      <Setter Property="Background" Value="{DynamicResource K.Highlight}"/>
+    </Style>
+    <Style Selector="TreeDataGrid">
+      <Setter Property="Background" Value="{DynamicResource K.ContentBg}"/>
+      <Setter Property="Foreground" Value="{DynamicResource K.ContentFg}"/>
+    </Style>
+    <Style Selector="TreeDataGridRow">
+      <Setter Property="MinHeight" Value="22"/>
+      <Setter Property="Height" Value="22"/>
+    </Style>
+    <Style Selector="TreeDataGridColumnHeader">
+      <Setter Property="Background" Value="{DynamicResource K.ListHeaderBg}"/>
+      <Setter Property="Foreground" Value="{DynamicResource K.ListHeaderFg}"/>
+      <Setter Property="MinHeight" Value="22"/>
+      <Setter Property="FontSize" Value="12"/>
+    </Style>
+  </UserControl.Styles>
+  <DockPanel>
+    <local:FactoryHeader DockPanel.Dock="Top"/>
+    <local:PlayerBar DockPanel.Dock="Bottom"/>
+    <Grid ColumnDefinitions="180,2,*,4,248" Margin="0,2,0,0">
+      <!-- Left sidebar: navigator -->
+      <DockPanel Background="{DynamicResource K.PanelBg}">
+        <Border DockPanel.Dock="Top" Height="20" Background="{DynamicResource K.PanelHeaderBg}">
+          <TextBlock Classes="panelheader" Text="Navigator"/>
+        </Border>
+        <TreeView x:Name="Nav" Background="Transparent" Padding="0,2">
+          <TreeViewItem Header="Library" IsExpanded="True" FontWeight="SemiBold">
+            <TreeViewItem Header="Music" FontWeight="Normal" IsSelected="True"/>
+            <TreeViewItem Header="Audiobooks" FontWeight="Normal"/>
+            <TreeViewItem Header="Inbox" FontWeight="Normal"/>
+            <TreeViewItem Header="History" FontWeight="Normal"/>
+            <TreeViewItem Header="Podcasts" FontWeight="Normal"/>
+            <TreeViewItem Header="Radio" FontWeight="Normal"/>
+          </TreeViewItem>
+          <TreeViewItem Header="Now Playing" FontWeight="SemiBold"/>
+          <TreeViewItem Header="Auto-DJ" FontWeight="SemiBold"/>
+          <TreeViewItem Header="Playlists" IsExpanded="True" FontWeight="SemiBold">
+            <TreeViewItem Header="Recently Added" FontWeight="Normal"/>
+            <TreeViewItem Header="Top 25 Most Played" FontWeight="Normal"/>
+            <TreeViewItem Header="Road Trip" FontWeight="Normal"/>
+            <TreeViewItem Header="Sunday Morning" FontWeight="Normal"/>
+          </TreeViewItem>
+          <TreeViewItem Header="Services" FontWeight="SemiBold">
+            <TreeViewItem Header="Upcoming Releases" FontWeight="Normal"/>
+          </TreeViewItem>
+          <TreeViewItem Header="Devices" FontWeight="SemiBold"/>
+          <TreeViewItem Header="Computer" FontWeight="SemiBold"/>
+        </TreeView>
+      </DockPanel>
+      <GridSplitter Grid.Column="1" ResizeDirection="Columns"/>
+      <!-- Main panel: column browser over grouped track list -->
+      <Grid Grid.Column="2" RowDefinitions="20,170,2,*" Background="{DynamicResource K.ContentBg}">
+        <Border Background="{DynamicResource K.PanelHeaderBg}">
+          <DockPanel>
+            <Button x:Name="BigBtn" DockPanel.Dock="Right" Classes="flat" Padding="6,0" FontSize="11" Foreground="{DynamicResource K.PanelHeaderFg}" Content="load 100k rows"/>
+            <TextBlock Classes="panelheader" x:Name="ListTitle" Text="Music"/>
+          </DockPanel>
+        </Border>
+        <Grid Grid.Row="1" x:Name="Browser" ColumnDefinitions="*,1,*,1,*" Background="{DynamicResource K.ColBrowserBg}"/>
+        <GridSplitter Grid.Row="2" ResizeDirection="Rows"/>
+        <TreeDataGrid Grid.Row="3" x:Name="Tracks"/>
+      </Grid>
+      <GridSplitter Grid.Column="3" ResizeDirection="Columns"/>
+      <local:RightSidebar Grid.Column="4"/>
+    </Grid>
+  </DockPanel>
+</UserControl>

@@ -1,0 +1,104 @@
+<!-- PROTOTYPE variant A: MusicBee 3.7 factory layout (screenshot default-music-playing-1280x800):
+     no navigator; left main panel = Album Artist filter panel; main panel = Album & Tracks with A-Z bar;
+     right sidebar = Playing Tracks + Track Information; player bar at the bottom. -->
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="using:KitaraProto" x:Class="KitaraProto.VariantA">
+  <DockPanel>
+    <local:FactoryHeader DockPanel.Dock="Top"/>
+    <local:PlayerBar DockPanel.Dock="Bottom"/>
+    <Grid ColumnDefinitions="256,2,*,4,248" Margin="0,2,0,0">
+      <!-- Left main panel: filter panel -->
+      <DockPanel Background="{DynamicResource K.PanelBg}">
+        <Border DockPanel.Dock="Top" Height="20" Background="{DynamicResource K.PanelHeaderBg}">
+          <TextBlock Classes="panelheader" Text="Album Artist"/>
+        </Border>
+        <Grid DockPanel.Dock="Top" ColumnDefinitions="60,*" Height="57" Margin="4,2,0,0">
+          <Border Width="52" Height="52" Background="{DynamicResource K.NoCover}"/>
+          <StackPanel Grid.Column="1" VerticalAlignment="Center">
+            <TextBlock Text="All Artists" Foreground="{DynamicResource K.PanelFg}"/>
+            <TextBlock Text="{Binding AllArtistsCount}" Classes="sub" FontSize="10"/>
+          </StackPanel>
+        </Grid>
+        <ListBox Classes="plain" ItemsSource="{Binding Artists}">
+          <ListBox.ItemTemplate>
+            <DataTemplate>
+              <Grid ColumnDefinitions="60,*" Height="57" Margin="4,0,0,0">
+                <Border Width="52" Height="52" Background="{Binding Thumb}"/>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding Name}" TextTrimming="CharacterEllipsis"/>
+                  <TextBlock Text="{Binding CountText}" Classes="sub" FontSize="10"/>
+                </StackPanel>
+              </Grid>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </DockPanel>
+      <GridSplitter Grid.Column="1" ResizeDirection="Columns"/>
+      <!-- Main panel: Album & Tracks -->
+      <DockPanel Grid.Column="2" Background="{DynamicResource K.ContentBg}">
+        <Border DockPanel.Dock="Top" Height="20" Background="{DynamicResource K.PanelHeaderBg}">
+          <DockPanel>
+            <TextBlock Classes="panelheader" Text="Album and Tracks" Width="160"/>
+            <local:AzBar/>
+          </DockPanel>
+        </Border>
+        <ScrollViewer>
+          <ItemsControl ItemsSource="{Binding Artists}" Margin="6,0,14,0">
+            <ItemsControl.ItemsPanel><ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <StackPanel>
+                  <TextBlock Text="{Binding Name}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource K.AlbumHeaderFg}" Margin="0,10,0,3"/>
+                  <Border Height="1" Background="{DynamicResource K.ArtistSplitter}" Margin="0,0,0,10"/>
+                  <ItemsControl ItemsSource="{Binding Albums}">
+                    <ItemsControl.ItemTemplate>
+                      <DataTemplate>
+                        <Grid ColumnDefinitions="202,*" Margin="0,0,0,18" MinHeight="182">
+                          <Panel Width="182" Height="182" HorizontalAlignment="Left" VerticalAlignment="Top" Margin="4,0,0,0">
+                            <Border Background="{Binding Cover}" IsVisible="{Binding HasCover}"/>
+                            <Border Background="{DynamicResource K.NoCover}" IsVisible="{Binding !HasCover}">
+                              <TextBlock Text="No Cover Art" FontSize="14" FontWeight="SemiBold" Foreground="{DynamicResource K.NoCoverFg}" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="0,80,0,0"/>
+                            </Border>
+                          </Panel>
+                          <StackPanel Grid.Column="1">
+                            <TextBlock Text="{Binding Title}" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource K.AlbumHeaderFg}" Margin="4,0,0,2"/>
+                            <DockPanel Margin="4,0,4,10">
+                              <TextBlock DockPanel.Dock="Right" Text="{Binding Minutes}" Classes="sub"/>
+                              <TextBlock Text="{Binding YearGenre}" Classes="sub"/>
+                            </DockPanel>
+                            <ItemsControl ItemsSource="{Binding Discs}">
+                              <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                  <StackPanel>
+                                    <TextBlock Text="{Binding Key, StringFormat='Disc {0}'}" FontStyle="Italic" Foreground="{DynamicResource K.ContentFg}" Margin="22,0,0,4"/>
+                                    <ItemsControl ItemsSource="{Binding}">
+                                      <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                          <Grid ColumnDefinitions="44,*,Auto" Height="22" Margin="0,0,0,1" Background="{DynamicResource K.ContentAlt}">
+                                            <TextBlock Text="{Binding No}" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource K.ContentFg2}" Margin="0,0,6,0"/>
+                                            <TextBlock Grid.Column="1" Text="{Binding Title}" VerticalAlignment="Center" Margin="12,0" Foreground="{DynamicResource K.ContentFg}" TextTrimming="CharacterEllipsis"/>
+                                            <TextBlock Grid.Column="2" Text="{Binding LengthText}" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource K.ContentFg2}"/>
+                                          </Grid>
+                                        </DataTemplate>
+                                      </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                  </StackPanel>
+                                </DataTemplate>
+                              </ItemsControl.ItemTemplate>
+                            </ItemsControl>
+                          </StackPanel>
+                        </Grid>
+                      </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                  </ItemsControl>
+                </StackPanel>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+        </ScrollViewer>
+      </DockPanel>
+      <GridSplitter Grid.Column="3" ResizeDirection="Columns"/>
+      <local:RightSidebar Grid.Column="4"/>
+    </Grid>
+  </DockPanel>
+</UserControl>
