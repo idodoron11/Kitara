@@ -1,6 +1,8 @@
 <!-- PROTOTYPE: host window. Variants swap inside Host; the floating switcher is not part of the design. -->
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:chrome="using:Avalonia.Controls.Chrome"
+        chrome:WindowDrawnDecorations.TitleBarDecorations="MinimizeButton, MaximizeButton, CloseButton"
         x:Class="KitaraProto.MainWindow"
         Title="Kitara (prototype)"
         Background="{DynamicResource K.Window}"

@@ -30,8 +30,12 @@ design) switches variants: **Ctrl+Left / Ctrl+Right**, **Ctrl+T** toggles Kitara
 
 - **Group headers in the track list:** the TreeDataGrid fork has no full-width row. A header row's text is
   clipped to the first column (see variant B, "Alicia R…"). Needs a custom row presenter or an overlay.
-- **Window chrome API moved in Avalonia 12:** `CaptionButtons` is gone (now `WindowDecorations` /
-  `TitleBarDecorations`); styling the OS buttons on a dark caption bar needs the new API.
+- **Window chrome in Avalonia 12:** `CaptionButtons` is gone. With `ExtendClientAreaToDecorationsHint`, Avalonia 12
+  draws its own title bar on Windows: by default the window title text (it collides with the caption-bar menu
+  button) and a fourth full-screen button. Fixed with the attached property
+  `WindowDrawnDecorations.TitleBarDecorations="MinimizeButton, MaximizeButton, CloseButton"`. Checked live on
+  Windows 11 at 100 %: the OS buttons draw light on the dark caption bar in both themes, dragging the empty
+  caption bar moves the window, double-click maximises, and the client area is exactly 1280x800.
 - **Player bar look:** the factory skin's player bar is an OS blur (the desktop shows through). The prototype
   uses a solid colour; Avalonia's transparency hints (Mica/Acrylic) would be Windows 11 only.
 - **Fluent defaults fight the MusicBee density:** TreeViewItem, TabItem and ListBoxItem minimum heights,
