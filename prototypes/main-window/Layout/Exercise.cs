@@ -6,6 +6,7 @@ using Avalonia.Controls;
 using Avalonia.Media.Imaging;
 using Avalonia.Threading;
 using Avalonia;
+using Avalonia.VisualTree;
 
 namespace KitaraProto.Layout;
 
@@ -26,6 +27,11 @@ public static class Exercise
         }
 
         await Step("01-factory", () => { });
+        await Step("01b-playing-tracks-row-selected", () =>
+        {
+            var lb = win.GetVisualDescendants().OfType<PlayingTracksPanel>().First().GetVisualDescendants().OfType<ListBox>().First();
+            lb.SelectedIndex = 2;
+        });
         await Step("02-pick-artist", () => { s.State.ThumbSel = "Bill Withers"; s.State.Raise("thumb"); });
         await Step("03-show-navigator-on-tab", () => { c().Tab.HideLeftSidebar = false; s.Rebuild(); });
         await Step("04-playing-tracks-to-left-sidebar", () => s.Move(PanelKind.PlayingTracks, Region.LeftSidebar));

@@ -5,7 +5,7 @@
     <Border Background="{DynamicResource K.PanelHeaderBg}">
       <TextBlock Classes="panelheader" Text="Playing Tracks  [DJ]"/>
     </Border>
-    <ListBox Grid.Row="1" Classes="plain" ItemsSource="{Binding Playing}" SelectedIndex="1">
+    <ListBox Grid.Row="1" Classes="plain" ItemsSource="{Binding Playing}">
       <ListBox.ItemTemplate>
         <DataTemplate>
           <Grid ColumnDefinitions="48,*,Auto" Height="46" Margin="4,0,8,0">
