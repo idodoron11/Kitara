@@ -39,6 +39,8 @@ public static class Exercise
         await Step("06-pick-genre", () => { s.State.ThumbSel = null; s.State.Raise("thumb"); s.State.Browse[0] = "Jazz"; s.State.Raise("browse0"); });
         await Step("07-releases-album-covers", () => { c().View("Releases").Layout = ContentLayout.AlbumCovers; s.Navigate("Releases"); });
         await Step("08-node-override-hides-right-sidebar", () => { c().View("Releases").HideRegions.Add(Region.RightSidebar); s.Rebuild(); });
+        await Step("08b-album-cover-in-right-main", () => s.Move(PanelKind.AlbumCover, Region.RightMain));
+        await Step("08c-node-override-hides-right-main", () => { c().View("Releases").HideRegions.Add(Region.RightMain); s.Rebuild(); });
         await Step("09-lyrics-floating", () => s.Move(PanelKind.Lyrics, Region.Floating));
         // The floating window: render it on its own.
         var floating = (Application.Current!.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)!.Windows.FirstOrDefault(w => w.Title == "Lyrics");

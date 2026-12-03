@@ -80,7 +80,14 @@ public sealed class ArrangeWindow : Window
         foreach (var k in new[] { PanelKind.ColumnBrowser, PanelKind.ThumbnailBrowser })
             hide.Children.Add(Check("hide " + PanelNames.Of(k), view.HidePanels.Contains(k), v => { if (v) view.HidePanels.Add(k); else view.HidePanels.Remove(k); _s.Rebuild(); }));
         foreach (var r in new[] { Region.LeftSidebar, Region.LeftMain, Region.RightMain, Region.RightSidebar })
-            hide.Children.Add(Check("hide " + PanelNames.Of(r), view.HideRegions.Contains(r), v => { if (v) view.HideRegions.Add(r); else view.HideRegions.Remove(r); _s.Rebuild(); }));
+        {
+            // An override on an empty region has nothing to hide: say so instead of offering a no-op.
+            bool empty = !C.Regions[r].Any(e => e.State == PanelState.Shown);
+            var cb = Check("hide " + PanelNames.Of(r) + (empty ? " (empty)" : ""), view.HideRegions.Contains(r), v => { if (v) view.HideRegions.Add(r); else view.HideRegions.Remove(r); _s.Rebuild(); });
+            cb.IsEnabled = !empty;
+            ToolTip.SetTip(cb, empty ? "No shown panel in this region. Add one under Panel arrangement first." : null);
+            hide.Children.Add(cb);
+        }
         _body.Children.Add(hide);
 
         _body.Children.Add(H("Panel arrangement (global)"));
