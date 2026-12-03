@@ -29,6 +29,13 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        if (OperatingSystem.IsMacOS())
+        {
+            // Native caption bar and traffic lights; Kitara's caption row is not drawn (Look-and-feel fidelity bar, Q6).
+            ExtendClientAreaToDecorationsHint = false;
+            Title = "Kitara";
+        }
+        if (OperatingSystem.IsMacOS()) Hint.Text = "Cmd+← →  ·  Cmd+T theme  ·  F12 snapshot";
         var o = Program.Opts;
         Width = o.Width; Height = o.Height;
         Position = new PixelPoint(40, 40);
@@ -69,11 +76,13 @@ public partial class MainWindow : Window
         Show(_index);
     }
 
+    static readonly KeyModifiers Cmd = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
+
     void OnKey(object? s, KeyEventArgs e)
     {
-        if (e.KeyModifiers == KeyModifiers.Control && e.Key == Key.Left) { Show(_index - 1); e.Handled = true; }
-        else if (e.KeyModifiers == KeyModifiers.Control && e.Key == Key.Right) { Show(_index + 1); e.Handled = true; }
-        else if (e.KeyModifiers == KeyModifiers.Control && e.Key == Key.T) { ToggleTheme(); e.Handled = true; }
+        if (e.KeyModifiers == Cmd && e.Key == Key.Left) { Show(_index - 1); e.Handled = true; }
+        else if (e.KeyModifiers == Cmd && e.Key == Key.Right) { Show(_index + 1); e.Handled = true; }
+        else if (e.KeyModifiers == Cmd && e.Key == Key.T) { ToggleTheme(); e.Handled = true; }
         else if (e.Key == Key.F9) { (Host.Content as Layout.LayoutShell)?.Session.OpenArrange(); e.Handled = true; }
         else if (e.Key == Key.F12) { _ = Snapshot(Path.Combine(AppContext.BaseDirectory, "shots")); e.Handled = true; }
     }

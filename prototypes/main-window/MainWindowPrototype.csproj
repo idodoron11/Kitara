@@ -6,6 +6,7 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AvaloniaUseCompiledBindingsByDefault>false</AvaloniaUseCompiledBindingsByDefault>
+    <RollForward>Major</RollForward>
     <RootNamespace>KitaraProto</RootNamespace>
   </PropertyGroup>
   <ItemGroup>

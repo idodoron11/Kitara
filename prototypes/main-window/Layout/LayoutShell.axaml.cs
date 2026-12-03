@@ -318,9 +318,17 @@ public partial class LayoutShell : UserControl
     {
         var shown = VisiblePanels(Region.HeaderBar);
         var dp = new DockPanel();
-        var caption = CaptionRow(shown.Contains(PanelKind.Menu));
-        DockPanel.SetDock(caption, Dock.Top);
-        dp.Children.Add(caption);
+        if (OperatingSystem.IsMacOS())
+        {
+            // macOS: native caption bar with traffic lights, main menu in the global menu bar (application level).
+            Application.Current!.SetValue(NativeMenu.MenuProperty, shown.Contains(PanelKind.Menu) ? GlobalMenu() : new NativeMenu());
+        }
+        else
+        {
+            var caption = CaptionRow(shown.Contains(PanelKind.Menu));
+            DockPanel.SetDock(caption, Dock.Top);
+            dp.Children.Add(caption);
+        }
         if (shown.Contains(PanelKind.NavigationHeaderBar) || shown.Contains(PanelKind.CommandButtons))
             dp.Children.Add(TabRow(shown.Contains(PanelKind.NavigationHeaderBar), shown.Contains(PanelKind.CommandButtons)));
         return dp;
@@ -345,6 +353,32 @@ public partial class LayoutShell : UserControl
         var border = new Border { Height = 30, Child = row, [!Border.BackgroundProperty] = new DynamicResourceExtension("K.Caption") };
         border.PointerPressed += (s, e) => (TopLevel.GetTopLevel(this) as MainWindow)?.CaptionPressed(s, e);
         return border;
+    }
+
+    /// <summary>The same menu as <see cref="MainMenu"/>, as a macOS global menu (rebuilt with every layout change).</summary>
+    NativeMenu GlobalMenu()
+    {
+        var root = new NativeMenu();
+        var view = new NativeMenu();
+        var arrange = new NativeMenuItem("Arrange Panels...");
+        arrange.Click += (_, _) => _s.OpenArrange();
+        view.Items.Add(arrange);
+        view.Items.Add(new NativeMenuItemSeparator());
+        foreach (var (r, list) in C.Regions)
+            foreach (var e in list)
+            {
+                if (r == Region.HeaderBar || e.State == PanelState.Disabled) continue;
+                var k = e.Panel; bool on = e.State == PanelState.Shown;
+                var mi = new NativeMenuItem($"{PanelNames.Of(k)}  ({PanelNames.Of(r)})") { ToggleType = MenuItemToggleType.CheckBox, IsChecked = on };
+                mi.Click += (_, _) => _s.SetState(k, on ? PanelState.Hidden : PanelState.Shown);
+                view.Items.Add(mi);
+            }
+        var left = new NativeMenuItem("Left sidebar on this tab") { ToggleType = MenuItemToggleType.CheckBox, IsChecked = !C.Tab.HideLeftSidebar };
+        left.Click += (_, _) => { C.Tab.HideLeftSidebar = !C.Tab.HideLeftSidebar; _s.Rebuild(); };
+        view.Items.Add(new NativeMenuItemSeparator());
+        view.Items.Add(left);
+        root.Items.Add(new NativeMenuItem("View") { Menu = view });
+        return root;
     }
 
     /// <summary>Main menu, cut down to the View items this prototype is about.</summary>
