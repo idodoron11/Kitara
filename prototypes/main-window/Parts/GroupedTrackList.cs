@@ -62,6 +62,8 @@ public sealed class TrackRowView : Control
 
     public override void Render(DrawingContext ctx)
     {
+        // Transparent fill over the whole row: Avalonia hit-tests what was drawn, so undrawn areas (odd rows) would not take clicks.
+        ctx.FillRectangle(Brushes.Transparent, new Rect(Bounds.Size));
         if (DataContext is not TrackRow row) return;
         var item = this.FindAncestorOfType<ListBoxItem>();
         bool selected = item?.IsSelected == true;
