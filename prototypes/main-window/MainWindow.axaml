@@ -30,7 +30,7 @@
         <Button x:Name="NextVariant" Content="▶"/>
         <Button x:Name="ThemeBtn"/>
         <Button x:Name="ArrangeBtn" Content="Arrange (F9)"/>
-        <TextBlock Text="Ctrl+← →  ·  Ctrl+T theme  ·  F12 snapshot" Foreground="#A0A0A0" Margin="6,0"/>
+        <TextBlock x:Name="Hint" Text="Ctrl+← →  ·  Ctrl+T theme  ·  F12 snapshot" Foreground="#A0A0A0" Margin="6,0"/>
       </StackPanel>
     </Border>
   </Grid>
