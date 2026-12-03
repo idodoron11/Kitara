@@ -21,6 +21,16 @@
       <Setter Property="MinHeight" Value="22"/>
       <Setter Property="Height" Value="22"/>
     </Style>
+    <!-- Selected row: Kitara's Highlight, not the control's own accent-tinted default (which showed grey/blue). -->
+    <Style Selector="TreeDataGridRow:selected">
+      <Setter Property="Foreground" Value="{DynamicResource K.HighlightFg}"/>
+    </Style>
+    <Style Selector="TreeDataGridRow:selected /template/ TreeDataGridCellsPresenter#PART_CellsPresenter">
+      <Setter Property="Background" Value="{DynamicResource K.Highlight}"/>
+    </Style>
+    <Style Selector="TreeDataGridRow:selected:pointerover /template/ TreeDataGridCellsPresenter#PART_CellsPresenter">
+      <Setter Property="Background" Value="{DynamicResource K.Highlight}"/>
+    </Style>
     <Style Selector="TreeDataGridColumnHeader">
       <Setter Property="Background" Value="{DynamicResource K.ListHeaderBg}"/>
       <Setter Property="Foreground" Value="{DynamicResource K.ListHeaderFg}"/>
