@@ -45,12 +45,14 @@
           <SolidColorBrush x:Key="K.StatusFg" Color="#A5A5A5"/>
           <SolidColorBrush x:Key="K.Splitter" Color="#E1E1E1"/>           <!-- sampled panel separator -->
           <SolidColorBrush x:Key="K.SubSplit" Color="#EBEBEB"/>           <!-- Panel.ChildHeader bdr -->
-          <!-- Player bar: the reference shows an OS blur (desktop shows through); solid approximation. -->
-          <SolidColorBrush x:Key="K.PlayerBg" Color="#74756A"/>
-          <SolidColorBrush x:Key="K.PlayerFg" Color="#F0F0F0"/>
-          <SolidColorBrush x:Key="K.PlayerFg2" Color="#C8C8C8"/>
-          <SolidColorBrush x:Key="K.PlayerTrack" Color="#A8A8A0"/>
-          <SolidColorBrush x:Key="K.PlayerFill" Color="#EBEBE9"/>
+          <!-- Player bar: PlayerFlat rows (owner's live MusicBee confirms; the reference capture's blur was a capture artefact). -->
+          <SolidColorBrush x:Key="K.PlayerBg" Color="#C8C8C8"/>           <!-- PlayerFlat.Background -->
+          <SolidColorBrush x:Key="K.PlayerBorder" Color="#BFBFBF"/>       <!-- PlayerFlat.BackgroundBorder -->
+          <SolidColorBrush x:Key="K.PlayerDisplay" Color="#EBEBEB"/>      <!-- PlayerFlat.DisplayPanel -->
+          <SolidColorBrush x:Key="K.PlayerFg" Color="#282828"/>           <!-- PlayerFlat.Control.Default -->
+          <SolidColorBrush x:Key="K.PlayerFg2" Color="#B4B4B4"/>          <!-- PlayerFlat.StarRating.Lowlight -->
+          <SolidColorBrush x:Key="K.PlayerTrack" Color="#C1C1C1"/>        <!-- PlayerFlat.ProgressBarMiddle -->
+          <SolidColorBrush x:Key="K.PlayerFill" Color="#646464"/>         <!-- PlayerFlat.ProgressBar fg -->
           <SolidColorBrush x:Key="K.TopPlayerBg" Color="#F5F5F5"/>        <!-- PlayerTopFlat.Background -->
           <SolidColorBrush x:Key="K.TopPlayerFg" Color="#2B2B2B"/>        <!-- PlayerTopFlat.Control.Default -->
           <SolidColorBrush x:Key="K.TopPlayerTrack" Color="#CBCBCB"/>     <!-- PlayerTopFlat.ProgressBarMiddle -->
@@ -101,6 +103,8 @@
           <SolidColorBrush x:Key="K.Splitter" Color="#292929"/>
           <SolidColorBrush x:Key="K.SubSplit" Color="#202020"/>
           <SolidColorBrush x:Key="K.PlayerBg" Color="#141414"/>           <!-- PlayerFlat.Background -->
+          <SolidColorBrush x:Key="K.PlayerBorder" Color="#141414"/>
+          <SolidColorBrush x:Key="K.PlayerDisplay" Color="#141414"/>      <!-- PlayerFlat.DisplayPanel -->
           <SolidColorBrush x:Key="K.PlayerFg" Color="#E6E6E6"/>
           <SolidColorBrush x:Key="K.PlayerFg2" Color="#5F5F5F"/>
           <SolidColorBrush x:Key="K.PlayerTrack" Color="#555555"/>        <!-- PlayerFlat.ProgressBar bg -->

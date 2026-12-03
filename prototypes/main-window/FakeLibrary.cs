@@ -10,6 +10,11 @@ public sealed record Track(string Artist, string AlbumArtist, string Album, int 
 {
     public string LengthText => $"{(int)Length.TotalMinutes}:{Length.Seconds:00}";
     public string StarsText => new string('★', Rating) + new string('☆', 5 - Rating);
+    public string StarsOnly => new string('★', Rating);
+    int Seed => No * 37 + Year * 3 + Title.Length * 11;
+    public string Bitrate => $"{680 + Seed % 330}k";
+    public string Love => Seed % 9 == 0 ? "♥" : "";
+    public string Date => $"{Year}-{1 + Seed % 12:00}-{1 + Seed % 28:00}";
 }
 
 public sealed class Album
@@ -42,6 +47,8 @@ public sealed class TrackRow
     public string? Header { get; init; }
     public string? SubHeader { get; init; }
     public Track? Track { get; init; }
+    public int Index { get; init; }
+    public bool IsPlaying { get; init; }
     public bool IsHeader => Header != null;
     public bool IsTrack => Track != null;
     public string No => Track is null ? "" : Track.No.ToString();
@@ -102,6 +109,19 @@ public static class FakeLibrary
             albums.Add(a);
         }
         return albums.OrderBy(a => SortKey(a.AlbumArtist)).ThenBy(a => a.Year).ToList();
+    }
+
+    /// <summary>Group header per album (album title only, as in the owner's MusicBee), alternating track rows.</summary>
+    public static List<TrackRow> FlattenByAlbum(IEnumerable<Album> albums, Track? playing)
+    {
+        var rows = new List<TrackRow>();
+        foreach (var a in albums)
+        {
+            rows.Add(new TrackRow { Header = a.Title });
+            int i = 0;
+            rows.AddRange(a.Tracks.Select(t => new TrackRow { Track = t, Index = i++, IsPlaying = ReferenceEquals(t, playing) }));
+        }
+        return rows;
     }
 
     /// <summary>Spec UI-08: leading "The " moves to the end for sorting.</summary>

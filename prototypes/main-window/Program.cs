@@ -18,7 +18,7 @@ public static class Program
 
 public sealed class Options
 {
-    public string Variant = "A";
+    public string Variant = "D";
     public string Theme = "light";
     public int Width = 1280, Height = 800;
     public int Albums = 60;

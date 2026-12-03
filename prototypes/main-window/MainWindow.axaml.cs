@@ -15,6 +15,7 @@ public partial class MainWindow : Window
         ("A", "Factory: filter panel + Album & Tracks", () => new VariantA()),
         ("B", "Navigator + column browser + track list", () => new VariantB()),
         ("C", "Tabs in caption, player on top, artwork", () => new VariantC()),
+        ("D", "Owner's MusicBee: navigator + filter + browser + list", () => new VariantD()),
     ];
 
     readonly Shell _shell;
@@ -27,6 +28,7 @@ public partial class MainWindow : Window
         Width = o.Width; Height = o.Height;
         Position = new PixelPoint(40, 40);
         if (o.InterFont) FontFamily = new Avalonia.Media.FontFamily("fonts:Inter#Inter");
+        Scope.RequestedThemeVariant = o.Theme == "dark" ? ThemeVariant.Dark : ThemeVariant.Light;
         _shell = new Shell(o.Albums);
         DataContext = _shell;
         _index = Math.Max(0, Array.FindIndex(Variants, v => v.Key == o.Variant));
@@ -48,13 +50,14 @@ public partial class MainWindow : Window
         _index = (i + Variants.Length) % Variants.Length;
         Host.Content = Variants[_index].Make();
         VariantLabel.Text = $"{Variants[_index].Key}  ({Variants[_index].Name})";
-        ThemeBtn.Content = Application.Current!.ActualThemeVariant == ThemeVariant.Dark ? "Kitara Dark" : "Kitara Light";
+        ThemeBtn.Content = IsDark ? "Kitara Dark" : "Kitara Light";
     }
+
+    bool IsDark => Scope.RequestedThemeVariant == ThemeVariant.Dark;
 
     void ToggleTheme()
     {
-        var app = Application.Current!;
-        app.RequestedThemeVariant = app.ActualThemeVariant == ThemeVariant.Dark ? ThemeVariant.Light : ThemeVariant.Dark;
+        Scope.RequestedThemeVariant = IsDark ? ThemeVariant.Light : ThemeVariant.Dark;
         Show(_index);
     }
 
@@ -74,7 +77,7 @@ public partial class MainWindow : Window
         var size = new PixelSize((int)Bounds.Width, (int)Bounds.Height);
         using var bmp = new RenderTargetBitmap(size);
         bmp.Render(this);
-        var theme = Application.Current!.ActualThemeVariant == ThemeVariant.Dark ? "dark" : "light";
+        var theme = IsDark ? "dark" : "light";
         bmp.Save(Path.Combine(dir, name ?? $"{Variants[_index].Key}-{theme}-{size.Width}x{size.Height}.png"));
         Switcher.IsVisible = true;
     }
@@ -83,7 +86,7 @@ public partial class MainWindow : Window
     {
         foreach (var theme in new[] { ThemeVariant.Light, ThemeVariant.Dark })
         {
-            Application.Current!.RequestedThemeVariant = theme;
+            Scope.RequestedThemeVariant = theme;
             for (int i = 0; i < Variants.Length; i++)
             {
                 Show(i);
