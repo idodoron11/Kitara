@@ -202,6 +202,12 @@
       <Setter Property="Foreground" Value="{DynamicResource K.PanelFg2}"/>
       <Setter Property="FontSize" Value="11"/>
     </Style>
+    <!-- Secondary line on a selected row: the highlight text colour at 40 % over the highlight, measured in
+         MusicBee 3.7 DarkCYAN (#F5F5F5 over #1BA1E2 gives about #72C3EA). The skin tables define no fg2 for Highlight. -->
+    <Style Selector="ListBox.plain ListBoxItem:selected TextBlock.sub">
+      <Setter Property="Foreground" Value="{DynamicResource K.HighlightFg}"/>
+      <Setter Property="Opacity" Value="0.4"/>
+    </Style>
     <Style Selector="TextBlock.panelheader">
       <Setter Property="Foreground" Value="{DynamicResource K.PanelHeaderFg}"/>
       <Setter Property="VerticalAlignment" Value="Center"/>

@@ -423,18 +423,32 @@ public sealed class PlayingTracksPanel : PanelView
                              new TextBlock { [Grid.ColumnProperty] = 1, Text = r?.No, FontSize = 13, VerticalAlignment = VerticalAlignment.Center },
                              new TextBlock { [Grid.ColumnProperty] = 2, Text = r?.T.Title, FontSize = 13, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0), TextTrimming = TextTrimming.CharacterEllipsis } },
             })
-            : new FuncDataTemplate<Row>((r, _) => new Grid
-            {
-                ColumnDefinitions = new("48,*,Auto"), Height = 46, Margin = new Thickness(4, 0, 8, 0),
-                Children = { new Border { Width = 42, Height = 42, Background = cover },
-                             new StackPanel { [Grid.ColumnProperty] = 1, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0),
-                                 Children = { new TextBlock { Text = r?.T.Title, TextTrimming = TextTrimming.CharacterEllipsis },
-                                              new TextBlock { Text = r?.T.Artist, Classes = { "sub" }, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis } } },
-                             new TextBlock { [Grid.ColumnProperty] = 2, Text = r?.T.LengthText, Margin = new Thickness(0, 6, 0, 0) } },
-            });
+            : new FuncDataTemplate<Row>((r, _) => ArtworkRow(r, cover));
         var tracks = asList ? S.All.SelectMany(a => a.Tracks).Take(40).ToList() : S.Shell.Playing.ToList();
         _list.ItemsSource = tracks.Select((t, i) => new Row(ReferenceEquals(t, S.Shell.Current) ? "◁" : "", $"{i + 1}.", t)).ToList();
-        if (!asList) _list.SelectedIndex = 1;
+        // MusicBee marks the playing track with a speaker glyph and an indent; it is not selected.
+    }
+
+    /// <summary>Artwork row (factory style). The playing row gets the speaker glyph before the title and both
+    /// lines indented by its width, as in MusicBee (captured 2026-12-03).</summary>
+    static Control ArtworkRow(Row? r, IBrush cover)
+    {
+        bool playing = r?.Marker is { Length: > 0 };
+        var lines = new StackPanel { VerticalAlignment = VerticalAlignment.Center,
+            Children = { new TextBlock { Text = r?.T.Title, TextTrimming = TextTrimming.CharacterEllipsis },
+                         new TextBlock { Text = r?.T.Artist, Classes = { "sub" }, FontSize = 12, TextTrimming = TextTrimming.CharacterEllipsis } } };
+        var text = new Grid { ColumnDefinitions = new("Auto,*"), Margin = new Thickness(4, 0), [Grid.ColumnProperty] = 1 };
+        if (playing)
+            text.Children.Add(new PathIcon { Width = 12, Height = 12, Margin = new Thickness(0, 0, 4, 14), VerticalAlignment = VerticalAlignment.Center,
+                Data = Application.Current!.TryGetResource("I.Speaker", null, out var g) ? g as Geometry : null });
+        Grid.SetColumn(lines, 1);
+        text.Children.Add(lines);
+        return new Grid
+        {
+            ColumnDefinitions = new("48,*,Auto"), Height = 46, Margin = new Thickness(4, 0, 8, 0),
+            Children = { new Border { Width = 42, Height = 42, Background = cover }, text,
+                         new TextBlock { [Grid.ColumnProperty] = 2, Text = r?.T.LengthText, Margin = new Thickness(0, 6, 0, 0) } },
+        };
     }
 }
 
