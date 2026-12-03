@@ -9,7 +9,7 @@
         <TextBlock Text="Auto-DJ has been started"/>
       </DockPanel>
     </Border>
-    <Border Height="40" Background="{DynamicResource K.PlayerBg}">
+    <Border Height="40" Background="{DynamicResource K.PlayerBg}" BorderBrush="{DynamicResource K.PlayerBorder}" BorderThickness="0,1,0,0">
       <Grid ColumnDefinitions="Auto,Auto,*,Auto,Auto" Margin="22,0,8,0" TextElement.Foreground="{DynamicResource K.PlayerFg}">
         <Grid.Styles>
           <Style Selector="PathIcon"><Setter Property="Foreground" Value="{DynamicResource K.PlayerFg}"/></Style>
@@ -24,6 +24,7 @@
           <PathIcon Data="{StaticResource I.Volume}" Width="14" Height="14"/>
           <Slider Width="70" Value="10" Maximum="100" VerticalAlignment="Center" Margin="0,-12"/>
         </StackPanel>
+        <Border Grid.Column="2" Margin="40,0,24,0" Background="{DynamicResource K.PlayerDisplay}"/>
         <Grid Grid.Column="2" Margin="56,0,40,0" RowDefinitions="*,Auto" ColumnDefinitions="Auto,*,Auto">
           <TextBlock Text="★★★★★" Foreground="{DynamicResource K.PlayerFg2}" FontSize="13"/>
           <TextBlock Grid.Column="1" Text="{Binding NowPlayingText}" HorizontalAlignment="Center" FontSize="12"/>

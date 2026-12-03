@@ -5,11 +5,19 @@
         chrome:WindowDrawnDecorations.TitleBarDecorations="MinimizeButton, MaximizeButton, CloseButton"
         x:Class="KitaraProto.MainWindow"
         Title="Kitara (prototype)"
-        Background="{DynamicResource K.Window}"
+        RequestedThemeVariant="Dark"
+        Background="#3C3C3C"
         ExtendClientAreaToDecorationsHint="True"
         ExtendClientAreaTitleBarHeightHint="30">
   <Grid>
-    <ContentControl x:Name="Host"/>
+    <!-- The window is always Dark, so the OS-drawn caption buttons stay light on Kitara's dark caption bar;
+         the content picks Kitara Light or Kitara Dark in its own scope (same idea as the macOS check:
+         dark window appearance, light content). -->
+    <ThemeVariantScope x:Name="Scope">
+      <Border Background="{DynamicResource K.Window}">
+        <ContentControl x:Name="Host"/>
+      </Border>
+    </ThemeVariantScope>
     <Border x:Name="Switcher" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,70"
             Background="#E6101010" CornerRadius="16" Padding="6,3" BoxShadow="0 2 10 0 #80000000">
       <StackPanel Orientation="Horizontal" Spacing="4">

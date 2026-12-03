@@ -1,0 +1,127 @@
+<!-- PROTOTYPE variant D: the owner's MusicBee arrangement (A + B mix, screenshot 2026-12-03):
+     left sidebar = navigator; left main panel = Artist filter panel; main panel "Tracks" = column browser
+     Genre | Artist | Year over a track list grouped by album with full-width headers (custom drawn list);
+     right sidebar = Playing Tracks as a list (# Title Love, Find box) + Track Information; flat player bar. -->
+<UserControl xmlns="https://github.com/avaloniaui" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="using:KitaraProto" x:Class="KitaraProto.VariantD">
+  <UserControl.Styles>
+    <Style Selector="TreeViewItem">
+      <Setter Property="MinHeight" Value="26"/>
+      <Setter Property="Padding" Value="0"/>
+      <Setter Property="Foreground" Value="{DynamicResource K.PanelFg}"/>
+    </Style>
+    <Style Selector="TreeViewItem:selected /template/ Border#PART_LayoutRoot">
+      <Setter Property="Background" Value="{DynamicResource K.Lowlight}"/>
+    </Style>
+    <Style Selector="TreeViewItem:selected:pointerover /template/ Border#PART_LayoutRoot">
+      <Setter Property="Background" Value="{DynamicResource K.Lowlight}"/>
+    </Style>
+    <Style Selector="TextBlock.nav"><Setter Property="FontSize" Value="13"/><Setter Property="VerticalAlignment" Value="Center"/></Style>
+    <Style Selector="PathIcon.nav"><Setter Property="Width" Value="13"/><Setter Property="Height" Value="13"/><Setter Property="Margin" Value="0,0,8,0"/></Style>
+    <Style Selector="ListBox.tracks ListBoxItem:pointerover /template/ ContentPresenter">
+      <Setter Property="Background" Value="Transparent"/>
+    </Style>
+    <Style Selector="TextBlock.colhdr"><Setter Property="FontSize" Value="13"/><Setter Property="Foreground" Value="{DynamicResource K.ListHeaderFg}"/><Setter Property="VerticalAlignment" Value="Center"/></Style>
+  </UserControl.Styles>
+  <DockPanel>
+    <local:FactoryHeader DockPanel.Dock="Top"/>
+    <local:PlayerBar DockPanel.Dock="Bottom"/>
+    <Grid ColumnDefinitions="180,2,210,2,*,2,220" Margin="0,2,0,0">
+      <!-- Navigator -->
+      <DockPanel Background="{DynamicResource K.PanelBg}">
+        <Border DockPanel.Dock="Top" Height="20" Background="{DynamicResource K.PanelHeaderBg}">
+          <TextBlock Classes="panelheader" Text="Library - Kitara Demo"/>
+        </Border>
+        <TreeView Background="Transparent">
+          <TreeViewItem IsSelected="True"><TreeViewItem.Header><StackPanel Orientation="Horizontal"><PathIcon Classes="nav" Data="{StaticResource I.Note}"/><TextBlock Classes="nav" Text="Music"/></StackPanel></TreeViewItem.Header></TreeViewItem>
+          <TreeViewItem><TreeViewItem.Header><StackPanel Orientation="Horizontal"><PathIcon Classes="nav" Data="{StaticResource I.Headphones}"/><TextBlock Classes="nav" Text="Podcasts"/></StackPanel></TreeViewItem.Header></TreeViewItem>
+          <TreeViewItem><TreeViewItem.Header><StackPanel Orientation="Horizontal"><PathIcon Classes="nav" Data="{StaticResource I.List}"/><TextBlock Classes="nav" Text="Audiobooks"/></StackPanel></TreeViewItem.Header></TreeViewItem>
+          <TreeViewItem><TreeViewItem.Header><StackPanel Orientation="Horizontal"><PathIcon Classes="nav" Data="{StaticResource I.Speaker}"/><TextBlock Classes="nav" Text="Radio"/></StackPanel></TreeViewItem.Header></TreeViewItem>
+          <TreeViewItem><TreeViewItem.Header><StackPanel Orientation="Horizontal"><PathIcon Classes="nav" Data="{StaticResource I.Folder}"/><TextBlock Classes="nav" Text="Inbox"/></StackPanel></TreeViewItem.Header></TreeViewItem>
+          <TreeViewItem><TreeViewItem.Header><StackPanel Orientation="Horizontal"><PathIcon Classes="nav" Data="{StaticResource I.Back}"/><TextBlock Classes="nav" Text="History"/></StackPanel></TreeViewItem.Header></TreeViewItem>
+          <TreeViewItem><TreeViewItem.Header><StackPanel Orientation="Horizontal"><PathIcon Classes="nav" Data="{StaticResource I.Eq}"/><TextBlock Classes="nav" Text="Now Playing"/></StackPanel></TreeViewItem.Header></TreeViewItem>
+          <TreeViewItem><TreeViewItem.Header><StackPanel Orientation="Horizontal"><PathIcon Classes="nav" Data="{StaticResource I.Search}"/><TextBlock Classes="nav" Text="Music Explorer"/></StackPanel></TreeViewItem.Header></TreeViewItem>
+          <TreeViewItem IsExpanded="True"><TreeViewItem.Header><TextBlock Classes="nav" Text="Playlists"/></TreeViewItem.Header>
+            <TreeViewItem><TreeViewItem.Header><StackPanel Orientation="Horizontal"><PathIcon Classes="nav" Data="{StaticResource I.Layout}"/><TextBlock Classes="nav" Text="Playlist Explorer"/></StackPanel></TreeViewItem.Header></TreeViewItem>
+            <TreeViewItem><TreeViewItem.Header><StackPanel Orientation="Horizontal"><PathIcon Classes="nav" Data="{StaticResource I.Headphones}"/><TextBlock Classes="nav" Text="Auto DJ"/></StackPanel></TreeViewItem.Header></TreeViewItem>
+            <TreeViewItem><TreeViewItem.Header><StackPanel Orientation="Horizontal"><PathIcon Classes="nav" Data="{StaticResource I.List}"/><TextBlock Classes="nav" Text="Recently Added"/></StackPanel></TreeViewItem.Header></TreeViewItem>
+            <TreeViewItem><TreeViewItem.Header><StackPanel Orientation="Horizontal"><PathIcon Classes="nav" Data="{StaticResource I.List}"/><TextBlock Classes="nav" Text="Top 25 Most Played"/></StackPanel></TreeViewItem.Header></TreeViewItem>
+          </TreeViewItem>
+          <TreeViewItem IsExpanded="True"><TreeViewItem.Header><TextBlock Classes="nav" Text="Services"/></TreeViewItem.Header>
+            <TreeViewItem><TreeViewItem.Header><StackPanel Orientation="Horizontal"><PathIcon Classes="nav" Data="{StaticResource I.Layout}"/><TextBlock Classes="nav" Text="Upcoming Releases"/></StackPanel></TreeViewItem.Header></TreeViewItem>
+          </TreeViewItem>
+          <TreeViewItem><TreeViewItem.Header><TextBlock Classes="nav" Text="Computer"/></TreeViewItem.Header>
+            <TreeViewItem Header="C:\"/>
+          </TreeViewItem>
+        </TreeView>
+      </DockPanel>
+      <GridSplitter Grid.Column="1" ResizeDirection="Columns" Background="{DynamicResource K.PanelBg}"/>
+      <!-- Artist filter panel -->
+      <DockPanel Grid.Column="2" Background="{DynamicResource K.PanelBg}">
+        <Border DockPanel.Dock="Top" Height="20" Background="{DynamicResource K.PanelHeaderBg}">
+          <TextBlock Classes="panelheader" Text="Artist"/>
+        </Border>
+        <ListBox x:Name="ArtistList" Classes="plain">
+          <ListBox.ItemTemplate>
+            <DataTemplate>
+              <Grid ColumnDefinitions="60,*" Height="57" Margin="4,0,0,0">
+                <Border Width="52" Height="52" Background="{Binding Thumb}"/>
+                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                  <TextBlock Text="{Binding Name}" FontSize="13" TextTrimming="CharacterEllipsis"/>
+                  <TextBlock Text="{Binding Count}" Classes="sub"/>
+                </StackPanel>
+              </Grid>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+      </DockPanel>
+      <GridSplitter Grid.Column="3" ResizeDirection="Columns" Background="{DynamicResource K.PanelBg}"/>
+      <!-- Tracks: column browser over grouped list -->
+      <Grid Grid.Column="4" RowDefinitions="20,160,2,*" Background="{DynamicResource K.ContentBg}">
+        <Border Background="{DynamicResource K.PanelHeaderBg}">
+          <DockPanel>
+            <Button x:Name="BigBtn" DockPanel.Dock="Right" Classes="flat" Padding="6,0" FontSize="11" Foreground="{DynamicResource K.PanelHeaderFg}" Content="load 100k rows"/>
+            <TextBlock Classes="panelheader" x:Name="ListTitle" Text="Tracks"/>
+          </DockPanel>
+        </Border>
+        <Grid Grid.Row="1" x:Name="Browser" ColumnDefinitions="*,1,*,1,*" Background="{DynamicResource K.ColBrowserBg}"/>
+        <GridSplitter Grid.Row="2" ResizeDirection="Rows" Background="{DynamicResource K.GridLine}"/>
+        <local:GroupedTrackList Grid.Row="3" x:Name="Tracks"/>
+      </Grid>
+      <GridSplitter Grid.Column="5" ResizeDirection="Columns"/>
+      <!-- Right sidebar: Playing Tracks list + Track Information -->
+      <Grid Grid.Column="6" RowDefinitions="20,26,26,*,2,20,Auto,Auto" Background="{DynamicResource K.PanelBg}">
+        <Border Background="{DynamicResource K.PanelHeaderBg}"><TextBlock Classes="panelheader" Text="Playing Tracks"/></Border>
+        <Border Grid.Row="1" Margin="4,3" Background="{DynamicResource K.ContentBg}">
+          <TextBlock Text="Find" HorizontalAlignment="Right" Margin="0,0,8,0" VerticalAlignment="Center" Foreground="{DynamicResource K.ContentFg2}" FontSize="13"/>
+        </Border>
+        <Grid Grid.Row="2" ColumnDefinitions="40,*,46">
+          <TextBlock Classes="colhdr" Text="#" Margin="22,0,0,0"/>
+          <TextBlock Classes="colhdr" Grid.Column="1" Text="Title" Margin="6,0"/>
+          <TextBlock Classes="colhdr" Grid.Column="2" Text="Love"/>
+        </Grid>
+        <ListBox Grid.Row="3" x:Name="PlayingList" Classes="plain">
+          <ListBox.ItemTemplate>
+            <DataTemplate>
+              <Grid ColumnDefinitions="18,22,*,46" Height="26">
+                <TextBlock Text="{Binding Marker}" FontSize="10" VerticalAlignment="Center" Margin="4,0,0,0"/>
+                <TextBlock Grid.Column="1" Text="{Binding No}" FontSize="13" VerticalAlignment="Center"/>
+                <TextBlock Grid.Column="2" Text="{Binding Title}" FontSize="13" VerticalAlignment="Center" Margin="6,0" TextTrimming="CharacterEllipsis"/>
+              </Grid>
+            </DataTemplate>
+          </ListBox.ItemTemplate>
+        </ListBox>
+        <Border Grid.Row="4" Background="{DynamicResource K.SubSplit}"/>
+        <Border Grid.Row="5" Background="{DynamicResource K.PanelHeaderBg}"><TextBlock Classes="panelheader" Text="Track Information"/></Border>
+        <StackPanel Grid.Row="6" Margin="6,8,6,0" Spacing="4">
+          <TextBlock Text="{Binding Current.Title}" FontWeight="SemiBold" FontSize="13" Foreground="{DynamicResource K.PanelFg}" TextTrimming="CharacterEllipsis"/>
+          <TextBlock Text="{Binding Current.Artist}" FontSize="13" Foreground="{DynamicResource K.PanelFg}"/>
+          <TextBlock Text="{Binding Current.Album}" FontSize="13" Foreground="{DynamicResource K.PanelFg}" TextTrimming="CharacterEllipsis"/>
+          <TextBlock Text="{Binding Current.Date}" FontSize="13" Foreground="{DynamicResource K.PanelFg}"/>
+          <TextBlock Text="{Binding CurrentFormat}" FontSize="11" Foreground="{DynamicResource K.PanelFg}"/>
+        </StackPanel>
+        <Border Grid.Row="7" Margin="4,16,4,8" Height="200" Background="{Binding CurrentAlbum.Cover}"/>
+      </Grid>
+    </Grid>
+  </DockPanel>
+</UserControl>
