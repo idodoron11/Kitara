@@ -33,7 +33,7 @@
                                     <ItemsControl ItemsSource="{Binding}">
                                       <ItemsControl.ItemTemplate>
                                         <DataTemplate>
-                                          <Grid ColumnDefinitions="44,*,Auto" Height="22" Margin="0,0,0,1" Background="{DynamicResource K.ContentAlt}">
+                                          <Grid Classes="trk" ColumnDefinitions="44,*,Auto" Height="22" Margin="0,0,0,1">
                                             <TextBlock Text="{Binding No}" HorizontalAlignment="Right" VerticalAlignment="Center" Foreground="{DynamicResource K.ContentFg2}" Margin="0,0,6,0"/>
                                             <TextBlock Grid.Column="1" Text="{Binding Title}" VerticalAlignment="Center" Margin="12,0" Foreground="{DynamicResource K.ContentFg}" TextTrimming="CharacterEllipsis"/>
                                             <TextBlock Grid.Column="2" Text="{Binding LengthText}" VerticalAlignment="Center" Margin="0,0,8,0" Foreground="{DynamicResource K.ContentFg2}"/>

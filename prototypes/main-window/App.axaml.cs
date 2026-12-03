@@ -7,7 +7,7 @@ namespace KitaraProto;
 
 public partial class App : Application
 {
-    public override void Initialize() => AvaloniaXamlLoader.Load(this);
+    public override void Initialize() { AvaloniaXamlLoader.Load(this); RowSelect.Wire(); }
 
     public override void OnFrameworkInitializationCompleted()
     {
