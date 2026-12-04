@@ -48,6 +48,17 @@ Shift+F10 or the Menu key opens the context menu.
   event fires.
 - Text is drawn with `FormattedText`, which is cached by string, typeface, size, brush and width.
 
+## Owner review, round 1: bugs found and fixed
+
+All were in the row-control mode, which became the default without the smoke test being re-run in it:
+- The list was empty at start. The first layout runs at width 0, and a row control was not redrawn when only
+  its width changed. Fixed: a width change redraws the row.
+- A hover change redrew only the list background, so the gray hover fill stuck on row controls. Fixed: hover
+  redraws the old and new rows.
+- Switching theme did not redraw the list. Fixed: the theme-change event redraws everything.
+- Sorting by Year or Artist while grouped looked like it did nothing, because groups never moved. Fixed (see above).
+- "Window not resizable" did not reproduce (dragging the right edge resized it). Waiting for details.
+
 ## Findings
 
 ### Features
@@ -56,6 +67,10 @@ Everything in the ticket works in this prototype: a frozen header with horizonta
 navigation, inline tag editing, drag and drop (into a playlist, reordering inside one, and dragging out as file
 paths), half-star rating and love cells, the playing-row marker, and the "not yet written to file" marker.
 Full-width group headers are trivial in a custom control. None of the open controls can draw them.
+
+Sorting while grouped: an album-level field (Album, Album Artist, Artist, Year, Genre, Date Added) orders the
+groups by their best value and then the tracks inside them. A track-level field (Title, #, Time, Rating, Plays…)
+keeps the group order and sorts inside each group. Clicking a rating or love cell also selects that row.
 
 ### Speed (Windows 11, 4 cores via process affinity unless noted, 100k tracks = 110,455 rows with album headers)
 
@@ -70,7 +85,9 @@ Full-width group headers are trivial in a custom control. None of the open contr
 This machine's frame pacing is noisy: the same build swings by about 10 points between runs. Read the table
 as "the ring of row controls is level with the ListBox and better on jumps", not as exact figures.
 Spec UI-51 asks for at least 95% of frames on time. The all-cores runs meet it. The 4-core runs fall short
-for every design, the baseline included, so the gap is the machine and Avalonia's compositor, not the list.
+for every design, the baseline included. **This is an open gap.** The owner's bar: 4 cores, and arguably 2, must
+scroll smoothly. Not worked on in this prototype. Where the time goes (layout, composition, text shaping,
+GC) still has to be measured.
 
 500k tracks, 4 cores: generate 423 ms, grouped build 332 ms, cold sorts up to 310 ms (field ranks being
 built), warm sorts 17–78 ms, working set about 500 MB. Spec UI-51 asks for sorts within 300 ms. At 500k
