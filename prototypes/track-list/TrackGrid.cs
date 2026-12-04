@@ -1,0 +1,811 @@
+// PROTOTYPE: Kitara's own track list, one custom-drawn control (no ListBox, no item containers).
+// The body draws only the rows in view straight from TrackView.Rows; selection is a flag per track id.
+using System.Diagnostics;
+using System.Globalization;
+using Avalonia;
+using Avalonia.Automation.Peers;
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Threading;
+
+namespace KitaraProto;
+
+public sealed class Column
+{
+    public required Field F { get; init; }
+    public double Width;                 // preferred width; shown width differs only in fit-to-panel mode
+}
+
+/// <summary>Shared playback stand-in: which track plays. Both grids draw the marker from it.</summary>
+public static class Playback
+{
+    public static Track? Playing;
+    public static event Action? Changed;
+    public static void Play(Track t) { Playing = t; Changed?.Invoke(); }
+}
+
+static class Draw
+{
+    public static readonly Typeface Face = new(FontFamily.Default);
+    public static readonly Typeface Bold = new(FontFamily.Default, FontStyle.Normal, FontWeight.SemiBold);
+    public static readonly Geometry Star = StreamGeometry.Parse("M12,2.5L14.9,8.6L21.5,9.3L16.6,13.8L18,20.4L12,17L6,20.4L7.4,13.8L2.5,9.3L9.1,8.6Z");
+    public static readonly Geometry Heart = StreamGeometry.Parse("M12,21L10.6,19.7C5.4,15 2,12 2,8.3C2,5.3 4.3,3 7.3,3C9,3 10.7,3.8 12,5.1C13.3,3.8 15,3 16.7,3C19.7,3 22,5.3 22,8.3C22,12 18.6,15 13.4,19.7Z");
+    public static readonly Geometry Speaker = StreamGeometry.Parse("M3,9H7L12,4V20L7,15H3Z M15,7.5L16,6.5C19.5,9.5 19.5,14.5 16,17.5L15,16.5C17.8,14 17.8,10 15,7.5Z");
+    public static readonly Geometry Arrow = StreamGeometry.Parse("M0,4L4,0L8,4Z");
+
+    public static IBrush Res(StyledElement e, string key) =>
+        e.TryFindResource(key, e.ActualThemeVariant, out var v) && v is IBrush b ? b : Brushes.Magenta;
+
+    public static double Text(DrawingContext ctx, string s, Typeface face, double size, IBrush fg, double x, double width, double top, double height, bool right = false)
+    {
+        if (width < 8 || string.IsNullOrEmpty(s)) return 0;
+        var ft = Shaped(s, face, size, fg, width);
+        double dx = right ? Math.Max(0, width - ft.WidthIncludingTrailingWhitespace) : 0;
+        ctx.DrawText(ft, new Point(x + dx, top + (height - ft.Height) / 2));
+        return ft.WidthIncludingTrailingWhitespace;
+    }
+
+    // Shaped-text cache: a fling re-draws mostly the same strings at the same widths, so shaping is the cost to avoid.
+    public static bool OneRender = Environment.GetCommandLineArgs().Contains("--onerender");
+    public static bool CacheText = !Environment.GetCommandLineArgs().Contains("--nocache");
+    static readonly Dictionary<(string, Typeface, double, IBrush, int), FormattedText> _cache = new();
+    public static int CacheHits, CacheMisses;
+    static FormattedText Shaped(string s, Typeface face, double size, IBrush fg, double width)
+    {
+        var key = (s, face, size, fg, (int)width);
+        if (CacheText && _cache.TryGetValue(key, out var hit)) { CacheHits++; return hit; }
+        CacheMisses++;
+        var ft = new FormattedText(s, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, face, size, fg)
+        { MaxTextWidth = width, Trimming = TextTrimming.CharacterEllipsis, MaxLineCount = 1 };
+        if (CacheText) { if (_cache.Count > 20_000) _cache.Clear(); _cache[key] = ft; }
+        return ft;
+    }
+
+    public static double Measure(string s, double size = 13) =>
+        new FormattedText(s, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, Face, size, Brushes.Black).WidthIncludingTrailingWhitespace;
+
+    public static void Icon(DrawingContext ctx, Geometry g, IBrush fill, double x, double y, double size, IPen? pen = null)
+    {
+        using (ctx.PushTransform(Matrix.CreateScale(size / 24, size / 24) * Matrix.CreateTranslation(x, y)))
+            ctx.DrawGeometry(fill, pen, g);
+    }
+}
+
+public sealed class TrackGrid : Grid
+{
+    public const double RowH = 26, HeaderH = 26, Indent = 18;
+    public static KeyModifiers Cmd => OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
+
+    public TrackView View { get; private set; }
+    public List<Column> Columns { get; } = new();
+    public string Name2 { get; }
+    bool _fit;
+    public bool FitToWidth { get => _fit; set { _fit = value; UpdateScroll(); Redraw(); Changed?.Invoke(); } }
+
+    // Selection and focus. Rows are view positions; selection is per track id so it survives re-sorting.
+    public bool[] Selected { get; private set; }
+    public int SelectedCount { get; private set; }
+    public int Anchor = -1, FocusRow = -1, FocusCol = 1, HoverRow = -1;
+    public double OffsetX, OffsetY;
+
+    public event Action? Changed;                 // state the window prints in its status line
+    public string LastAction { get; set; } = "";
+
+    readonly HeaderBar _header;
+    internal readonly Body _body;
+    readonly ScrollBar _v, _h;
+    readonly Canvas _overlay;
+    TextBox? _editor; int _editRow = -1, _editCol = -1;
+
+    // Render timing for the benchmark
+    public readonly List<double> RenderMs = new();
+    public bool RecordRender;
+
+    public TrackGrid(string name, TrackView view, IEnumerable<string> columnIds)
+    {
+        Name2 = name;
+        View = view;
+        Selected = new bool[view.Lib.Tracks.Count];
+        foreach (var id in columnIds) { var f = Fields.Get(id); Columns.Add(new Column { F = f, Width = f.DefaultWidth }); }
+
+        RowDefinitions = new RowDefinitions("Auto,*,Auto");
+        ColumnDefinitions = new ColumnDefinitions("*,Auto");
+        ClipToBounds = true;
+
+        _header = new HeaderBar(this);
+        _body = new Body(this);
+        _overlay = new Canvas { IsHitTestVisible = true };
+        _v = new ScrollBar { Orientation = Orientation.Vertical, AllowAutoHide = false };
+        _h = new ScrollBar { Orientation = Orientation.Horizontal, AllowAutoHide = false };
+        SetRow(_header, 0); SetRow(_body, 1); SetRow(_overlay, 1); SetRow(_v, 1); SetColumn(_v, 1); SetRow(_h, 2);
+        Children.Add(_header); Children.Add(_body); Children.Add(_overlay); Children.Add(_v); Children.Add(_h);
+        _overlay.IsHitTestVisible = false;
+
+        _v.GetObservable(RangeBase.ValueProperty).Subscribe(new Obs<double>(v => { if (Math.Abs(v - OffsetY) > 0.1) { OffsetY = v; CommitEdit(); Scrolled(); } }));
+        _h.GetObservable(RangeBase.ValueProperty).Subscribe(new Obs<double>(v => { if (Math.Abs(v - OffsetX) > 0.1) { OffsetX = v; CommitEdit(); Redraw(); } }));
+        _body.SizeChanged += (_, _) => UpdateScroll();
+        Playback.Changed += Redraw;
+
+        DragDrop.SetAllowDrop(_body, true);
+        _body.AddHandler(DragDrop.DragOverEvent, OnDragOver);
+        _body.AddHandler(DragDrop.DragLeaveEvent, (_, _) => { _dropRow = -1; Redraw(); });
+        _body.AddHandler(DragDrop.DropEvent, OnDrop);
+    }
+
+    sealed class Obs<T>(Action<T> a) : IObserver<T>
+    {
+        public void OnNext(T v) => a(v);
+        public void OnError(Exception e) { }
+        public void OnCompleted() { }
+    }
+
+    public void Rebuild(bool keepFocusTrack = true)
+    {
+        var focusTrack = View.TrackAt(FocusRow);
+        View.Build();
+        if (Selected.Length != View.Lib.Tracks.Count) { Selected = new bool[View.Lib.Tracks.Count]; SelectedCount = 0; }
+        FocusRow = Anchor = -1;
+        if (keepFocusTrack && focusTrack is not null)
+        {
+            int r = Array.IndexOf(View.Rows, focusTrack.Id);
+            if (r >= 0) { FocusRow = Anchor = r; EnsureVisible(r); }
+        }
+        UpdateScroll(); Redraw();
+        _body.Peer?.InvalidateRows();
+        Changed?.Invoke();
+    }
+
+    public void Redraw()
+    {
+        _body.InvalidateVisual(); _header.InvalidateVisual();
+        if (_body.ProxiesActive) { _body.InvalidateArrange(); foreach (var p in _body.Children) p.InvalidateVisual(); }
+    }
+    /// <summary>Vertical scroll only: row visuals move, and only rows that change content redraw.</summary>
+    public void Scrolled() { if (Draw.OneRender) _body.InvalidateVisual(); _body.InvalidateArrange(); }
+    public double RenderAcc;
+    public void FocusList() => _body.Focus();
+
+    // ---------- geometry ----------
+    public double AvailWidth => Math.Max(0, _body.Bounds.Width - Indent);
+    public double TotalWidth => Columns.Sum(c => c.Width);
+    public double Scale => FitToWidth && TotalWidth > 0 ? AvailWidth / TotalWidth : 1;
+    public double ShownWidth(int i) => Columns[i].Width * Scale;
+    public double ColLeft(int i) { double x = Indent - OffsetX; for (int k = 0; k < i; k++) x += ShownWidth(k); return x; }
+    public int ColAt(double x)
+    {
+        double cx = Indent - OffsetX;
+        for (int i = 0; i < Columns.Count; i++) { double w = ShownWidth(i); if (x >= cx && x < cx + w) return i; cx += w; }
+        return -1;
+    }
+    public int RowAt(double y) { int r = (int)Math.Floor((y + OffsetY) / RowH); return r >= 0 && r < View.Rows.Length ? r : -1; }
+    public Rect RowRect(int r) => new(0, r * RowH - OffsetY, _body.Bounds.Width, RowH);
+
+    void UpdateScroll()
+    {
+        double vh = _body.Bounds.Height, vw = _body.Bounds.Width;
+        double extentY = View.Rows.Length * RowH, extentX = FitToWidth ? 0 : Indent + TotalWidth;
+        OffsetY = Math.Clamp(OffsetY, 0, Math.Max(0, extentY - vh));
+        OffsetX = Math.Clamp(OffsetX, 0, Math.Max(0, extentX - vw));
+        _v.Maximum = Math.Max(0, extentY - vh); _v.ViewportSize = vh; _v.Value = OffsetY; _v.SmallChange = RowH; _v.LargeChange = vh;
+        _h.Maximum = Math.Max(0, extentX - vw); _h.ViewportSize = vw; _h.Value = OffsetX; _h.SmallChange = 20; _h.LargeChange = vw;
+        _h.IsVisible = !FitToWidth && extentX > vw;
+    }
+
+    public void ScrollTo(double y) { OffsetY = y; UpdateScroll(); CommitEdit(); Scrolled(); }
+
+    public void EnsureVisible(int row)
+    {
+        double top = row * RowH, vh = _body.Bounds.Height;
+        if (top < OffsetY) OffsetY = top;
+        else if (top + RowH > OffsetY + vh) OffsetY = top + RowH - vh;
+        UpdateScroll();
+    }
+
+    void EnsureColVisible(int col)
+    {
+        if (FitToWidth || col < 0) return;
+        double left = ColLeft(col) + OffsetX, w = ShownWidth(col), vw = _body.Bounds.Width;
+        if (left - Indent < OffsetX) OffsetX = left - Indent;
+        else if (left + w > OffsetX + vw) OffsetX = left + w - vw;
+        UpdateScroll();
+    }
+
+    // ---------- selection ----------
+    public void ClearSelection() { Array.Clear(Selected); SelectedCount = 0; }
+    public void SetSel(int id, bool on) { if (Selected[id] != on) { Selected[id] = on; SelectedCount += on ? 1 : -1; } }
+    public void SelectAll() { ClearSelection(); foreach (var id in View.Rows) if (id >= 0) SetSel(id, true); }
+
+    public void SelectRange(int a, int b, bool add)
+    {
+        if (!add) ClearSelection();
+        if (a > b) (a, b) = (b, a);
+        for (int r = Math.Max(0, a); r <= b && r < View.Rows.Length; r++) if (View.Rows[r] >= 0) SetSel(View.Rows[r], true);
+    }
+
+    public void SelectGroup(int headerRow, bool add)
+    {
+        var g = View.HeaderAt(headerRow); if (g is null) return;
+        SelectRange(g.FirstRow + 1, g.FirstRow + g.Count, add);
+        FocusRow = Anchor = g.FirstRow + 1;
+    }
+
+    int NextTrackRow(int from, int dir)
+    {
+        int r = from;
+        while (r >= 0 && r < View.Rows.Length && View.Rows[r] < 0) r += dir;
+        if (r < 0 || r >= View.Rows.Length) { r = from; while (r >= 0 && r < View.Rows.Length && View.Rows[r] < 0) r -= dir; }
+        return r >= 0 && r < View.Rows.Length ? r : -1;
+    }
+
+    public IEnumerable<int> SelectedIdsInViewOrder() { foreach (var id in View.Rows) if (id >= 0 && Selected[id]) yield return id; }
+
+    public void Activate(int row)
+    {
+        var t = View.TrackAt(row); if (t is null) return;
+        Playback.Play(t); LastAction = $"play: {t.Artist} – {t.Title}"; Changed?.Invoke();
+    }
+
+    // ---------- sorting / columns ----------
+    public void SortBy(Field? f)
+    {
+        if (f is null) { View.SortField = null; View.SortDescending = false; }
+        else if (View.SortField == f) View.SortDescending = !View.SortDescending;
+        else { View.SortField = f; View.SortDescending = false; }
+        Rebuild();
+        LastAction = $"sort {(f is null ? "natural order" : f.Caption + (View.SortDescending ? " desc" : " asc"))}: {View.LastBuildMs:0} ms";
+        Changed?.Invoke();
+    }
+
+    public void AutoSize(int col)
+    {
+        var c = Columns[col];
+        if (c.F.Kind == FieldKind.Rating) { c.Width = 76; return; }
+        if (c.F.Kind == FieldKind.Love) { c.Width = 40; return; }
+        double w = Draw.Measure(c.F.Caption) + 24;
+        int first = Math.Max(0, (int)(OffsetY / RowH)), last = Math.Min(View.Rows.Length - 1, first + (int)(_body.Bounds.Height / RowH) + 1);
+        for (int r = first; r <= last; r++) if (View.TrackAt(r) is { } t) w = Math.Max(w, Draw.Measure(c.F.Text(t)) + 14);
+        c.Width = Math.Min(w, 600);
+    }
+
+    public void ToggleColumn(Field f)
+    {
+        int i = Columns.FindIndex(c => c.F == f);
+        if (i >= 0) { if (Columns.Count > 1) Columns.RemoveAt(i); }
+        else Columns.Add(new Column { F = f, Width = f.DefaultWidth });
+        FocusCol = Math.Min(FocusCol, Columns.Count - 1);
+        UpdateScroll(); Redraw(); _body.Peer?.InvalidateRows(); Changed?.Invoke();
+    }
+
+    public void MoveColumn(int from, int to)
+    {
+        if (from == to || from < 0) return;
+        var c = Columns[from]; Columns.RemoveAt(from);
+        Columns.Insert(Math.Clamp(to > from ? to - 1 : to, 0, Columns.Count), c);
+        LastAction = $"moved column {c.F.Caption}"; Redraw(); Changed?.Invoke();
+    }
+
+    public ContextMenu ColumnMenu()
+    {
+        var m = new ContextMenu();
+        var items = new List<object>();
+        foreach (var f in Fields.All)
+        {
+            var mi = new MenuItem { Header = f.Caption, ToggleType = MenuItemToggleType.CheckBox, IsChecked = Columns.Any(c => c.F == f) };
+            mi.Click += (_, _) => ToggleColumn(f);
+            items.Add(mi);
+        }
+        items.Add(new Separator());
+        var auto = new MenuItem { Header = "Auto-size all columns" };
+        auto.Click += (_, _) => { for (int i = 0; i < Columns.Count; i++) AutoSize(i); UpdateScroll(); Redraw(); };
+        items.Add(auto);
+        var fit = new MenuItem { Header = "Keep columns fitted to panel width", ToggleType = MenuItemToggleType.CheckBox, IsChecked = FitToWidth };
+        fit.Click += (_, _) => FitToWidth = !FitToWidth;
+        items.Add(fit);
+        var nat = new MenuItem { Header = View.IsPlaylist ? "Restore playlist order" : "Restore natural order" };
+        nat.Click += (_, _) => SortBy(null);
+        items.Add(nat);
+        m.ItemsSource = items;
+        return m;
+    }
+
+    public ContextMenu BodyMenu()
+    {
+        var items = new List<object>();
+        foreach (var g in Enum.GetValues<GroupBy>())
+        {
+            if (View.IsPlaylist && g != GroupBy.None) continue;
+            var mi = new MenuItem { Header = g == GroupBy.None ? "No grouping" : $"Group by {g}", ToggleType = MenuItemToggleType.Radio, IsChecked = View.Group == g };
+            mi.Click += (_, _) => { View.Group = g; Rebuild(); LastAction = $"group {g}: {View.LastBuildMs:0} ms"; Changed?.Invoke(); };
+            items.Add(mi);
+        }
+        items.Add(new Separator());
+        var play = new MenuItem { Header = "Play", InputGesture = new KeyGesture(Key.Enter) };
+        play.Click += (_, _) => Activate(FocusRow);
+        var edit = new MenuItem { Header = "Edit clicked column", InputGesture = new KeyGesture(Key.F2) };
+        edit.Click += (_, _) => BeginEdit(FocusRow, FocusCol);
+        var all = new MenuItem { Header = "Select all", InputGesture = new KeyGesture(Key.A, Cmd) };
+        all.Click += (_, _) => { SelectAll(); Redraw(); Changed?.Invoke(); };
+        items.AddRange([play, edit, all]);
+        return new ContextMenu { ItemsSource = items };
+    }
+
+    // ---------- inline editing ----------
+    public void BeginEdit(int row, int col)
+    {
+        var t = View.TrackAt(row);
+        if (t is null || col < 0 || col >= Columns.Count) return;
+        int c = col;
+        while (c < Columns.Count && Columns[c].F.Set is null) c++;
+        if (c >= Columns.Count) { LastAction = $"{Columns[col].F.Caption} is not editable inline"; Changed?.Invoke(); return; }
+        CommitEdit();
+        EnsureVisible(row); EnsureColVisible(c); Redraw();
+        _editRow = row; _editCol = c; FocusCol = c;
+        var rr = RowRect(row);
+        _editor = new TextBox
+        {
+            Text = Columns[c].F.Text(t), FontSize = 13, MinHeight = 0, Height = RowH, Padding = new Thickness(3, 2),
+            Width = Math.Max(40, ShownWidth(c)), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(0),
+            VerticalContentAlignment = VerticalAlignment.Center,
+        };
+        Canvas.SetLeft(_editor, ColLeft(c)); Canvas.SetTop(_editor, rr.Y);
+        _editor.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter) { CommitEdit(); _body.Focus(); e.Handled = true; }
+            else if (e.Key == Key.Escape) { CancelEdit(); _body.Focus(); e.Handled = true; }
+            else if (e.Key == Key.Tab)
+            {
+                int r = _editRow, next = _editCol + (e.KeyModifiers.HasFlag(KeyModifiers.Shift) ? -1 : 1);
+                CommitEdit();
+                if (next >= 0 && next < Columns.Count) BeginEdit(r, next);
+                e.Handled = true;
+            }
+        };
+        _editor.LostFocus += (_, _) => CommitEdit();
+        _overlay.IsHitTestVisible = true;
+        _overlay.Children.Add(_editor);
+        Dispatcher.UIThread.Post(() => { _editor?.Focus(); _editor?.SelectAll(); }, DispatcherPriority.Input);
+    }
+
+    public void CommitEdit()
+    {
+        if (_editor is null) return;
+        var ed = _editor; _editor = null;
+        var t = View.TrackAt(_editRow); var f = Columns[_editCol].F;
+        if (t is not null && ed.Text != f.Text(t))
+        {
+            f.Set!(t, ed.Text ?? "");
+            t.NotWritten = true; View.Lib.Version++;
+            LastAction = $"edited {f.Caption} of track {t.Id} (marked not written; list keeps its order until re-sorted)";
+        }
+        _overlay.Children.Clear(); _overlay.IsHitTestVisible = false;
+        Redraw(); Changed?.Invoke();
+    }
+
+    void CancelEdit() { _editor = null; _overlay.Children.Clear(); _overlay.IsHitTestVisible = false; LastAction = "edit cancelled"; Changed?.Invoke(); }
+
+    // ---------- drag and drop ----------
+    public static readonly DataFormat<string> TrackIdsFormat = DataFormat.CreateStringApplicationFormat("kitara-track-ids");
+    static TrackGrid? _dragSource;
+    int _dropRow = -1;
+    public int DropRow => _dropRow;
+
+    internal async void StartDrag(PointerPressedEventArgs press)
+    {
+        var ids = SelectedIdsInViewOrder().ToArray();
+        if (ids.Length == 0) return;
+        var item = new DataTransferItem();
+        item.Set(TrackIdsFormat, string.Join(',', ids));
+        item.SetText(string.Join(Environment.NewLine, ids.Select(i => View.Lib.Tracks[i].Path)));
+        var data = new DataTransfer(); data.Add(item);
+        _dragSource = this;
+        var sw = Stopwatch.StartNew();
+        var result = await DragDrop.DoDragDropAsync(press, data, DragDropEffects.Copy | DragDropEffects.Move | DragDropEffects.Link);
+        _dragSource = null;
+        LastAction = $"drag of {ids.Length} tracks ended: {result} ({sw.ElapsedMilliseconds} ms incl. user time)";
+        Changed?.Invoke();
+    }
+
+    void OnDragOver(object? s, DragEventArgs e)
+    {
+        bool tracks = e.DataTransfer.Contains(TrackIdsFormat);
+        bool files = e.DataTransfer.Contains(DataFormat.File);
+        if (!View.IsPlaylist || (!tracks && !files)) { e.DragEffects = files ? DragDropEffects.Copy : DragDropEffects.None; _dropRow = -1; Redraw(); return; }
+        e.DragEffects = _dragSource == this ? DragDropEffects.Move : DragDropEffects.Copy;
+        var p = e.GetPosition(_body);
+        // Auto-scroll near the edges while dragging.
+        if (p.Y < 24) ScrollTo(OffsetY - RowH); else if (p.Y > _body.Bounds.Height - 24) ScrollTo(OffsetY + RowH);
+        _dropRow = Math.Clamp((int)Math.Round((p.Y + OffsetY) / RowH), 0, View.Rows.Length);
+        Redraw();
+    }
+
+    void OnDrop(object? s, DragEventArgs e)
+    {
+        int at = _dropRow; _dropRow = -1;
+        var sw = Stopwatch.StartNew();
+        if (e.DataTransfer.TryGetValue(TrackIdsFormat) is { } csv && View.IsPlaylist && at >= 0)
+        {
+            var ids = csv.Split(',').Select(int.Parse).ToList();
+            if (_dragSource == this)
+            {
+                // Reorder: drop position counts rows above it that are not moving.
+                var moving = ids.ToHashSet();
+                int before = View.Rows.Take(at).Count(id => !moving.Contains(id));
+                View.Source.RemoveAll(moving.Contains);
+                View.Source.InsertRange(before, ids);
+                View.SortField = null;
+            }
+            else
+            {
+                int srcPos = View.SortField is null ? at : View.Source.Count;
+                View.Source.InsertRange(Math.Min(srcPos, View.Source.Count), ids);
+            }
+            Rebuild(false);
+            ClearSelection(); foreach (var id in ids) SetSel(id, true);
+            LastAction = $"dropped {ids.Count} tracks at row {at} ({e.DragEffects}): {sw.ElapsedMilliseconds} ms";
+        }
+        else if (e.DataTransfer.Contains(DataFormat.File))
+            LastAction = $"external file drop onto {Name2} (would add to library / enqueue)";
+        Redraw(); Changed?.Invoke();
+    }
+
+    // ---------- keyboard ----------
+    internal void OnKey(KeyEventArgs e)
+    {
+        bool shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift), cmd = e.KeyModifiers.HasFlag(Cmd);
+        int page = Math.Max(1, (int)(_body.Bounds.Height / RowH) - 1);
+        int target = e.Key switch
+        {
+            Key.Down => NextTrackRow(Math.Max(FocusRow, -1) + 1, 1),
+            Key.Up => NextTrackRow(Math.Max(FocusRow, 1) - 1, -1),
+            Key.PageDown => NextTrackRow(Math.Min(View.Rows.Length - 1, FocusRow + page), 1),
+            Key.PageUp => NextTrackRow(Math.Max(0, FocusRow - page), -1),
+            Key.Home => NextTrackRow(0, 1),
+            Key.End => NextTrackRow(View.Rows.Length - 1, -1),
+            _ => -2,
+        };
+        if (target != -2)
+        {
+            if (target < 0) return;
+            FocusRow = target;
+            if (shift) SelectRange(Anchor < 0 ? target : Anchor, target, cmd);
+            else if (!cmd) { ClearSelection(); SetSel(View.Rows[target], true); Anchor = target; }
+            EnsureVisible(target); Redraw(); _body.Peer?.OnFocusRowChanged(); Changed?.Invoke(); e.Handled = true; return;
+        }
+        switch (e.Key)
+        {
+            case Key.Left: FocusCol = Math.Max(0, FocusCol - 1); EnsureColVisible(FocusCol); break;
+            case Key.Right: FocusCol = Math.Min(Columns.Count - 1, FocusCol + 1); EnsureColVisible(FocusCol); break;
+            case Key.Space when cmd && View.TrackAt(FocusRow) is { } t: SetSel(t.Id, !Selected[t.Id]); Anchor = FocusRow; break;
+            case Key.A when cmd: SelectAll(); LastAction = "select all"; break;
+            case Key.Enter: Activate(FocusRow); break;
+            case Key.F2: BeginEdit(FocusRow, FocusCol); break;
+            case Key.Apps:
+            case Key.F10 when shift:
+                var m = BodyMenu(); m.Placement = PlacementMode.Pointer; m.Open(_body); break;
+            default: return;
+        }
+        Redraw(); Changed?.Invoke(); e.Handled = true;
+    }
+
+    // ---------- pointer (body) ----------
+    PointerPressedEventArgs? _press; Point _pressPt; bool _deferSelect, _dragging;
+    DispatcherTimer? _slow; int _slowRow = -1, _slowCol = -1;
+
+    internal void OnPressed(PointerPressedEventArgs e)
+    {
+        CommitEdit();
+        _body.Focus();
+        var pt = e.GetCurrentPoint(_body);
+        int row = RowAt(pt.Position.Y), col = ColAt(pt.Position.X);
+        _slow?.Stop();
+        if (pt.Properties.IsRightButtonPressed)
+        {
+            if (row >= 0 && View.TrackAt(row) is { } rt && !Selected[rt.Id]) { ClearSelection(); SetSel(rt.Id, true); FocusRow = Anchor = row; }
+            if (col >= 0) FocusCol = col;
+            Redraw(); Changed?.Invoke();
+            return; // context menu opens from ContextRequested
+        }
+        if (!pt.Properties.IsLeftButtonPressed || row < 0) return;
+        bool shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift), cmd = e.KeyModifiers.HasFlag(Cmd);
+        if (View.HeaderAt(row) is not null) { SelectGroup(row, cmd); Redraw(); Changed?.Invoke(); return; }
+        var t = View.TrackAt(row)!;
+
+        if (col >= 0 && !shift && !cmd)
+        {
+            var f = Columns[col].F;
+            double x = pt.Position.X - ColLeft(col);
+            if (f.Kind == FieldKind.Rating && x >= 4 && x < 4 + 5 * 13)
+            {
+                int v = Math.Clamp((int)Math.Ceiling((x - 4) / 6.5), 1, 10);
+                t.Rating = t.Rating == v ? 0 : v; t.NotWritten = true; View.Lib.Version++;
+                LastAction = $"rating of track {t.Id} = {t.Rating / 2.0:0.#} stars"; Redraw(); Changed?.Invoke(); return;
+            }
+            if (f.Kind == FieldKind.Love && x >= 4 && x < 26)
+            {
+                t.Love = !t.Love; t.NotWritten = true; View.Lib.Version++;
+                LastAction = $"love of track {t.Id} = {t.Love}"; Redraw(); Changed?.Invoke(); return;
+            }
+        }
+
+        if (e.ClickCount == 2) { Activate(row); return; }
+        bool wasOnlyFocus = FocusRow == row && SelectedCount == 1 && Selected[t.Id] && col == FocusCol;
+        if (col >= 0) FocusCol = col;
+        if (shift) { SelectRange(Anchor < 0 ? row : Anchor, row, cmd); FocusRow = row; }
+        else if (cmd) { SetSel(t.Id, !Selected[t.Id]); FocusRow = Anchor = row; }
+        else if (Selected[t.Id] && SelectedCount > 1) { _deferSelect = true; FocusRow = Anchor = row; } // keep multi-selection for a drag
+        else { ClearSelection(); SetSel(t.Id, true); FocusRow = Anchor = row; }
+        _press = e; _pressPt = pt.Position; _dragging = false;
+        if (wasOnlyFocus) { _slowRow = row; _slowCol = col; } else _slowRow = -1;
+        Redraw(); _body.Peer?.OnFocusRowChanged(); Changed?.Invoke();
+    }
+
+    internal void OnMoved(PointerEventArgs e)
+    {
+        var p = e.GetPosition(_body);
+        int row = RowAt(p.Y);
+        if (row != HoverRow) { HoverRow = row; _body.InvalidateVisual(); }
+        if (_press is not null && !_dragging && e.GetCurrentPoint(_body).Properties.IsLeftButtonPressed
+            && (Math.Abs(p.X - _pressPt.X) > 4 || Math.Abs(p.Y - _pressPt.Y) > 4) && SelectedCount > 0)
+        {
+            _dragging = true; _deferSelect = false; _slowRow = -1;
+            var press = _press; _press = null;
+            StartDrag(press);
+        }
+    }
+
+    internal void OnReleased(PointerReleasedEventArgs e)
+    {
+        if (_deferSelect && View.TrackAt(FocusRow) is { } t) { ClearSelection(); SetSel(t.Id, true); Redraw(); Changed?.Invoke(); }
+        _deferSelect = false; _press = null;
+        if (_slowRow >= 0 && !_dragging)
+        {
+            // Slow click on the already-focused cell: edit after the double-click interval unless a second click comes.
+            int r = _slowRow, c = _slowCol;
+            _slow = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(550) };
+            _slow.Tick += (_, _) => { _slow!.Stop(); BeginEdit(r, c); };
+            _slow.Start();
+        }
+        _slowRow = -1;
+    }
+
+    internal void OnWheel(PointerWheelEventArgs e)
+    {
+        CommitEdit();
+        if (e.KeyModifiers.HasFlag(KeyModifiers.Shift) || Math.Abs(e.Delta.X) > Math.Abs(e.Delta.Y))
+        { OffsetX -= (e.Delta.X != 0 ? e.Delta.X : e.Delta.Y) * 60; }
+        else { OffsetY -= e.Delta.Y * RowH * 3; UpdateScroll(); Scrolled(); e.Handled = true; return; }
+        UpdateScroll(); Redraw(); e.Handled = true;
+    }
+
+    // ---------- body ----------
+    internal sealed class Body : Control
+    {
+        readonly TrackGrid _g;
+        internal TrackListPeer? Peer;
+        public Body(TrackGrid g)
+        {
+            _g = g; Focusable = true; ClipToBounds = true;
+            PointerExited += (_, _) => { _g.HoverRow = -1; InvalidateVisual(); };
+        }
+        protected override AutomationPeer OnCreateAutomationPeer() => Peer = new TrackListPeer(this, _g);
+
+        // Accessibility proxies: one invisible control per visible row (see TrackListAutomation.cs).
+        public readonly List<RowProxy> Children = new();
+        void AddProxy() { var p = new RowProxy(_g); Children.Add(p); VisualChildren.Add(p); LogicalChildren.Add(p); }
+        protected override Size MeasureOverride(Size available) { foreach (var c in Children) c.Measure(new Size(available.Width, RowH)); return default; }
+        // Proxies are only kept up to date while an automation client has asked for the peer, or the list has focus.
+        public bool ProxiesActive => !Draw.OneRender || Peer is not null || IsKeyboardFocusWithin;
+        protected override Size ArrangeOverride(Size final)
+        {
+            if (!ProxiesActive) { foreach (var c in Children) c.IsVisible = false; return final; }
+            int first = Math.Max(0, (int)(_g.OffsetY / RowH));
+            int count = (int)Math.Ceiling(final.Height / RowH) + 1;
+            while (Children.Count < count) AddProxy();
+            bool changed = false;
+            // Ring: row r always uses proxy r % pool, so a row keeps its visual (and recorded drawing) while it stays in view.
+            int pool = Children.Count;
+            for (int i = 0; i < pool; i++)
+            {
+                int row = first + i;
+                var p = Children[row % pool];
+                bool show = i < count && row < _g.View.Rows.Length;
+                int newRow = show ? row : -1;
+                if (p.Row != newRow) { changed = true; p.InvalidateVisual(); }
+                p.Row = newRow; p.IsVisible = show;
+                if (show) { p.Measure(new Size(final.Width, RowH)); p.Arrange(_g.RowRect(row)); }
+            }
+            if (changed) Peer?.InvalidateRows();
+            // Keep real keyboard focus on the focused row's proxy, so the platform focus event announces it.
+            if (IsKeyboardFocusWithin)
+            {
+                var target = Children.OfType<RowProxy>().FirstOrDefault(p => p.IsVisible && p.Row == _g.FocusRow);
+                Avalonia.Threading.Dispatcher.UIThread.Post(() => { if (target is not null) { if (!target.IsFocused) target.Focus(NavigationMethod.Directional); } else if (!IsFocused) Focus(); });
+            }
+            return final;
+        }
+        protected override void OnPointerPressed(PointerPressedEventArgs e) { base.OnPointerPressed(e); _g.OnPressed(e); }
+        protected override void OnPointerMoved(PointerEventArgs e) { base.OnPointerMoved(e); _g.OnMoved(e); }
+        protected override void OnPointerReleased(PointerReleasedEventArgs e)
+        {
+            base.OnPointerReleased(e);
+            if (e.InitialPressMouseButton == MouseButton.Right) { var m = _g.BodyMenu(); m.Placement = PlacementMode.Pointer; m.Open(this); return; }
+            _g.OnReleased(e);
+        }
+        protected override void OnPointerWheelChanged(PointerWheelEventArgs e) { base.OnPointerWheelChanged(e); _g.OnWheel(e); }
+        protected override void OnKeyDown(KeyEventArgs e) { base.OnKeyDown(e); if (!e.Handled) _g.OnKey(e); }
+        protected override void OnGotFocus(FocusChangedEventArgs e) { base.OnGotFocus(e); InvalidateVisual(); InvalidateArrange(); }
+        protected override void OnLostFocus(FocusChangedEventArgs e) { base.OnLostFocus(e); InvalidateVisual(); }
+
+        public override void Render(DrawingContext ctx)
+        {
+            var sw = Stopwatch.StartNew();
+            var g = _g; var size = Bounds.Size;
+            ctx.FillRectangle(Draw.Res(this, "K.ContentBg"), new Rect(size));
+            if (Draw.OneRender)
+            {
+                // One draw list for the whole viewport, re-recorded on every scroll frame.
+                int first = Math.Max(0, (int)(g.OffsetY / RowH)), last = Math.Min(g.View.Rows.Length - 1, (int)((g.OffsetY + size.Height) / RowH));
+                for (int r = first; r <= last; r++) DrawRow(ctx, this, r, r * RowH - g.OffsetY, size.Width);
+                if (g._dropRow >= 0) ctx.FillRectangle(Draw.Res(this, "K.ContentFg"), new Rect(0, g._dropRow * RowH - g.OffsetY - 1, size.Width, 2));
+            }
+            g.RenderAcc += sw.Elapsed.TotalMilliseconds;
+        }
+
+        /// <summary>Draws one row at y. Used by the whole-viewport render and by each recycled row visual.</summary>
+        internal void DrawRow(DrawingContext ctx, StyledElement res, int r, double y, double width)
+        {
+            var g = _g; var v = g.View;
+            if (r < 0 || r >= v.Rows.Length) return;
+            var fg = Draw.Res(res, "K.ContentFg"); var hfg = Draw.Res(res, "K.HighlightFg");
+            int colCount = g.Columns.Count;
+            int id = v.Rows[r];
+            if (id < 0)
+            {
+                var h = v.Groups[~id];
+                // Group header: full width, not scrolled horizontally (MusicBee draws it across the whole list).
+                double w = Draw.Text(ctx, h.Text, Draw.Bold, 14, Draw.Res(res, "K.AlbumHeaderFg"), 6, width - 60, y + 2, RowH);
+                Draw.Text(ctx, h.Count.ToString(), Draw.Face, 11, Draw.Res(res, "K.ContentFg2"), 12 + w, 50, y + 3, RowH);
+                ctx.FillRectangle(Draw.Res(res, "K.ArtistSplitter"), new Rect(w + 44, y + RowH - 7, Math.Max(0, width - w - 50), 1));
+                return;
+            }
+            var t = v.Lib.Tracks[id];
+            bool isSel = g.Selected[id];
+            if (isSel) ctx.FillRectangle(Draw.Res(res, "K.Highlight"), new Rect(0, y, width, RowH));
+            else if (r == g.HoverRow) ctx.FillRectangle(Draw.Res(res, "K.Lowlight"), new Rect(0, y, width, RowH));
+            else if (r % 2 == 0) ctx.FillRectangle(Draw.Res(res, "K.ContentAlt"), new Rect(0, y, width, RowH));
+            else ctx.FillRectangle(Brushes.Transparent, new Rect(0, y, width, RowH));
+            var rowFg = isSel ? hfg : fg;
+            var starOn = Draw.Res(res, "K.StarOn"); var starOff = Draw.Res(res, "K.StarOff");
+            if (ReferenceEquals(Playback.Playing, t)) Draw.Icon(ctx, Draw.Speaker, rowFg, 3 - g.OffsetX, y + 6, 13);
+            if (t.NotWritten) ctx.FillRectangle(Brushes.IndianRed, new Rect(0, y + 4, 2, RowH - 8));
+            for (int c = 0; c < colCount; c++)
+            {
+                double x = g.ColLeft(c), cw = g.ShownWidth(c);
+                if (x + cw < 0 || x > width) continue;
+                var f = g.Columns[c].F;
+                switch (f.Kind)
+                {
+                    case FieldKind.Rating:
+                        for (int s = 0; s < 5; s++)
+                        {
+                            double sx = x + 4 + s * 13;
+                            if (sx + 12 > x + cw) break;
+                            Draw.Icon(ctx, Draw.Star, isSel ? new SolidColorBrush(((ISolidColorBrush)hfg).Color, 0.35) : starOff, sx, y + 7, 12);
+                            int filled = t.Rating - s * 2;
+                            if (filled >= 2) Draw.Icon(ctx, Draw.Star, isSel ? hfg : starOn, sx, y + 7, 12);
+                            else if (filled == 1) using (ctx.PushClip(new Rect(sx, y, 6, RowH))) Draw.Icon(ctx, Draw.Star, isSel ? hfg : starOn, sx, y + 7, 12);
+                        }
+                        break;
+                    case FieldKind.Love:
+                        if (cw >= 22) Draw.Icon(ctx, Draw.Heart, t.Love ? (isSel ? hfg : Brushes.IndianRed) : Brushes.Transparent, x + 8, y + 6, 14,
+                            t.Love ? null : new Pen(isSel ? hfg : starOff, 1.5));
+                        break;
+                    default:
+                        Draw.Text(ctx, f.Text(t), Draw.Face, 13, rowFg, x + 4, cw - 10, y, RowH, f.Right);
+                        break;
+                }
+            }
+            if (r == g.FocusRow && IsKeyboardFocusWithin)
+            {
+                // Focus cue: dotted row outline plus the focused cell's underline (keyboard column for F2 / screen readers).
+                var pen = new Pen(rowFg, 1, new DashStyle([1, 2], 0));
+                ctx.DrawRectangle(null, pen, new Rect(0.5, y + 0.5, width - 1, RowH - 1));
+                if (g.FocusCol >= 0 && g.FocusCol < colCount) ctx.FillRectangle(rowFg, new Rect(g.ColLeft(g.FocusCol) + 2, y + RowH - 3, g.ShownWidth(g.FocusCol) - 4, 1));
+            }
+            if (!Draw.OneRender && g._dropRow == r) ctx.FillRectangle(fg, new Rect(0, y, width, 2));
+            if (!Draw.OneRender && g._dropRow == v.Rows.Length && r == v.Rows.Length - 1) ctx.FillRectangle(fg, new Rect(0, y + RowH - 2, width, 2));
+        }
+    }
+
+    // ---------- header ----------
+    sealed class HeaderBar : Control
+    {
+        readonly TrackGrid _g;
+        int _resize = -1, _pressCol = -1, _dropAt = -1; double _startX, _startW; bool _moved;
+        Point _cur;
+        public HeaderBar(TrackGrid g) { _g = g; Height = HeaderH; ClipToBounds = true; }
+
+        int BoundaryAt(double px)
+        {
+            for (int i = 0; i < _g.Columns.Count; i++) { double x = _g.ColLeft(i) + _g.ShownWidth(i); if (Math.Abs(px - x) <= 4) return i; }
+            return -1;
+        }
+
+        int InsertIndexAt(double px)
+        {
+            for (int i = 0; i < _g.Columns.Count; i++) if (px < _g.ColLeft(i) + _g.ShownWidth(i) / 2) return i;
+            return _g.Columns.Count;
+        }
+
+        protected override void OnPointerPressed(PointerPressedEventArgs e)
+        {
+            var pt = e.GetCurrentPoint(this); if (!pt.Properties.IsLeftButtonPressed) return;
+            _g.CommitEdit();
+            var p = pt.Position.X; int b = BoundaryAt(p);
+            if (b >= 0 && e.ClickCount == 2) { _g.AutoSize(b); _g.UpdateScroll(); _g.Redraw(); return; }
+            if (b >= 0) { _resize = b; _startX = p; _startW = _g.Columns[b].Width; e.Pointer.Capture(this); return; }
+            _pressCol = _g.ColAt(p); _startX = p; _moved = false; e.Pointer.Capture(this);
+        }
+
+        protected override void OnPointerMoved(PointerEventArgs e)
+        {
+            var p = e.GetPosition(this); _cur = p;
+            if (_resize >= 0)
+            {
+                _g.Columns[_resize].Width = Math.Max(24, _startW + (p.X - _startX) / _g.Scale);
+                _g.UpdateScroll(); _g.Redraw(); return;
+            }
+            if (_pressCol >= 0)
+            {
+                if (Math.Abs(p.X - _startX) > 5) _moved = true;
+                if (_moved) { _dropAt = InsertIndexAt(p.X); InvalidateVisual(); }
+                return;
+            }
+            Cursor = BoundaryAt(p.X) >= 0 ? new Cursor(StandardCursorType.SizeWestEast) : Cursor.Default;
+        }
+
+        protected override void OnPointerReleased(PointerReleasedEventArgs e)
+        {
+            if (e.InitialPressMouseButton == MouseButton.Right) { var m = _g.ColumnMenu(); m.Placement = PlacementMode.Pointer; m.Open(this); return; }
+            if (_pressCol >= 0)
+            {
+                if (_moved) _g.MoveColumn(_pressCol, _dropAt);
+                else _g.SortBy(_g.Columns[_pressCol].F);
+            }
+            _resize = _pressCol = _dropAt = -1; _moved = false; e.Pointer.Capture(null); InvalidateVisual();
+        }
+
+        public override void Render(DrawingContext ctx)
+        {
+            ctx.FillRectangle(Draw.Res(this, "K.ListHeaderBg"), new Rect(Bounds.Size));
+            var fg = Draw.Res(this, "K.ListHeaderFg"); var gl = Draw.Res(this, "K.GridLine");
+            for (int i = 0; i < _g.Columns.Count; i++)
+            {
+                var c = _g.Columns[i]; double x = _g.ColLeft(i), w = _g.ShownWidth(i);
+                if (x + w < 0 || x > Bounds.Width) continue;
+                bool sorted = _g.View.SortField == c.F;
+                Draw.Text(ctx, c.F.Caption, Draw.Face, 13, fg, x + 6, w - (sorted ? 22 : 10), 0, Bounds.Height, c.F.Right && !sorted);
+                if (sorted)
+                {
+                    var m = _g.View.SortDescending ? Matrix.CreateScale(1, -1) * Matrix.CreateTranslation(0, 4) : Matrix.Identity;
+                    using (ctx.PushTransform(m * Matrix.CreateTranslation(x + w - 14, Bounds.Height / 2 - 2))) ctx.DrawGeometry(fg, null, Draw.Arrow);
+                }
+                ctx.FillRectangle(gl, new Rect(x + w - 1, 5, 1, Bounds.Height - 10));
+            }
+            ctx.FillRectangle(gl, new Rect(0, Bounds.Height - 1, Bounds.Width, 1));
+            if (_moved && _pressCol >= 0)
+            {
+                // Column being moved follows the pointer; a bar marks where it will land.
+                var c = _g.Columns[_pressCol]; double w = _g.ShownWidth(_pressCol);
+                var ghost = new Rect(_cur.X - w / 2, 0, w, Bounds.Height);
+                ctx.FillRectangle(new SolidColorBrush(Colors.Gray, 0.25), ghost);
+                Draw.Text(ctx, c.F.Caption, Draw.Face, 13, fg, ghost.X + 6, w - 10, 0, Bounds.Height);
+                double bx = _dropAt < _g.Columns.Count ? _g.ColLeft(_dropAt) : _g.ColLeft(_g.Columns.Count - 1) + _g.ShownWidth(_g.Columns.Count - 1);
+                ctx.FillRectangle(fg, new Rect(bx - 1, 0, 2, Bounds.Height));
+            }
+        }
+    }
+}

@@ -1,0 +1,191 @@
+// PROTOTYPE: test window. Library list (left) and a playlist (right, drop target, manual order).
+// The bottom lines print the full list state after every action (prototype rule: surface the state).
+using System.Diagnostics;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Layout;
+using Avalonia.Media;
+using Avalonia.Media.Imaging;
+using Avalonia.Styling;
+using Avalonia.Threading;
+
+namespace KitaraProto;
+
+public sealed class MainWindow : Window
+{
+    Library _lib = null!;
+    TrackGrid? _left, _right;
+    Control? _baseline;
+    readonly TextBlock _state = new() { FontSize = 12, Margin = new Thickness(8, 2), TextWrapping = TextWrapping.NoWrap };
+    readonly TextBlock _a11y = new() { FontSize = 12, Margin = new Thickness(8, 0, 8, 4), Opacity = 0.75 };
+    readonly Border _host = new();
+    double _genMs;
+
+    public MainWindow()
+    {
+        Title = "PROTOTYPE Kitara track list";
+        Width = 1280; Height = 800; Position = new PixelPoint(40, 40);
+
+        var bar = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(6) };
+        foreach (var n in new[] { 1_000, 100_000, 200_000, 500_000 })
+        {
+            var b = new Button { Content = n >= 1000 ? $"{n / 1000}k tracks" : $"{n}" };
+            b.Click += (_, _) => Load(n);
+            bar.Children.Add(b);
+        }
+        var theme = new Button { Content = "Light / Dark" };
+        theme.Click += (_, _) => Application.Current!.RequestedThemeVariant = Application.Current.ActualThemeVariant == ThemeVariant.Dark ? ThemeVariant.Light : ThemeVariant.Dark;
+        var bench = new Button { Content = "Scroll benchmark (5 s)" };
+        bench.Click += async (_, _) => { if (_left is not null) { var r = await ScrollBench(_left, 5); _left.LastAction = r.Split('\n')[0]; ShowState(); } };
+        bar.Children.Add(theme); bar.Children.Add(bench);
+        bar.Children.Add(new TextBlock
+        {
+            VerticalAlignment = VerticalAlignment.Center, Opacity = 0.7, Margin = new Thickness(8, 0),
+            Text = "Right-click header: columns, fit to width. Right-click list: grouping. Drag header to reorder, click to sort. Drag rows to the playlist.",
+        });
+
+        var dock = new DockPanel();
+        DockPanel.SetDock(bar, Dock.Top); dock.Children.Add(bar);
+        var status = new StackPanel { Children = { _state, _a11y } };
+        DockPanel.SetDock(status, Dock.Bottom); dock.Children.Add(status);
+        dock.Children.Add(_host);
+        Content = dock;
+        this[!BackgroundProperty] = this.GetResourceObservable("K.Window").ToBinding();
+
+        TrackListPeer.FocusMoved += a => _a11y.Text = $"Screen reader would hear: \"{a}\"";
+        Load(Program.Opts.Tracks);
+        if (Program.Opts.Bench is { } dir) Opened += async (_, _) => await RunBench(dir);
+    }
+
+    void Load(int n)
+    {
+        var sw = Stopwatch.StartNew();
+        _lib = Library.Generate(n);
+        _genMs = sw.Elapsed.TotalMilliseconds;
+        if (Program.Opts.Baseline)
+        {
+            _baseline = new BaselineList(_lib);
+            _host.Child = _baseline;
+            _state.Text = $"BASELINE ListBox + VirtualizingStackPanel, {n} tracks";
+            return;
+        }
+        var lv = new TrackView(_lib, Enumerable.Range(0, _lib.Tracks.Count).ToList(), false) { Group = GroupBy.Album };
+        _left = new TrackGrid("Library", lv, ["TrackNo", "Title", "Artist", "Album", "Year", "Genre", "Time", "Rating", "Love", "Plays"]);
+        var pv = new TrackView(_lib, _lib.Tracks.Take(12).Select(t => t.Id).ToList(), true);
+        _right = new TrackGrid("Playlist", pv, ["TrackNo", "Title", "Artist", "Time"]) { };
+        _left.Rebuild(); _right.Rebuild();
+        _left.LastAction = $"generated {n} tracks in {_genMs:0} ms; grouped by album in {lv.LastBuildMs:0} ms";
+        _left.Changed += ShowState; _right.Changed += ShowState;
+        var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("3*,4,*") };
+        Grid.SetColumn(_right, 2);
+        var split = new GridSplitter { ResizeDirection = GridResizeDirection.Columns };
+        Grid.SetColumn(split, 1);
+        grid.Children.Add(_left); grid.Children.Add(split); grid.Children.Add(_right);
+        _host.Child = grid;
+        ShowState();
+    }
+
+    void ShowState()
+    {
+        if (_left is null || _right is null) return;
+        string S(TrackGrid g)
+        {
+            var v = g.View; var ft = v.TrackAt(g.FocusRow);
+            return $"{g.Name2}: {v.Rows.Length} rows ({v.Groups.Count} groups), selected {g.SelectedCount}, focus row {g.FocusRow} col {(g.FocusCol >= 0 && g.FocusCol < g.Columns.Count ? g.Columns[g.FocusCol].F.Caption : "-")}" +
+                   $"{(ft is null ? "" : $" [{ft.Title}]")}, sort {(v.SortField is null ? "natural" : v.SortField.Caption + (v.SortDescending ? "↓" : "↑"))}, group {v.Group}, fit {(g.FitToWidth ? "on" : "off")}, cols [{string.Join(",", g.Columns.Select(c => c.F.Id))}]";
+        }
+        var last = _left.LastAction != "" ? _left.LastAction : _right.LastAction;
+        _state.Text = $"{S(_left)}\n{S(_right)}\nlast: {last}   |   playing: {(Playback.Playing is { } p ? $"{p.Artist} – {p.Title}" : "-")}";
+    }
+
+    // ---------- benchmark ----------
+    async Task<string> ScrollBench(TrackGrid g, double seconds)
+    {
+        var top = GetTopLevel(this)!;
+        var frames = new List<double>(); var jump = new List<double>(); g.RenderMs.Clear(); g.RecordRender = true; int flingRenders = -1;
+        double speed = 3000; // px per second, a fast fling
+        var tcs = new TaskCompletionSource();
+        TimeSpan? start = null, prev = null;
+        long mem0 = GC.GetTotalMemory(true);
+        var rng = new Random(1);
+        void Tick(TimeSpan ts)
+        {
+            start ??= ts;
+            double t = (ts - start.Value).TotalSeconds;
+            if (prev is { } p) (t <= seconds / 2 ? frames : jump).Add((ts - p).TotalMilliseconds);
+            prev = ts;
+            g.RenderMs.Add(g.RenderAcc); g.RenderAcc = 0;   // drawing time of the previous frame
+            if (t >= seconds) { tcs.SetResult(); return; }
+            if (t > seconds / 2 && flingRenders < 0) flingRenders = g.RenderMs.Count;
+            // first half: continuous fling; second half: a random jump every frame (worst case, all new text)
+            if (t < seconds / 2) g.ScrollTo(g.OffsetY + speed / 60.0);
+            else g.ScrollTo(rng.NextDouble() * g.View.Rows.Length * TrackGrid.RowH);
+            top.RequestAnimationFrame(Tick);
+        }
+        top.RequestAnimationFrame(Tick);
+        await tcs.Task;
+        g.RecordRender = false;
+        long mem1 = GC.GetTotalMemory(false);
+        var what = $"{(Draw.OneRender ? "ONE RENDER" : "ROW VISUALS")}, {(Draw.CacheText ? "text cache on" : "text cache OFF")}, {g.Name2} custom list, {g.View.Rows.Length} rows, a11y proxies {(g._body.ProxiesActive ? "active" : "idle")}";
+        return Report(what + ", FLING 3000 px/s", frames, g.RenderMs.Take(flingRenders).ToList(), mem1 - mem0) + Environment.NewLine
+             + Report(what + ", RANDOM JUMP every frame", jump, g.RenderMs.Skip(flingRenders).ToList(), mem1 - mem0);
+    }
+
+    public static string Report(string what, List<double> frames, List<double> render, long memDelta)
+    {
+        string P(List<double> l, double q) { if (l.Count == 0) return "-"; var s = l.OrderBy(x => x).ToList(); return s[Math.Min(s.Count - 1, (int)(q * s.Count))].ToString("0.0"); }
+        double under = frames.Count == 0 ? 0 : 100.0 * frames.Count(f => f < 16.7 + 1.0) / frames.Count;
+        return $"{what}: {frames.Count} frames, {under:0.0}% under 16.7 ms (+1 ms vsync jitter); frame interval p50 {P(frames, .5)} p95 {P(frames, .95)} p99 {P(frames, .99)} max {P(frames, 1)} ms;\n" +
+               $"  list render() p50 {P(render, .5)} p95 {P(render, .95)} max {P(render, 1)} ms; managed memory delta {memDelta / 1048576.0:0.0} MB";
+    }
+
+    async Task RunBench(string dir)
+    {
+        Directory.CreateDirectory(dir);
+        await Task.Delay(1500);
+        var lines = new List<string> { $"PROTOTYPE track-list bench, {DateTime.Now:yyyy-MM-dd HH:mm}, {Environment.OSVersion}, {Environment.ProcessorCount} cores, window {Bounds.Width}x{Bounds.Height}, tracks {_lib.Tracks.Count}, generate {_genMs:0} ms" };
+        if (_baseline is BaselineList bl)
+        {
+            lines.Add($"baseline build (flatten + ItemsSource) {bl.BuildMs:0} ms");
+            lines.Add(await bl.ScrollBench(Program.Opts.BenchSeconds));
+        }
+        else if (_left is { } g)
+        {
+            var v = g.View;
+            double T(Action a) { var sw = Stopwatch.StartNew(); a(); return sw.Elapsed.TotalMilliseconds; }
+            lines.Add($"group by album (initial, ranks cold): {v.LastBuildMs:0} ms");
+            lines.Add($"sort Artist asc, grouped (ranks cold): {T(() => g.SortBy(Fields.Get("Artist"))):0} ms");
+            lines.Add($"sort Artist desc, grouped (ranks warm): {T(() => g.SortBy(Fields.Get("Artist"))):0} ms");
+            v.Group = GroupBy.None;
+            lines.Add($"sort Title asc, ungrouped (ranks cold): {T(() => g.SortBy(Fields.Get("Title"))):0} ms");
+            lines.Add($"sort Title desc, ungrouped (ranks warm): {T(() => g.SortBy(Fields.Get("Title"))):0} ms");
+            lines.Add($"sort Artist asc, ungrouped (ranks warm): {T(() => g.SortBy(Fields.Get("Artist"))):0} ms");
+            _lib.Version++;
+            lines.Add($"sort Artist after an edit (all ranks rebuilt): {T(() => g.SortBy(Fields.Get("Artist"))):0} ms");
+            lines.Add($"select all: {T(() => { g.SelectAll(); g.Redraw(); }):0.0} ms");
+            g.ClearSelection();
+            v.Group = GroupBy.Album; v.SortField = null; g.Rebuild();
+            lines.Add($"back to grouped natural order: {v.LastBuildMs:0} ms");
+            if (Program.Opts.A11y) { g.FocusRow = 1; g.FocusList(); }
+            await Task.Delay(300);
+            lines.Add(await ScrollBench(g, Program.Opts.BenchSeconds));
+            await Shot(Path.Combine(dir, "light.png"));
+            Application.Current!.RequestedThemeVariant = ThemeVariant.Dark;
+            await Task.Delay(400);
+            await Shot(Path.Combine(dir, "dark.png"));
+        }
+        lines.Add($"process working set {Process.GetCurrentProcess().WorkingSet64 / 1048576} MB");
+        var name = Program.Opts.Baseline ? "bench-baseline.txt" : "bench.txt";
+        File.WriteAllLines(Path.Combine(dir, name), lines);
+        Close();
+    }
+
+    async Task Shot(string path)
+    {
+        await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Render);
+        var px = new PixelSize((int)Bounds.Width, (int)Bounds.Height);
+        using var bmp = new RenderTargetBitmap(px);
+        bmp.Render(this);
+        bmp.Save(path);
+    }
+}
