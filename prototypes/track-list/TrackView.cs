@@ -44,6 +44,8 @@ public sealed class TrackView
         int[]? groupOrd = Group == GroupBy.None ? null : GroupOrdinals(ids, out _);
         int[]? sortRank = SortField is null ? null : Lib.Rank(SortField);
         int sortMax = sortRank is null ? 0 : sortRank.Max();
+        // Album-level fields order the groups too (sort by Year moves whole albums); track-level fields sort inside each group.
+        if (groupOrd is not null && sortRank is not null && GroupLevelFields.Contains(SortField!.Id)) groupOrd = ReorderGroups(ids, groupOrd, sortRank, sortMax);
 
         // One 64-bit key per track: [group ordinal][sort rank][natural position]; natural position makes it stable.
         int bitsN = Bits(Lib.Tracks.Count);
@@ -106,6 +108,22 @@ public sealed class TrackView
     }
 
     /// <summary>Dense group ordinal per track id, ordered by the group key's sort order.</summary>
+    static readonly HashSet<string> GroupLevelFields = ["Album", "AlbumArtist", "Artist", "Year", "Genre", "Added"];
+
+    /// <summary>New group ordinals: groups ordered by their best value of the sort field (lowest ascending, highest descending), ties in natural group order.</summary>
+    int[] ReorderGroups(int[] ids, int[] groupOrd, int[] sortRank, int sortMax)
+    {
+        int g = 0; foreach (var id in ids) g = Math.Max(g, groupOrd[id] + 1);
+        var best = new int[g]; Array.Fill(best, int.MaxValue);
+        foreach (var id in ids) { int r = SortDescending ? sortMax - sortRank[id] : sortRank[id]; if (r < best[groupOrd[id]]) best[groupOrd[id]] = r; }
+        var order = Enumerable.Range(0, g).ToArray();
+        Array.Sort(order, (x, y) => best[x] != best[y] ? best[x].CompareTo(best[y]) : x.CompareTo(y));
+        var newOrd = new int[g]; for (int i = 0; i < g; i++) newOrd[order[i]] = i;
+        var result = new int[groupOrd.Length];
+        foreach (var id in ids) result[id] = newOrd[groupOrd[id]];
+        return result;
+    }
+
     int[] GroupOrdinals(int[] ids, out int count)
     {
         var a = Lib.Rank(Fields.Get(Group == GroupBy.Album ? "AlbumArtist" : "Artist"));

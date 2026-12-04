@@ -128,6 +128,7 @@ public sealed class TrackGrid : Grid
         _h.GetObservable(RangeBase.ValueProperty).Subscribe(new Obs<double>(v => { if (Math.Abs(v - OffsetX) > 0.1) { OffsetX = v; CommitEdit(); Redraw(); } }));
         _body.SizeChanged += (_, _) => UpdateScroll();
         Playback.Changed += Redraw;
+        ActualThemeVariantChanged += (_, _) => Redraw();
 
         DragDrop.SetAllowDrop(_body, true);
         _body.AddHandler(DragDrop.DragOverEvent, OnDragOver);
@@ -517,6 +518,12 @@ public sealed class TrackGrid : Grid
         {
             var f = Columns[col].F;
             double x = pt.Position.X - ColLeft(col);
+            bool cellClick = (f.Kind == FieldKind.Rating && x >= 4 && x < 4 + 5 * 13) || (f.Kind == FieldKind.Love && x >= 4 && x < 26);
+            if (cellClick)
+            {
+                if (!Selected[t.Id]) { ClearSelection(); SetSel(t.Id, true); }
+                FocusRow = Anchor = row; FocusCol = col; _body.Peer?.OnFocusRowChanged();
+            }
             if (f.Kind == FieldKind.Rating && x >= 4 && x < 4 + 5 * 13)
             {
                 int v = Math.Clamp((int)Math.Ceiling((x - 4) / 6.5), 1, 10);
@@ -546,7 +553,7 @@ public sealed class TrackGrid : Grid
     {
         var p = e.GetPosition(_body);
         int row = RowAt(p.Y);
-        if (row != HoverRow) { HoverRow = row; _body.InvalidateVisual(); }
+        if (row != HoverRow) { _body.InvalidateRow(HoverRow); HoverRow = row; _body.InvalidateRow(row); }
         if (_press is not null && !_dragging && e.GetCurrentPoint(_body).Properties.IsLeftButtonPressed
             && (Math.Abs(p.X - _pressPt.X) > 4 || Math.Abs(p.Y - _pressPt.Y) > 4) && SelectedCount > 0)
         {
@@ -588,9 +595,16 @@ public sealed class TrackGrid : Grid
         public Body(TrackGrid g)
         {
             _g = g; Focusable = true; ClipToBounds = true;
-            PointerExited += (_, _) => { _g.HoverRow = -1; InvalidateVisual(); };
+            PointerExited += (_, _) => { InvalidateRow(_g.HoverRow); _g.HoverRow = -1; };
         }
         protected override AutomationPeer OnCreateAutomationPeer() => Peer = new TrackListPeer(this, _g);
+
+        /// <summary>Redraws one row: its row control in row-visual mode, the whole body in one-render mode.</summary>
+        internal void InvalidateRow(int r)
+        {
+            if (Draw.OneRender) { InvalidateVisual(); return; }
+            if (r >= 0 && Children.Count > 0 && Children[r % Children.Count] is { } p && p.Row == r) p.InvalidateVisual();
+        }
 
         // Accessibility proxies: one invisible control per visible row (see TrackListAutomation.cs).
         public readonly List<RowProxy> Children = new();
@@ -614,8 +628,9 @@ public sealed class TrackGrid : Grid
                 bool show = i < count && row < _g.View.Rows.Length;
                 int newRow = show ? row : -1;
                 if (p.Row != newRow) { changed = true; p.InvalidateVisual(); }
+                else if (show && p.Bounds.Width != final.Width) p.InvalidateVisual();   // a resize changes what the row draws
                 p.Row = newRow; p.IsVisible = show;
-                if (show) { p.Measure(new Size(final.Width, RowH)); p.Arrange(_g.RowRect(row)); }
+                if (show) { p.Measure(new Size(final.Width, RowH)); p.Arrange(new Rect(0, row * RowH - _g.OffsetY, final.Width, RowH)); }
             }
             if (changed) Peer?.InvalidateRows();
             // Keep real keyboard focus on the focused row's proxy, so the platform focus event announces it.
