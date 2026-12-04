@@ -518,12 +518,7 @@ public sealed class TrackGrid : Grid
         {
             var f = Columns[col].F;
             double x = pt.Position.X - ColLeft(col);
-            bool cellClick = (f.Kind == FieldKind.Rating && x >= 4 && x < 4 + 5 * 13) || (f.Kind == FieldKind.Love && x >= 4 && x < 26);
-            if (cellClick)
-            {
-                if (!Selected[t.Id]) { ClearSelection(); SetSel(t.Id, true); }
-                FocusRow = Anchor = row; FocusCol = col; _body.Peer?.OnFocusRowChanged();
-            }
+            // Rating and love clicks change only that track: selection and focus stay where they were (owner's call).
             if (f.Kind == FieldKind.Rating && x >= 4 && x < 4 + 5 * 13)
             {
                 int v = Math.Clamp((int)Math.Ceiling((x - 4) / 6.5), 1, 10);
@@ -741,7 +736,11 @@ public sealed class TrackGrid : Grid
         readonly TrackGrid _g;
         int _resize = -1, _pressCol = -1, _dropAt = -1; double _startX, _startW; bool _moved;
         Point _cur;
-        public HeaderBar(TrackGrid g) { _g = g; Height = HeaderH; ClipToBounds = true; }
+        public HeaderBar(TrackGrid g)
+        {
+            _g = g; Height = HeaderH; ClipToBounds = true;
+            PointerExited += (_, _) => { if (_resize < 0) Cursor = Cursor.Default; };
+        }
 
         int BoundaryAt(double px)
         {
