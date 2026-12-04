@@ -3,6 +3,7 @@
 using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
@@ -78,7 +79,8 @@ public sealed class MainWindow : Window
         _left.Changed += ShowState; _right.Changed += ShowState;
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("3*,4,*") };
         Grid.SetColumn(_right, 2);
-        var split = new GridSplitter { ResizeDirection = GridResizeDirection.Columns };
+        // Resizable things show a resize cursor on hover (owner's rule); set it explicitly rather than trusting the theme.
+        var split = new GridSplitter { ResizeDirection = GridResizeDirection.Columns, Cursor = new Cursor(StandardCursorType.SizeWestEast), Background = Brushes.Transparent };
         Grid.SetColumn(split, 1);
         grid.Children.Add(_left); grid.Children.Add(split); grid.Children.Add(_right);
         _host.Child = grid;
