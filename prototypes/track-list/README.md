@@ -57,7 +57,10 @@ All were in the row-control mode, which became the default without the smoke tes
   redraws the old and new rows.
 - Switching theme did not redraw the list. Fixed: the theme-change event redraws everything.
 - Sorting by Year or Artist while grouped looked like it did nothing, because groups never moved. Fixed (see above).
-- "Window not resizable" did not reproduce (dragging the right edge resized it). Waiting for details.
+- "Window not resizable" meant there was no hint: anything resizable must show a resize cursor on hover. The window
+  edges hit-test as resize borders, so Windows shows its own arrows. Column boundaries set a left-right cursor, now
+  reset when the pointer leaves. The library/playlist divider now sets its cursor explicitly. This session had no
+  visible pointer, so the cursors themselves are not verified by screenshot.
 
 ## Findings
 
@@ -70,7 +73,8 @@ Full-width group headers are trivial in a custom control. None of the open contr
 
 Sorting while grouped: an album-level field (Album, Album Artist, Artist, Year, Genre, Date Added) orders the
 groups by their best value and then the tracks inside them. A track-level field (Title, #, Time, Rating, Plays…)
-keeps the group order and sorts inside each group. Clicking a rating or love cell also selects that row.
+keeps the group order and sorts inside each group. Clicking a rating or love cell changes only that track:
+selection and focus stay where they were (owner's call).
 
 ### Speed (Windows 11, 4 cores via process affinity unless noted, 100k tracks = 110,455 rows with album headers)
 
