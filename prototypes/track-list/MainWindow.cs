@@ -145,6 +145,37 @@ public sealed class MainWindow : Window
              + Report(what + ", RANDOM JUMP every frame", jump, g.RenderMs.Skip(flingRenders).ToList(), mem1 - mem0) + Environment.NewLine + jumpProfile;
     }
 
+    /// <summary>Session 3: a held PageDown through the real key path (focus, selection, status text), one key per frame.</summary>
+    async Task<string> PageBench(TrackGrid g, double seconds)
+    {
+        var top = GetTopLevel(this)!;
+        var frames = new List<double>(); g.RenderMs.Clear(); g.RecordRender = true;
+        var tcs = new TaskCompletionSource();
+        TimeSpan? start = null, prev = null;
+        long mem0 = GC.GetTotalMemory(true);
+        g.FocusRow = g.Anchor = 1; g.ScrollTo(0);
+        int rows = (int)(seconds * 60 * 25), complex = 0, tracks = 0;   // what the held PageDown will page through
+        for (int r = 0; r < Math.Min(rows, g.View.Rows.Length); r++) if (g.View.TrackAt(r) is { } tr) { tracks++; if (tr.Title.Any(c => c >= 0x590)) complex++; }
+        Profiler.Reset(); var snap = Profiler.Take();
+        void Tick(TimeSpan ts)
+        {
+            start ??= ts;
+            if (prev is { } p) frames.Add((ts - p).TotalMilliseconds);
+            prev = ts;
+            g.RenderMs.Add(g.RenderAcc); g.RenderAcc = 0;
+            if ((ts - start.Value).TotalSeconds >= seconds) { tcs.SetResult(); return; }
+            if (g.FocusRow >= g.View.Rows.Length - 2) g.MoveKey(Key.Home, KeyModifiers.None);
+            else g.MoveKey(Key.PageDown, KeyModifiers.None);
+            top.RequestAnimationFrame(Tick);
+        }
+        top.RequestAnimationFrame(Tick);
+        await tcs.Task;
+        g.RecordRender = false;
+        string profile = Profiler.Report(snap);
+        var what = $"{(Draw.ShapedOnly ? "SHAPED TEXT (session 2 path)" : "GLYPH TABLE TEXT")}, {g.Name2} custom list, {g.View.Rows.Length} rows, PAGEDOWN every frame from the top ({complex} of the first {tracks} tracks have a Hebrew title)";
+        return Report(what, frames, g.RenderMs, GC.GetTotalMemory(false) - mem0) + Environment.NewLine + profile;
+    }
+
     public static string Report(string what, List<double> frames, List<double> render, long memDelta)
     {
         string P(List<double> l, double q) { if (l.Count == 0) return "-"; var s = l.OrderBy(x => x).ToList(); return s[Math.Min(s.Count - 1, (int)(q * s.Count))].ToString("0.0"); }
@@ -194,6 +225,11 @@ public sealed class MainWindow : Window
             if (Program.Opts.A11y) { g.FocusRow = 1; g.FocusList(); }
             await Task.Delay(300);
             lines.Add(await ScrollBench(g, Program.Opts.BenchSeconds));
+            await Task.Delay(300);
+            lines.Add(await PageBench(g, Program.Opts.BenchSeconds / 2));
+            g.ScrollTo(40 * TrackGrid.RowH); await Task.Delay(300);
+            await Shot(Path.Combine(dir, "hebrew.png"));               // the top of the list: Hebrew rows
+            g.ScrollTo(g.View.Rows.Length / 2 * TrackGrid.RowH); await Task.Delay(300);
             await Shot(Path.Combine(dir, "light.png"));
             Application.Current!.RequestedThemeVariant = ThemeVariant.Dark;
             await Task.Delay(400);
