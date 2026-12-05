@@ -192,6 +192,100 @@ bringing back the allocation.
 - No FrameProbe run this session (owner's plan). The follow-up session measures kerning and the 2-core/E-core work
   together in one idle window.
 
+### Session 5: slow wake-ups, and the combined measurement (2026-12-05, commit 9a80081)
+Goal: close the remaining PageDown misses on 2 performance cores (R2) and 4 efficiency cores (R4E). Work per frame was
+already small (list drawing p95 0.6–0.8 ms), and session 3 had found that a busy thread (`--spin`) lifts AOT in-app.
+- **Lever flags** (`Wake.cs`; each is off by default, so one binary serves every A/B):
+  - `--hiqos`: process, UI and render threads High QoS.
+  - `--prio`: UI, render and tick threads above normal.
+  - `--mmcss`: UI and render threads in MMCSS "Games".
+  - `--spinscroll`: a lowest-priority busy thread, only while the list scrolls.
+  - `--tick US [--tickone]`: while the list scrolls, a lowest-priority thread waits on a high-resolution waitable timer
+    every US µs and does nothing else.
+  - "While the list scrolls" means up to 300 ms after the last scroll offset change, key or wheel event. The bench prints
+    the flags and the process's threads.
+- **The frame-tick thread is the render thread.** With WinUI composition, Avalonia's `DwmRenderTimerLoop` thread both
+  ticks and renders. So "raise the tick thread" and "raise the render thread" are one lever.
+- **Priority, QoS and MMCSS make it worse** (in-app pilot, 100k, R2 / R4E): PageDown 68 / 70% → 26–35 / 48–57%. The render
+  thread then burns 550–660 ms/s of CPU instead of 330–410. Above normal it seems to busy-wait on work at normal priority
+  that it then starves. Do not raise the render thread in Kitara. This also explains session 1's "no clear effect" for `--rtprio`.
+- **Cause (inference):** between frames, the pinned cores fall idle into deep sleep states. Each frame then pays a slow
+  wake and cold caches: without help, the render thread needs about twice the CPU for the same frames (e.g. 600 vs
+  220–240 ms/s on R2).
+  - It is not clock speed: with the timer, the pinned cores' clock is *lower* than without it (`% Processor
+    Performance` 80–114 vs 113–139), yet frames are faster.
+  - It is not the GPU (Intel UHD 770, 6–9% busy throughout).
+  - Not proven: that would need changing the power plan's idle states, which this machine's rules forbid.
+- **Timer variants (in-app pilot):**
+  - One timer thread per allowed core, each pinned to its core: worse than none.
+  - One unpinned thread: works. 100 and 250 µs are the best periods (R2 / R4 98%), 500 µs is close, 1 ms falls off
+    on R4 (88%). 250 µs was chosen.
+
+**FrameProbe, same session** (owner off the machine, 3 runs per cell, median (range); order rotated per cell). Apps:
+- MusicBee **grouped by Album** (Tracks view);
+- V2 session 3 AOT (c0757e3);
+- V2 kerning-only AOT (session 5 binary without flags = session 4);
+- V2 kerning + `--tick 250 --tickone`;
+- V2 kerning + `--spinscroll`.
+
+| Tracks | Setup | PageDown held: MusicBee / s3 / kerning / **kerning + tick** / kerning + spin | Fling: MusicBee / s3 / kerning / **+ tick** / + spin |
+|---|---|---|---|---|
+| 100k | R4 | 100 / 81 (77–100) / 69 (68–69) / **100** (100–100) / 100 | 94 / 99 / 98 (71–99) / **100** / 100 |
+| 100k | R2 | 100 / 60 (58–65) / 75 (70–79) / **98** (98–99) / 88 (86–90) | 97 / 66 (65–94) / 97 / **99** / 90 |
+| 100k | R4E | 69, 1.5 s backlog / 82 / 84 (82–85) / **98** (97–98) / 99 | 92 / 92 / 94 / **98** / 99 |
+| 500k | R4 | 68, 1.5 s backlog / 94 / 70 (66–98) / **98** (98–98) / 100 | 92 / 98 / 99 / **100** / 99 |
+| 500k | R2 | 71, 1.5 s backlog / 40 (38–51) / 78 (76–82) / **99** (99–100) / 91 | 96 / 100 (63–100) / 90 (85–92) / **100** / 91 |
+| 500k | R4E | 33, 1.5 s backlog / 84 / 85 (83–87) / **97** (93–98) / 98 | 92 / 92 / 90 (88–90) / **96** (96–99) / 99 |
+
+- **With the timer, PageDown held passes UI-51 in all 6 cells** (97–100% against ≥ 90 / 90 / 85), and so does fling (96–100%).
+  - Max backlog with the timer: 26–34 ms.
+  - Key latency p95 drops from 53–68 ms (s3 and kerning-only) to 34–57 ms; MusicBee gets 30–40.
+  - Sorts: 23–95 ms; MusicBee 62–1,496 ms grouped.
+- **Spinning is worse than the timer on 2 cores** (PageDown 88–91%): the busy thread competes for the only two cores.
+- **Kerning cost: none visible.**
+  - Kerning-only vs session 3, PageDown: 69 vs 81, 75 vs 60, 84 vs 82, 70 vs 94, 78 vs 40, 85 vs 84. No consistent
+    direction, inside the session's noise (ranges up to 32 points).
+  - Session 4's in-app allocation check found no cost either.
+  - Still unmeasured: a real library's larger vocabulary.
+- MusicBee grouped performs like ungrouped in session 3. Its scripted sort clicks drop the grouping, and it saves the
+  view on exit, so each MusicBee launch first copied back the grouped settings file. Its launches were checked by
+  screenshot, and one cell was re-run as a check (fling 95–97, PageDown 100).
+- One launch (session 3 build, 100k R4) lost its latency and sort steps to a script edit mid-run; its fling and PageDown
+  runs are complete.
+
+**In-app bench, same session** (AOT and JIT, 3 interleaved runs per cell, median; "%" = frame callbacks under 16.7 ms + 1 ms):
+
+| Tracks | Setup | PageDown %: AOT / AOT + tick / AOT + spin / JIT / JIT + tick | Process CPU in PageDown, ms/s: AOT / + tick / + spin |
+|---|---|---|---|
+| 100k | R4 | 57 / **95** / 100 / 62 / 96 | 563 / 309 / 1,177 |
+| 100k | R2 | 33 / **93** / 97 / 49 / 96 | 624 / 380 / 1,169 |
+| 100k | R4E | 64 / **83** / 92 / 71 / 94 | 530 / 443 / 1,177 |
+| 500k | R4 | 59 / **95** / 100 / 68 / 95 | 560 / 377 / 1,177 |
+| 500k | R2 | 39 / **97** / 95 / 59 / 96 | 623 / 371 / 1,167 |
+| 500k | R4E | 62 / **81** / 94 / 67 / 95 | 521 / 430 / 1,170 |
+
+- Fling and random jumps move the same way as PageDown: AOT + tick 78–97% (AOT alone 37–70%).
+- **The timer costs no CPU:** the process uses *less* CPU with it (309–443 vs 521–624 ms/s), because each frame's work is
+  cheaper on a warm core.
+- On E-cores, in-app AOT + tick reaches only 81–83%, against 97–98% in FrameProbe. The in-app metric counts every late
+  frame callback; FrameProbe counts presented frames. JIT + tick reaches 94–95% there, because JIT's background
+  compiler thread also keeps a core awake.
+
+**For Kitara:**
+- Ship the timer: one lowest-priority thread waiting on a high-resolution waitable timer every 250 µs, armed only while
+  a list scrolls or animates (keys, wheel, fling), disarmed after 300 ms.
+- Not the busy thread, and not raised priority, QoS or MMCSS for the render thread.
+- **Side effects:**
+  - About 4,000 wake-ups a second while scrolling, none when idle.
+  - Power: cores stay in light sleep while scrolling, so package power during a scroll is probably a little higher.
+    Not measured, and unmeasured on battery.
+  - E-cores: the thread is unpinned and lowest priority, so Windows may run it on any core. It forces nothing onto
+    performance cores.
+  - Windows API: `CREATE_WAITABLE_TIMER_HIGH_RESOLUTION` needs Windows 10 1803 or later.
+- **Open:**
+  - Whether macOS and Linux need an equivalent.
+  - Whether a machine with a discrete GPU behaves the same; this one is integrated-only.
+
 ### Sorting
 - **Value pools** (from MusicBee's design): each field keeps its distinct sort keys in order and an int rank per track.
   A tag edit updates only that field, in place: an existing value reuses its rank, a new value is inserted and higher ranks
