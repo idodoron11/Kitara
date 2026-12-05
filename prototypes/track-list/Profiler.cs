@@ -41,7 +41,8 @@ public static class Profiler
         return d;
     }
 
-    public static void Reset() { foreach (var q in _samples.Values) q.Clear(); Allocs.Clear(); Draw.RowRenders = Draw.CacheHits = Draw.CacheMisses = 0; }
+    public static readonly ConcurrentQueue<double> KeyMs = new();
+    public static void Reset() { KeyMs.Clear(); foreach (var q in _samples.Values) q.Clear(); Allocs.Clear(); Draw.RowRenders = Draw.CacheHits = Draw.CacheMisses = 0; }
 
     // Sampled allocations by type (the runtime reports roughly one event per 100 KB allocated).
     public static readonly ConcurrentDictionary<string, long> Allocs = new();
@@ -80,6 +81,7 @@ public static class Profiler
         lines.Add($"    CPU {cpu.Sum(x => x.ms):0} ms/s total: " + string.Join(", ", cpu.Take(8).Select(x => $"{Label(x.id)} {x.ms:0}")));
         int frames = Math.Max(1, _samples["avalonia.ui.render.time"].Count);
         lines.Add($"    per frame: {(double)Draw.RowRenders / frames:0.0} row renders, {(double)Draw.CacheMisses / frames:0.0} text shapings, {(double)Draw.CacheHits / frames:0.0} cache hits");
+        if (!KeyMs.IsEmpty) { var k = KeyMs.ToArray(); Array.Sort(k); lines.Add($"    key handler (incl. status text): n {k.Length}  p50 {k[k.Length / 2]:0.00}  p95 {k[(int)(k.Length * .95)]:0.00}  max {k[^1]:0.00} ms"); }
         if (_alloc is not null)
             lines.Add("    allocs: " + string.Join(", ", Allocs.OrderByDescending(kv => kv.Value).Take(10).Select(kv => $"{kv.Key.Split('.')[^1]} {kv.Value / 1048576.0 / secs:0.0}")) + " MB/s");
         return string.Join(Environment.NewLine, lines);
