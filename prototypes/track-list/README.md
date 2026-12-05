@@ -247,9 +247,13 @@ already small (list drawing p95 0.6–0.8 ms), and session 3 had found that a bu
     direction, inside the session's noise (ranges up to 32 points).
   - Session 4's in-app allocation check found no cost either.
   - Still unmeasured: a real library's larger vocabulary.
-- MusicBee grouped performs like ungrouped in session 3. Its scripted sort clicks drop the grouping, and it saves the
-  view on exit, so each MusicBee launch first copied back the grouped settings file. Its launches were checked by
-  screenshot, and one cell was re-run as a check (fling 95–97, PageDown 100).
+- MusicBee grouped performs like ungrouped in session 3. Every MusicBee launch ran grouped.
+  - Each launch first copied back the owner's grouped settings file, checked by a screenshot at start; one cell was
+    re-run as a check (fling 95–97, PageDown 100).
+  - The copy turned out to be unnecessary. A later step-by-step replay showed that MusicBee keeps its grouping through
+    the driver's keys, sort clicks and a relaunch.
+  - End-of-run screenshots had looked ungrouped only because they showed a page inside one large album group (the
+    generated library has albums with hundreds of tracks), so no group header was on screen.
 - One launch (session 3 build, 100k R4) lost its latency and sort steps to a script edit mid-run; its fling and PageDown
   runs are complete.
 
