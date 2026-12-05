@@ -57,6 +57,14 @@ public sealed class MainWindow : Window
         TrackListPeer.FocusMoved += a => _a11y.Text = $"Screen reader would hear: \"{a}\"";
         Load(Program.Opts.Tracks);
         if (Program.Opts.Bench is { } dir) Opened += async (_, _) => await RunBench(dir);
+        var kc = Array.IndexOf(Environment.GetCommandLineArgs(), "--kerncheck");
+        if (kc > 0) Opened += (_, _) =>
+        {
+            var strs = _lib.Tracks.SelectMany(t => Fields.All.Where(f => f.Kind == FieldKind.Text || f.Kind == FieldKind.Number || f.Kind == FieldKind.Time || f.Kind == FieldKind.Date).Select(f => f.Text(t)))
+                .Concat(Fields.All.Select(f => f.Caption)).Concat(_lib.Tracks.Select(t => $"{t.AlbumArtist} – {t.Album}"));
+            File.WriteAllText(Environment.GetCommandLineArgs()[kc + 1], Draw.KernCheck(strs));
+            Close();
+        };
     }
 
     void Load(int n)
