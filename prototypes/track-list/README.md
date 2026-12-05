@@ -85,6 +85,60 @@ both branches. Pinned from outside at start. 3 interleaved runs per cell, median
 - Unexplained: in-app, the AOT build is consistently worse than JIT on E-cores (76 vs 95–96, tight ranges) and on 100k R2,
   although FrameProbe showed AOT ahead. Not investigated.
 
+### Session 3: less allocation per new page (2026-12-05, commit c0757e3)
+- **Session 2's PageDown runs paged through Hebrew text only.** The grouped natural order puts the Hebrew album artists
+  first, and every run starts at the top: all of the first ~6,900 tracks have Hebrew titles. Inter has no Hebrew, so each
+  cell was shaped with font fallback (~22 `FormattedText`s per page, ~30 MB/s in the AOT build, ~54 MB/s in JIT with `--allocs`).
+- **Glyph-table text** (`Draw.GlyphTable` in `TrackGrid.cs`): per typeface, a lazily filled glyph id and advance per
+  character for Latin, Greek, Cyrillic and punctuation; a cell becomes one `GlyphRun` (one `GlyphInfo[]`), trimmed with
+  an ellipsis like `CharacterEllipsis`, and drawn under a translation so one run serves every row and colour. A string of
+  only Hebrew letters and single inner spaces is drawn right to left from the typeface's Hebrew fallback (the one the
+  shaper picks). Anything else is still shaped: digits or punctuation in Hebrew, points, other scripts.
+  **Trade-off: no kerning.** Pixel diff against the shaped path: letters after a kerning pair ("St|ay", "R|ock", "Y|ear",
+  some Hebrew pairs) shift by about 1 px; vertical position, RTL order and the ellipsis match.
+- `Draw.Measure` uses the table instead of a `FormattedText`. Text caches keep two generations of 10,000 entries (an
+  approximate LRU) instead of clearing at 20,000. Lever 4 (shape ahead in idle time) was not needed.
+- Flags: `--shapedtext` restores session 2's text path; `--spin` adds a lowest-priority busy thread (experiment below).
+  The bench has a third phase: PageDown every frame through the real key path, from the top.
+- In-app allocation, 5 s phases, JIT, `--allocs` (old path → new): jump every frame 52–53 → 5.9 MB/s, gen1 GCs 16–17 → 0;
+  PageDown 54–56 → 7.7–7.8 MB/s, gen1 16–17 → 0–1; list drawing p95 ~8 → 0.4 ms.
+
+**FrameProbe, same session** (owner off the machine, MusicBee / V2-old AOT 4a0fb6d / V2-new AOT c0757e3, 3 runs each, median (range)).
+MusicBee ran in its Tracks view sorted by Album but *not grouped* (lighter than its grouped view), and its PageDown pages Latin text.
+
+| Tracks | Setup | Fling: MusicBee / V2-old / V2-new | PageDown held: MusicBee / V2-old / V2-new | Max backlog ms: MusicBee / old / new |
+|---|---|---|---|---|
+| 100k | R4 | 95 / 94 / **100** (93–100) | 100 / 79 (77–83) / **90** (84–97) | 27 / 41 / 86 |
+| 100k | R2 | 94 / 60 (58–85) / **97** (93–98) | 100 / 62 (56–69) / 77 (72–78) | 20 / 114 / 80 |
+| 100k | R4E | 90 / 92 / **93** | 68 / 80 / 84 (81–87) | 1,537 / 65 / 52 |
+| 500k | R4 | 91 / 93 / **97** | 70 / 71 (66–82) / **98** (97–99) | 1,516 / 101 / 59 |
+| 500k | R2 | 95 / 94 / **95** (94–96) | 66 / 67 / 72 (68–80) | 1,525 / 98 / 53 |
+| 500k | R4E | 92 / 92 / **90** | 33 / 80 / 82 (80–83) | 1,534 / 51 / 96 |
+
+- PageDown improves in all 6 cells; it meets ≥ 90% on R4 at 100k (median 90, range 84–97) and at 500k (98).
+  It still misses on 2 cores (77% at 100k, 72% at 500k) and stays at 82–84% on E-cores, where MusicBee queues 1.5 s.
+- Fling meets UI-51 in all 6 cells this session, including 500k on R2 (95%; session 2's 66% did not recur, and V2-old
+  also got 94% there today).
+
+**In-app bench** (3 interleaved runs per cell, median (range); "%" = frame intervals under 16.7 ms + 1 ms):
+
+| Tracks | Cores | PageDown %: V2-new JIT / AOT / AOT + `--spin` | Jump %: V1 / V2-old / V2-new JIT / AOT / AOT + spin | Jump drawing p95 ms: V1 / V2-old / V2-new |
+|---|---|---|---|---|
+| 100k | R4 | 72 / 60 / **96** | 64 / 71 / 72 / 55 / **96** | 4.1 / 4.7 / 0.7 |
+| 100k | R2 | 70 / 70 / **95** | 67 / 61 / 83 / 70 / **95** | 3.6 / 3.5 / 0.7 |
+| 100k | R4E | 83 / 77 / **89** | 65 / 72 / 76 / 78 / **90** | 5.1 / 8.2 / 0.8 |
+| 500k | R4 | 78 / 70 / **93** | 67 / 69 / 60 / 72 / **95** | 4.1 / 3.5 / 0.6 |
+| 500k | R2 | 76 / 60 / **95** | 69 / 63 / 80 / 65 / **96** | 4.0 / 3.8 / 0.7 |
+| 500k | R4E | 82 / 74 / **87** | 68 / 72 / 83 / 72 / **88** | 4.8 / 5.1 / 0.8 |
+
+- Jump and PageDown allocation: V2-old 29–32 MB/s with 8–10 gen1 GCs per 5 s; V2-new 4–8 MB/s with 0–1.
+- **Why AOT trailed JIT in-app:** idle wake-up, not work. JIT kept a background compiler thread busy (~400 ms/s); AOT
+  is mostly idle between frames and its frame callbacks land at 18–21 ms. One lowest-priority busy thread (`--spin`)
+  lifts AOT from 55–79% to 87–96% in every phase and cell, more than any code change. The in-app metric is the frame
+  callback interval, so it counts late wake-ups that FrameProbe's presented-frame coverage partly does not.
+  Not tested: whether the same wake-up latency causes the remaining FrameProbe misses on R2 and R4E, and what a product
+  could do about it without spinning (for example opting out of Windows power throttling).
+
 ### Sorting
 - **Value pools** (from MusicBee's design): each field keeps its distinct sort keys in order and an int rank per track.
   A tag edit updates only that field, in place: an existing value reuses its rank, a new value is inserted and higher ranks
