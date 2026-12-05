@@ -39,6 +39,9 @@ static class Program
                 case "--affinity": System.Diagnostics.Process.GetCurrentProcess().ProcessorAffinity = (nint)Convert.ToInt64(args[++i], 16); break;
             }
         }
+        // --spin: a lowest-priority thread that never sleeps, as JIT tiering's background compiler did during the bench.
+        // Tests whether AOT's in-app shortfall on E-cores is wake-up latency of an otherwise idle process.
+        if (args.Contains("--spin")) new Thread(() => { while (true) Thread.SpinWait(1000); }) { IsBackground = true, Priority = ThreadPriority.Lowest }.Start();
         Profiler.Start();
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }

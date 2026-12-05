@@ -9,6 +9,8 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
+using Avalonia.Media.TextFormatting;
 using Avalonia.Threading;
 
 namespace KitaraProto;
@@ -42,30 +44,200 @@ static class Draw
     public static double Text(DrawingContext ctx, string s, Typeface face, double size, IBrush fg, double x, double width, double top, double height, bool right = false)
     {
         if (width < 8 || string.IsNullOrEmpty(s)) return 0;
+        if (!ShapedOnly)
+        {
+            // V2 session 3: simple-script text is drawn from a glyph table, without a text layout.
+            var gr = Glyphs(s, face, size, width);
+            if (gr.Run is not null)
+            {
+                double lineH = gr.LineH;
+                double dx = right ? Math.Max(0, width - gr.Width) : 0;
+                using (ctx.PushTransform(Matrix.CreateTranslation(x + dx, top + (height - lineH) / 2))) ctx.DrawGlyphRun(fg, gr.Run);
+                return gr.Width;
+            }
+        }
         var ft = Shaped(s, face, size, fg, width);
-        double dx = right ? Math.Max(0, width - ft.WidthIncludingTrailingWhitespace) : 0;
-        ctx.DrawText(ft, new Point(x + dx, top + (height - ft.Height) / 2));
+        double fdx = right ? Math.Max(0, width - ft.WidthIncludingTrailingWhitespace) : 0;
+        ctx.DrawText(ft, new Point(x + fdx, top + (height - ft.Height) / 2));
         return ft.WidthIncludingTrailingWhitespace;
     }
 
-    // Shaped-text cache: a fling re-draws mostly the same strings at the same widths, so shaping is the cost to avoid.
     public static bool OneRender = Environment.GetCommandLineArgs().Contains("--onerender");
     public static bool CacheText = !Environment.GetCommandLineArgs().Contains("--nocache");
-    static readonly Dictionary<(string, Typeface, double, IBrush, int), FormattedText> _cache = new();
-    public static int CacheHits, CacheMisses, RowRenders;
+    /// <summary>--shapedtext: session 2's text path (a FormattedText per cell, cache cleared at 20,000 entries), for A/B runs.</summary>
+    public static bool ShapedOnly = Environment.GetCommandLineArgs().Contains("--shapedtext");
+    public static int CacheHits, CacheMisses, RowRenders, GlyphMisses;
+
+    // Shaped-text cache: a fling re-draws mostly the same strings at the same widths, so shaping is the cost to avoid.
+    // Session 2 cleared it at 20,000 entries (every string re-shaped after each clear); now a two-generation cache:
+    // new entries go into the young table; when it is full the old table is dropped and the young one becomes old,
+    // and a hit in the old table moves the entry back. An approximate LRU with no per-entry bookkeeping.
+    sealed class TwoGen<TK, TV>(int half) where TK : notnull
+    {
+        Dictionary<TK, TV> _young = new(), _old = new();
+        public bool TryGet(TK k, out TV v)
+        {
+            if (_young.TryGetValue(k, out v!)) return true;
+            if (_old.Remove(k, out v!)) { Add(k, v); return true; }
+            return false;
+        }
+        public void Add(TK k, TV v)
+        {
+            if (_young.Count >= half) { (_old, _young) = (_young, _old); _young.Clear(); }
+            _young[k] = v;
+        }
+    }
+    static readonly Dictionary<(string, Typeface, double, IBrush, int), FormattedText> _clearCache = new();
+    static readonly TwoGen<(string, Typeface, double, IBrush, int), FormattedText> _shapedCache = new(10_000);
     static FormattedText Shaped(string s, Typeface face, double size, IBrush fg, double width)
     {
         var key = (s, face, size, fg, (int)width);
-        if (CacheText && _cache.TryGetValue(key, out var hit)) { CacheHits++; return hit; }
+        if (CacheText && (ShapedOnly ? _clearCache.TryGetValue(key, out var hit) : _shapedCache.TryGet(key, out hit))) { CacheHits++; return hit; }
         CacheMisses++;
         var ft = new FormattedText(s, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, face, size, fg)
         { MaxTextWidth = width, Trimming = TextTrimming.CharacterEllipsis, MaxLineCount = 1 };
-        if (CacheText) { if (_cache.Count > 20_000) _cache.Clear(); _cache[key] = ft; }
+        if (CacheText)
+        {
+            if (ShapedOnly) { if (_clearCache.Count > 20_000) _clearCache.Clear(); _clearCache[key] = ft; }
+            else _shapedCache.Add(key, ft);
+        }
         return ft;
     }
 
-    public static double Measure(string s, double size = 13) =>
-        new FormattedText(s, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, Face, size, Brushes.Black).WidthIncludingTrailingWhitespace;
+    // Glyph runs: brush-free and position-free (drawn under a translation), so one run serves every row and colour.
+    readonly record struct Glyphed(GlyphRun? Run, double Width, double LineH);
+    static readonly TwoGen<(string, Typeface, double, int), Glyphed> _glyphCache = new(10_000);
+    static Glyphed Glyphs(string s, Typeface face, double size, double width)
+    {
+        var key = (s, face, size, (int)width);
+        if (CacheText && _glyphCache.TryGet(key, out var hit)) { CacheHits++; return hit; }
+        var g = GlyphTable.For(face).Build(s, size, (int)width);
+        if (g.Run is null) return g;                       // complex script: the caller shapes it (and counts the miss)
+        CacheMisses++; GlyphMisses++;
+        if (CacheText) _glyphCache.Add(key, g);
+        return g;
+    }
+
+    /// <summary>Width of a string at the default face, without building a text layout when the glyph table covers it.</summary>
+    public static double Measure(string s, double size = 13)
+    {
+        if (!ShapedOnly && GlyphTable.For(Face).TryWidth(s, size, out double w)) return w;
+        return new FormattedText(s, CultureInfo.CurrentCulture, FlowDirection.LeftToRight, Face, size, Brushes.Black).WidthIncludingTrailingWhitespace;
+    }
+
+    /// <summary>
+    /// Per-typeface glyph id and advance for the simple-script range (Latin, Greek, Cyrillic, general punctuation), plus
+    /// Hebrew letters. Text drawn from it gets no kerning or ligatures. Left-to-right strings use the typeface itself.
+    /// A string of only Hebrew letters and single inner spaces is drawn right to left from the typeface's fallback for
+    /// Hebrew (the list's font, Inter, has no Hebrew; the shaper would pick the same fallback). Anything else returns
+    /// null and the caller shapes the string: other scripts, combining marks or points, mixed directions, digits or
+    /// punctuation in Hebrew text, and characters the typeface lacks.
+    /// </summary>
+    sealed class GlyphTable
+    {
+        const int Limit = 0x2100;                          // up to and including General Punctuation and currency symbols
+        static bool Hebrew(char c) => c >= 0x5D0 && c <= 0x5EA;
+        static readonly Dictionary<Typeface, GlyphTable> _all = new();
+        public static GlyphTable For(Typeface f) { if (!_all.TryGetValue(f, out var t)) _all[f] = t = new GlyphTable(f); return t; }
+
+        readonly GlyphTypeface _gt;
+        readonly ushort[] _glyph = new ushort[Limit], _adv = new ushort[Limit];
+        readonly byte[] _state = new byte[Limit];           // 0 unknown, 1 simple, 2 needs shaping
+        readonly double _em, _ascent, _lineSpacing;
+        readonly ushort _ellipsis, _ellipsisAdv;
+        readonly Typeface _face;
+        GlyphTable? _hebrew; bool _hebrewLooked;
+        static GlyphInfo[] _scratch = new GlyphInfo[64];
+
+        GlyphTable(Typeface f)
+        {
+            _face = f; _gt = f.GlyphTypeface;
+            var m = _gt.Metrics;
+            _em = m.DesignEmHeight; _ascent = -m.Ascent; _lineSpacing = m.LineSpacing;
+            if (!Simple('…', out _ellipsis, out _ellipsisAdv)) { Simple('.', out _ellipsis, out _ellipsisAdv); }
+        }
+
+        public double LineHeight(double size) => _lineSpacing * size / _em;
+        double Baseline(double size) => _ascent * size / _em;
+
+        bool Simple(char c, out ushort glyph, out ushort adv)
+        {
+            glyph = adv = 0;
+            if (c >= Limit) return false;
+            byte st = _state[c];
+            if (st == 0)
+            {
+                bool ok = c >= 0x20 && !(c >= 0x7F && c < 0xA0) && !(c >= 0x300 && c < 0x370) && c < 0x530 || Hebrew(c) || c >= 0x2000 && c < Limit && !(c >= 0x200B && c <= 0x200F) && !(c >= 0x2028 && c <= 0x202E) && !(c >= 0x2066 && c <= 0x206F);
+                if (ok && _gt.CharacterToGlyphMap.TryGetGlyph(c, out ushort g) && g != 0 && _gt.TryGetHorizontalGlyphAdvance(g, out ushort a))
+                { _glyph[c] = g; _adv[c] = a; st = 1; }
+                else st = 2;
+                _state[c] = st;
+            }
+            if (st != 1) return false;
+            glyph = _glyph[c]; adv = _adv[c];
+            return true;
+        }
+
+        public bool TryWidth(string s, double size, out double w)
+        {
+            long units = 0; w = 0;
+            foreach (char c in s) { if (Hebrew(c) || !Simple(c, out _, out ushort a)) return false; units += a; }
+            w = units * size / _em; return true;
+        }
+
+        /// <summary>A glyph run for s, trimmed with an ellipsis to maxWidth like CharacterEllipsis; Run is null if s needs shaping.</summary>
+        public Glyphed Build(string s, double size, int maxWidth)
+        {
+            if (!Hebrew(s[0])) return BuildRun(s, size, maxWidth, false);
+            if (!_hebrewLooked)
+            {
+                _hebrewLooked = true;
+                if (FontManager.Current.TryMatchCharacter(0x5D0, _face.Style, _face.Weight, _face.Stretch, _face.FontFamily, CultureInfo.CurrentCulture, out var fb))
+                    _hebrew = For(fb);
+            }
+            return _hebrew is null ? default : _hebrew.BuildRun(s, size, maxWidth, true);
+        }
+
+        Glyphed BuildRun(string s, double size, int maxWidth, bool rtl)
+        {
+            double scale = size / _em;
+            if (_scratch.Length < s.Length + 1) _scratch = new GlyphInfo[s.Length * 2];
+            if (rtl && s[^1] == ' ') return default;
+            double x = 0;
+            for (int i = 0; i < s.Length; i++)
+            {
+                char c = s[i];
+                // Right to left: Hebrew letters and single spaces between words only (they resolve to the Hebrew direction).
+                // Left to right: no Hebrew at all, so no bidi reordering is ever needed.
+                if (rtl ? !(Hebrew(c) || c == ' ' && s[i - 1] != ' ') : Hebrew(c)) return default;
+                if (!Simple(c, out ushort g, out ushort a)) return default;
+                double adv = a * scale;
+                _scratch[i] = new GlyphInfo(g, i, adv);
+                x += adv;
+            }
+            int n = s.Length;
+            bool trimmed = x > maxWidth;
+            if (trimmed)
+            {
+                // Keep whole characters while they fit with the ellipsis after them; drop trailing spaces before it.
+                double ell = _ellipsisAdv * scale, fit = 0; n = 0;
+                while (n < s.Length && fit + _scratch[n].GlyphAdvance + ell <= maxWidth) fit += _scratch[n++].GlyphAdvance;
+                while (n > 0 && s[n - 1] == ' ') fit -= _scratch[--n].GlyphAdvance;
+                _scratch[n] = new GlyphInfo(_ellipsis, n, ell);
+                x = fit + ell; n++;
+            }
+            var infos = new GlyphInfo[n];                   // the run keeps its glyph list, so this one array is per cached run
+            Array.Copy(_scratch, infos, n);
+            // Right to left in a left-to-right list: the kept letters read from the right, and the ellipsis (a neutral
+            // at the end of a left-to-right paragraph) stays at the right end, as the shaped path draws it.
+            if (rtl) Array.Reverse(infos, 0, trimmed ? n - 1 : n);
+            var run = new GlyphRun(_gt, size, s.AsMemory(), infos, new Point(0, Baseline(size)));
+            return new Glyphed(run, x, LineHeight(size));
+        }
+    }
+
+    static readonly Dictionary<IBrush, IPen> _pens = new();
+    public static IPen OutlinePen(IBrush b) { if (!_pens.TryGetValue(b, out var p)) _pens[b] = p = new ImmutablePen(((ISolidColorBrush)b).Color.ToUInt32(), 1.5); return p; }
 
     public static void Icon(DrawingContext ctx, Geometry g, IBrush fill, double x, double y, double size, IPen? pen = null)
     {
@@ -453,11 +625,12 @@ public sealed class TrackGrid : Grid
     }
 
     // ---------- keyboard ----------
-    internal void OnKey(KeyEventArgs e)
+    /// <summary>Focus movement keys (arrows, page, home/end). The bench calls it directly to script a held PageDown.</summary>
+    public bool MoveKey(Key key, KeyModifiers mods)
     {
-        bool shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift), cmd = e.KeyModifiers.HasFlag(Cmd);
+        bool shift = mods.HasFlag(KeyModifiers.Shift), cmd = mods.HasFlag(Cmd);
         int page = Math.Max(1, (int)(_body.Bounds.Height / RowH) - 1);
-        int target = e.Key switch
+        int target = key switch
         {
             Key.Down => NextTrackRow(Math.Max(FocusRow, -1) + 1, 1),
             Key.Up => NextTrackRow(Math.Max(FocusRow, 1) - 1, -1),
@@ -467,14 +640,19 @@ public sealed class TrackGrid : Grid
             Key.End => NextTrackRow(View.Rows.Length - 1, -1),
             _ => -2,
         };
-        if (target != -2)
-        {
-            if (target < 0) return;
-            FocusRow = target;
-            if (shift) SelectRange(Anchor < 0 ? target : Anchor, target, cmd);
-            else if (!cmd) { ClearSelection(); SetSel(View.Rows[target], true); Anchor = target; }
-            EnsureVisible(target); Redraw(); _body.Peer?.OnFocusRowChanged(); Changed?.Invoke(); e.Handled = true; return;
-        }
+        if (target == -2) return false;
+        if (target < 0) return true;
+        FocusRow = target;
+        if (shift) SelectRange(Anchor < 0 ? target : Anchor, target, cmd);
+        else if (!cmd) { ClearSelection(); SetSel(View.Rows[target], true); Anchor = target; }
+        EnsureVisible(target); Redraw(); _body.Peer?.OnFocusRowChanged(); Changed?.Invoke();
+        return true;
+    }
+
+    internal void OnKey(KeyEventArgs e)
+    {
+        if (MoveKey(e.Key, e.KeyModifiers)) { e.Handled = true; return; }
+        bool shift = e.KeyModifiers.HasFlag(KeyModifiers.Shift), cmd = e.KeyModifiers.HasFlag(Cmd);
         switch (e.Key)
         {
             case Key.Left: FocusCol = Math.Max(0, FocusCol - 1); EnsureColVisible(FocusCol); break;
@@ -743,7 +921,7 @@ public sealed class TrackGrid : Grid
                         break;
                     case FieldKind.Love:
                         if (cw >= 22) Draw.Icon(ctx, Draw.Heart, t.Love ? (isSel ? hfg : Brushes.IndianRed) : Brushes.Transparent, x + 8, y + 6, 14,
-                            t.Love ? null : new Pen(isSel ? hfg : starOff, 1.5));
+                            t.Love ? null : Draw.OutlinePen(isSel ? hfg : starOff));
                         break;
                     default:
                         Draw.Text(ctx, f.Text(t), Draw.Face, 13, rowFg, x + 4, cw - 10, y, RowH, f.Right);
