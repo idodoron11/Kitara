@@ -677,7 +677,7 @@ public sealed class TrackGrid : Grid
             _g.OnReleased(e);
         }
         protected override void OnPointerWheelChanged(PointerWheelEventArgs e) { base.OnPointerWheelChanged(e); _g.OnWheel(e); }
-        protected override void OnKeyDown(KeyEventArgs e) { base.OnKeyDown(e); if (!e.Handled) _g.OnKey(e); }
+        protected override void OnKeyDown(KeyEventArgs e) { base.OnKeyDown(e); if (!e.Handled) { long t0 = System.Diagnostics.Stopwatch.GetTimestamp(); _g.OnKey(e); Profiler.KeyMs.Enqueue(System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds); } }
         protected override void OnGotFocus(FocusChangedEventArgs e) { base.OnGotFocus(e); InvalidateVisual(); InvalidateArrange(); }
         protected override void OnLostFocus(FocusChangedEventArgs e) { base.OnLostFocus(e); InvalidateVisual(); }
 

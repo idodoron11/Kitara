@@ -14,7 +14,7 @@ Branch `prototype/track-list-v2` answers the "Track list prototype V2" ticket
   `--render angle|sw|wgl|vulkan`, `--comp winui|dcomp|lowlat|redir`, `--uithread`: Avalonia's Windows rendering options.
   `--rtprio`: raise the compositor's render thread. `--nostrip`: V1's row layout. `--nowarm`: no background rank build.
 - Native AOT: `dotnet publish prototypes/track-list -c Release -r win-x64 -p:PublishAot=true -o <dir>` (needs
-  `vswhere.exe` on PATH, from `C:\Program Files (x86)\Microsoft Visual Studio\Installer`). Builds with no trim/AOT warnings.
+  `vswhere.exe` on PATH, from `C:\Program Files (x86)\Microsoft Visual Studio\Installer`). Builds and runs; the publish prints IL2026/IL3050 warnings for the `ReflectionBinding`s in `App.axaml` (compiled bindings would remove them).
 
 ### Scrolling: the cause of V1's shortfall
 - **V1 re-recorded every visible row on every scroll frame** (26 row renders per frame), not just the rows coming into view.
@@ -38,6 +38,32 @@ Branch `prototype/track-list-v2` answers the "Track list prototype V2" ticket
   to vsync). Raised render-thread priority: no clear effect in-app; to retest with FrameProbe.
 - Keyboard jumps (a full new page every frame): 26 row renders and ~22 shapings per frame, UI render ~1.8 ms, ~30 MB/s
   allocated, about 2 GC pauses a second (~10 ms each). Larger gen0 or non-concurrent GC: fewer but longer pauses, no gain.
+
+### FrameProbe results (2026-12-05, same session as MusicBee)
+Ticket 22's method and tools (FrameProbe, MblGen, its `run.sh`), median of 3 runs (range in brackets), V2 published with
+Native AOT, V1 as built for ticket 18. Logitech Options+ (~1 core) ran throughout, as in ticket 22. MusicBee scored lower than
+in ticket 22 (fling 86% vs 95–97% on R4 at 100k), so compare within this table.
+
+| Tracks | Setup | Fling: MusicBee / V2 / V1 (target) | PageDown held: MusicBee / V2 / V1 (backlog V2) |
+|---|---|---|---|
+| 100k | R4 (0x55) | 86 / **97.5** (96–100) / 70 (≥95) | 97 / **77** (72–95) / 64 (target ≥90; V2 32 ms) |
+| 100k | R2 (0x5) | 86 / **99** (92–100) / 72 (≥90) | 99 / 78 (70–97) / 63 (28 ms) |
+| 100k | R4E (0xF0000) | 92 / **89** (86–89) / 83 (≥85) | 69, 1.5 s backlog / 78 / 78 (34 ms) |
+| 500k | R4 | 92 / **99** (98–99) / 74 (≥95) | 67, 1.5 s backlog / 69 (66–90) / 75 (43 ms) |
+| 500k | R2 | 95 / 66 (64–98) / 86 (≥90) | 69, 1.5 s backlog / 55 (40–67) / 71 (84 ms) |
+| 500k | R4E | 90 / **88** (87–90) / 84 (≥85) | 33, 1.5 s backlog / 79 / 71 (35 ms) |
+
+- Fling meets UI-51 in 5 of 6 cells; 500k on R2 had one run at 98% and two at 64–66%. V2 without AOT: 94.5% (100k R2),
+  89% (500k R4), so AOT is worth a few points.
+- PageDown never queues (backlog ≤ 99 ms everywhere; MusicBee queues 1.5 s at 500k and on E-cores) but misses ≥ 90% on R4.
+- Sorts: V2 50–130 ms everywhere (MusicBee 78–1,565 ms). Start: V2 0.4 s at 100k, 0.8–1.3 s at 500k.
+- `--profile-dump FILE` (new) profiles real input from the first key until the window closes. During FrameProbe PageDown runs
+  on R4 at 100k: the key handler (status text included) takes 0.06 ms; frames take ~2.2 ms UI + ~2 ms render; ~30 MB/s
+  allocated (text shaping for each new page); 13 gen0 + 13 gen1 + 1 gen2 GCs per 4 s, ~135 ms of pause (~10 ms each). Each
+  pause costs about one refresh, which alone caps coverage near 89%. `DOTNET_GCgen0size` made it worse (63–68%).
+- The same binary scored 89–96% and, 15 minutes later, 75–78% (app CPU ~0.37 core of 4), so session noise is ~15 points.
+- Next lever for PageDown: allocate less per new page (reuse shaped text objects or draw from a glyph cache instead of
+  building a text layout per cell), so that a held PageDown causes no gen1 collections.
 
 ### Sorting
 - **Value pools** (from MusicBee's design): each field keeps its distinct sort keys in order and an int rank per track.

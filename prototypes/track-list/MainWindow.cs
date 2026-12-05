@@ -87,6 +87,14 @@ public sealed class MainWindow : Window
         grid.Children.Add(_left); grid.Children.Add(split); grid.Children.Add(_right);
         _host.Child = grid;
         ShowState();
+        // --profile-dump FILE: profile real input (e.g. FrameProbe's PageDown run) from the first key until the window closes.
+        var args = Environment.GetCommandLineArgs(); int di = Array.IndexOf(args, "--profile-dump");
+        if (di >= 0 && di + 1 < args.Length)
+        {
+            string file = args[di + 1]; Profiler.Snap? snap = null; int keys = 0;
+            AddHandler(KeyDownEvent, (_, _) => { keys++; if (snap is null) { Profiler.Reset(); snap = Profiler.Take(); } }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+            Closing += (_, _) => { if (snap is not null) File.AppendAllText(file, $"--- {keys} keys{Environment.NewLine}{Profiler.Report(snap)}{Environment.NewLine}"); };
+        }
     }
 
     void ShowState()
