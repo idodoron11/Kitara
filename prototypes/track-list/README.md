@@ -65,6 +65,26 @@ in ticket 22 (fling 86% vs 95–97% on R4 at 100k), so compare within this table
 - Next lever for PageDown: allocate less per new page (reuse shaped text objects or draw from a glyph cache instead of
   building a text layout per cell), so that a held PageDown causes no gen1 collections.
 
+### In-app bench, V1 vs V2 (2026-12-05, owner off the machine)
+Ticket 18's scripted `--bench` (5 s fling at 3000 px/s, then 5 s of a random jump every frame; no real input), same script in
+both branches. Pinned from outside at start. 3 interleaved runs per cell, median (range). "%" = frame intervals under 16.7 ms
+(+1 ms); "render" = the list's drawing time per frame, p95.
+
+| Tracks | Cores | Fling %: V1 / V2 JIT / V2 AOT | Jump %: V1 / V2 JIT / V2 AOT | Fling render p95 ms | Jump render p95 ms |
+|---|---|---|---|---|---|
+| 100k | R4 | 92 (63–95) / 96 (82–97) / 94 (88–99) | 89 / 89 / 90 | 9.0 / 0.9 / 0.4 | 1.8 / 1.8 / 2.3 |
+| 100k | R2 | 71 (56–76) / 72 (70–77) / 57 (18–59) | 54 / 60 / 51 | 7.6 / 0.9 / 0.4 | 1.7 / 1.7 / 2.7 |
+| 100k | R4E | 83 (82–86) / 95 (93–95) / 76 (73–78) | 83 / 86 / 72 | 15.9 / 1.7 / 0.6 | 3.5 / 3.8 / 4.2 |
+| 500k | R4 | 85 (66–89) / 96 (84–96) / 76 (61–97) | 78 / 77 / 82 | 7.1 / 0.6 / 0.5 | 1.8 / 2.1 / 2.3 |
+| 500k | R2 | 89 (72–91) / 84 (79–96) / 77 (65–97) | 88 / 75 / 80 | 7.3 / 0.7 / 0.4 | 1.8 / 1.8 / 2.2 |
+| 500k | R4E | 86 (86–89) / 96 (95–96) / 76 (74–77) | 87 / 85 / 71 | 14.9 / 1.6 / 0.6 | 3.7 / 3.8 / 4.2 |
+
+- The noise-free figure is drawing time: V2 cuts the list's fling drawing 8–25x (p95 7–16 ms → 0.4–1.7 ms). Jump drawing is
+  unchanged (~1.8 ms on P-cores), as expected: V2 did not change jumps.
+- Frame-interval % stays noisy in-app too (ranges up to 40 points). V2 JIT beats V1 on fling in 4 of 6 cells, clearly on E-cores.
+- Unexplained: in-app, the AOT build is consistently worse than JIT on E-cores (76 vs 95–96, tight ranges) and on 100k R2,
+  although FrameProbe showed AOT ahead. Not investigated.
+
 ### Sorting
 - **Value pools** (from MusicBee's design): each field keeps its distinct sort keys in order and an int rank per track.
   A tag edit updates only that field, in place: an existing value reuses its rank, a new value is inserted and higher ranks
