@@ -43,6 +43,7 @@ static class Program
         // Tests whether AOT's in-app shortfall on E-cores is wake-up latency of an otherwise idle process.
         if (args.Contains("--spin")) new Thread(() => { while (true) Thread.SpinWait(1000); }) { IsBackground = true, Priority = ThreadPriority.Lowest }.Start();
         Profiler.Start();
+        Wake.Start();
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 

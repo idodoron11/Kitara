@@ -478,6 +478,7 @@ public sealed class TrackGrid : Grid
 
     void UpdateScroll()
     {
+        Wake.Active();
         double vh = _body.Bounds.Height, vw = _body.Bounds.Width;
         double extentY = View.Rows.Length * RowH, extentX = FitToWidth ? 0 : Indent + TotalWidth;
         OffsetY = Math.Clamp(OffsetY, 0, Math.Max(0, extentY - vh));
@@ -974,8 +975,8 @@ public sealed class TrackGrid : Grid
             if (e.InitialPressMouseButton == MouseButton.Right) { var m = _g.BodyMenu(); m.Placement = PlacementMode.Pointer; m.Open(this); return; }
             _g.OnReleased(e);
         }
-        protected override void OnPointerWheelChanged(PointerWheelEventArgs e) { base.OnPointerWheelChanged(e); _g.OnWheel(e); }
-        protected override void OnKeyDown(KeyEventArgs e) { base.OnKeyDown(e); if (!e.Handled) { long t0 = System.Diagnostics.Stopwatch.GetTimestamp(); _g.OnKey(e); Profiler.KeyMs.Enqueue(System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds); } }
+        protected override void OnPointerWheelChanged(PointerWheelEventArgs e) { Wake.Active(); base.OnPointerWheelChanged(e); _g.OnWheel(e); }
+        protected override void OnKeyDown(KeyEventArgs e) { Wake.Active(); base.OnKeyDown(e); if (!e.Handled) { long t0 = System.Diagnostics.Stopwatch.GetTimestamp(); _g.OnKey(e); Profiler.KeyMs.Enqueue(System.Diagnostics.Stopwatch.GetElapsedTime(t0).TotalMilliseconds); } }
         protected override void OnGotFocus(FocusChangedEventArgs e) { base.OnGotFocus(e); InvalidateVisual(); InvalidateArrange(); }
         protected override void OnLostFocus(FocusChangedEventArgs e) { base.OnLostFocus(e); InvalidateVisual(); }
 

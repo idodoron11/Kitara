@@ -244,6 +244,8 @@ public sealed class MainWindow : Window
             await Shot(Path.Combine(dir, "dark.png"));
         }
         lines.Add($"process working set {Process.GetCurrentProcess().WorkingSet64 / 1048576} MB");
+        lines.Add($"wake flags: [{Wake.Flags}]; " + string.Join("; ", Wake.Log));
+        lines.Add("threads: " + string.Join(", ", Wake.ThreadDescriptions().Select(t => $"{t.id}{(t.id == Profiler.UiTid ? "(UI)" : t.id == Profiler.RenderTid ? "(render)" : "")} {t.name}")));
         var name = Program.Opts.Baseline ? "bench-baseline.txt" : "bench.txt";
         File.WriteAllLines(Path.Combine(dir, name), lines);
         Close();
