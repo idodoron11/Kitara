@@ -42,7 +42,7 @@ public static class Profiler
     }
 
     public static readonly ConcurrentQueue<double> KeyMs = new();
-    public static void Reset() { KeyMs.Clear(); foreach (var q in _samples.Values) q.Clear(); Allocs.Clear(); Draw.RowRenders = Draw.CacheHits = Draw.CacheMisses = Draw.GlyphMisses = 0; }
+    public static void Reset() { KeyMs.Clear(); foreach (var q in _samples.Values) q.Clear(); Allocs.Clear(); Draw.RowRenders = Draw.CacheHits = Draw.CacheMisses = Draw.GlyphMisses = 0; Draw.GlyphTable.WordShapes = 0; }
 
     // Sampled allocations by type (the runtime reports roughly one event per 100 KB allocated).
     public static readonly ConcurrentDictionary<string, long> Allocs = new();
@@ -80,7 +80,7 @@ public static class Profiler
         string Label(int id) => id == UiTid ? "UI" : id == RenderTid ? "render" : id.ToString();
         lines.Add($"    CPU {cpu.Sum(x => x.ms):0} ms/s total: " + string.Join(", ", cpu.Take(8).Select(x => $"{Label(x.id)} {x.ms:0}")));
         int frames = Math.Max(1, _samples["avalonia.ui.render.time"].Count);
-        lines.Add($"    per frame: {(double)Draw.RowRenders / frames:0.0} row renders, {(double)(Draw.CacheMisses - Draw.GlyphMisses) / frames:0.0} text shapings, {(double)Draw.GlyphMisses / frames:0.0} glyph runs built, {(double)Draw.CacheHits / frames:0.0} cache hits");
+        lines.Add($"    per frame: {(double)Draw.RowRenders / frames:0.0} row renders, {(double)(Draw.CacheMisses - Draw.GlyphMisses) / frames:0.0} text shapings, {(double)Draw.GlyphMisses / frames:0.0} glyph runs built, {(double)Draw.CacheHits / frames:0.0} cache hits, {(double)Draw.GlyphTable.WordShapes / frames:0.00} word shapings, {Draw.GlyphTable.WordCount} words cached");
         if (!KeyMs.IsEmpty) { var k = KeyMs.ToArray(); Array.Sort(k); lines.Add($"    key handler (incl. status text): n {k.Length}  p50 {k[k.Length / 2]:0.00}  p95 {k[(int)(k.Length * .95)]:0.00}  max {k[^1]:0.00} ms"); }
         if (_alloc is not null)
             lines.Add("    allocs: " + string.Join(", ", Allocs.OrderByDescending(kv => kv.Value).Take(10).Select(kv => $"{kv.Key.Split('.')[^1]} {kv.Value / 1048576.0 / secs:0.0}")) + " MB/s");

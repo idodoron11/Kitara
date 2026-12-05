@@ -99,6 +99,7 @@ both branches. Pinned from outside at start. 3 interleaved runs per cell, median
 - `Draw.Measure` uses the table instead of a `FormattedText`. Text caches keep two generations of 10,000 entries (an
   approximate LRU) instead of clearing at 20,000. Lever 4 (shape ahead in idle time) was not needed.
 - Flags: `--shapedtext` restores session 2's text path; `--spin` adds a lowest-priority busy thread (experiment below).
+  (Session 4 restored kerning; see below.)
   The bench has a third phase: PageDown every frame through the real key path, from the top.
 - In-app allocation, 5 s phases, JIT, `--allocs` (old path → new): jump every frame 52–53 → 5.9 MB/s, gen1 GCs 16–17 → 0;
   PageDown 54–56 → 7.7–7.8 MB/s, gen1 16–17 → 0–1; list drawing p95 ~8 → 0.4 ms.
@@ -138,6 +139,55 @@ MusicBee ran in its Tracks view sorted by Album but *not grouped* (lighter than 
   callback interval, so it counts late wake-ups that FrameProbe's presented-frame coverage partly does not.
   Not tested: whether the same wake-up latency causes the remaining FrameProbe misses on R2 and R4E, and what a product
   could do about it without spinning (for example opting out of Windows power throttling).
+
+### Session 4: kerning (2026-12-05)
+The owner ruled session 3's missing kerning unacceptable: cell text must look even. Session 4 restores it without
+bringing back the allocation.
+- **Word-shape cache** (`GlyphTable.Word` in `TrackGrid.cs`): each word (a run between spaces) is shaped once by
+  Avalonia's own shaper (`TextShaper.Current.ShapeText`) at the font's design em size. Its glyph ids, advances and x
+  offsets are cached in design units, so one entry serves every size. A cell concatenates cached words and table spaces
+  into one `GlyphRun`, then trims and draws exactly as in session 3.
+  - **Hebrew:** words are shaped right to left with the same Hebrew fallback face, then stored in logical order. Segoe
+    UI's Hebrew kerning arrives partly as x offsets, which are kept with their glyph.
+  - **Cache:** two generations of 50,000 words, an approximate LRU. Lookups take a span, so a cache hit allocates
+    nothing. A word that is not one glyph per character (ligatures, marks) is marked "not simple" and its string is
+    shaped whole, as before.
+  - **Not handled:** kerning across a space. The checks below found none in Inter or Segoe UI.
+  - **Unchanged:** mixed Hebrew/digit or Hebrew/punctuation strings are still shaped whole. The word cache does not
+    resolve bidi.
+- **Trimming fix** (a session 3 bug): when a cell is cut right after a space, the shaped path keeps that space before
+  the ellipsis. Session 3 dropped it, so its "…" sat one space (about 3.6 px) too far left. The screenshots didn't show
+  it because none of their cells is cut at a space.
+- Flags: `--nokern` restores session 3's table-only advances. `--kerncheck <file>` writes the self-test below and exits.
+
+**Checks against the shaped path (`--shapedtext`):**
+- **Screenshots** (`hebrew.png`, `light.png`, `dark.png`, 100k): **0 differing pixels in the list area at any level**,
+  Latin and Hebrew. The only differences are in the status line, which prints run timings. Control: `--nokern` differs
+  by 5,830 pixels (Hebrew) and 3,970 pixels (Latin).
+- **Self-test** (`--kerncheck`, 20k library): every distinct cell, header and group-header string (40,465), at the 3
+  faces and sizes the list uses and 5 widths (full, 200, 120, 70, 40 px). That is 606,975 cases, 561,060 of them drawn
+  from the table. **0 differ** from the shaped path in total width, or in glyph id, advance or offset in visual order.
+  The rest are strings that both paths shape whole.
+- **Cache cost:** 500k distinct words (12.8 characters on average) take 2.0 µs each to shape, and the cache holds about
+  190 bytes per word. With the 2 × 50,000 cap, it stays under about 19 MB.
+
+**In-app, JIT with `--allocs`, 10 s bench (5 s phases); session 3's build c0757e3 vs session 4, 2 interleaved runs each at 100k and 500k:**
+
+| Phase | Allocation MB/s, old / new | gen1 GCs per 5 s, old / new | List drawing p95 ms, old / new | Whole-string shapings per frame, old / new | Word shapings per frame (new) |
+|---|---|---|---|---|---|
+| Fling | 1.5–1.6 / 1.5–1.6 | 0 / 0 | 0.6–0.7 / 0.6–0.7 | 0.2 / 0.2 | 1.2 |
+| Random jump | 6.0 / 6.0–6.1 | 0 / 0 | 0.7–0.8 / 0.8 | 0.3 / 0.3 | 3.1–3.3 |
+| PageDown | 7.8 / 7.7–7.8 | 0–1 / 0–1 | 0.6 / 0.6–0.7 | 1.5–1.7 / 1.5–1.7 | 0.0 |
+
+- No measurable cost: allocation, gen1 collections and drawing time are the same within run-to-run noise. Frame
+  coverage was 98–99.7% in both builds (one run per build dipped, to 80% and 94%).
+- **Caveat:** the generated library reuses a small vocabulary (about 1,000 distinct words in the visible columns),
+  so steady-state word shaping is near zero. A real library has many more distinct words.
+  - Worst case: every word on a new page is new, about 26 rows × 6 words.
+  - Estimated cost: about 0.3 ms of shaping per frame plus about 1–2 MB/s, from the 2.0 µs and roughly 190 bytes per word above.
+  - Not measured in-app.
+- No FrameProbe run this session (owner's plan). The follow-up session measures kerning and the 2-core/E-core work
+  together in one idle window.
 
 ### Sorting
 - **Value pools** (from MusicBee's design): each field keeps its distinct sort keys in order and an int rank per track.

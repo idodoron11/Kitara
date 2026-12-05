@@ -105,7 +105,7 @@ static class Draw
     }
 
     // Glyph runs: brush-free and position-free (drawn under a translation), so one run serves every row and colour.
-    readonly record struct Glyphed(GlyphRun? Run, double Width, double LineH);
+    internal readonly record struct Glyphed(GlyphRun? Run, double Width, double LineH);
     static readonly TwoGen<(string, Typeface, double, int), Glyphed> _glyphCache = new(10_000);
     static Glyphed Glyphs(string s, Typeface face, double size, double width)
     {
@@ -116,6 +116,61 @@ static class Draw
         CacheMisses++; GlyphMisses++;
         if (CacheText) _glyphCache.Add(key, g);
         return g;
+    }
+
+    /// <summary>
+    /// --kerncheck: compares the glyph-table path (word-shape cache) with the shaped path for every distinct cell string,
+    /// at full width and four trimming widths, at each face and size cells use: total width and the visual glyph sequence
+    /// (glyph id and advance). Then fills a word cache with 500k distinct words to measure its memory.
+    /// </summary>
+    public static string KernCheck(IEnumerable<string> strings)
+    {
+        var lines = new List<string>();
+        var faces = new (Typeface F, double Size)[] { (Face, 13), (Bold, 14), (Face, 11) };
+        int[] widths = [100_000, 200, 120, 70, 40];
+        long cases = 0, table = 0, bad = 0, fellBack = 0; var fbEx = new List<string>(); var examples = new List<string>();
+        var distinct = strings.Where(x => !string.IsNullOrEmpty(x)).Distinct().ToList();
+        foreach (var (f, size) in faces)
+            foreach (var str in distinct)
+                foreach (int w in widths)
+                {
+                    cases++;
+                    var g = GlyphTable.For(f).Build(str, size, w);
+                    if (g.Run is null)
+                    {
+                        GlyphTable.NoKern = true; bool tableOk = GlyphTable.For(f).Build(str, size, w).Run is not null; GlyphTable.NoKern = false;
+                        if (tableOk) { fellBack++; if (fbEx.Count < 12 && !fbEx.Contains(str)) fbEx.Add(str); }
+                        continue;
+                    }
+                    table++;
+                    using var tl = new TextLayout(str, f, size, Brushes.Black, TextAlignment.Left, TextWrapping.NoWrap, TextTrimming.CharacterEllipsis, null, FlowDirection.LeftToRight, w, double.PositiveInfinity, 0, 0, 1);
+                    var line = tl.TextLines[0];
+                    var shaped = new List<(ushort, double, Vector)>();
+                    foreach (var r in line.TextRuns) if (r is ShapedTextRun sr) { var gi = sr.GlyphRun.GlyphInfos; foreach (var x in sr.ShapedBuffer.IsLeftToRight ? gi : gi) shaped.Add((x.GlyphIndex, x.GlyphAdvance, x.GlyphOffset)); }
+                    var mine = g.Run.GlyphInfos.Select(x => (x.GlyphIndex, x.GlyphAdvance, x.GlyphOffset)).ToList();
+                    bool same = Math.Abs(g.Width - line.WidthIncludingTrailingWhitespace) < 1e-6 && mine.Count == shaped.Count
+                        && mine.Zip(shaped).All(p => p.First.Item1 == p.Second.Item1 && Math.Abs(p.First.Item2 - p.Second.Item2) < 1e-6 && Math.Abs(p.First.Item3.X - p.Second.Item3.X) < 1e-6 && Math.Abs(p.First.Item3.Y - p.Second.Item3.Y) < 1e-6);
+                    if (!same) { bad++; if (examples.Count < 15) examples.Add($"  '{str}' {f.Weight} {size} w={w}: table {g.Width:0.###} [{string.Join(",", mine.Select(m => m.Item1))}] vs shaped {line.WidthIncludingTrailingWhitespace:0.###} [{string.Join(",", shaped.Select(m => m.Item1))}]"); }
+                }
+        lines.Add($"kerncheck: {distinct.Count} distinct strings x 3 faces x {widths.Length} widths = {cases} cases; {table} drawn from the table; {bad} differ from the shaped path");
+        lines.AddRange(examples);
+        lines.Add($"{fellBack} cases shaped whole only because a word was not simple: " + string.Join(" | ", fbEx));
+        lines.Add($"word cache after the check: {GlyphTable.WordCount} words, {GlyphTable.WordShapes} shapings");
+        // Memory at 500k distinct words: a fresh table (Bold 14 is not used for cells' words... use a dedicated typeface).
+        var probe = GlyphTable.For(new Typeface(FontFamily.Default, FontStyle.Italic));
+        GlyphTable.WordHalf = 1_000_000;
+        var rng = new Random(1); var sb = new System.Text.StringBuilder();
+        var words = new string[500_000];
+        for (int i = 0; i < words.Length; i++) { sb.Clear(); int n = 4 + rng.Next(7); for (int k = 0; k < n; k++) sb.Append((char)((k == 0 ? 'A' : 'a') + rng.Next(26))); sb.Append(i); words[i] = sb.ToString(); }
+        int shapes0 = GlyphTable.WordShapes;
+        long before = GC.GetTotalMemory(true); var sw = Stopwatch.StartNew();
+        foreach (var x in words) probe.CacheWord(x);
+        double ms = sw.Elapsed.TotalMilliseconds;
+        long after = GC.GetTotalMemory(true);
+        lines.Add($"  ({GlyphTable.WordShapes - shapes0} shapings, {GlyphTable.WordCount} words cached)");
+        lines.Add($"500k distinct words (avg {words.Average(x => x.Length):0.0} chars): shaped in {ms:0} ms ({ms * 1000 / words.Length:0.0} us/word), cache memory {(after - before) / 1048576.0:0.0} MB ({(double)(after - before) / words.Length:0} bytes/word)");
+        GC.KeepAlive(words); GC.KeepAlive(probe);
+        return string.Join(Environment.NewLine, lines);
     }
 
     /// <summary>Width of a string at the default face, without building a text layout when the glyph table covers it.</summary>
@@ -133,7 +188,7 @@ static class Draw
     /// null and the caller shapes the string: other scripts, combining marks or points, mixed directions, digits or
     /// punctuation in Hebrew text, and characters the typeface lacks.
     /// </summary>
-    sealed class GlyphTable
+    internal sealed class GlyphTable
     {
         const int Limit = 0x2100;                          // up to and including General Punctuation and currency symbols
         static bool Hebrew(char c) => c >= 0x5D0 && c <= 0x5EA;
@@ -180,9 +235,85 @@ static class Draw
 
         public bool TryWidth(string s, double size, out double w)
         {
-            long units = 0; w = 0;
-            foreach (char c in s) { if (Hebrew(c) || !Simple(c, out _, out ushort a)) return false; units += a; }
-            w = units * size / _em; return true;
+            if (_scratch.Length < s.Length + 1) _scratch = new GlyphInfo[s.Length * 2];
+            return Fill(s, false, size / _em, out w);
+        }
+
+        // V2 session 4: kerning. Each word (a run between spaces) is shaped once by Avalonia's shaper at the design em
+        // size and cached as glyph ids and design-unit advances, kerning included; a cell concatenates cached words and
+        // table spaces. Kerning across a space is not applied (Inter has none). A word whose shaping is not one glyph
+        // per character with zero offsets (ligatures, marks) is cached as "not simple" and the string is shaped whole.
+        // --nokern: session 3's table-only advances, for A/B runs.
+        public static bool NoKern = Environment.GetCommandLineArgs().Contains("--nokern");
+        static readonly ushort[] NotSimple = [];
+        Dictionary<string, ushort[]> _wYoung = new(StringComparer.Ordinal), _wOld = new(StringComparer.Ordinal);
+        public static int WordHalf = 50_000;
+        public static int WordShapes, WordCount;
+
+        public void CacheWord(string w) => Word(w, w, 0, false);
+        ushort[] Word(ReadOnlySpan<char> w, string s, int start, bool rtl)
+        {
+            var young = _wYoung.GetAlternateLookup<ReadOnlySpan<char>>();
+            if (young.TryGetValue(w, out var v)) return v;
+            if (_wOld.GetAlternateLookup<ReadOnlySpan<char>>().Remove(w, out string? key, out v)) { AddWord(key!, v!); return v!; }
+            WordShapes++;
+            v = ShapeWord(s, start, w.Length, rtl);
+            AddWord(w.ToString(), v);
+            return v;
+        }
+        void AddWord(string k, ushort[] v)
+        {
+            if (_wYoung.Count >= WordHalf) { (_wOld, _wYoung) = (_wYoung, _wOld); _wYoung.Clear(); }
+            _wYoung[k] = v;
+            WordCount = _wYoung.Count + _wOld.Count;
+        }
+        ushort[] ShapeWord(string s, int start, int len, bool rtl)
+        {
+            using var buf = TextShaper.Current.ShapeText(s.AsMemory(start, len),
+                new TextShaperOptions(_gt, _em, (sbyte)(rtl ? 1 : 0), CultureInfo.CurrentCulture, 4 * _em, 0, null));
+            var gi = buf;
+            if (gi.Length != len) return NotSimple;
+            var r = new ushort[3 * len];
+            for (int k = 0; k < len; k++)
+            {
+                var g = gi[k];
+                // Right to left, the shaper returns glyphs in visual order: store them back in logical order.
+                int i = rtl ? len - 1 - k : k;
+                if (g.GlyphCluster != start + i && g.GlyphCluster != i || g.GlyphOffset.Y != 0 || g.GlyphOffset.X != Math.Round(g.GlyphOffset.X) || Math.Abs(g.GlyphOffset.X) > short.MaxValue || g.GlyphAdvance < 0 || g.GlyphAdvance > ushort.MaxValue
+                    || g.GlyphAdvance != Math.Round(g.GlyphAdvance)) return NotSimple;
+                // Right to left, Segoe UI's kerning comes partly as an x offset: kept with its glyph.
+                r[3 * i] = g.GlyphIndex; r[3 * i + 1] = (ushort)g.GlyphAdvance; r[3 * i + 2] = (ushort)(short)g.GlyphOffset.X;
+            }
+            return r;
+        }
+
+        /// <summary>Fills _scratch[0..s.Length) with logical-order glyphs for s; false if s needs whole-string shaping.</summary>
+        bool Fill(string s, bool rtl, double scale, out double x)
+        {
+            x = 0;
+            for (int i = 0; i < s.Length; i++)
+            {
+                char c = s[i];
+                // Right to left: Hebrew letters and single spaces between words only (they resolve to the Hebrew direction).
+                // Left to right: no Hebrew at all, so no bidi reordering is ever needed.
+                if (rtl ? !(Hebrew(c) || c == ' ' && s[i - 1] != ' ') : Hebrew(c)) return false;
+                if (!Simple(c, out ushort g, out ushort a)) return false;
+                if (c == ' ' || NoKern) { double adv = a * scale; _scratch[i] = new GlyphInfo(g, i, adv); x += adv; continue; }
+                int end = i + 1;
+                while (end < s.Length && s[end] != ' ') end++;
+                for (int j = i + 1; j < end; j++) if ((rtl ? !Hebrew(s[j]) : Hebrew(s[j])) || !Simple(s[j], out _, out _)) return false;
+                var w = Word(s.AsSpan(i, end - i), s, i, rtl);
+                if (w.Length == 0) return false;
+                for (int j = i; j < end; j++)
+                {
+                    int b = 3 * (j - i);
+                    double adv = w[b + 1] * scale;
+                    _scratch[j] = w[b + 2] == 0 ? new GlyphInfo(w[b], j, adv) : new GlyphInfo(w[b], j, adv, new Vector((short)w[b + 2] * scale, 0));
+                    x += adv;
+                }
+                i = end - 1;
+            }
+            return true;
         }
 
         /// <summary>A glyph run for s, trimmed with an ellipsis to maxWidth like CharacterEllipsis; Run is null if s needs shaping.</summary>
@@ -203,26 +334,15 @@ static class Draw
             double scale = size / _em;
             if (_scratch.Length < s.Length + 1) _scratch = new GlyphInfo[s.Length * 2];
             if (rtl && s[^1] == ' ') return default;
-            double x = 0;
-            for (int i = 0; i < s.Length; i++)
-            {
-                char c = s[i];
-                // Right to left: Hebrew letters and single spaces between words only (they resolve to the Hebrew direction).
-                // Left to right: no Hebrew at all, so no bidi reordering is ever needed.
-                if (rtl ? !(Hebrew(c) || c == ' ' && s[i - 1] != ' ') : Hebrew(c)) return default;
-                if (!Simple(c, out ushort g, out ushort a)) return default;
-                double adv = a * scale;
-                _scratch[i] = new GlyphInfo(g, i, adv);
-                x += adv;
-            }
+            if (!Fill(s, rtl, scale, out double x)) return default;
             int n = s.Length;
             bool trimmed = x > maxWidth;
             if (trimmed)
             {
-                // Keep whole characters while they fit with the ellipsis after them; drop trailing spaces before it.
+                // Keep whole characters while they fit with the ellipsis after them. A space before the ellipsis stays, as
+                // in the shaped path (session 3 dropped it, which put the ellipsis one space early).
                 double ell = _ellipsisAdv * scale, fit = 0; n = 0;
                 while (n < s.Length && fit + _scratch[n].GlyphAdvance + ell <= maxWidth) fit += _scratch[n++].GlyphAdvance;
-                while (n > 0 && s[n - 1] == ' ') fit -= _scratch[--n].GlyphAdvance;
                 _scratch[n] = new GlyphInfo(_ellipsis, n, ell);
                 x = fit + ell; n++;
             }
