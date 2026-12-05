@@ -132,7 +132,35 @@ public sealed class Library
     int _builtAt;
 
     /// <summary>A tag edit of one field of one track: update that field's ranks in place (no rebuild).</summary>
-    public void Edited(Track t, Field f) { lock (_pools) EditedLocked(t, f); }
+    public void Edited(Track t, Field f) { lock (_pools) EditedLocked(t, f); lock (_widths) _widths.Remove(f.Id); }
+
+    // Auto-size: widest displayed value of a field over ALL tracks. Only distinct strings are measured (a field has far
+    // fewer of them than tracks), and the result is kept until an edit of that field or a library change drops it.
+    readonly Dictionary<string, (double Width, int Version)> _widths = new();
+    public static string LastStats = "";
+    public double WidestText(Field f, Func<string, double> measure, Func<string, double> bound)
+    {
+        lock (_widths) if (_widths.TryGetValue(f.Id, out var c) && c.Version == Version) return c.Width;
+        // Distinct strings, each with a cheap upper bound of its width. Measure the one with the largest bound, then only
+        // the strings whose bound still exceeds the best width found, widest bound first: usually a handful.
+        var sw0 = System.Diagnostics.Stopwatch.StartNew();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var strs = new List<string>(); var bounds = new List<double>();
+        foreach (var t in Tracks) { var s = f.Text(t); if (seen.Add(s)) { strs.Add(s); bounds.Add(bound(s)); } }
+        LastStats = $"{strs.Count} distinct, bounds {sw0.Elapsed.TotalMilliseconds:0} ms";
+        double w = 0;
+        if (strs.Count > 0)
+        {
+            int top = 0; for (int i = 1; i < bounds.Count; i++) if (bounds[i] > bounds[top]) top = i;
+            w = measure(strs[top]);
+            var rest = new List<int>(); for (int i = 0; i < bounds.Count; i++) if (i != top && bounds[i] > w) rest.Add(i);
+            rest.Sort((a, b) => bounds[b].CompareTo(bounds[a]));
+            int nm = 1; foreach (var i in rest) { if (bounds[i] <= w) break; w = Math.Max(w, measure(strs[i])); nm++; }
+            LastStats += $", measured {nm}, total {sw0.Elapsed.TotalMilliseconds:0} ms";
+        }
+        lock (_widths) _widths[f.Id] = (w, Version);
+        return w;
+    }
     void EditedLocked(Track t, Field f)
     {
         if (!_pools.TryGetValue(f.Id, out var p)) return;          // not cached yet: built on first use

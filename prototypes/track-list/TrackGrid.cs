@@ -173,6 +173,8 @@ static class Draw
         return string.Join(Environment.NewLine, lines);
     }
 
+    public static double MeasureBound(string s, double size = 13) => GlyphTable.For(Face).WidthBound(s, size);
+
     /// <summary>Width of a string at the default face, without building a text layout when the glyph table covers it.</summary>
     public static double Measure(string s, double size = 13)
     {
@@ -231,6 +233,17 @@ static class Draw
             if (st != 1) return false;
             glyph = _glyph[c]; adv = _adv[c];
             return true;
+        }
+
+        /// <summary>
+        /// A cheap upper bound of the width: table advances (no word shaping) plus 1% and 0.5 px for positive kerning,
+        /// 1 em for a Hebrew letter (the font has none; the fallback's are narrower) and 1.5 em for any other character the table lacks. Lets auto-size skip strings that cannot be the widest.
+        /// </summary>
+        public double WidthBound(string s, double size)
+        {
+            double k = size / _em, sum = 0;
+            foreach (char c in s) sum += Simple(c, out _, out ushort a) ? a * k : Hebrew(c) ? size : size * 1.5;
+            return sum * 1.01 + 0.5;
         }
 
         public bool TryWidth(string s, double size, out double w)
@@ -559,8 +572,8 @@ public sealed class TrackGrid : Grid
         if (c.F.Kind == FieldKind.Rating) { c.Width = 76; return; }
         if (c.F.Kind == FieldKind.Love) { c.Width = 40; return; }
         double w = Draw.Measure(c.F.Caption) + 24;
-        int first = Math.Max(0, (int)(OffsetY / RowH)), last = Math.Min(View.Rows.Length - 1, first + (int)(_body.Bounds.Height / RowH) + 1);
-        for (int r = first; r <= last; r++) if (View.TrackAt(r) is { } t) w = Math.Max(w, Draw.Measure(c.F.Text(t)) + 14);
+        // Every track of the library, not only the drawn rows (group header rows carry no cell text, so they never count).
+        w = Math.Max(w, View.Lib.WidestText(c.F, s => Draw.Measure(s), s => Draw.MeasureBound(s)) + 14);
         c.Width = Math.Min(w, 600);
     }
 
