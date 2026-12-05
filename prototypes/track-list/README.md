@@ -180,7 +180,10 @@ bringing back the allocation.
 | PageDown | 7.8 / 7.7–7.8 | 0–1 / 0–1 | 0.6 / 0.6–0.7 | 1.5–1.7 / 1.5–1.7 | 0.0 |
 
 - No measurable cost: allocation, gen1 collections and drawing time are the same within run-to-run noise. Frame
-  coverage was 98–99.7% in both builds (one run per build dipped, to 80% and 94%).
+  coverage was 98–99.7% in both builds, apart from one old-build fling run at 94%.
+- A first batch, before x offsets were cached, showed why the self-test matters. Every Hebrew word failed the
+  "simple" check, and PageDown went back to about 10 whole-string shapings per frame, 18–22 MB/s and 2–4 gen1 GCs
+  per 5 s.
 - **Caveat:** the generated library reuses a small vocabulary (about 1,000 distinct words in the visible columns),
   so steady-state word shaping is near zero. A real library has many more distinct words.
   - Worst case: every word on a new page is new, about 26 rows × 6 words.
