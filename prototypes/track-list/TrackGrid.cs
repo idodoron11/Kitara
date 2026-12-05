@@ -52,7 +52,7 @@ static class Draw
     public static bool OneRender = Environment.GetCommandLineArgs().Contains("--onerender");
     public static bool CacheText = !Environment.GetCommandLineArgs().Contains("--nocache");
     static readonly Dictionary<(string, Typeface, double, IBrush, int), FormattedText> _cache = new();
-    public static int CacheHits, CacheMisses;
+    public static int CacheHits, CacheMisses, RowRenders;
     static FormattedText Shaped(string s, Typeface face, double size, IBrush fg, double width)
     {
         var key = (s, face, size, fg, (int)width);
@@ -378,7 +378,7 @@ public sealed class TrackGrid : Grid
         if (t is not null && ed.Text != f.Text(t))
         {
             f.Set!(t, ed.Text ?? "");
-            t.NotWritten = true; View.Lib.Version++;
+            t.NotWritten = true; View.Lib.Edited(t, f);
             LastAction = $"edited {f.Caption} of track {t.Id} (marked not written; list keeps its order until re-sorted)";
         }
         _overlay.Children.Clear(); _overlay.IsHitTestVisible = false;
@@ -522,12 +522,12 @@ public sealed class TrackGrid : Grid
             if (f.Kind == FieldKind.Rating && x >= 4 && x < 4 + 5 * 13)
             {
                 int v = Math.Clamp((int)Math.Ceiling((x - 4) / 6.5), 1, 10);
-                t.Rating = t.Rating == v ? 0 : v; t.NotWritten = true; View.Lib.Version++;
+                t.Rating = t.Rating == v ? 0 : v; t.NotWritten = true; View.Lib.Edited(t, f);
                 LastAction = $"rating of track {t.Id} = {t.Rating / 2.0:0.#} stars"; Redraw(); Changed?.Invoke(); return;
             }
             if (f.Kind == FieldKind.Love && x >= 4 && x < 26)
             {
-                t.Love = !t.Love; t.NotWritten = true; View.Lib.Version++;
+                t.Love = !t.Love; t.NotWritten = true; View.Lib.Edited(t, f);
                 LastAction = $"love of track {t.Id} = {t.Love}"; Redraw(); Changed?.Invoke(); return;
             }
         }
@@ -603,7 +603,32 @@ public sealed class TrackGrid : Grid
 
         // Accessibility proxies: one invisible control per visible row (see TrackListAutomation.cs).
         public readonly List<RowProxy> Children = new();
-        void AddProxy() { var p = new RowProxy(_g); Children.Add(p); VisualChildren.Add(p); LogicalChildren.Add(p); }
+        // V2: any position change re-records a visual's drawing (Bounds and RenderTransform both invalidate it in Avalonia 12.2).
+        // So the rows sit still inside one empty strip, and a scroll moves only the strip. Rows move inside it only when
+        // they change row or when the strip re-bases, once every StripRows rows.
+        sealed class Strip : Control
+        {
+            public void Add(Control c) { VisualChildren.Add(c); LogicalChildren.Add(c); }
+            protected override Size ArrangeOverride(Size s) => s;   // the body arranges the rows; the default would reset them to (0,0) every frame
+            // Its peer must not claim the rows: the list peer is their parent for screen readers.
+            protected override AutomationPeer OnCreateAutomationPeer() => new StripPeer(this);
+            sealed class StripPeer(Control c) : ControlAutomationPeer(c)
+            {
+                protected override IReadOnlyList<AutomationPeer>? GetChildrenCore() => null;
+                protected override bool IsControlElementCore() => false;
+                protected override bool IsContentElementCore() => false;
+            }
+        }
+        readonly Strip _strip = new();
+        const int StripRows = 256;
+        public static bool NoStrip = Environment.GetCommandLineArgs().Contains("--nostrip");
+        bool _stripAdded;
+        void AddProxy()
+        {
+            if (!_stripAdded && !NoStrip) { _stripAdded = true; VisualChildren.Add(_strip); LogicalChildren.Add(_strip); }
+            var p = new RowProxy(_g); Children.Add(p);
+            if (NoStrip) { VisualChildren.Add(p); LogicalChildren.Add(p); } else _strip.Add(p);
+        }
         protected override Size MeasureOverride(Size available) { foreach (var c in Children) c.Measure(new Size(available.Width, RowH)); return default; }
         // Proxies are only kept up to date while an automation client has asked for the peer, or the list has focus.
         public bool ProxiesActive => !Draw.OneRender || Peer is not null || IsKeyboardFocusWithin;
@@ -616,6 +641,8 @@ public sealed class TrackGrid : Grid
             bool changed = false;
             // Ring: row r always uses proxy r % pool, so a row keeps its visual (and recorded drawing) while it stays in view.
             int pool = Children.Count;
+            int origin = NoStrip ? 0 : first - first % StripRows;
+            if (!NoStrip) _strip.Arrange(new Rect(0, origin * RowH - _g.OffsetY, final.Width, RowH));
             for (int i = 0; i < pool; i++)
             {
                 int row = first + i;
@@ -625,7 +652,12 @@ public sealed class TrackGrid : Grid
                 if (p.Row != newRow) { changed = true; p.InvalidateVisual(); }
                 else if (show && p.Bounds.Width != final.Width) p.InvalidateVisual();   // a resize changes what the row draws
                 p.Row = newRow; p.IsVisible = show;
-                if (show) { p.Measure(new Size(final.Width, RowH)); p.Arrange(new Rect(0, row * RowH - _g.OffsetY, final.Width, RowH)); }
+                if (show)
+                {
+                    p.Measure(new Size(final.Width, RowH));
+                    if (NoStrip) p.Arrange(new Rect(0, row * RowH - _g.OffsetY, final.Width, RowH));
+                    else p.Arrange(new Rect(0, (row - origin) * RowH, final.Width, RowH));   // same rect while the row stays: no re-record
+                }
             }
             if (changed) Peer?.InvalidateRows();
             // Keep real keyboard focus on the focused row's proxy, so the platform focus event announces it.

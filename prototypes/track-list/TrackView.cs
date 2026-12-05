@@ -85,14 +85,26 @@ public sealed class TrackView
 
     static int Bits(int max) { int b = 1; while ((1L << b) <= max) b++; return b; }
 
-    int _natVer = -1; int[]? _nat;
+    // V2: the natural order depends only on its five fields, so an edit elsewhere keeps it. It sorts one 64-bit key
+    // per track (ranks packed, id as tie-break) instead of comparing five arrays per pair.
+    (int, int, int, int, int, int) _natVer = (-1, 0, 0, 0, 0, 0); int[]? _nat;
     int[] NaturalPositions()
     {
-        if (_nat is not null && _natVer == Lib.Version) return _nat;
         var aa = Lib.Rank(Fields.Get("AlbumArtist")); var yr = Lib.Rank(Fields.Get("Year")); var al = Lib.Rank(Fields.Get("Album"));
         var dc = Lib.Rank(Fields.Get("Disc")); var no = Lib.Rank(Fields.Get("TrackNo"));
-        var order = Enumerable.Range(0, Lib.Tracks.Count).ToArray();
-        Array.Sort(order, (a, b) =>
+        var ver = (Lib.Version, Lib.FieldVersion("AlbumArtist"), Lib.FieldVersion("Year"), Lib.FieldVersion("Album"), Lib.FieldVersion("Disc"), Lib.FieldVersion("TrackNo"));
+        if (_nat is not null && _natVer == ver && _nat.Length == Lib.Tracks.Count) return _nat;
+        int n = Lib.Tracks.Count;
+        int bAa = Bits(aa.Max()), bYr = Bits(yr.Max()), bAl = Bits(al.Max()), bDc = Bits(dc.Max()), bNo = Bits(no.Max()), bId = Bits(n);
+        var order = Enumerable.Range(0, n).ToArray();
+        if (bAa + bYr + bAl + bDc + bNo + bId <= 63)
+        {
+            var keys = new long[n];
+            for (int i = 0; i < n; i++)
+                keys[i] = ((((((long)aa[i] << bYr | (uint)yr[i]) << bAl | (uint)al[i]) << bDc | (uint)dc[i]) << bNo | (uint)no[i]) << bId) | (uint)i;
+            Array.Sort(keys, order);
+        }
+        else Array.Sort(order, (a, b) =>
         {
             int c = aa[a].CompareTo(aa[b]); if (c != 0) return c;
             c = yr[a].CompareTo(yr[b]); if (c != 0) return c;
@@ -101,9 +113,9 @@ public sealed class TrackView
             c = no[a].CompareTo(no[b]); if (c != 0) return c;
             return a.CompareTo(b);
         });
-        _nat = new int[order.Length];
-        for (int i = 0; i < order.Length; i++) _nat[order[i]] = i;
-        _natVer = Lib.Version;
+        _nat = new int[n];
+        for (int i = 0; i < n; i++) _nat[order[i]] = i;
+        _natVer = ver;
         return _nat;
     }
 

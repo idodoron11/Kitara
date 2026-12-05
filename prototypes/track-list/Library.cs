@@ -62,30 +62,58 @@ public static class Fields
 public sealed class Library
 {
     public List<Track> Tracks { get; } = new();
-    public int Version;                                   // bumped on any edit, invalidates rank caches
-    readonly Dictionary<string, (int ver, int[] rank)> _ranks = new();
-
     /// <summary>Spec UI-08 sort key: leading "The " moves to the end; "The The" stays.</summary>
     public static string SortKey(string s) =>
         s.StartsWith("The ", StringComparison.OrdinalIgnoreCase) && !s.Equals("The The", StringComparison.OrdinalIgnoreCase) ? s[4..] + "  The " : s;
 
+    // V2: value pools per field. Each cached field keeps its distinct sort keys in order and an int rank per track.
+    // An edit updates only the edited field, in place: an existing value reuses its rank; a new value is inserted
+    // and every higher rank shifts by one (one pass over an int array). Ranks may have gaps; only their order matters.
+    sealed class Pool
+    {
+        public int[] Rank = [];
+        public List<string>? Texts;      // text fields: distinct sort keys, in culture order
+        public List<long>? Numbers;      // number fields: distinct values, ascending
+        public int Version;              // bumped when this field's ranks change
+    }
+    readonly Dictionary<string, Pool> _pools = new();
+    static readonly StringComparer Culture = StringComparer.Create(CultureInfo.CurrentCulture, CompareOptions.IgnoreCase);
+
+    /// <summary>Changes to this field's ranks since start; derived caches (natural order, groups) compare it.</summary>
+    public int FieldVersion(string id) => _pools.TryGetValue(id, out var p) ? p.Version : 0;
+    public int Version;                                   // kept for the benchmark's "rebuild everything" case
+
     /// <summary>
     /// Per-field sort rank per track id. Text fields: distinct values sorted once with culture rules, so sorting the
-    /// whole list compares ints, not strings. Numbers: the value itself. Rebuilt when the library changes.
+    /// whole list compares ints, not strings. Numbers: order-preserving compression into ints.
     /// </summary>
-    public int[] Rank(Field f)
+    public int[] Rank(Field f) { lock (_pools) return RankLocked(f); }
+
+    /// <summary>V2: build every field's ranks on worker threads after start, so even the first sort compares ints.</summary>
+    public Task WarmUp() => Task.Run(() => Parallel.ForEach(Fields.All, f => { var r = BuildPool(f); lock (_pools) _pools.TryAdd(f.Id, r); }));
+
+    int[] RankLocked(Field f)
     {
-        if (_ranks.TryGetValue(f.Id, out var c) && c.ver == Version) return c.rank;
-        var rank = new int[Tracks.Count];
+        if (_pools.TryGetValue(f.Id, out var c) && c.Rank.Length == Tracks.Count && _builtAt == Version) return c.Rank;
+        if (_builtAt != Version) { _pools.Clear(); _builtAt = Version; }
+        var pool = BuildPool(f); pool.Version = (c?.Version ?? 0) + 1;
+        _pools[f.Id] = pool;
+        return pool.Rank;
+    }
+
+    Pool BuildPool(Field f)
+    {
+        var pool = new Pool { Rank = new int[Tracks.Count], Version = 1 };
+        var rank = pool.Rank;
         if (f.Number is { } num)
         {
-            // Order-preserving compression of long values into ints.
             var vals = new long[Tracks.Count];
             for (int i = 0; i < vals.Length; i++) vals[i] = num(Tracks[i]);
             var distinct = vals.Distinct().ToArray(); Array.Sort(distinct);
             var map = new Dictionary<long, int>(distinct.Length);
             for (int i = 0; i < distinct.Length; i++) map[distinct[i]] = i;
             for (int i = 0; i < vals.Length; i++) rank[i] = map[vals[i]];
+            pool.Numbers = [.. distinct];
         }
         else
         {
@@ -94,13 +122,40 @@ public sealed class Library
             var keys = new string[Tracks.Count];
             for (int i = 0; i < keys.Length; i++) { keys[i] = key(Tracks[i]); map.TryAdd(keys[i], 0); }
             var distinct = map.Keys.ToArray();
-            Array.Sort(distinct, StringComparer.Create(CultureInfo.CurrentCulture, CompareOptions.IgnoreCase));
+            Array.Sort(distinct, Culture);
             for (int i = 0; i < distinct.Length; i++) map[distinct[i]] = i;
             for (int i = 0; i < keys.Length; i++) rank[i] = map[keys[i]];
+            pool.Texts = [.. distinct];
         }
-        _ranks[f.Id] = (Version, rank);
-        return rank;
+        return pool;
     }
+    int _builtAt;
+
+    /// <summary>A tag edit of one field of one track: update that field's ranks in place (no rebuild).</summary>
+    public void Edited(Track t, Field f) { lock (_pools) EditedLocked(t, f); }
+    void EditedLocked(Track t, Field f)
+    {
+        if (!_pools.TryGetValue(f.Id, out var p)) return;          // not cached yet: built on first use
+        int at;
+        if (p.Numbers is { } nums)
+        {
+            long v = f.Number!(t);
+            at = nums.BinarySearch(v);
+            if (at < 0) { at = ~at; Shift(p.Rank, at, nums.Count); nums.Insert(at, v); }
+        }
+        else
+        {
+            string v = (f.SortText ?? f.Text)(t);
+            var texts = p.Texts!;
+            at = texts.BinarySearch(v, Culture);
+            if (at < 0) { at = ~at; Shift(p.Rank, at, texts.Count); texts.Insert(at, v); }
+        }
+        p.Rank[t.Id] = at;
+        p.Version++;
+    }
+
+    // A new value lands at index `at`: every rank at or above it moves up one. Order-equal culture keys share a rank.
+    static void Shift(int[] rank, int at, int count) { if (at >= count) return; for (int i = 0; i < rank.Length; i++) if (rank[i] >= at) rank[i]++; }
 
     static readonly string[] People = ["Bill Withers", "Billy Idol", "Billy Joel", "The Beatles", "Beatles", "The The", "Blackfield", "Alicia Ramos", "Ana Torres", "Ben Hale", "Carla Moon", "Dexter Pike", "Elena Voss", "Felix Grey", "Gina Lowe", "Hugo Marsh", "Iris Bell", "Jonah Reed", "Kira Stone", "Leo Hart", "Maya Quinn", "Nico Vale", "Omar Field", "Petra Lund", "Rosa Lind", "Sam Kerr", "Tara Wells", "Victor Lane", "Wes Arden"];
     static readonly string[] HePeople = ["איה כורם", "גיל בר הדס", "אביגיל רוז", "יהלי סובול", "אלמה גוב"];

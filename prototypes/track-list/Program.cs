@@ -10,7 +10,10 @@ public sealed class Options
     public bool Baseline;          // the old ListBox + VirtualizingStackPanel list, for comparison
     public string? Bench;          // run the scripted benchmark, write results to this folder, exit
     public double BenchSeconds = 10;
-    public bool A11y;              // bench with the list focused, so the accessibility proxies are active
+    public bool A11y;
+    public Win32RenderingMode[]? Render;    // --render angle|sw|wgl|vulkan
+    public Win32CompositionMode[]? Comp;    // --comp winui|dcomp|lowlat|redir
+    public bool UiThreadRender;             // --uithread              // bench with the list focused, so the accessibility proxies are active
 }
 
 static class Program
@@ -30,11 +33,24 @@ static class Program
                 case "--bench": Opts.Bench = Path.GetFullPath(args[++i]); break;
                 case "--a11y": Opts.A11y = true; break;
                 case "--seconds": Opts.BenchSeconds = double.Parse(args[++i]); break;
+                case "--render": Opts.Render = [args[++i] switch { "sw" => Win32RenderingMode.Software, "wgl" => Win32RenderingMode.Wgl, "vulkan" => Win32RenderingMode.Vulkan, _ => Win32RenderingMode.AngleEgl }]; break;
+                case "--comp": Opts.Comp = [args[++i] switch { "dcomp" => Win32CompositionMode.DirectComposition, "lowlat" => Win32CompositionMode.LowLatencyDxgiSwapChain, "redir" => Win32CompositionMode.RedirectionSurface, _ => Win32CompositionMode.WinUIComposition }]; break;
+                case "--uithread": Opts.UiThreadRender = true; break;
+                case "--affinity": System.Diagnostics.Process.GetCurrentProcess().ProcessorAffinity = (nint)Convert.ToInt64(args[++i], 16); break;
             }
         }
+        Profiler.Start();
         BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
     }
 
     public static AppBuilder BuildAvaloniaApp() =>
-        AppBuilder.Configure<App>().UsePlatformDetect().WithInterFont().LogToTrace();
+        AppBuilder.Configure<App>().UsePlatformDetect().WithInterFont().LogToTrace().With(Win32Opts());
+
+    static Win32PlatformOptions Win32Opts()
+    {
+        var o = new Win32PlatformOptions { ShouldRenderOnUIThread = Opts.UiThreadRender };
+        if (Opts.Render is { } r) o.RenderingMode = r;
+        if (Opts.Comp is { } c) o.CompositionMode = c;
+        return o;
+    }
 }

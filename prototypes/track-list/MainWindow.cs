@@ -15,6 +15,7 @@ namespace KitaraProto;
 public sealed class MainWindow : Window
 {
     Library _lib = null!;
+    Task _warm = Task.CompletedTask; double _warmMs;
     TrackGrid? _left, _right;
     Control? _baseline;
     readonly TextBlock _state = new() { FontSize = 12, Margin = new Thickness(8, 2), TextWrapping = TextWrapping.NoWrap };
@@ -75,6 +76,7 @@ public sealed class MainWindow : Window
         var pv = new TrackView(_lib, _lib.Tracks.Take(12).Select(t => t.Id).ToList(), true);
         _right = new TrackGrid("Playlist", pv, ["TrackNo", "Title", "Artist", "Time"]) { };
         _left.Rebuild(); _right.Rebuild();
+        if (!Environment.GetCommandLineArgs().Contains("--nowarm")) { var ws = Stopwatch.StartNew(); _warm = _lib.WarmUp().ContinueWith(_ => _warmMs = ws.Elapsed.TotalMilliseconds); }
         _left.LastAction = $"generated {n} tracks in {_genMs:0} ms; grouped by album in {lv.LastBuildMs:0} ms";
         _left.Changed += ShowState; _right.Changed += ShowState;
         var grid = new Grid { ColumnDefinitions = new ColumnDefinitions("3*,4,*") };
@@ -110,6 +112,7 @@ public sealed class MainWindow : Window
         TimeSpan? start = null, prev = null;
         long mem0 = GC.GetTotalMemory(true);
         var rng = new Random(1);
+        Profiler.Reset(); var snap = Profiler.Take(); string flingProfile = "";
         void Tick(TimeSpan ts)
         {
             start ??= ts;
@@ -118,7 +121,7 @@ public sealed class MainWindow : Window
             prev = ts;
             g.RenderMs.Add(g.RenderAcc); g.RenderAcc = 0;   // drawing time of the previous frame
             if (t >= seconds) { tcs.SetResult(); return; }
-            if (t > seconds / 2 && flingRenders < 0) flingRenders = g.RenderMs.Count;
+            if (t > seconds / 2 && flingRenders < 0) { flingRenders = g.RenderMs.Count; flingProfile = Profiler.Report(snap); Profiler.Reset(); snap = Profiler.Take(); }
             // first half: continuous fling; second half: a random jump every frame (worst case, all new text)
             if (t < seconds / 2) g.ScrollTo(g.OffsetY + speed / 60.0);
             else g.ScrollTo(rng.NextDouble() * g.View.Rows.Length * TrackGrid.RowH);
@@ -127,10 +130,11 @@ public sealed class MainWindow : Window
         top.RequestAnimationFrame(Tick);
         await tcs.Task;
         g.RecordRender = false;
+        string jumpProfile = Profiler.Report(snap);
         long mem1 = GC.GetTotalMemory(false);
         var what = $"{(Draw.OneRender ? "ONE RENDER" : "ROW VISUALS")}, {(Draw.CacheText ? "text cache on" : "text cache OFF")}, {g.Name2} custom list, {g.View.Rows.Length} rows, a11y proxies {(g._body.ProxiesActive ? "active" : "idle")}";
-        return Report(what + ", FLING 3000 px/s", frames, g.RenderMs.Take(flingRenders).ToList(), mem1 - mem0) + Environment.NewLine
-             + Report(what + ", RANDOM JUMP every frame", jump, g.RenderMs.Skip(flingRenders).ToList(), mem1 - mem0);
+        return Report(what + ", FLING 3000 px/s", frames, g.RenderMs.Take(flingRenders).ToList(), mem1 - mem0) + Environment.NewLine + flingProfile + Environment.NewLine
+             + Report(what + ", RANDOM JUMP every frame", jump, g.RenderMs.Skip(flingRenders).ToList(), mem1 - mem0) + Environment.NewLine + jumpProfile;
     }
 
     public static string Report(string what, List<double> frames, List<double> render, long memDelta)
@@ -156,14 +160,25 @@ public sealed class MainWindow : Window
             var v = g.View;
             double T(Action a) { var sw = Stopwatch.StartNew(); a(); return sw.Elapsed.TotalMilliseconds; }
             lines.Add($"group by album (initial, ranks cold): {v.LastBuildMs:0} ms");
+            await _warm;
+            lines.Add(_warmMs > 0 ? $"background rank warm-up, all {Fields.All.Length} fields, after the first build: {_warmMs:0} ms (the sorts below are warm)" : "no warm-up (--nowarm): the first sort per field builds its ranks");
             lines.Add($"sort Artist asc, grouped (ranks cold): {T(() => g.SortBy(Fields.Get("Artist"))):0} ms");
             lines.Add($"sort Artist desc, grouped (ranks warm): {T(() => g.SortBy(Fields.Get("Artist"))):0} ms");
             v.Group = GroupBy.None;
             lines.Add($"sort Title asc, ungrouped (ranks cold): {T(() => g.SortBy(Fields.Get("Title"))):0} ms");
             lines.Add($"sort Title desc, ungrouped (ranks warm): {T(() => g.SortBy(Fields.Get("Title"))):0} ms");
             lines.Add($"sort Artist asc, ungrouped (ranks warm): {T(() => g.SortBy(Fields.Get("Artist"))):0} ms");
+            // V2: a tag edit updates only its field's ranks in place.
+            var t0 = _lib.Tracks[_lib.Tracks.Count / 2]; var title = Fields.Get("Title"); var aa = Fields.Get("AlbumArtist");
+            double e1 = T(() => { t0.Title = "Zz new title " + Environment.TickCount; _lib.Edited(t0, title); });
+            v.SortField = null;
+            lines.Add($"edit Title to a new value: {e1:0.0} ms; then sort Title asc, ungrouped: {T(() => g.SortBy(title)):0} ms");
+            double e2 = T(() => { t0.AlbumArtist = "Aaa new album artist"; _lib.Edited(t0, aa); });
+            v.Group = GroupBy.Album; v.SortField = null;
+            lines.Add($"edit Album Artist to a new value: {e2:0.0} ms; then sort Artist asc, grouped (natural order rebuilt): {T(() => g.SortBy(Fields.Get("Artist"))):0} ms");
+            v.Group = GroupBy.None;
             _lib.Version++;
-            lines.Add($"sort Artist after an edit (all ranks rebuilt): {T(() => g.SortBy(Fields.Get("Artist"))):0} ms");
+            lines.Add($"sort Artist after rebuilding every rank (V1's behaviour after any edit): {T(() => g.SortBy(Fields.Get("Artist"))):0} ms");
             lines.Add($"select all: {T(() => { g.SelectAll(); g.Redraw(); }):0.0} ms");
             g.ClearSelection();
             v.Group = GroupBy.Album; v.SortField = null; g.Rebuild();
