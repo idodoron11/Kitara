@@ -27,7 +27,7 @@ public static class Profiler
         foreach (var n in Names) _samples[n] = new();
         _listener = new MeterListener();
         _listener.InstrumentPublished = (inst, l) => { if (inst.Meter.Name == "Avalonia.Diagnostic.Meter" && _samples.ContainsKey(inst.Name)) l.EnableMeasurementEvents(inst); };
-        _listener.SetMeasurementEventCallback<double>((inst, v, _, _) => { if (inst.Name.StartsWith("avalonia.comp") && RenderTid != GetCurrentThreadId()) { RenderTid = GetCurrentThreadId(); if (RenderPriority is { } pr) Thread.CurrentThread.Priority = pr; } if (_samples.TryGetValue(inst.Name, out var q)) q.Enqueue(v); });
+        _listener.SetMeasurementEventCallback<double>((inst, v, _, _) => { if (inst.Name.StartsWith("avalonia.comp") && RenderTid != GetCurrentThreadId()) { RenderTid = GetCurrentThreadId(); if (RenderPriority is { } pr) Thread.CurrentThread.Priority = pr; Wake.OnThread("render"); } if (_samples.TryGetValue(inst.Name, out var q)) q.Enqueue(v); });
         _listener.Start();
     }
 
@@ -77,7 +77,8 @@ public static class Profiler
         lines.Add($"    GC gen0 {s1.G0 - s0.G0}, gen1 {s1.G1 - s0.G1}, gen2 {s1.G2 - s0.G2}; pause {(s1.Pause - s0.Pause).TotalMilliseconds:0.0} ms; allocated {(s1.Alloc - s0.Alloc) / 1048576.0 / secs:0.0} MB/s");
         // CPU per OS thread during the phase, busiest first (ms of CPU per second of wall time).
         var cpu = s1.ThreadMs.Select(kv => (id: kv.Key, ms: (kv.Value - s0.ThreadMs.GetValueOrDefault(kv.Key)) / secs)).Where(x => x.ms > 5).OrderByDescending(x => x.ms).ToList();
-        string Label(int id) => id == UiTid ? "UI" : id == RenderTid ? "render" : id.ToString();
+        var names = Wake.ThreadDescriptions().ToDictionary(x => (int)x.id, x => x.name);
+        string Label(int id) => id == UiTid ? "UI" : id == RenderTid ? "render" : names.TryGetValue(id, out var nm) && nm.Length > 3 && !nm.StartsWith(" ") ? $"{id}:{nm.Split(' ')[0]}" : id.ToString();
         lines.Add($"    CPU {cpu.Sum(x => x.ms):0} ms/s total: " + string.Join(", ", cpu.Take(8).Select(x => $"{Label(x.id)} {x.ms:0}")));
         int frames = Math.Max(1, _samples["avalonia.ui.render.time"].Count);
         lines.Add($"    per frame: {(double)Draw.RowRenders / frames:0.0} row renders, {(double)(Draw.CacheMisses - Draw.GlyphMisses) / frames:0.0} text shapings, {(double)Draw.GlyphMisses / frames:0.0} glyph runs built, {(double)Draw.CacheHits / frames:0.0} cache hits, {(double)Draw.GlyphTable.WordShapes / frames:0.00} word shapings, {Draw.GlyphTable.WordCount} words cached");
