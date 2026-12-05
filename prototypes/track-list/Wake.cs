@@ -37,6 +37,7 @@ static class Wake
     /// <summary>At start, on the UI thread.</summary>
     public static void Start()
     {
+        if (!OperatingSystem.IsWindows()) return;   // every lever is Windows-only
         if (HiQos)
         {
             var s = new Throttle { Version = 1, ControlMask = ExecutionSpeed | IgnoreTimerResolution, StateMask = 0 };
@@ -50,6 +51,7 @@ static class Wake
     /// <summary>Called once on the UI thread and once on the compositor's render thread.</summary>
     public static void OnThread(string role)
     {
+        if (!OperatingSystem.IsWindows()) return;
         var h = GetCurrentThread();
         if (HiQos)
         {
@@ -79,6 +81,7 @@ static class Wake
     public static List<(uint id, string name)> ThreadDescriptions()
     {
         var l = new List<(uint, string)>();
+        if (!OperatingSystem.IsWindows()) return l;
         foreach (System.Diagnostics.ProcessThread t in System.Diagnostics.Process.GetCurrentProcess().Threads)
         {
             var h = OpenThread(THREAD_QUERY_LIMITED_INFORMATION, false, (uint)t.Id);

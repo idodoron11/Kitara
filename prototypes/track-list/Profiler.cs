@@ -16,18 +16,20 @@ public static class Profiler
     static MeterListener? _listener;
 
     [System.Runtime.InteropServices.DllImport("kernel32")] static extern uint GetCurrentThreadId();
+    // Windows: the OS thread id (matches ProcessThread.Id); elsewhere kernel32 is missing, so the managed id stands in.
+    static uint Tid() => OperatingSystem.IsWindows() ? GetCurrentThreadId() : (uint)Environment.CurrentManagedThreadId;
     public static volatile uint UiTid, RenderTid;
     // --rtprio: raise the compositor's render thread (it gets no foreground boost, unlike a GDI app's UI thread).
     public static ThreadPriority? RenderPriority = Environment.GetCommandLineArgs().Contains("--rtprio") ? ThreadPriority.Highest : null;
 
     public static void Start()
     {
-        UiTid = GetCurrentThreadId();
+        UiTid = Tid();
         if (Environment.GetCommandLineArgs().Contains("--allocs")) _alloc = new AllocListener();
         foreach (var n in Names) _samples[n] = new();
         _listener = new MeterListener();
         _listener.InstrumentPublished = (inst, l) => { if (inst.Meter.Name == "Avalonia.Diagnostic.Meter" && _samples.ContainsKey(inst.Name)) l.EnableMeasurementEvents(inst); };
-        _listener.SetMeasurementEventCallback<double>((inst, v, _, _) => { if (inst.Name.StartsWith("avalonia.comp") && RenderTid != GetCurrentThreadId()) { RenderTid = GetCurrentThreadId(); if (RenderPriority is { } pr) Thread.CurrentThread.Priority = pr; Wake.OnThread("render"); } if (_samples.TryGetValue(inst.Name, out var q)) q.Enqueue(v); });
+        _listener.SetMeasurementEventCallback<double>((inst, v, _, _) => { if (inst.Name.StartsWith("avalonia.comp") && RenderTid != Tid()) { RenderTid = Tid(); if (RenderPriority is { } pr) Thread.CurrentThread.Priority = pr; Wake.OnThread("render"); } if (_samples.TryGetValue(inst.Name, out var q)) q.Enqueue(v); });
         _listener.Start();
     }
 
