@@ -1,4 +1,67 @@
-# PROTOTYPE: track-list control (throwaway, never merged)
+# PROTOTYPE: track-list control, V2 (throwaway, never merged)
+
+Branch `prototype/track-list-v2` answers the "Track list prototype V2" ticket
+(`.scratch/kitara-build/issues/23-track-list-prototype-v2.md` in musicbee-clone). It starts from V1 (branch
+`prototype/track-list`, described below the V2 section) and closes its gaps. Same run command.
+
+## V2: what changed and what was found
+
+### Profiling (new flags)
+- `Profiler.cs` reads Avalonia 12.2's own diagnostic meters (enabled by an AppContext switch in the csproj): input, measure,
+  arrange and render-recording time on the UI thread, update and render time on the compositor thread. The bench prints
+  them per phase, with GC counts and pause time, allocation rate, CPU per OS thread, and row renders and text shapings per frame.
+- `--affinity HEX` pins the process (R4 = 55, R2 = 5, R4E = F0000). `--allocs` samples allocations by type.
+  `--render angle|sw|wgl|vulkan`, `--comp winui|dcomp|lowlat|redir`, `--uithread`: Avalonia's Windows rendering options.
+  `--rtprio`: raise the compositor's render thread. `--nostrip`: V1's row layout. `--nowarm`: no background rank build.
+- Native AOT: `dotnet publish prototypes/track-list -c Release -r win-x64 -p:PublishAot=true -o <dir>` (needs
+  `vswhere.exe` on PATH, from `C:\Program Files (x86)\Microsoft Visual Studio\Installer`). Builds with no trim/AOT warnings.
+
+### Scrolling: the cause of V1's shortfall
+- **V1 re-recorded every visible row on every scroll frame** (26 row renders per frame), not just the rows coming into view.
+  In Avalonia 12.2 a change of a visual's `Bounds` *or* `RenderTransform` marks it dirty, and a dirty visual is re-rendered
+  (`Visual` lists `BoundsProperty` as affecting render; the compositing renderer re-records every dirty visual).
+  Moving each row control therefore re-shaped nothing (text cache) but re-recorded all row drawing.
+- **Fix: a moving strip.** Row controls sit still inside one empty `Strip` control; a scroll moves only the strip. Rows move
+  inside it only when they show a new row, or when the strip re-bases every 256 rows. The strip overrides `ArrangeOverride`
+  (the default re-arranges children at 0,0 every pass, which would dirty them all again).
+  Result on 2 cores, 100k, fling: 2 row renders per frame (was 26), UI render recording 0.4 ms p50 (was 2.0), allocation
+  3.7 MB/s (was 23), 1 GC in 5 s (was 7).
+- **JIT tiering** used about a quarter of a core for the first seconds after start (one thread at ~250 ms/s during the first
+  fling). Native AOT removes it; Kitara is planned AOT-compatible anyway.
+- **What is left is outside the app's work:** with AOT, a fling on 2 cores uses about 0.3 of a core in total, mostly the
+  compositor's render thread presenting frames (~265 ms/s, of which only ~65 ms/s is Avalonia's measured render pass; the
+  rest is ANGLE/D3D11 present). Remaining missed refreshes come from scheduling: other processes on the same 2 cores
+  (Logitech Options+ ~1 core, VS Code) delay the render thread. In-app results swing from 27% to 99.7% between runs as the
+  owner uses the machine, so only FrameProbe runs with the machine idle count.
+- Rendering-mode matrix (in-app, 2 cores, one run each, noisy): ANGLE + WinUI composition (default) and low-latency DXGI
+  swap chain were best; redirection surface, software, Vulkan and WGL were worse (software, Vulkan and WGL also do not pace
+  to vsync). Raised render-thread priority: no clear effect in-app; to retest with FrameProbe.
+- Keyboard jumps (a full new page every frame): 26 row renders and ~22 shapings per frame, UI render ~1.8 ms, ~30 MB/s
+  allocated, about 2 GC pauses a second (~10 ms each). Larger gen0 or non-concurrent GC: fewer but longer pauses, no gain.
+
+### Sorting
+- **Value pools** (from MusicBee's design): each field keeps its distinct sort keys in order and an int rank per track.
+  A tag edit updates only that field, in place: an existing value reuses its rank, a new value is inserted and higher ranks
+  shift by one. V1 rebuilt every field's ranks after any edit.
+- The natural order sorts one packed 64-bit key per track instead of comparing five rank arrays, and is rebuilt only when
+  one of its five fields changes.
+- All fields' ranks are built on worker threads right after the first grouped build (~0.9 s at 500k on 4 cores).
+- 500k, 4 cores: edit ~1 ms; first sort after a Title edit 30–59 ms; Album Artist edit then sort grouped 91–142 ms; every
+  sort after warm-up 48–142 ms. V1: up to 310 ms.
+
+### Screen readers
+- **Cells have real screen rectangles** (Windows UIA, checked with UIAutomationClient): `CellPeer` is now a
+  `ControlAutomationPeer` owned by its row's proxy control, so it inherits the window and screen conversion (internal in
+  Avalonia 12.2) and returns its own rectangle, clipped to the list. It overrides everything the base reads from the owner
+  (name, id, parent, children, focus). Cell peers are cached per row (UIA finds siblings by identity) and are created only
+  when a client asks, so scrolling without a screen reader pays nothing.
+- The strip's own peer reports no children, so row peers keep the list as their parent.
+- macOS and Linux: see the ticket. Avalonia's AT-SPI bridge has no Table interface and Orca ignores Avalonia apps until
+  upstream PR #22705 lands; Avalonia.Native has no NSAccessibilityTable, so VoiceOver gets flat rows.
+
+---
+
+# V1
 
 Answers the "Track list control" planning ticket in the musicbee-clone repo
 (`.scratch/kitara-build/issues/18-track-list-control.md`). The question: can Kitara's own

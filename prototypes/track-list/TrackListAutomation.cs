@@ -11,6 +11,7 @@ using Avalonia.Automation.Peers;
 using Avalonia.Automation.Provider;
 using Avalonia.Controls;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 
 namespace KitaraProto;
 
@@ -28,8 +29,9 @@ public sealed class TrackListPeer : ControlAutomationPeer, ISelectionProvider
 
     // The proxy pool is a ring (row r uses proxy r % pool), so visual-child order is not row order: sort for screen readers.
     // (Sort the base result: the base call also sets each child peer's parent, which navigation needs.)
-    protected override IReadOnlyList<AutomationPeer> GetOrCreateChildrenCore() =>
-        base.GetOrCreateChildrenCore().OrderBy(c => (c as ControlAutomationPeer)?.Owner is RowProxy p ? p.Row : int.MaxValue).ToList();
+    // V2: proxies are children of the moving strip, not of the body; list the visible ones here, in row order.
+    protected override IReadOnlyList<AutomationPeer>? GetChildrenCore() =>
+        _g._body.Children.Where(p => p.IsVisible).OrderBy(p => p.Row).Select(p => ControlAutomationPeer.CreatePeerForElement(p)).ToList();
 
     public void OnFocusRowChanged()
     {
@@ -69,6 +71,7 @@ public sealed class RowProxy : Control
     public override void Render(DrawingContext ctx)
     {
         if (Draw.OneRender || Row < 0) return;
+        Draw.RowRenders++;
         var sw = System.Diagnostics.Stopwatch.StartNew();
         _g._body.DrawRow(ctx, this, Row, 0, Bounds.Width);
         _g.RenderAcc += sw.Elapsed.TotalMilliseconds;
@@ -96,8 +99,16 @@ public sealed class RowPeer : ControlAutomationPeer, ISelectionItemProvider, IIn
     protected override string GetClassNameCore() => "KitaraTrackRow";
     protected override bool IsContentElementCore() => true;
     protected override bool IsControlElementCore() => true;
-    protected override IReadOnlyList<AutomationPeer> GetOrCreateChildrenCore() =>
-        _p.T is { } t ? G.Columns.Select((c, i) => (AutomationPeer)new CellPeer(this, G, t.Id, i)).ToList() : [];
+    // Cell peers are kept while the row shows the same track with the same columns: UIA finds siblings by identity.
+    List<AutomationPeer>? _cells; int _cellsTrack = -1; string _cellsCols = "";
+    protected override IReadOnlyList<AutomationPeer> GetOrCreateChildrenCore()
+    {
+        if (_p.T is not { } t) return [];
+        var cols = string.Join(',', G.Columns.Select(c => c.F.Id));
+        if (_cells is null || _cellsTrack != t.Id || _cellsCols != cols)
+        { _cells = G.Columns.Select((c, i) => (AutomationPeer)new CellPeer(this, _p, G, t.Id, i)).ToList(); _cellsTrack = t.Id; _cellsCols = cols; }
+        return _cells;
+    }
 
     // ISelectionItemProvider
     public bool IsSelected => _p.IsSelectedRow;
@@ -110,30 +121,45 @@ public sealed class RowPeer : ControlAutomationPeer, ISelectionItemProvider, IIn
     public void Invoke() => G.Activate(_p.Row);
 }
 
-/// <summary>One cell of a track row: name is "Column: value". Virtual (no control), so its bounds read as empty.</summary>
-public sealed class CellPeer : AutomationPeer
+/// <summary>
+/// One cell of a track row: name is "Column: value". V2: a ControlAutomationPeer owned by the row's proxy control, so it
+/// inherits the window and screen conversion (internal in Avalonia 12.2) and reports the cell's own rectangle.
+/// Everything the base would read from the owner (name, id, focus, parent, children) is overridden for the cell.
+/// </summary>
+public sealed class CellPeer : ControlAutomationPeer
 {
-    readonly RowPeer _row; readonly TrackGrid _g; readonly int _id, _col;
-    public CellPeer(RowPeer row, TrackGrid g, int id, int col) { _row = row; _g = g; _id = id; _col = col; }
+    readonly RowPeer _row; readonly TrackGrid _g; readonly int _id, _col; readonly RowProxy _p;
+    public CellPeer(RowPeer row, RowProxy p, TrackGrid g, int id, int col) : base(p) { _row = row; _p = p; _g = g; _id = id; _col = col; }
     Field? F => _col < _g.Columns.Count ? _g.Columns[_col].F : null;
 
+    // The row's rectangle in window coordinates (what the base reports for the row), cut to this column.
+    protected override Rect GetBoundingRectangleCore()
+    {
+        if (F is null || TopLevel.GetTopLevel(_p) is not Visual root || _p.TransformToVisual(root) is not { } m) return default;
+        var row = new Rect(_p.Bounds.Size).TransformToAABB(m);
+        double left = _g.ColLeft(_col), right = left + _g.ShownWidth(_col);
+        double bodyW = _p.Bounds.Width;
+        left = Math.Clamp(left, 0, bodyW); right = Math.Clamp(right, 0, bodyW);   // scrolled out horizontally: zero width
+        return new Rect(row.X + left, row.Y, Math.Max(0, right - left), row.Height);
+    }
+    protected override bool IsOffscreenCore() => base.IsOffscreenCore() || GetBoundingRectangleCore().Width <= 0;
     protected override void BringIntoViewCore() { }
-    protected override string? GetAcceleratorKeyCore() => null;
-    protected override string? GetAccessKeyCore() => null;
+
     protected override AutomationControlType GetAutomationControlTypeCore() => AutomationControlType.Text;
+    protected override AutomationControlType GetControlTypeOverrideCore() => AutomationControlType.Text;
     protected override string? GetAutomationIdCore() => $"track-{_id}-{F?.Id}";
-    protected override Rect GetBoundingRectangleCore() => default;
-    protected override IReadOnlyList<AutomationPeer> GetOrCreateChildrenCore() => [];
     protected override string GetClassNameCore() => "KitaraTrackCell";
-    protected override AutomationPeer? GetLabeledByCore() => null;
+    protected override string GetClassNameOverrideCore() => "KitaraTrackCell";
     protected override string? GetNameCore() => F is { } f ? $"{f.Caption}: {(f.Kind == FieldKind.Rating ? $"{_g.View.Lib.Tracks[_id].Rating / 2.0:0.#} stars" : f.Text(_g.View.Lib.Tracks[_id]))}" : "";
+    protected override string? GetHelpTextCore() => null;
+    protected override AutomationPeer? GetLabeledByCore() => null;
     protected override AutomationPeer? GetParentCore() => _row;
+    protected override IReadOnlyList<AutomationPeer> GetOrCreateChildrenCore() => [];
+    protected override IReadOnlyList<AutomationPeer>? GetChildrenCore() => [];
     protected override bool HasKeyboardFocusCore() => false;
-    protected override bool IsContentElementCore() => true;
-    protected override bool IsControlElementCore() => true;
-    protected override bool IsEnabledCore() => true;
     protected override bool IsKeyboardFocusableCore() => false;
     protected override void SetFocusCore() { }
     protected override bool ShowContextMenuCore() => false;
-    protected override bool TrySetParent(AutomationPeer? parent) => false;
+    protected override bool IsContentElementCore() => true;
+    protected override bool IsControlElementCore() => true;
 }
