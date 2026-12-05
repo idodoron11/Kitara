@@ -119,6 +119,35 @@ public sealed class MainWindow : Window
     }
 
     // ---------- benchmark ----------
+    // Auto-size must fit the widest value of ALL rows, not the drawn ones: compare with a brute-force max.
+    static IEnumerable<string> AutoSizeCheck(TrackGrid g)
+    {
+        var res = new List<string>();
+        foreach (var id in new[] { "Title", "Artist", "Album", "Path" })
+        {
+            var f = Fields.Get(id);
+            int i = g.Columns.FindIndex(c => c.F == f);
+            if (i < 0) { g.ToggleColumn(f); i = g.Columns.Count - 1; }
+            g.ScrollTo(0);
+            double Truth() { double w = Draw.Measure(f.Caption) + 24; foreach (var t in g.View.Lib.Tracks) w = Math.Max(w, Draw.Measure(f.Text(t)) + 14); return Math.Min(w, 600); }
+            var sw = Stopwatch.StartNew(); g.AutoSize(i); double first = sw.Elapsed.TotalMilliseconds;
+            double got = g.Columns[i].Width;
+            sw.Restart(); g.AutoSize(i); double again = sw.Elapsed.TotalMilliseconds;
+            double want = Truth();
+            res.Add($"autosize {id}: width {got:0.0}, widest of all rows {want:0.0}, {(Math.Abs(got - want) < 0.01 ? "OK" : "WRONG")}; first {first:0.0} ms, repeat {again:0.0} ms [{Library.LastStats}]");
+        }
+        // After a sort and after a tag edit that makes a value longer (and one that shortens the widest back).
+        var title = Fields.Get("Title"); int ti = g.Columns.FindIndex(c => c.F == title);
+        g.SortBy(title); g.ScrollTo(0); g.AutoSize(ti);
+        res.Add($"autosize Title after sort: {g.Columns[ti].Width:0.0}");
+        var tr = g.View.Lib.Tracks[g.View.Lib.Tracks.Count / 3]; string old = tr.Title;
+        tr.Title = "A much much longer title than any other title in the whole library, edited"; g.View.Lib.Edited(tr, title);
+        g.AutoSize(ti); double longer = g.Columns[ti].Width;
+        tr.Title = old; g.View.Lib.Edited(tr, title); g.AutoSize(ti); double back = g.Columns[ti].Width;
+        res.Add($"autosize Title after an edit to a longer value: {longer:0.0} (expect 600 cap or more than before), after the edit is undone: {back:0.0}");
+        return res;
+    }
+
     async Task<string> ScrollBench(TrackGrid g, double seconds)
     {
         var top = GetTopLevel(this)!;
@@ -230,6 +259,7 @@ public sealed class MainWindow : Window
             g.ClearSelection();
             v.Group = GroupBy.Album; v.SortField = null; g.Rebuild();
             lines.Add($"back to grouped natural order: {v.LastBuildMs:0} ms");
+            lines.AddRange(AutoSizeCheck(g));
             if (Program.Opts.A11y) { g.FocusRow = 1; g.FocusList(); }
             await Task.Delay(300);
             lines.Add(await ScrollBench(g, Program.Opts.BenchSeconds));
