@@ -39,15 +39,21 @@ add_library(kitara_audio_objects OBJECT
   src/ka_ring.c
   src/ka_convert.c
   src/ka_output.c
-  src/miniaudio_impl.c
-  "${libebur128_SOURCE_DIR}/ebur128/ebur128.c")
-target_include_directories(kitara_audio_objects
-  PUBLIC include src "${miniaudio_SOURCE_DIR}" "${libebur128_SOURCE_DIR}/ebur128")
+  src/miniaudio_impl.c)
+target_include_directories(kitara_audio_objects PUBLIC include src "${miniaudio_SOURCE_DIR}")
 target_compile_definitions(kitara_audio_objects PRIVATE KA_BUILDING)
+
+# libebur128 (unused until milestone 06), compiled into the same library.
+add_library(ebur128_objects OBJECT "${libebur128_SOURCE_DIR}/ebur128/ebur128.c")
+target_include_directories(ebur128_objects PUBLIC "${libebur128_SOURCE_DIR}/ebur128")
 if(WIN32)
   # libebur128 needs BSD sys/queue.h, which Windows lacks; it ships its own copy.
-  target_include_directories(kitara_audio_objects PRIVATE "${libebur128_SOURCE_DIR}/ebur128/queue")
-  target_compile_definitions(kitara_audio_objects PRIVATE _USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS)
+  target_include_directories(ebur128_objects PRIVATE "${libebur128_SOURCE_DIR}/ebur128/queue")
+  target_compile_definitions(ebur128_objects PRIVATE _USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS)
+endif()
+if(MSVC)
+  # Without SSE (Windows arm64) ebur128.c reaches a #warning, which MSVC accepts only in C23 mode.
+  set_target_properties(ebur128_objects PROPERTIES C_STANDARD 23)
 endif()
 
 set(KITARA_SYSTEM_LIBS)
@@ -58,7 +64,7 @@ elseif(UNIX)
   list(APPEND KITARA_SYSTEM_LIBS Threads::Threads ${CMAKE_DL_LIBS} m)
 endif()
 
-add_library(kitara_audio SHARED $<TARGET_OBJECTS:kitara_audio_objects>)
+add_library(kitara_audio SHARED $<TARGET_OBJECTS:kitara_audio_objects> $<TARGET_OBJECTS:ebur128_objects>)
 target_link_libraries(kitara_audio PRIVATE ${KITARA_SYSTEM_LIBS})
 
 enable_testing()
