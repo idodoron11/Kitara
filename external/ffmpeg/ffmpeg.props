@@ -1,0 +1,11 @@
+<Project>
+  <!-- Kitara's own FFmpeg, pinned by external/ffmpeg/pin.json and unpacked per RID by
+       build/fetch-ffmpeg.sh into the gitignored external/ffmpeg/dist/<rid>/. -->
+  <PropertyGroup>
+    <KitaraFFmpegPin>$(MSBuildThisFileDirectory)pin.json</KitaraFFmpegPin>
+    <KitaraFFmpegTag>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(KitaraFFmpegPin)')), '(?&lt;="tag"\s*:\s*")[^"]+').Value)</KitaraFFmpegTag>
+    <KitaraFFmpegRid Condition="'$(KitaraFFmpegRid)' == ''">$(RuntimeIdentifier)</KitaraFFmpegRid>
+    <KitaraFFmpegRid Condition="'$(KitaraFFmpegRid)' == ''">$(NETCoreSdkRuntimeIdentifier)</KitaraFFmpegRid>
+    <KitaraFFmpegDir>$(MSBuildThisFileDirectory)dist/$(KitaraFFmpegRid)/</KitaraFFmpegDir>
+  </PropertyGroup>
+</Project>

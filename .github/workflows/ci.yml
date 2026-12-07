@@ -73,6 +73,9 @@ jobs:
         with:
           global-json-file: global.json
 
+      - name: Fetch Kitara's FFmpeg (pinned)
+        run: build/fetch-ffmpeg.sh "$RID"
+
       - name: Test (JIT)
         run: dotnet test --solution Kitara.slnx -c Release
 

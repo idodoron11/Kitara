@@ -11,6 +11,14 @@ CD ripping and burning, and syncing to phones and other devices.
 
 You need the .NET 10 SDK (`global.json` pins it; any 10.0 feature band from 10.0.100 up works).
 
+Kitara plays through its own audio-only FFmpeg, never a system copy. Fetch the pinned build
+for your machine once (and again whenever `external/ffmpeg/pin.json` changes); it checks the
+SHA-256 and unpacks into the gitignored `external/ffmpeg/dist/<rid>/`. On Windows, run it in Git Bash:
+
+```sh
+build/fetch-ffmpeg.sh            # or: build/fetch-ffmpeg.sh <rid>
+```
+
 ```sh
 dotnet build Kitara.slnx
 dotnet test --solution Kitara.slnx
@@ -39,6 +47,7 @@ how to open it (on macOS, clear the quarantine flag with `xattr -dr com.apple.qu
 | `src/Kitara.{Fields,Tags,Library,Audio,Playback,Playlists,Settings,Layout}` | Core modules. They never reference Avalonia or Platform. |
 | `tests/` | xUnit v3 test projects. |
 | `build/` | Packaging scripts and the macOS bundle's `Info.plist`. |
+| `external/ffmpeg/` | Kitara's FFmpeg: `build.sh` (built and released by the FFmpeg workflow as `ffmpeg-<version>-k<n>`) and `pin.json` (the pinned release and its SHA-256 per RID). |
 | `third-party/` | Notices shipped with every build. |
 
 ## Planned stack
