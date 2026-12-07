@@ -52,8 +52,10 @@ if(WIN32)
   target_compile_definitions(ebur128_objects PRIVATE _USE_MATH_DEFINES _CRT_SECURE_NO_WARNINGS)
 endif()
 if(MSVC)
-  # Without SSE (Windows arm64) ebur128.c reaches a #warning, which MSVC accepts only in C23 mode.
+  # Without SSE (Windows arm64) ebur128.c reaches a #warning about its portable flush-to-zero path.
+  # MSVC accepts #warning only in C23 mode and reports it as C5295; that path is correct, so silence it.
   set_target_properties(ebur128_objects PROPERTIES C_STANDARD 23)
+  target_compile_options(ebur128_objects PRIVATE /wd5295)
 endif()
 
 set(KITARA_SYSTEM_LIBS)
