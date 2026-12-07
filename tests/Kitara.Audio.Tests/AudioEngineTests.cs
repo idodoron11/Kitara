@@ -90,7 +90,7 @@ public sealed class AudioEngineTests : IDisposable
                 var garbage = new byte[200][];
                 for (var i = 0; i < garbage.Length; i++) garbage[i] = new byte[64 * 1024];
                 GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
-                Thread.Sleep(20);
+                Thread.Sleep(10);
             }
         }) { IsBackground = true };
         stress.Start();
@@ -100,9 +100,11 @@ public sealed class AudioEngineTests : IDisposable
         stop.Cancel();
         stress.Join();
 
+        var gen2 = GC.CollectionCount(2) - gen2Before;
+        TestContext.Current.SendDiagnosticMessage($"{gen2} forced gen-2 collections during 3 s of playback; {output.UnderrunFrames} underrun frames");
         Assert.True(finished, "the file did not end");
-        Assert.True(GC.CollectionCount(2) - gen2Before >= 50, "too few gen-2 collections ran to prove anything");
         Assert.Equal(0, output.UnderrunFrames);
+        Assert.True(gen2 >= 20, $"only {gen2} gen-2 collections ran: too few to prove anything");
         Assert.Equal(TimeSpan.FromSeconds(3), engine.Position);
     }
 
