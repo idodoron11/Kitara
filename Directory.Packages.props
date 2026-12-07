@@ -5,6 +5,12 @@
     <PackageVersion Include="Avalonia.Desktop" Version="[12.2.1]" />
     <PackageVersion Include="Avalonia.Themes.Fluent" Version="[12.2.1]" />
   </ItemGroup>
+  <ItemGroup Label="Logging">
+    <PackageVersion Include="Microsoft.Extensions.Logging" Version="[10.0.15]" />
+    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="[10.0.15]" />
+    <PackageVersion Include="NLog" Version="[6.2.2]" />
+    <PackageVersion Include="NLog.Extensions.Logging" Version="[6.3.0]" />
+  </ItemGroup>
   <ItemGroup Label="Tests">
     <PackageVersion Include="xunit.v3" Version="[3.2.2]" />
   </ItemGroup>
