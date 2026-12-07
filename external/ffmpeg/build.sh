@@ -142,6 +142,43 @@ esac
 case "$rid" in *-x64) command -v nasm >/dev/null || { echo "nasm is required on x64" >&2; exit 1; } ;; esac
 
 (cd "$work/ffmpeg-src" && ./configure "${flags[@]}" || { tail -50 ffbuild/config.log; exit 1; })
+
+# The configuration must be exactly the listed audio components plus libsoxr.
+upper() { echo "$1" | tr '[:lower:]' '[:upper:]'; }
+check_kind() { # kind comma-list
+  local cfg="$work/ffmpeg-src/config_components.h" kind=$1 list=$2 bad=0 want got n K
+  K=$(upper "$kind")
+  n=$(echo "$list" | tr ',' '\n' | wc -l | tr -d ' ')
+  for want in ${list//,/ }; do
+    grep -q "^#define CONFIG_$(upper "$want")_$K 1$" "$cfg" || { echo "not enabled: $kind $want" >&2; bad=1; }
+  done
+  got=$(grep -c "^#define CONFIG_[A-Z0-9_]*_$K 1$" "$cfg" || true)
+  echo "${kind}s enabled: $got (listed: $n)"
+  [ "$got" = "$n" ] || { echo "${kind}s: $got enabled, $n listed" >&2; bad=1; }
+  return $bad
+}
+check_config() {
+  local h="$work/ffmpeg-src/config.h" bad=0 want
+  check_kind demuxer "$DEMUXERS" || bad=1
+  check_kind parser "$PARSERS" || bad=1
+  check_kind decoder "$DECODERS" || bad=1
+  check_kind protocol file || bad=1
+  grep "^#define CONFIG_[A-Z0-9_]*_BSF 1$" "$work/ffmpeg-src/config_components.h" || true  # selected by demuxers
+  for want in encoder muxer filter; do
+    if grep -q "^#define CONFIG_[A-Z0-9_]*_$(upper $want) 1$" "$work/ffmpeg-src/config_components.h"; then
+      echo "unexpected ${want}s enabled:" >&2
+      grep "^#define CONFIG_[A-Z0-9_]*_$(upper $want) 1$" "$work/ffmpeg-src/config_components.h" >&2
+      bad=1
+    fi
+  done
+  for want in "CONFIG_LIBSOXR 1" "CONFIG_SWRESAMPLE 1" "CONFIG_SWSCALE 0" "CONFIG_AVFILTER 0" \
+              "CONFIG_AVDEVICE 0" "CONFIG_NETWORK 0" "CONFIG_FFMPEG 0" "CONFIG_FFPROBE 0" "CONFIG_GPL 0"; do
+    grep -q "^#define $want$" "$h" || { echo "config.h lacks: #define $want" >&2; bad=1; }
+  done
+  return $bad
+}
+check_config
+
 make -C "$work/ffmpeg-src" -j "$jobs"
 make -C "$work/ffmpeg-src" install
 
