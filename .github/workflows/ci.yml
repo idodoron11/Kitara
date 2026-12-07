@@ -1,0 +1,144 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      all_targets:
+        description: Test and publish all six targets (as on pushes to main)
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+
+jobs:
+  targets:
+    name: Choose targets
+    runs-on: ubuntu-latest
+    outputs:
+      matrix: ${{ steps.pick.outputs.matrix }}
+    steps:
+      - id: pick
+        name: Pick the target matrix
+        env:
+          ALL: ${{ (github.event_name == 'push' && github.ref == 'refs/heads/main') || inputs.all_targets == true }}
+        run: |
+          three='{"os":"windows-latest","rid":"win-x64"},{"os":"macos-latest","rid":"osx-arm64"},{"os":"ubuntu-latest","rid":"linux-x64"}'
+          extra='{"os":"windows-11-arm","rid":"win-arm64"},{"os":"macos-26-intel","rid":"osx-x64"},{"os":"ubuntu-24.04-arm","rid":"linux-arm64"}'
+          if [ "$ALL" = "true" ]; then list="$three,$extra"; else list="$three"; fi
+          echo "matrix={\"include\":[$list]}" >> "$GITHUB_OUTPUT"
+          echo "Targets: [$list]"
+      - name: Download notes
+        env:
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: |
+          short=${SHA::7}
+          cat >> "$GITHUB_STEP_SUMMARY" <<NOTES
+          ## Running a build from this run
+
+          Each tested target uploads an unsigned Native AOT build named \`kitara-<rid>-$short\`
+          (macOS and Linux: \`kitara-<rid>-$short.tar.gz\`). Download it from this run's Artifacts.
+
+          - **Windows**: unzip and run \`Kitara.exe\`. SmartScreen may warn because the build is unsigned.
+          - **macOS**: \`tar -xzf kitara-osx-*-$short.tar.gz\`, then clear the quarantine flag the browser set:
+            \`xattr -dr com.apple.quarantine Kitara.app\`, then open \`Kitara.app\`.
+          - **Linux**: \`tar -xzf kitara-linux-*-$short.tar.gz\`, then run \`./kitara-linux-*-$short/Kitara\`.
+          NOTES
+
+  build:
+    name: Test and publish (${{ matrix.rid }})
+    needs: targets
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.targets.outputs.matrix) }}
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+      RID: ${{ matrix.rid }}
+      SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Test (JIT)
+        run: dotnet test --solution Kitara.slnx -c Release
+
+      - name: Publish (Native AOT)
+        run: dotnet publish src/Kitara.App/Kitara.App.csproj -c Release -r "$RID" -o "out/publish/$RID"
+
+      - name: Package
+        id: package
+        run: |
+          name="kitara-$RID-${SHA::7}"
+          build/package.sh "$RID" "${SHA::7}" "out/publish/$RID" out/pkg
+          if [ "$RUNNER_OS" = "Windows" ]; then path="out/pkg/$name"; else path="out/pkg/$name.tar.gz"; fi
+          test -e "$path"
+          echo "path=$path" >> "$GITHUB_OUTPUT"
+          echo "name=$name" >> "$GITHUB_OUTPUT"
+
+      - name: Smoke test the packaged app (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $exe = Join-Path '${{ steps.package.outputs.path }}' 'Kitara.exe'
+          $p = Start-Process $exe -PassThru
+          $deadline = (Get-Date).AddSeconds(30)
+          do { Start-Sleep 1; $p.Refresh() } until ($p.HasExited -or $p.MainWindowHandle -ne 0 -or (Get-Date) -gt $deadline)
+          if ($p.HasExited) { throw "Kitara exited with code $($p.ExitCode)" }
+          if ($p.MainWindowHandle -eq 0) { $p | Stop-Process; throw 'Kitara opened no window within 30 s' }
+          "Window '$($p.MainWindowTitle)' opened"
+          $p | Stop-Process
+
+      - name: Smoke test the packaged app (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          dir=$(mktemp -d)
+          tar -xzf "${{ steps.package.outputs.path }}" -C "$dir"
+          open "$dir/Kitara.app"
+          sleep 10
+          pgrep -x Kitara || { echo "Kitara is not running"; exit 1; }
+          osascript -e 'tell application "System Events" to get name of every window of (every process whose name is "Kitara")' || true
+          pkill -x Kitara
+
+      - name: Smoke test the packaged app (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          dir=$(mktemp -d)
+          tar -xzf "${{ steps.package.outputs.path }}" -C "$dir"
+          set +e
+          timeout 10 xvfb-run -a "$dir/kitara-$RID-${SHA::7}/Kitara"
+          code=$?
+          set -e
+          # 124: still running when timeout stopped it, which is what a healthy GUI app does.
+          if [ "$code" -ne 124 ]; then echo "Kitara exited early with code $code"; exit 1; fi
+
+      - name: Upload (Windows, zip)
+        if: runner.os == 'Windows'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.package.outputs.name }}
+          path: ${{ steps.package.outputs.path }}
+          retention-days: ${{ github.ref == 'refs/heads/main' && 90 || 14 }}
+          if-no-files-found: error
+
+      - name: Upload (macOS and Linux, tar.gz)
+        if: runner.os != 'Windows'
+        uses: actions/upload-artifact@v7
+        with:
+          path: ${{ steps.package.outputs.path }}
+          archive: false
+          retention-days: ${{ github.ref == 'refs/heads/main' && 90 || 14 }}
+          if-no-files-found: error

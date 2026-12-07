@@ -1,0 +1,17 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Kitara.App/Kitara.App.csproj" />
+    <Project Path="src/Kitara.Audio/Kitara.Audio.csproj" />
+    <Project Path="src/Kitara.Fields/Kitara.Fields.csproj" />
+    <Project Path="src/Kitara.Layout/Kitara.Layout.csproj" />
+    <Project Path="src/Kitara.Library/Kitara.Library.csproj" />
+    <Project Path="src/Kitara.Platform/Kitara.Platform.csproj" />
+    <Project Path="src/Kitara.Playback/Kitara.Playback.csproj" />
+    <Project Path="src/Kitara.Playlists/Kitara.Playlists.csproj" />
+    <Project Path="src/Kitara.Settings/Kitara.Settings.csproj" />
+    <Project Path="src/Kitara.Tags/Kitara.Tags.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/Kitara.Placeholder.Tests/Kitara.Placeholder.Tests.csproj" />
+  </Folder>
+</Solution>

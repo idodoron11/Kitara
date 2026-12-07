@@ -1,0 +1,18 @@
+<Project>
+  <!-- Dependency rules (Architecture seams and test strategy):
+       - only Kitara.App references Avalonia;
+       - Core modules never reference Kitara.Platform or Kitara.App;
+       - no product project sets a runtime roll-forward. -->
+  <Target Name="KitaraCheckDependencyRules" BeforeTargets="ResolvePackageAssets;ResolveProjectReferences;CoreCompile">
+    <ItemGroup>
+      <_KitaraAvaloniaRef Include="@(PackageReference)" Condition="$([System.String]::Copy('%(Identity)').StartsWith('Avalonia'))" />
+      <_KitaraForbiddenProjectRef Include="@(ProjectReference)" Condition="'$(KitaraCore)' == 'true' And ('%(Filename)' == 'Kitara.Platform' Or '%(Filename)' == 'Kitara.App')" />
+    </ItemGroup>
+    <Error Condition="'$(MSBuildProjectName)' != 'Kitara.App' And '@(_KitaraAvaloniaRef)' != ''"
+           Text="$(MSBuildProjectName) references @(_KitaraAvaloniaRef). Only Kitara.App may reference Avalonia." />
+    <Error Condition="'@(_KitaraForbiddenProjectRef)' != ''"
+           Text="Core module $(MSBuildProjectName) references @(_KitaraForbiddenProjectRef->'%(Filename)'). Core never references Platform or App." />
+    <Error Condition="'$(RollForward)' != ''"
+           Text="$(MSBuildProjectName) sets RollForward=$(RollForward). Product projects run on the runtime they were built for." />
+  </Target>
+</Project>

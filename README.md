@@ -5,7 +5,41 @@ It aims to match the feature set of a full desktop music manager: playback of ev
 audio format, a large tagged library, static and smart playlists, format conversion,
 CD ripping and burning, and syncing to phones and other devices.
 
-> Status: planning. No code yet.
+> Status: early development. The main window opens; nothing plays yet.
+
+## Build, test and run
+
+You need the .NET 10 SDK (`global.json` pins it; any 10.0 feature band from 10.0.100 up works).
+
+```sh
+dotnet build Kitara.slnx
+dotnet test --solution Kitara.slnx
+dotnet run --project src/Kitara.App
+```
+
+Native AOT publish for your machine (needs the platform's C toolchain: Visual Studio's
+"Desktop development with C++" workload on Windows, Xcode command-line tools on macOS,
+`clang` and `zlib1g-dev` on Linux):
+
+```sh
+dotnet publish src/Kitara.App -c Release -r <rid>   # win-x64, osx-arm64, linux-x64, ...
+```
+
+CI tests every push and pull request on Windows x64, macOS arm64 and Linux x64, and all six
+targets (adding Windows arm64, macOS x64 and Linux arm64) on pushes to `main`. Each run uploads
+an unsigned Native AOT build per target as `kitara-<rid>-<short sha>`; the run's summary says
+how to open it (on macOS, clear the quarantine flag with `xattr -dr com.apple.quarantine Kitara.app`).
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `src/Kitara.App` | Avalonia app: composition root, views, view models. The only project that references Avalonia. |
+| `src/Kitara.Platform` | Per-OS services (folders and the like). |
+| `src/Kitara.{Fields,Tags,Library,Audio,Playback,Playlists,Settings,Layout}` | Core modules. They never reference Avalonia or Platform. |
+| `tests/` | xUnit v3 test projects. |
+| `build/` | Packaging scripts and the macOS bundle's `Info.plist`. |
+| `third-party/` | Notices shipped with every build. |
 
 ## Planned stack
 
