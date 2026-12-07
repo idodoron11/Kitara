@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Kitara.Audio.Tests;
@@ -103,5 +104,29 @@ public sealed class AudioEngineTests : IDisposable
         Assert.True(GC.CollectionCount(2) - gen2Before >= 50, "too few gen-2 collections ran to prove anything");
         Assert.Equal(0, output.UnderrunFrames);
         Assert.Equal(TimeSpan.FromSeconds(3), engine.Position);
+    }
+
+    [Fact]
+    public void Opens_open_failures_and_device_events_are_logged()
+    {
+        var path = TestMedia.WriteToneWav(_folder, "tone.wav", 48000, 4800);
+        var missing = Path.Combine(_folder, "missing.flac");
+        var logger = new ListLogger<AudioEngine>();
+        using var capture = new CaptureAudioOutput();
+        using var engine = new AudioEngine(capture, logger);
+        using var lost = new ManualResetEventSlim();
+        engine.Failed += (_, e) => { if (e.Error == AudioError.DeviceLost) lost.Set(); };
+
+        engine.Open(missing);
+        engine.Open(path);
+        engine.Play();
+        capture.SimulateDeviceLost("unplugged");
+        Assert.True(lost.Wait(5000, TestContext.Current.CancellationToken));
+
+        var entries = logger.Entries;
+        Assert.Contains(entries, e => e.Level == LogLevel.Warning && e.Message.Contains(missing) && e.Message.Contains(nameof(AudioError.UnreadableFile)));
+        Assert.Contains(entries, e => e.Level == LogLevel.Information && e.Message.StartsWith("Output opened: 48000 Hz"));
+        Assert.Contains(entries, e => e.Level == LogLevel.Information && e.Message.Contains(path) && e.Message.Contains("pcm_s16le"));
+        Assert.Contains(entries, e => e.Level == LogLevel.Warning && e.Message.Contains("unplugged"));
     }
 }

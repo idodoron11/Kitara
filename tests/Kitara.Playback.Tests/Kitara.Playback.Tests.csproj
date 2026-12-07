@@ -7,5 +7,6 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\Kitara.Audio.Tests\Media\TestMedia.cs" Link="Media\TestMedia.cs" />
+    <Compile Include="..\Kitara.Audio.Tests\ListLogger.cs" Link="ListLogger.cs" />
   </ItemGroup>
 </Project>

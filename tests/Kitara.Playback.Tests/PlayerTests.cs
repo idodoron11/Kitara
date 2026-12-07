@@ -1,6 +1,7 @@
 using Kitara.Audio;
 using Kitara.Audio.Tests;
 using Kitara.Playback;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Kitara.Playback.Tests;
@@ -102,5 +103,20 @@ public sealed class PlayerTests : IDisposable
         Assert.Equal(PlayerState.Stopped, stopped.State);
         Assert.Equal(AudioError.UnreadableFile, stopped.LastError!.Error);
         Assert.Equal(missing, stopped.LastError.Path);
+    }
+
+    [Fact]
+    public async Task Playing_and_failures_are_logged()
+    {
+        var logger = new ListLogger<Player>();
+        using var player = new Player(_engine, logger);
+        var path = TestMedia.WriteToneWav(_folder, "tone.wav", 48000, 4800);
+        var missing = Path.Combine(_folder, "missing.flac");
+
+        await player.OpenAsync(path);
+        await player.OpenAsync(missing);
+
+        Assert.Contains(logger.Entries, e => e.Level == LogLevel.Information && e.Message == $"Playing {path}");
+        Assert.Contains(logger.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains(missing) && e.Message.Contains(nameof(AudioError.UnreadableFile)));
     }
 }
