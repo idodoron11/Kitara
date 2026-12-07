@@ -64,5 +64,7 @@ target_link_libraries(kitara_audio PRIVATE ${KITARA_SYSTEM_LIBS})
 enable_testing()
 add_executable(kitara_audio_tests tests/kitara_audio_tests.c $<TARGET_OBJECTS:kitara_audio_objects>)
 target_include_directories(kitara_audio_tests PRIVATE include src "${miniaudio_SOURCE_DIR}")
+# The test program links the wrapper's objects directly, not the DLL: no dllimport.
+target_compile_definitions(kitara_audio_tests PRIVATE KA_BUILDING)
 target_link_libraries(kitara_audio_tests PRIVATE ${KITARA_SYSTEM_LIBS})
 add_test(NAME kitara_audio_tests COMMAND kitara_audio_tests)
