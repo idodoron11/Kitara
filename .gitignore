@@ -483,3 +483,7 @@ $RECYCLE.BIN/
 
 # Kitara build output (publish, packaging)
 /out/
+
+# Kitara FFmpeg: build work folder and the fetched, unpacked pinned libraries
+/external/ffmpeg/work/
+/external/ffmpeg/dist/

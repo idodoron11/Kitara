@@ -1,7 +1,25 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="..\..\external\ffmpeg\ffmpeg.props" />
+
   <PropertyGroup>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="FFmpeg.AutoGen" />
+  </ItemGroup>
+
+  <!-- Kitara's own FFmpeg libraries land next to the app (and every test), and are loaded
+       from there, never from the system. Its licences go to licenses/. -->
+  <ItemGroup>
+    <None Include="$(KitaraFFmpegDir)*" Link="%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+    <None Include="$(KitaraFFmpegDir)licenses/**" Link="licenses/%(RecursiveDir)%(Filename)%(Extension)"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+  <Target Name="KitaraCheckFFmpeg" BeforeTargets="CoreCompile">
+    <Error Condition="!Exists('$(KitaraFFmpegDir)')"
+           Text="Kitara's FFmpeg ($(KitaraFFmpegTag), $(KitaraFFmpegRid)) is missing. Run: build/fetch-ffmpeg.sh $(KitaraFFmpegRid)" />
+  </Target>
 
   <!-- The native wrapper (native/, built with: cmake -\-workflow -\-preset default). Its library is
        copied next to every app and test that references Kitara.Audio, and into publish output. -->
