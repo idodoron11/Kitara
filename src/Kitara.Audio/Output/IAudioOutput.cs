@@ -1,0 +1,51 @@
+namespace Kitara.Audio;
+
+/// <summary>
+/// The audio output seam: where Audio's producer thread writes interleaved f32 frames.
+/// Implementations: <see cref="DeviceAudioOutput"/> (the OS default device, shared mode),
+/// <see cref="CaptureAudioOutput"/> (tests drain it on demand) and <see cref="NullAudioOutput"/>
+/// (miniaudio's null backend, for lifecycle tests).
+/// </summary>
+/// <remarks>
+/// One producer thread calls <see cref="Write"/>, <see cref="WritableFrames"/> and <see cref="Flush"/>.
+/// The control calls (open, start, stop, close, dispose) must not overlap each other or the producer.
+/// <see cref="FramesConsumed"/> may be read from any thread. <see cref="DeviceLost"/> and
+/// <see cref="Error"/> are raised on the output's own notification thread.
+/// </remarks>
+public interface IAudioOutput : IDisposable
+{
+    /// <summary>Opens the output. A sample rate of 0 asks for the device's own rate.</summary>
+    /// <returns>The format the output actually runs at, or why it could not open.</returns>
+    AudioOutputResult Open(AudioFormat format);
+
+    /// <summary>The format of the open output; default while closed.</summary>
+    AudioFormat Format { get; }
+
+    AudioOutputResult Start();
+
+    AudioOutputResult Stop();
+
+    void Close();
+
+    /// <summary>Copies as many whole frames as fit into the ring (about 1 s); never blocks.</summary>
+    /// <returns>Frames accepted.</returns>
+    int Write(ReadOnlySpan<float> interleavedFrames);
+
+    /// <summary>Frames <see cref="Write"/> would accept now.</summary>
+    int WritableFrames { get; }
+
+    /// <summary>
+    /// Drops every frame written so far. While running, the consumer drops them at its next read,
+    /// so frames written after the flush are kept and the ring stays single-producer/single-consumer.
+    /// </summary>
+    void Flush();
+
+    /// <summary>Frames the output has actually consumed since it was opened (flushed frames excluded).</summary>
+    long FramesConsumed { get; }
+
+    /// <summary>The device stopped without being asked to.</summary>
+    event EventHandler<AudioOutputErrorEventArgs>? DeviceLost;
+
+    /// <summary>The backend reported an error while running.</summary>
+    event EventHandler<AudioOutputErrorEventArgs>? Error;
+}

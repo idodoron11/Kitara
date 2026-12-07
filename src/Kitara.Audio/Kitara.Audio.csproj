@@ -1,2 +1,21 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+
+  <!-- The native wrapper (native/, built with: cmake -\-workflow -\-preset default). Its library is
+       copied next to every app and test that references Kitara.Audio, and into publish output. -->
+  <PropertyGroup>
+    <KitaraNativeBinDir>$([MSBuild]::NormalizeDirectory('$(MSBuildThisFileDirectory)..\..\native\build\default\bin'))</KitaraNativeBinDir>
+    <KitaraNativeLibrary Condition="$([MSBuild]::IsOSPlatform('Windows'))">kitara_audio.dll</KitaraNativeLibrary>
+    <KitaraNativeLibrary Condition="$([MSBuild]::IsOSPlatform('OSX'))">libkitara_audio.dylib</KitaraNativeLibrary>
+    <KitaraNativeLibrary Condition="$([MSBuild]::IsOSPlatform('Linux'))">libkitara_audio.so</KitaraNativeLibrary>
+  </PropertyGroup>
+  <ItemGroup>
+    <None Include="$(KitaraNativeBinDir)$(KitaraNativeLibrary)" Link="$(KitaraNativeLibrary)"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
+  <Target Name="KitaraCheckNativeWrapper" BeforeTargets="Build" Condition="!Exists('$(KitaraNativeBinDir)$(KitaraNativeLibrary)')">
+    <Error Text="The native wrapper is not built: $(KitaraNativeBinDir)$(KitaraNativeLibrary) is missing. Build it from native/ with: cmake --workflow --preset default" />
+  </Target>
 </Project>

@@ -1,0 +1,70 @@
+using System.Runtime.InteropServices;
+
+namespace Kitara.Audio;
+
+/// <summary>Source-generated bindings to the native wrapper (native/include/kitara_audio.h).</summary>
+internal static unsafe partial class NativeMethods
+{
+    private const string Library = "kitara_audio";
+
+    internal const int BackendDevice = 0;
+    internal const int BackendCapture = 1;
+    internal const int BackendNull = 2;
+
+    internal const int Ok = 0;
+    internal const int ErrorInvalidArgument = -1;
+    internal const int ErrorOutOfMemory = -2;
+    internal const int ErrorNoDevice = -3;
+    internal const int ErrorDeviceFailed = -4;
+    internal const int ErrorFormatUnsupported = -5;
+    internal const int ErrorNotOpen = -6;
+
+    internal const uint EventDeviceLost = 1;
+    internal const uint EventError = 2;
+    internal const uint EventWake = 4;
+
+    [LibraryImport(Library)]
+    internal static partial int ka_output_create(int backend, out nint output);
+
+    [LibraryImport(Library)]
+    internal static partial void ka_output_destroy(nint output);
+
+    [LibraryImport(Library)]
+    internal static partial int ka_output_open(nint output, uint channels, uint sampleRate, out uint actualSampleRate);
+
+    [LibraryImport(Library)]
+    internal static partial int ka_output_start(nint output);
+
+    [LibraryImport(Library)]
+    internal static partial int ka_output_stop(nint output);
+
+    [LibraryImport(Library)]
+    internal static partial void ka_output_close(nint output);
+
+    [LibraryImport(Library)]
+    internal static partial uint ka_output_write(nint output, float* frames, uint frameCount);
+
+    [LibraryImport(Library)]
+    internal static partial uint ka_output_writable(nint output);
+
+    [LibraryImport(Library)]
+    internal static partial void ka_output_flush(nint output);
+
+    [LibraryImport(Library)]
+    internal static partial ulong ka_output_frames_consumed(nint output);
+
+    [LibraryImport(Library)]
+    internal static partial uint ka_output_capture_drain(nint output, float* destination, uint frameCount);
+
+    [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int ka_output_capture_raise(nint output, uint events, string? message);
+
+    [LibraryImport(Library)]
+    internal static partial uint ka_output_wait_events(nint output);
+
+    [LibraryImport(Library)]
+    internal static partial void ka_output_wake(nint output);
+
+    [LibraryImport(Library)]
+    internal static partial int ka_output_error_message(nint output, byte* buffer, int bufferSize);
+}

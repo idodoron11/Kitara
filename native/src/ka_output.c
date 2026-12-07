@@ -1,0 +1,287 @@
+#include "kitara_audio.h"
+#include "ka_ring.h"
+
+#include "miniaudio.h"
+
+#include <stdatomic.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define CAPTURE_DEFAULT_RATE 48000u
+
+struct ka_output {
+    int backend;
+    ma_context context;
+    int contextReady;
+    ma_device device;
+    int deviceOpen;
+    ka_ring ring;
+    int ringReady;
+    uint32_t channels;
+    uint32_t sampleRate;
+    _Atomic uint64_t framesConsumed;
+    _Atomic int captureRunning;   /* capture: the consumer may read */
+    _Atomic int deviceRunning;    /* device/null: started and not yet stopped or lost */
+    _Atomic int stopRequested;    /* the host asked for the stop that miniaudio reports next */
+    _Atomic uint32_t events;
+    ma_event eventSignal;
+    ma_mutex messageLock;
+    char message[256];
+};
+
+/* ---------------------------------------------------------------- notifications */
+
+static void post_events(ka_output* o, uint32_t events, const char* message)
+{
+    if (message) {
+        ma_mutex_lock(&o->messageLock);
+        snprintf(o->message, sizeof o->message, "%s", message);
+        ma_mutex_unlock(&o->messageLock);
+    }
+    atomic_fetch_or(&o->events, events);
+    ma_event_signal(&o->eventSignal);
+}
+
+/* miniaudio notifications run on a backend thread (sometimes the audio thread). They only set
+ * bits and signal an event: the host's waiting thread does the rest. */
+static void on_notification(const ma_device_notification* n)
+{
+    ka_output* o = (ka_output*)n->pDevice->pUserData;
+    if (n->type == ma_device_notification_type_stopped) {
+        int wasRunning = atomic_exchange(&o->deviceRunning, 0);
+        if (wasRunning && !atomic_load(&o->stopRequested))
+            post_events(o, KA_EVENT_DEVICE_LOST, "The output device stopped unexpectedly.");
+    }
+}
+
+static void on_log(void* user, ma_uint32 level, const char* message)
+{
+    ka_output* o = (ka_output*)user;
+    if (level == MA_LOG_LEVEL_ERROR && atomic_load(&o->deviceRunning))
+        post_events(o, KA_EVENT_ERROR, message);
+}
+
+/* ---------------------------------------------------------------- the audio callback */
+
+/* The whole real-time path: copy from the ring, zero what is missing, count what was played. */
+static void on_data(ma_device* device, void* output, const void* input, ma_uint32 frameCount)
+{
+    ka_output* o = (ka_output*)device->pUserData;
+    float* dst = (float*)output;
+    (void)input;
+    ma_uint32 got = ka_ring_read(&o->ring, dst, frameCount);
+    if (got < frameCount)
+        memset(dst + (size_t)got * o->channels, 0, (size_t)(frameCount - got) * o->channels * sizeof(float));
+    atomic_fetch_add_explicit(&o->framesConsumed, got, memory_order_relaxed);
+}
+
+/* ---------------------------------------------------------------- lifecycle */
+
+KA_API int ka_output_create(int backend, ka_output** output)
+{
+    if (!output || backend < KA_BACKEND_DEVICE || backend > KA_BACKEND_NULL) return KA_ERROR_INVALID_ARGUMENT;
+    *output = NULL;
+    ka_output* o = (ka_output*)calloc(1, sizeof *o);
+    if (!o) return KA_ERROR_OUT_OF_MEMORY;
+    o->backend = backend;
+    atomic_init(&o->framesConsumed, 0);
+    atomic_init(&o->captureRunning, 0);
+    atomic_init(&o->deviceRunning, 0);
+    atomic_init(&o->stopRequested, 0);
+    atomic_init(&o->events, 0);
+    if (ma_event_init(&o->eventSignal) != MA_SUCCESS) { free(o); return KA_ERROR_OUT_OF_MEMORY; }
+    if (ma_mutex_init(&o->messageLock) != MA_SUCCESS) { ma_event_uninit(&o->eventSignal); free(o); return KA_ERROR_OUT_OF_MEMORY; }
+
+    if (backend != KA_BACKEND_CAPTURE) {
+        ma_backend nullBackend[] = { ma_backend_null };
+        ma_context_config cfg = ma_context_config_init();
+        ma_result r = backend == KA_BACKEND_NULL
+            ? ma_context_init(nullBackend, 1, &cfg, &o->context)
+            : ma_context_init(NULL, 0, &cfg, &o->context);
+        if (r != MA_SUCCESS) {
+            ma_mutex_uninit(&o->messageLock);
+            ma_event_uninit(&o->eventSignal);
+            free(o);
+            return KA_ERROR_NO_DEVICE;
+        }
+        o->contextReady = 1;
+        ma_log_register_callback(ma_context_get_log(&o->context), ma_log_callback_init(on_log, o));
+    }
+    *output = o;
+    return KA_OK;
+}
+
+KA_API void ka_output_destroy(ka_output* o)
+{
+    if (!o) return;
+    ka_output_close(o);
+    if (o->contextReady) ma_context_uninit(&o->context);
+    ma_mutex_uninit(&o->messageLock);
+    ma_event_uninit(&o->eventSignal);
+    free(o);
+}
+
+KA_API int ka_output_open(ka_output* o, uint32_t channels, uint32_t sampleRate, uint32_t* actualSampleRate)
+{
+    if (!o || channels == 0 || channels > 8) return KA_ERROR_INVALID_ARGUMENT;
+    ka_output_close(o);
+
+    uint32_t rate = sampleRate;
+    if (o->backend == KA_BACKEND_CAPTURE) {
+        if (rate == 0) rate = CAPTURE_DEFAULT_RATE;
+    } else {
+        ma_device_config cfg = ma_device_config_init(ma_device_type_playback);
+        cfg.playback.pDeviceID = NULL;              /* the OS default device, as it is */
+        cfg.playback.format = ma_format_f32;
+        cfg.playback.channels = channels;
+        cfg.playback.shareMode = ma_share_mode_shared;
+        cfg.sampleRate = 0;                         /* the device's own rate: Kitara resamples, not miniaudio */
+        cfg.dataCallback = on_data;
+        cfg.notificationCallback = on_notification;
+        cfg.pUserData = o;
+        cfg.noPreSilencedOutputBuffer = MA_TRUE;    /* on_data writes every sample */
+        cfg.noClip = MA_TRUE;
+        cfg.wasapi.noAutoConvertSRC = MA_TRUE;      /* the Windows mixer never resamples behind Kitara's back */
+        if (ma_device_init(&o->context, &cfg, &o->device) != MA_SUCCESS) return KA_ERROR_NO_DEVICE;
+        o->deviceOpen = 1;
+        rate = o->device.sampleRate;
+        if (sampleRate != 0 && sampleRate != rate) {
+            ka_output_close(o);
+            return KA_ERROR_FORMAT_UNSUPPORTED;
+        }
+    }
+
+    if (ka_ring_init(&o->ring, channels, rate) != 0) { /* about 1 s */
+        ka_output_close(o);
+        return KA_ERROR_OUT_OF_MEMORY;
+    }
+    o->ringReady = 1;
+    o->channels = channels;
+    o->sampleRate = rate;
+    atomic_store(&o->framesConsumed, 0);
+    if (actualSampleRate) *actualSampleRate = rate;
+    return KA_OK;
+}
+
+KA_API int ka_output_start(ka_output* o)
+{
+    if (!o || !o->ringReady) return KA_ERROR_NOT_OPEN;
+    if (o->backend == KA_BACKEND_CAPTURE) {
+        atomic_store(&o->captureRunning, 1);
+        return KA_OK;
+    }
+    if (ma_device_is_started(&o->device)) return KA_OK;
+    atomic_store(&o->stopRequested, 0);
+    atomic_store(&o->deviceRunning, 1);
+    if (ma_device_start(&o->device) != MA_SUCCESS) {
+        atomic_store(&o->deviceRunning, 0);
+        return KA_ERROR_DEVICE_FAILED;
+    }
+    return KA_OK;
+}
+
+KA_API int ka_output_stop(ka_output* o)
+{
+    if (!o || !o->ringReady) return KA_ERROR_NOT_OPEN;
+    if (o->backend == KA_BACKEND_CAPTURE) {
+        atomic_store(&o->captureRunning, 0);
+        return KA_OK;
+    }
+    atomic_store(&o->stopRequested, 1);
+    atomic_store(&o->deviceRunning, 0);
+    if (ma_device_is_started(&o->device) && ma_device_stop(&o->device) != MA_SUCCESS) return KA_ERROR_DEVICE_FAILED;
+    return KA_OK;
+}
+
+KA_API void ka_output_close(ka_output* o)
+{
+    if (!o) return;
+    atomic_store(&o->captureRunning, 0);
+    if (o->deviceOpen) {
+        atomic_store(&o->stopRequested, 1);
+        atomic_store(&o->deviceRunning, 0);
+        ma_device_uninit(&o->device); /* stops the device and waits for its thread */
+        o->deviceOpen = 0;
+    }
+    if (o->ringReady) {
+        ka_ring_uninit(&o->ring);
+        o->ringReady = 0;
+    }
+    o->channels = o->sampleRate = 0;
+}
+
+/* ---------------------------------------------------------------- producer side */
+
+static int consumer_may_run(ka_output* o)
+{
+    return o->backend == KA_BACKEND_CAPTURE ? atomic_load(&o->captureRunning)
+                                            : (o->deviceOpen && ma_device_is_started(&o->device));
+}
+
+KA_API uint32_t ka_output_write(ka_output* o, const float* frames, uint32_t frameCount)
+{
+    if (!o || !o->ringReady || !frames) return 0;
+    return ka_ring_write(&o->ring, frames, frameCount);
+}
+
+KA_API uint32_t ka_output_writable(ka_output* o)
+{
+    return o && o->ringReady ? ka_ring_writable(&o->ring) : 0;
+}
+
+KA_API void ka_output_flush(ka_output* o)
+{
+    if (!o || !o->ringReady) return;
+    if (consumer_may_run(o)) ka_ring_request_flush(&o->ring);
+    else ka_ring_discard(&o->ring);
+}
+
+KA_API uint64_t ka_output_frames_consumed(ka_output* o)
+{
+    return o ? atomic_load_explicit(&o->framesConsumed, memory_order_relaxed) : 0;
+}
+
+/* ---------------------------------------------------------------- capture */
+
+KA_API uint32_t ka_output_capture_drain(ka_output* o, float* dst, uint32_t frameCount)
+{
+    if (!o || o->backend != KA_BACKEND_CAPTURE || !o->ringReady || !dst || !atomic_load(&o->captureRunning)) return 0;
+    uint32_t got = ka_ring_read(&o->ring, dst, frameCount);
+    atomic_fetch_add_explicit(&o->framesConsumed, got, memory_order_relaxed);
+    return got;
+}
+
+KA_API int ka_output_capture_raise(ka_output* o, uint32_t events, const char* message)
+{
+    if (!o || o->backend != KA_BACKEND_CAPTURE) return KA_ERROR_INVALID_ARGUMENT;
+    if (events & KA_EVENT_DEVICE_LOST) atomic_store(&o->captureRunning, 0);
+    post_events(o, events & (KA_EVENT_DEVICE_LOST | KA_EVENT_ERROR), message);
+    return KA_OK;
+}
+
+/* ---------------------------------------------------------------- events */
+
+KA_API uint32_t ka_output_wait_events(ka_output* o)
+{
+    if (!o) return KA_EVENT_WAKE;
+    for (;;) {
+        uint32_t pending = atomic_exchange(&o->events, 0);
+        if (pending) return pending;
+        ma_event_wait(&o->eventSignal);
+    }
+}
+
+KA_API void ka_output_wake(ka_output* o)
+{
+    if (o) post_events(o, KA_EVENT_WAKE, NULL);
+}
+
+KA_API int ka_output_error_message(ka_output* o, char* buffer, int bufferSize)
+{
+    if (!o || !buffer || bufferSize <= 0) return 0;
+    ma_mutex_lock(&o->messageLock);
+    int n = snprintf(buffer, (size_t)bufferSize, "%s", o->message);
+    ma_mutex_unlock(&o->messageLock);
+    return n < 0 ? 0 : (n >= bufferSize ? bufferSize - 1 : n);
+}

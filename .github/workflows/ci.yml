@@ -73,6 +73,10 @@ jobs:
         with:
           global-json-file: global.json
 
+      - name: Native wrapper (build and C tests)
+        working-directory: native
+        run: cmake --workflow --preset default
+
       - name: Test (JIT)
         run: dotnet test --solution Kitara.slnx -c Release
 

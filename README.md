@@ -9,7 +9,17 @@ CD ripping and burning, and syncing to phones and other devices.
 
 ## Build, test and run
 
-You need the .NET 10 SDK (`global.json` pins it; any 10.0 feature band from 10.0.100 up works).
+You need the .NET 10 SDK (`global.json` pins it; any 10.0 feature band from 10.0.100 up works),
+CMake 3.25 or later and the platform's C compiler. Build the native wrapper (miniaudio output,
+ring buffer, libebur128) and run its C tests first; `Kitara.Audio` copies the library from
+`native/build/default/bin/`:
+
+```sh
+cmake --workflow --preset default   # run inside native/
+```
+
+On Windows CMake uses Visual Studio's generator; to use Ninja instead, set `CMAKE_GENERATOR=Ninja`
+and run it from a Visual Studio developer prompt.
 
 ```sh
 dotnet build Kitara.slnx
@@ -37,6 +47,7 @@ how to open it (on macOS, clear the quarantine flag with `xattr -dr com.apple.qu
 | `src/Kitara.App` | Avalonia app: composition root, views, view models. The only project that references Avalonia. |
 | `src/Kitara.Platform` | Per-OS services (folders and the like). |
 | `src/Kitara.{Fields,Tags,Library,Audio,Playback,Playlists,Settings,Layout}` | Core modules. They never reference Avalonia or Platform. |
+| `native/` | The native wrapper (CMake): output ring, miniaudio output, capture output, and its C test program. |
 | `tests/` | xUnit v3 test projects. |
 | `build/` | Packaging scripts and the macOS bundle's `Info.plist`. |
 | `third-party/` | Notices shipped with every build. |
