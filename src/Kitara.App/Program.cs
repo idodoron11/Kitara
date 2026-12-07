@@ -1,15 +1,46 @@
+using System.Reflection;
+using System.Runtime.InteropServices;
 using Avalonia;
+using Kitara.App.Logging;
+using Kitara.Platform;
+using Microsoft.Extensions.Logging;
 
 namespace Kitara.App;
 
-internal static class Program
+internal static partial class Program
 {
     [STAThread]
-    public static void Main(string[] args) =>
-        BuildAvaloniaApp().StartWithClassicDesktopLifetime(args);
+    public static int Main(string[] args)
+    {
+        using KitaraLogging logging = KitaraLogging.Start(
+            LogFolder.ForCurrentOs(),
+            Environment.GetEnvironmentVariable(KitaraLogging.LevelVariableName));
+        logging.HookUnhandledExceptions();
 
-    public static AppBuilder BuildAvaloniaApp() =>
-        AppBuilder.Configure<App>()
+        ILogger logger = logging.LoggerFactory.CreateLogger(typeof(Program));
+        LogStarting(
+            logger,
+            typeof(Program).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion ?? "unknown",
+            RuntimeInformation.OSDescription,
+            RuntimeInformation.ProcessArchitecture,
+            logging.MinimumLevel);
+
+        int exitCode = BuildAvaloniaApp(logging.LoggerFactory).StartWithClassicDesktopLifetime(args);
+        LogExited(logger, exitCode);
+        return exitCode;
+    }
+
+    // Used by the Avalonia previewer, which runs without Kitara's logging.
+    public static AppBuilder BuildAvaloniaApp() => BuildAvaloniaApp(null);
+
+    private static AppBuilder BuildAvaloniaApp(ILoggerFactory? loggerFactory) =>
+        AppBuilder.Configure(() => loggerFactory is null ? new App() : new App { LoggerFactory = loggerFactory })
             .UsePlatformDetect()
             .LogToTrace();
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Kitara {Version} starting on {Os} ({Architecture}); log level {Level}")]
+    private static partial void LogStarting(ILogger logger, string version, string os, Architecture architecture, LogLevel level);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Kitara exited with code {ExitCode}")]
+    private static partial void LogExited(ILogger logger, int exitCode);
 }

@@ -1,7 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
-  <!-- Placeholder so CI runs xUnit v3 from the first commit.
-       Remove it once a module has real tests. -->
   <ItemGroup>
     <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Kitara.Platform\Kitara.Platform.csproj" />
   </ItemGroup>
 </Project>

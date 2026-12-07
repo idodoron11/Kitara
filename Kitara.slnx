@@ -12,6 +12,7 @@
     <Project Path="src/Kitara.Tags/Kitara.Tags.csproj" />
   </Folder>
   <Folder Name="/tests/">
-    <Project Path="tests/Kitara.Placeholder.Tests/Kitara.Placeholder.Tests.csproj" />
+    <Project Path="tests/Kitara.App.Tests/Kitara.App.Tests.csproj" />
+    <Project Path="tests/Kitara.Platform.Tests/Kitara.Platform.Tests.csproj" />
   </Folder>
 </Solution>
