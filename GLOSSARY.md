@@ -75,3 +75,25 @@ _Avoid_: offline, unavailable, missing
 **Play event**:
 One counted play or skip of a **Track**, kept in its play history.
 _Avoid_: scrobble, listen, history entry
+
+## Layout
+
+**Region**:
+One of the fixed areas of a window that holds panels, such as the left sidebar, the main panel or the bottom panel.
+_Avoid_: dock, pane, area
+
+**Panel**:
+One self-contained part of the window the user can place in a **Region**, such as Playing Tracks, Lyrics or the status bar.
+_Avoid_: element, widget, view
+
+**Panel group**:
+One or more **Panels** sharing one place in a **Region**, shown as tabs or as a stack with a selector; one of them is selected.
+_Avoid_: slot, panel tab, stack
+
+**Panel arrangement**:
+Which **Panel groups** each **Region** holds, in order; a **Panel** in no **Region** is not shown.
+_Avoid_: layout, docking, panel layout
+
+**Tab override**:
+A tab's choice to show or hide a **Region** regardless of the **Panel arrangement**.
+_Avoid_: per-tab layout, tab setting
