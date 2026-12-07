@@ -22,6 +22,9 @@ public static class KitaraFFmpeg
     /// <summary>Loads FFmpeg (once) and describes it.</summary>
     public static FFmpegInfo Describe() => Info.Value;
 
+    /// <summary>Loads FFmpeg from Kitara's folder if it is not loaded yet. Call before any other <c>ffmpeg.*</c> call.</summary>
+    internal static void EnsureLoaded() => _ = Info.Value;
+
     private static unsafe FFmpegInfo Load()
     {
         // The libraries are copied next to the app (and each test assembly) at build time.

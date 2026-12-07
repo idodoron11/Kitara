@@ -9,7 +9,7 @@ namespace Kitara.Audio;
 /// <remarks>
 /// One producer thread calls <see cref="Write"/>, <see cref="WritableFrames"/> and <see cref="Flush"/>.
 /// The control calls (open, start, stop, close, dispose) must not overlap each other or the producer.
-/// <see cref="FramesConsumed"/> may be read from any thread. <see cref="DeviceLost"/> and
+/// <see cref="FramesConsumed"/> and <see cref="UnderrunFrames"/> may be read from any thread. <see cref="DeviceLost"/> and
 /// <see cref="Error"/> are raised on the output's own notification thread.
 /// </remarks>
 public interface IAudioOutput : IDisposable
@@ -42,6 +42,18 @@ public interface IAudioOutput : IDisposable
 
     /// <summary>Frames the output has actually consumed since it was opened (flushed frames excluded).</summary>
     long FramesConsumed { get; }
+
+    /// <summary>
+    /// Producer call: no frames follow until the next <see cref="Write"/>, so the silence after the
+    /// last frame is not counted in <see cref="UnderrunFrames"/>. A write or a flush ends that state.
+    /// </summary>
+    void MarkEndOfStream();
+
+    /// <summary>
+    /// Silent frames the device played because the ring ran dry while frames were expected, since
+    /// the output was opened. A capture output never underruns: its consumer waits for the producer.
+    /// </summary>
+    long UnderrunFrames { get; }
 
     /// <summary>The device stopped without being asked to.</summary>
     event EventHandler<AudioOutputErrorEventArgs>? DeviceLost;

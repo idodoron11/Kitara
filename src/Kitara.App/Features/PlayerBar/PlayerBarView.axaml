@@ -1,0 +1,25 @@
+<!-- The player bar (UI-24, basic). Interim look: milestone 01 ticket 09 brings MusicBee's flat
+     light player bar, Fluent icons and the theme tokens. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="using:Kitara.App.Features.PlayerBar"
+             x:Class="Kitara.App.Features.PlayerBar.PlayerBarView"
+             x:DataType="local:PlayerBarViewModel">
+  <Border Background="#C8C8C8" BorderBrush="#BFBFBF" BorderThickness="0,1,0,0" Padding="8,4">
+    <Grid ColumnDefinitions="Auto,*">
+      <Button Grid.Column="0" x:Name="PlayPauseButton"
+              Command="{Binding PlayPauseCommand}"
+              Background="Transparent" Padding="6" VerticalAlignment="Center"
+              ToolTip.Tip="Play/Pause">
+        <Panel Width="16" Height="16">
+          <Path Fill="#282828" Data="M3,1 L14,8 L3,15 Z" IsVisible="{Binding !IsPlaying}" />
+          <Path Fill="#282828" Data="M3,1 H7 V15 H3 Z M9,1 H13 V15 H9 Z" IsVisible="{Binding IsPlaying}" />
+        </Panel>
+      </Button>
+      <Border Grid.Column="1" Background="#EBEBEB" Margin="24,0" Padding="8,2">
+        <TextBlock x:Name="FileNameText" Text="{Binding FileName}" Foreground="#282828"
+                   HorizontalAlignment="Center" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+      </Border>
+    </Grid>
+  </Border>
+</UserControl>

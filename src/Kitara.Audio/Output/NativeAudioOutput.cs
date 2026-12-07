@@ -73,6 +73,13 @@ public abstract class NativeAudioOutput : IAudioOutput
 
     public long FramesConsumed => Handle == 0 ? 0 : (long)NativeMethods.ka_output_frames_consumed(Handle);
 
+    public void MarkEndOfStream()
+    {
+        if (Handle != 0) NativeMethods.ka_output_end_of_stream(Handle);
+    }
+
+    public long UnderrunFrames => Handle == 0 ? 0 : (long)NativeMethods.ka_output_underrun_frames(Handle);
+
     /// <summary>
     /// Stops and frees the output. Safe to call from a <see cref="DeviceLost"/> or <see cref="Error"/>
     /// handler. The native object is freed by the notification thread once it has left the wrapper.

@@ -21,6 +21,8 @@ struct ka_output {
     uint32_t channels;
     uint32_t sampleRate;
     _Atomic uint64_t framesConsumed;
+    _Atomic uint64_t underrunFrames; /* silence played while frames were expected */
+    _Atomic int expectData;          /* set by a write; cleared by end of stream and flush */
     _Atomic int captureRunning;   /* capture: the consumer may read */
     _Atomic int deviceRunning;    /* device/null: started and not yet stopped or lost */
     _Atomic int stopRequested;    /* the host asked for the stop that miniaudio reports next */
@@ -71,8 +73,11 @@ static void on_data(ma_device* device, void* output, const void* input, ma_uint3
     float* dst = (float*)output;
     (void)input;
     ma_uint32 got = ka_ring_read(&o->ring, dst, frameCount);
-    if (got < frameCount)
+    if (got < frameCount) {
         memset(dst + (size_t)got * o->channels, 0, (size_t)(frameCount - got) * o->channels * sizeof(float));
+        if (atomic_load_explicit(&o->expectData, memory_order_relaxed))
+            atomic_fetch_add_explicit(&o->underrunFrames, frameCount - got, memory_order_relaxed);
+    }
     atomic_fetch_add_explicit(&o->framesConsumed, got, memory_order_relaxed);
 }
 
@@ -86,6 +91,8 @@ KA_API int ka_output_create(int backend, ka_output** output)
     if (!o) return KA_ERROR_OUT_OF_MEMORY;
     o->backend = backend;
     atomic_init(&o->framesConsumed, 0);
+    atomic_init(&o->underrunFrames, 0);
+    atomic_init(&o->expectData, 0);
     atomic_init(&o->captureRunning, 0);
     atomic_init(&o->deviceRunning, 0);
     atomic_init(&o->stopRequested, 0);
@@ -160,6 +167,8 @@ KA_API int ka_output_open(ka_output* o, uint32_t channels, uint32_t sampleRate, 
     o->channels = channels;
     o->sampleRate = rate;
     atomic_store(&o->framesConsumed, 0);
+    atomic_store(&o->underrunFrames, 0);
+    atomic_store(&o->expectData, 0);
     if (actualSampleRate) *actualSampleRate = rate;
     return KA_OK;
 }
@@ -222,7 +231,9 @@ static int consumer_may_run(ka_output* o)
 KA_API uint32_t ka_output_write(ka_output* o, const float* frames, uint32_t frameCount)
 {
     if (!o || !o->ringReady || !frames) return 0;
-    return ka_ring_write(&o->ring, frames, frameCount);
+    uint32_t written = ka_ring_write(&o->ring, frames, frameCount);
+    if (written) atomic_store(&o->expectData, 1);
+    return written;
 }
 
 KA_API uint32_t ka_output_writable(ka_output* o)
@@ -233,6 +244,7 @@ KA_API uint32_t ka_output_writable(ka_output* o)
 KA_API void ka_output_flush(ka_output* o)
 {
     if (!o || !o->ringReady) return;
+    atomic_store(&o->expectData, 0);
     if (consumer_may_run(o)) ka_ring_request_flush(&o->ring);
     else ka_ring_discard(&o->ring);
 }
@@ -240,6 +252,16 @@ KA_API void ka_output_flush(ka_output* o)
 KA_API uint64_t ka_output_frames_consumed(ka_output* o)
 {
     return o ? atomic_load_explicit(&o->framesConsumed, memory_order_relaxed) : 0;
+}
+
+KA_API void ka_output_end_of_stream(ka_output* o)
+{
+    if (o) atomic_store(&o->expectData, 0);
+}
+
+KA_API uint64_t ka_output_underrun_frames(ka_output* o)
+{
+    return o ? atomic_load_explicit(&o->underrunFrames, memory_order_relaxed) : 0;
 }
 
 /* ---------------------------------------------------------------- capture */

@@ -1,0 +1,106 @@
+using Kitara.Audio;
+using Kitara.Audio.Tests;
+using Kitara.Playback;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Kitara.Playback.Tests;
+
+/// <summary>Playback's single-file player, with the real Audio engine over capture output.</summary>
+public sealed class PlayerTests : IDisposable
+{
+    private readonly string _folder = TestMedia.TempFolder();
+    private readonly CaptureAudioOutput _capture = new();
+    private readonly AudioEngine _engine;
+    private readonly Player _player;
+    private readonly SnapshotRecorder _recorder;
+
+    public PlayerTests()
+    {
+        _engine = new AudioEngine(_capture, NullLogger<AudioEngine>.Instance);
+        _player = new Player(_engine, NullLogger<Player>.Instance);
+        _recorder = new SnapshotRecorder(_player);
+    }
+
+    public void Dispose()
+    {
+        _recorder.Dispose();
+        _player.Dispose();
+        _engine.Dispose();
+        _capture.Dispose();
+        Directory.Delete(_folder, recursive: true);
+    }
+
+    [Fact]
+    public void A_new_player_has_no_file()
+    {
+        Assert.Equal(PlayerState.NoFile, _player.Current.State);
+        Assert.Null(_player.Current.Path);
+    }
+
+    [Fact]
+    public async Task Opening_a_file_starts_playing_it()
+    {
+        var path = TestMedia.WriteToneWav(_folder, "tone.wav", 48000, 96_000);
+
+        await _player.OpenAsync(path);
+
+        var playing = _recorder.WaitFor(s => s.State == PlayerState.Playing);
+        Assert.Equal(path, playing.Path);
+        Assert.Equal(TimeSpan.FromSeconds(2), playing.Duration);
+        Assert.Null(playing.LastError);
+        Assert.Equal(PlayerState.Playing, _player.Current.State);
+        // The output really runs: the capture output hands back the file's frames.
+        Assert.True(_capture.Drain(new float[4800 * 2]) > 0);
+    }
+
+    [Fact]
+    public async Task Pause_then_resume_goes_paused_then_playing_and_each_change_is_a_snapshot_event_on_playbacks_thread()
+    {
+        var path = TestMedia.WriteToneWav(_folder, "tone.wav", 48000, 96_000);
+        await _player.OpenAsync(path);
+        _recorder.WaitFor(s => s.State == PlayerState.Playing);
+
+        _player.Pause();
+        var paused = _recorder.WaitFor(s => s.State == PlayerState.Paused);
+        Assert.Equal(path, paused.Path);
+        Assert.Equal(0, _capture.Drain(new float[480 * 2])); // a paused output consumes nothing
+
+        _recorder.Clear();
+        _player.TogglePlayPause();
+        _recorder.WaitFor(s => s.State == PlayerState.Playing);
+        _player.TogglePlayPause();
+        _recorder.WaitFor(s => s.State == PlayerState.Paused);
+        _player.Play();
+        _recorder.WaitFor(s => s.State == PlayerState.Playing);
+
+        Assert.All(_recorder.Seen, seen => Assert.Equal(Player.ThreadName, seen.Thread));
+    }
+
+    [Fact]
+    public async Task Position_comes_from_frames_the_output_consumed()
+    {
+        var path = TestMedia.WriteToneWav(_folder, "tone.wav", 48000, 96_000);
+        await _player.OpenAsync(path);
+        _recorder.WaitFor(s => s.State == PlayerState.Playing);
+
+        // Nothing consumed yet: still at 0 however long decoding has run.
+        Assert.Equal(TimeSpan.Zero, _player.Current.Position);
+        var taken = 0;
+        while (taken < 24_000) taken += _capture.Drain(new float[(24_000 - taken) * 2]);
+
+        _recorder.WaitFor(s => s.Position == TimeSpan.FromSeconds(0.5));
+    }
+
+    [Fact]
+    public async Task An_open_failure_leaves_the_player_stopped_with_the_error_in_the_snapshot()
+    {
+        var missing = Path.Combine(_folder, "missing.flac");
+
+        await _player.OpenAsync(missing);
+
+        var stopped = _recorder.WaitFor(s => s.LastError is not null);
+        Assert.Equal(PlayerState.Stopped, stopped.State);
+        Assert.Equal(AudioError.UnreadableFile, stopped.LastError!.Error);
+        Assert.Equal(missing, stopped.LastError.Path);
+    }
+}

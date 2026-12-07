@@ -54,6 +54,12 @@ internal static unsafe partial class NativeMethods
     internal static partial ulong ka_output_frames_consumed(nint output);
 
     [LibraryImport(Library)]
+    internal static partial void ka_output_end_of_stream(nint output);
+
+    [LibraryImport(Library)]
+    internal static partial ulong ka_output_underrun_frames(nint output);
+
+    [LibraryImport(Library)]
     internal static partial uint ka_output_capture_drain(nint output, float* destination, uint frameCount);
 
     [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]

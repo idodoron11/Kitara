@@ -15,4 +15,20 @@
     <Error Condition="'$(RollForward)' != ''"
            Text="$(MSBuildProjectName) sets RollForward=$(RollForward). Product projects run on the runtime they were built for." />
   </Target>
+
+  <!-- Banned APIs (View-model approach): reflection bindings, the MVVM Toolkit's messenger and
+       ObservableValidator, and Avalonia's DataAnnotations validation (opt-in in Avalonia 12 through
+       AppBuilder.WithDataAnnotationsValidation, so "removed at startup" means never added).
+       Every C# and XAML source of a product project is searched as text. -->
+  <Target Name="KitaraCheckBannedApis" BeforeTargets="CoreCompile">
+    <ItemGroup>
+      <_KitaraSource Include="@(Compile);@(AvaloniaXaml)" Condition="Exists('%(FullPath)')" />
+      <_KitaraBannedUse Include="@(_KitaraSource)" Ban="ReflectionBinding" Condition="$([System.IO.File]::ReadAllText('%(FullPath)').Contains('ReflectionBinding'))" />
+      <_KitaraBannedUse Include="@(_KitaraSource)" Ban="CommunityToolkit.Mvvm.Messaging" Condition="$([System.IO.File]::ReadAllText('%(FullPath)').Contains('CommunityToolkit.Mvvm.Messaging'))" />
+      <_KitaraBannedUse Include="@(_KitaraSource)" Ban="ObservableValidator" Condition="$([System.IO.File]::ReadAllText('%(FullPath)').Contains('ObservableValidator'))" />
+      <_KitaraBannedUse Include="@(_KitaraSource)" Ban="WithDataAnnotationsValidation" Condition="$([System.IO.File]::ReadAllText('%(FullPath)').Contains('WithDataAnnotationsValidation'))" />
+    </ItemGroup>
+    <Error Condition="'@(_KitaraBannedUse)' != ''"
+           Text="Banned API used (compiled bindings only; no MVVM Toolkit messenger, ObservableValidator or DataAnnotations validation): @(_KitaraBannedUse->'%(FullPath) (%(Ban))', '; ')" />
+  </Target>
 </Project>

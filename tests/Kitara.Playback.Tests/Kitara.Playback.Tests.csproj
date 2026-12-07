@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Kitara.Playback\Kitara.Playback.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\Kitara.Audio.Tests\Media\TestMedia.cs" Link="Media\TestMedia.cs" />
+  </ItemGroup>
+</Project>

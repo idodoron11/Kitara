@@ -108,6 +108,10 @@ jobs:
           if ($p.MainWindowHandle -eq 0) { $p | Stop-Process; throw 'Kitara opened no window within 30 s' }
           "Window '$($p.MainWindowTitle)' opened"
           $p | Stop-Process
+          # The Native AOT app loaded Kitara's FFmpeg (the composition root logs it at start).
+          $log = Get-ChildItem "$env:LOCALAPPDATA\Kitara\Logs\kitara-*.log" | Sort-Object LastWriteTime | Select-Object -Last 1
+          Get-Content $log.FullName
+          if (-not (Select-String -Path $log.FullName -Pattern 'Kitara FFmpeg \S+ loaded' -Quiet)) { throw 'The AOT app did not load FFmpeg' }
 
       - name: Smoke test the packaged app (macOS)
         if: runner.os == 'macOS'
@@ -119,6 +123,9 @@ jobs:
           pgrep -x Kitara || { echo "Kitara is not running"; exit 1; }
           osascript -e 'tell application "System Events" to get name of every window of (every process whose name is "Kitara")' || true
           pkill -x Kitara
+          # The Native AOT app loaded Kitara's FFmpeg (the composition root logs it at start).
+          cat ~/Library/Logs/Kitara/kitara-*.log
+          grep -E 'Kitara FFmpeg [^ ]+ loaded' ~/Library/Logs/Kitara/kitara-*.log
 
       - name: Smoke test the packaged app (Linux)
         if: runner.os == 'Linux'
@@ -131,6 +138,10 @@ jobs:
           set -e
           # 124: still running when timeout stopped it, which is what a healthy GUI app does.
           if [ "$code" -ne 124 ]; then echo "Kitara exited early with code $code"; exit 1; fi
+          # The Native AOT app loaded Kitara's FFmpeg (the composition root logs it at start).
+          logs="${XDG_STATE_HOME:-$HOME/.local/state}/kitara/logs"
+          cat "$logs"/kitara-*.log
+          grep -E 'Kitara FFmpeg [^ ]+ loaded' "$logs"/kitara-*.log
 
       - name: Upload (Windows, zip)
         if: runner.os == 'Windows'

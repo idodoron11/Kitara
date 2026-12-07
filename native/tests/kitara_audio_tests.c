@@ -358,6 +358,38 @@ static void test_null_backend_refuses_a_rate_other_than_the_devices(void)
     ka_output_destroy(out);
 }
 
+static void test_null_backend_counts_underruns_only_while_frames_are_expected(void)
+{
+    ka_output* out = NULL;
+    uint32_t rate = 0;
+    static float tone[2 * 480];
+    fill_sequence(tone, 0, 480, 2);
+    CHECK(ka_output_create(KA_BACKEND_NULL, &out) == KA_OK);
+
+    /* Started before anything was written: silence, but nothing was expected yet. */
+    CHECK(ka_output_open(out, 2, 0, &rate) == KA_OK);
+    CHECK(ka_output_start(out) == KA_OK);
+    sleep_ms(100);
+    CHECK(ka_output_underrun_frames(out) == 0);
+
+    /* A write, then the ring runs dry: the silence that follows is an underrun. */
+    CHECK(ka_output_write(out, tone, 480) == 480);
+    CHECK(wait_consumed(out, 480));
+    sleep_ms(100);
+    CHECK(ka_output_underrun_frames(out) > 0);
+
+    /* Reopening resets the count; after end of stream the trailing silence is not an underrun. */
+    CHECK(ka_output_open(out, 2, 0, &rate) == KA_OK);
+    CHECK(ka_output_underrun_frames(out) == 0);
+    CHECK(ka_output_write(out, tone, 480) == 480);
+    ka_output_end_of_stream(out);
+    CHECK(ka_output_start(out) == KA_OK);
+    CHECK(wait_consumed(out, 480));
+    sleep_ms(100);
+    CHECK(ka_output_underrun_frames(out) == 0);
+    ka_output_destroy(out);
+}
+
 static void test_events_reach_the_waiting_thread_with_their_message(void)
 {
     ka_output* out = NULL;
@@ -389,6 +421,7 @@ int main(void)
     test_stopped_capture_output_hands_back_nothing_and_flush_empties_it();
     test_null_backend_opens_starts_stops_closes_and_reopens();
     test_null_backend_refuses_a_rate_other_than_the_devices();
+    test_null_backend_counts_underruns_only_while_frames_are_expected();
     test_events_reach_the_waiting_thread_with_their_message();
     if (g_failures) fprintf(stderr, "%d check(s) failed\n", g_failures);
     else printf("all native tests passed\n");
