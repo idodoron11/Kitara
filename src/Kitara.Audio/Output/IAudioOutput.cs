@@ -7,7 +7,7 @@ namespace Kitara.Audio;
 /// (miniaudio's null backend, for lifecycle tests).
 /// </summary>
 /// <remarks>
-/// One producer thread calls <see cref="Write"/>, <see cref="WritableFrames"/> and <see cref="Flush"/>.
+/// One producer thread calls <see cref="Write"/> and <see cref="Flush"/>.
 /// The control calls (open, start, stop, close, dispose) must not overlap each other or the producer.
 /// <see cref="FramesConsumed"/> and <see cref="UnderrunFrames"/> may be read from any thread. <see cref="DeviceLost"/> and
 /// <see cref="Error"/> are raised on the output's own notification thread.
@@ -30,9 +30,6 @@ public interface IAudioOutput : IDisposable
     /// <summary>Copies as many whole frames as fit into the ring (about 1 s); never blocks.</summary>
     /// <returns>Frames accepted.</returns>
     int Write(ReadOnlySpan<float> interleavedFrames);
-
-    /// <summary>Frames <see cref="Write"/> would accept now.</summary>
-    int WritableFrames { get; }
 
     /// <summary>
     /// Drops every frame written so far. While running, the consumer drops them at its next read,

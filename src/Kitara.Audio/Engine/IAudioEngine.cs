@@ -36,9 +36,6 @@ public interface IAudioEngine : IDisposable
     /// <summary>Stops the producer and closes the file and the output.</summary>
     void Close();
 
-    /// <summary>The format the output runs at; default while closed.</summary>
-    AudioFormat OutputFormat { get; }
-
     /// <summary>Where playback is in the open file, from frames the output has actually consumed.</summary>
     TimeSpan Position { get; }
 

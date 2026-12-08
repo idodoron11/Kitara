@@ -15,7 +15,6 @@ public sealed class NoDeviceOutput : IAudioOutput
 
     public int Write(ReadOnlySpan<float> interleavedFrames) => 0;
 
-    public int WritableFrames => 0;
 
     public void Flush() { }
 

@@ -81,7 +81,8 @@ public sealed class AudioOutputTests
     {
         using IAudioOutput output = new CaptureAudioOutput();
         Assert.True(output.Open(new AudioFormat(96000, Channels)).Succeeded);
-        Assert.Equal(96000, output.WritableFrames);
+        Assert.Equal(96000, output.Write(new float[100_000 * Channels]));
+        Assert.Equal(0, output.Write(new float[1 * Channels]));
     }
 
     [Fact]

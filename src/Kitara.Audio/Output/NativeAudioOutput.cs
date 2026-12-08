@@ -64,8 +64,6 @@ public abstract class NativeAudioOutput : IAudioOutput
             return (int)NativeMethods.ka_output_write(Handle, frames, (uint)(interleavedFrames.Length / channels));
     }
 
-    public int WritableFrames => Handle == 0 ? 0 : (int)NativeMethods.ka_output_writable(Handle);
-
     public void Flush()
     {
         if (Handle != 0) NativeMethods.ka_output_flush(Handle);

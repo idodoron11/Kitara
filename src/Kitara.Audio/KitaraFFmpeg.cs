@@ -6,12 +6,10 @@ namespace Kitara.Audio;
 /// <summary>What the loaded FFmpeg offers Kitara.</summary>
 /// <param name="Version">FFmpeg's version string; Kitara's own build reports "&lt;version&gt;-k&lt;n&gt;".</param>
 /// <param name="AudioDecoders">Names of the audio decoders.</param>
-/// <param name="OtherDecoders">Names of every decoder that is not an audio decoder (none in Kitara's build).</param>
 /// <param name="HasSoxr">Whether swresample can resample with libsoxr.</param>
 public sealed record FFmpegInfo(
     string Version,
     IReadOnlyList<string> AudioDecoders,
-    IReadOnlyList<string> OtherDecoders,
     bool HasSoxr);
 
 /// <summary>Kitara's own FFmpeg, loaded through FFmpeg.AutoGen from Kitara's folder, never from the system.</summary>
@@ -32,17 +30,15 @@ public static class KitaraFFmpeg
         ffmpeg.av_log_set_level(ffmpeg.AV_LOG_ERROR);
 
         var audio = new List<string>();
-        var other = new List<string>();
         void* opaque = null;
         AVCodec* codec;
         while ((codec = ffmpeg.av_codec_iterate(&opaque)) != null)
         {
-            if (ffmpeg.av_codec_is_decoder(codec) == 0) continue;
-            var name = Marshal.PtrToStringUTF8((nint)codec->name) ?? "";
-            (codec->type == AVMediaType.AVMEDIA_TYPE_AUDIO ? audio : other).Add(name);
+            if (ffmpeg.av_codec_is_decoder(codec) == 0 || codec->type != AVMediaType.AVMEDIA_TYPE_AUDIO) continue;
+            audio.Add(Marshal.PtrToStringUTF8((nint)codec->name) ?? "");
         }
 
-        return new FFmpegInfo(ffmpeg.av_version_info(), audio, other, ProbeSoxr());
+        return new FFmpegInfo(ffmpeg.av_version_info(), audio, ProbeSoxr());
     }
 
     // av_opt_set("resampler", "soxr") succeeds even without libsoxr; only swr_init fails

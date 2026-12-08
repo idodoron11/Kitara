@@ -41,7 +41,7 @@ public sealed class AudioEngineTests : IDisposable
 
         Assert.Equal(AudioError.None, open.Error);
         Assert.Equal(TimeSpan.FromSeconds(1.5), open.File!.Duration);
-        Assert.Equal(48000, engine.OutputFormat.SampleRate);
+        Assert.Equal(48000, capture.Format.SampleRate);
         var frames = PlayToEnd(engine, capture);
         Assert.Equal(72_000 * 2, frames.Length);
         Assert.Equal(TimeSpan.FromSeconds(1.5), engine.Position);
@@ -59,7 +59,7 @@ public sealed class AudioEngineTests : IDisposable
 
         Assert.Equal(AudioError.None, open.Error);
         Assert.Equal(44100, open.File!.SampleRate);
-        Assert.Equal(48000, engine.OutputFormat.SampleRate);
+        Assert.Equal(48000, capture.Format.SampleRate);
         var frames = PlayToEnd(engine, capture);
         // Two seconds at 48 kHz, give or take the resampler's edges (well under a millisecond).
         Assert.InRange(frames.Length / 2, 96_000 - 48, 96_000 + 48);

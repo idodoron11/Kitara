@@ -52,7 +52,7 @@ public sealed class FormatTests : IDisposable
         var firstFrame = clock.Elapsed;
 
         var rest = AudioEngineTests.PlayToEnd(engine, capture);
-        var decoded = TimeSpan.FromSeconds((first + rest.Length / 2) / (double)engine.OutputFormat.SampleRate);
+        var decoded = TimeSpan.FromSeconds((first + rest.Length / 2) / (double)capture.Format.SampleRate);
         // A bit-rate estimate is followed by the exact length (counted after the open).
         var duration = open.File!.Duration;
         if (open.File.DurationEstimated)
@@ -85,7 +85,7 @@ public sealed class FormatTests : IDisposable
         {
             Assert.Equal(AudioError.None, engine.Open(sample.Path).Error);
             unbroken = AudioEngineTests.PlayToEnd(engine, capture);
-            rate = engine.OutputFormat.SampleRate;
+            rate = capture.Format.SampleRate;
         }
         using (var capture = new CaptureAudioOutput())
         using (var engine = new AudioEngine(capture, NullLogger<AudioEngine>.Instance))

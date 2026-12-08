@@ -320,7 +320,6 @@ public sealed class PlayerTests : IDisposable
         public AudioError Pause() => inner.Pause();
         public void Seek(TimeSpan position) => inner.Seek(position);
         public void Close() => inner.Close();
-        public AudioFormat OutputFormat => inner.OutputFormat;
         public TimeSpan Position => inner.Position;
         public bool HasEnded => inner.HasEnded;
 

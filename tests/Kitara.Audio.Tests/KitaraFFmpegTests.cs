@@ -1,8 +1,10 @@
 using System.Reflection;
+using System.Runtime.InteropServices;
+using FFmpeg.AutoGen;
 
 namespace Kitara.Audio.Tests;
 
-public sealed class KitaraFFmpegTests
+public sealed unsafe class KitaraFFmpegTests
 {
     // Milestone 01's PB-01 formats (external/ffmpeg/build.sh, release k2) and libsoxr.
     public static TheoryData<string> ListedDecoders => new()
@@ -33,8 +35,17 @@ public sealed class KitaraFFmpegTests
         Assert.Contains(decoder, KitaraFFmpeg.Describe().AudioDecoders);
 
     [Fact]
-    public void Has_only_audio_decoders() =>
-        Assert.Empty(KitaraFFmpeg.Describe().OtherDecoders);
+    public void Has_only_audio_decoders()
+    {
+        KitaraFFmpeg.Describe(); // loads Kitara's FFmpeg from the test's folder
+        var other = new List<string>();
+        void* opaque = null;
+        AVCodec* codec;
+        while ((codec = ffmpeg.av_codec_iterate(&opaque)) != null)
+            if (ffmpeg.av_codec_is_decoder(codec) != 0 && codec->type != AVMediaType.AVMEDIA_TYPE_AUDIO)
+                other.Add(Marshal.PtrToStringUTF8((nint)codec->name) ?? "");
+        Assert.Empty(other);
+    }
 
     [Fact]
     public void Resamples_with_libsoxr() =>

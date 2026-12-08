@@ -45,9 +45,6 @@ internal static unsafe partial class NativeMethods
     internal static partial uint ka_output_write(nint output, float* frames, uint frameCount);
 
     [LibraryImport(Library)]
-    internal static partial uint ka_output_writable(nint output);
-
-    [LibraryImport(Library)]
     internal static partial void ka_output_flush(nint output);
 
     [LibraryImport(Library)]
