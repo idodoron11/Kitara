@@ -5,12 +5,16 @@ It aims to match the feature set of a full desktop music manager: playback of ev
 audio format, a large tagged library, static and smart playlists, format conversion,
 CD ripping and burning, and syncing to phones and other devices.
 
-> Status: early development. The main window opens; nothing plays yet.
+> Status: early development (milestone 01, walking skeleton). Kitara opens one audio file at a
+> time (Ctrl+O / Cmd+O, the "Open file…" link, or a drop on the window) and plays it through the
+> default output device in shared mode, with play/pause (Space), stop and a seek bar. There is no
+> library or playlist yet.
 
 ## Build, test and run
 
 You need the .NET 10 SDK (`global.json` pins it; any 10.0 feature band from 10.0.100 up works),
-CMake 3.25 or later and the platform's C compiler. Build the native wrapper (miniaudio output,
+CMake 3.25 or later, the platform's C compiler and Git LFS (a few test media files, such as
+MP3 and Speex samples FFmpeg cannot encode, are stored in LFS: run `git lfs pull` after cloning). Build the native wrapper (miniaudio output,
 ring buffer, libebur128) and run its C tests first; `Kitara.Audio` copies the library from
 `native/build/default/bin/`:
 
@@ -34,6 +38,11 @@ dotnet build Kitara.slnx
 dotnet test --solution Kitara.slnx
 dotnet run --project src/Kitara.App
 ```
+
+Kitara writes a daily log (`kitara-YYYY-MM-DD.log`, kept 14 days) to `%LOCALAPPDATA%\Kitara\Logs`
+on Windows, `~/Library/Logs/Kitara` on macOS and `$XDG_STATE_HOME/kitara/logs` (default
+`~/.local/state/kitara/logs`) on Linux. Set `KITARA_LOG_LEVEL` (`Trace`, `Debug`, `Information`,
+`Warning`, `Error`, `Critical` or `None`) to change how much it logs; the default is `Information`.
 
 Native AOT publish for your machine (needs the platform's C toolchain: Visual Studio's
 "Desktop development with C++" workload on Windows, Xcode command-line tools on macOS,
