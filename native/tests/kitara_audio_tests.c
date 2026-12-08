@@ -160,6 +160,28 @@ static void test_discard_empties_the_ring_while_no_consumer_runs(void)
     ka_ring_uninit(&ring);
 }
 
+static void test_read_position_counts_frames_read_and_frames_dropped_by_a_flush(void)
+{
+    ka_ring ring;
+    float in[2 * 80], out[2 * 100];
+    CHECK(ka_ring_init(&ring, 2, 100) == 0);
+    fill_sequence(in, 0, 80, 2);
+    CHECK(ka_ring_write(&ring, in, 80) == 80);
+    CHECK(ka_ring_read(&ring, out, 30) == 30);
+    CHECK(ka_ring_read_position(&ring) == 30);
+
+    /* A flush requested while the consumer runs moves the read position only when applied. */
+    ka_ring_request_flush(&ring);
+    CHECK(ka_ring_read_position(&ring) == 30);
+    fill_sequence(in, 500, 10, 2);
+    CHECK(ka_ring_write(&ring, in, 10) == 10);
+    CHECK(ka_ring_read(&ring, out, 4) == 4);
+    CHECK(is_sequence(out, 500, 4, 2));
+    /* 80 frames were written before the flush: the post-flush frames start there. */
+    CHECK(ka_ring_read_position(&ring) == 80 + 4);
+    ka_ring_uninit(&ring);
+}
+
 enum { CONVERT_SAMPLES = 1 << 16 };
 
 static void test_f32_to_s32_keeps_every_24_bit_sample_through_an_s24_device_format(void)
@@ -412,6 +434,7 @@ int main(void)
     test_ring_wraps_around_without_losing_or_reordering_frames();
     test_ring_is_correct_with_one_producer_and_one_consumer_running_concurrently();
     test_flush_drops_exactly_the_frames_written_before_it();
+    test_read_position_counts_frames_read_and_frames_dropped_by_a_flush();
     test_discard_empties_the_ring_while_no_consumer_runs();
     test_f32_to_s32_keeps_every_24_bit_sample_through_an_s24_device_format();
     test_f32_to_s32_keeps_every_16_bit_sample_through_an_s16_device_format();

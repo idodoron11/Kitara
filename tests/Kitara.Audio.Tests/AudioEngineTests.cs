@@ -70,6 +70,94 @@ public sealed class AudioEngineTests : IDisposable
         Assert.InRange(crossings, 439, 441);
     }
 
+    /// <summary>Drains exactly <paramref name="frames"/> frames from the capture output (it must be started).</summary>
+    internal static float[] Take(CaptureAudioOutput capture, int frames)
+    {
+        var taken = new float[frames * 2];
+        var got = 0;
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (got < frames)
+        {
+            Assert.True(DateTime.UtcNow < deadline, "the output ran dry");
+            var n = capture.Drain(taken.AsSpan(got * 2));
+            got += n;
+            if (n == 0) Thread.Sleep(1);
+        }
+        return taken;
+    }
+
+    [Theory]
+    [InlineData(0.75)]   // inside the first ring's worth: the stale frames are still queued
+    [InlineData(3.21)]   // far ahead of what was decoded
+    [InlineData(1.0)]
+    public void A_seek_is_sample_exact_and_leaves_no_stale_frames(double seconds)
+    {
+        var path = TestMedia.WriteToneWav(_folder, "tone-5s.wav", 48000, 5 * 48000);
+        float[] reference;
+        using (var refCapture = new CaptureAudioOutput())
+        using (var refEngine = new AudioEngine(refCapture, NullLogger<AudioEngine>.Instance))
+        {
+            Assert.Equal(AudioError.None, refEngine.Open(path).Error);
+            reference = PlayToEnd(refEngine, refCapture);
+        }
+        using var capture = new CaptureAudioOutput();
+        using var engine = new AudioEngine(capture, NullLogger<AudioEngine>.Instance);
+        Assert.Equal(AudioError.None, engine.Open(path).Error);
+        Assert.Equal(AudioError.None, engine.Play());
+        Take(capture, 4800); // playing, with the ring full of what follows 0.1 s
+
+        engine.Seek(TimeSpan.FromSeconds(seconds));
+
+        var target = (int)Math.Round(seconds * 48000);
+        Assert.Equal(TimeSpan.FromSeconds(seconds), engine.Position);
+        var after = Take(capture, 9600);
+        Assert.Equal(reference.AsSpan(target * 2, 9600 * 2).ToArray(), after);
+        Assert.Equal(TimeSpan.FromSeconds(seconds + 0.2), engine.Position);
+    }
+
+    [Fact]
+    public void A_seek_while_paused_stays_paused_and_resumes_at_the_new_position()
+    {
+        var path = TestMedia.WriteToneWav(_folder, "tone-3s.wav", 48000, 3 * 48000);
+        using var capture = new CaptureAudioOutput();
+        using var engine = new AudioEngine(capture, NullLogger<AudioEngine>.Instance);
+        Assert.Equal(AudioError.None, engine.Open(path).Error);
+        Assert.Equal(AudioError.None, engine.Play());
+        Take(capture, 4800);
+        Assert.Equal(AudioError.None, engine.Pause());
+
+        engine.Seek(TimeSpan.FromSeconds(2));
+
+        Assert.Equal(0, capture.Drain(new float[480 * 2])); // still paused
+        Assert.Equal(TimeSpan.FromSeconds(2), engine.Position);
+        Assert.Equal(AudioError.None, engine.Play());
+        var frames = PlayToEnd(engine, capture);
+        Assert.Equal(48000 * 2, frames.Length); // exactly the last second
+        Assert.Equal(TimeSpan.FromSeconds(3), engine.Position);
+    }
+
+    [Fact]
+    public void A_seek_in_a_resampled_file_lands_on_the_target()
+    {
+        // 44.1 kHz in, 48 kHz out: the tone's phase after the seek matches the phase at the target.
+        var path = TestMedia.WriteToneWav(_folder, "tone-44k1.wav", 44100, 3 * 44100);
+        using var capture = new CaptureAudioOutput();
+        using var engine = new AudioEngine(capture, NullLogger<AudioEngine>.Instance);
+        Assert.Equal(AudioError.None, engine.Open(path).Error);
+        Assert.Equal(AudioError.None, engine.Play());
+
+        engine.Seek(TimeSpan.FromSeconds(1.5));
+
+        var after = Take(capture, 4800);
+        // Skip the resampler's start-up edge, then compare with the generated 440 Hz left channel.
+        for (var i = 480; i < 4800; i += 97)
+        {
+            var t = 1.5 + i / 48000.0;
+            var expected = 0.4 * Math.Sin(2 * Math.PI * 440 * t);
+            Assert.InRange(after[i * 2], expected - 0.01, expected + 0.01);
+        }
+    }
+
     [Fact]
     public void Forced_gen2_garbage_collections_during_playback_cause_no_underruns()
     {

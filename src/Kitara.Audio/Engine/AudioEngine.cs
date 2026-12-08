@@ -19,6 +19,11 @@ public sealed partial class AudioEngine : IAudioEngine
     private volatile int _sampleRate;
     private volatile string? _path;
 
+    // Position = the frame a seek landed on + frames the consumer has passed since the flush.
+    private readonly Lock _positionLock = new();
+    private long _segmentFrame;   // output frame (from the file's start) the current segment starts at
+    private long _segmentWritten; // frames written to the output before the segment's first frame
+
     public AudioEngine(IAudioOutput output, ILogger<AudioEngine> logger)
     {
         _output = output;
@@ -33,12 +38,19 @@ public sealed partial class AudioEngine : IAudioEngine
 
     public AudioFormat OutputFormat => _output.Format;
 
+    public bool HasEnded => _producer?.HasEnded ?? false;
+
     public TimeSpan Position
     {
         get
         {
             var rate = _sampleRate;
-            return rate == 0 ? TimeSpan.Zero : new TimeSpan(_output.FramesConsumed * TimeSpan.TicksPerSecond / rate);
+            if (rate == 0) return TimeSpan.Zero;
+            long frame, written;
+            lock (_positionLock) (frame, written) = (_segmentFrame, _segmentWritten);
+            // Before the consumer applies a flush it is still in the frames written before it.
+            frame += Math.Max(0, _output.ReadPosition - written);
+            return new TimeSpan((long)((Int128)frame * TimeSpan.TicksPerSecond / rate));
         }
     }
 
@@ -68,6 +80,7 @@ public sealed partial class AudioEngine : IAudioEngine
         }
 
         _decoder = decoder;
+        lock (_positionLock) (_segmentFrame, _segmentWritten) = (0, 0);
         _sampleRate = output.Format.SampleRate;
         _path = path;
         var info = decoder.Info;
@@ -94,6 +107,21 @@ public sealed partial class AudioEngine : IAudioEngine
         var result = _output.Stop();
         LogPaused(_logger, result.Error);
         return result.Succeeded ? AudioError.None : AudioError.OutputFailed;
+    }
+
+    public void Seek(TimeSpan position)
+    {
+        if (_decoder is null || _producer is null) return;
+        if (position < TimeSpan.Zero) position = TimeSpan.Zero;
+        _producer.StopAndJoin();
+        var written = _producer.FramesWritten;
+        var frame = (long)((Int128)position.Ticks * _sampleRate / TimeSpan.TicksPerSecond);
+        LogSeek(_logger, position);
+        _output.Flush();
+        lock (_positionLock) (_segmentFrame, _segmentWritten) = (frame, written);
+        _producer = new Producer(this, _decoder, written);
+        if (!_producer.SeekAndPrefill(position)) return;
+        _producer.Start();
     }
 
     public void Close()
@@ -138,15 +166,36 @@ public sealed partial class AudioEngine : IAudioEngine
     }
 
     /// <summary>The producer for one open file: decode, write, and notice the end once the output has consumed it all.</summary>
-    private sealed class Producer(AudioEngine engine, FFmpegDecoder decoder)
+    private sealed class Producer(AudioEngine engine, FFmpegDecoder decoder, long framesWritten = 0)
     {
         private readonly float[] _buffer = new float[ChunkFrames * Channels];
         private int _offset, _frames;
         private bool _endOfFile, _finished;
-        private long _framesWritten;
+        private long _framesWritten = framesWritten; // since the output opened, across seeks
         private volatile bool _stopRequested;
+        private volatile bool _ended;
 
         public Thread? Thread { get; private set; }
+
+        public bool HasEnded => _ended;
+
+        /// <summary>Frames written to the output since it opened. Read only while the thread is stopped.</summary>
+        public long FramesWritten => _framesWritten;
+
+        /// <summary>Seeks the decoder, then prefills. False if that failed (already reported).</summary>
+        public bool SeekAndPrefill(TimeSpan position)
+        {
+            try
+            {
+                decoder.Seek(position);
+            }
+            catch (Exception ex)
+            {
+                Fail(ex);
+                return false;
+            }
+            return Prefill();
+        }
 
         /// <summary>Writes until the ring is full or the file ends. False if decoding failed (already reported).</summary>
         public bool Prefill()
@@ -182,9 +231,9 @@ public sealed partial class AudioEngine : IAudioEngine
                 while (!_stopRequested)
                 {
                     if (Pump()) continue;
-                    if (_endOfFile && _frames == 0 && !_finished && engine._output.FramesConsumed >= _framesWritten)
+                    if (_endOfFile && _frames == 0 && !_finished && engine._output.ReadPosition >= _framesWritten)
                     {
-                        _finished = true;
+                        _finished = _ended = true;
                         LogEnded(engine._logger, engine._path ?? "");
                         engine.Ended?.Invoke(engine, EventArgs.Empty);
                     }
@@ -263,6 +312,9 @@ public sealed partial class AudioEngine : IAudioEngine
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Output stopped for pause ({Result})")]
     private static partial void LogPaused(ILogger logger, AudioOutputError result);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Seek to {Position}; ring flushed")]
+    private static partial void LogSeek(ILogger logger, TimeSpan position);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Every frame of {Path} was played")]
     private static partial void LogEnded(ILogger logger, string path);

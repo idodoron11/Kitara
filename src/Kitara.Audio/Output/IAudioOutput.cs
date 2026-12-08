@@ -44,6 +44,14 @@ public interface IAudioOutput : IDisposable
     long FramesConsumed { get; }
 
     /// <summary>
+    /// The consumer's place in the stream of frames written since <see cref="Open"/>: every frame
+    /// written before it has been played or dropped by a flush. Once a flush has been applied, the
+    /// frames written after it start at the number of frames written before it, so a producer that
+    /// counts what it writes can tell where the consumer is in what follows the flush.
+    /// </summary>
+    long ReadPosition { get; }
+
+    /// <summary>
     /// Producer call: no frames follow until the next <see cref="Write"/>, so the silence after the
     /// last frame is not counted in <see cref="UnderrunFrames"/>. A write or a flush ends that state.
     /// </summary>
