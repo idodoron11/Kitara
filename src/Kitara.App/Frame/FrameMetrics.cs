@@ -9,7 +9,8 @@ namespace Kitara.App.Frame;
 /// The frame's sizes, derived from the UI font's line height rather than fixed pixels (Look-and-feel
 /// fidelity bar Q5), so they follow each OS's UI font and a larger font size. The ratios reproduce
 /// MusicBee's factory frame at a 16 px line (Segoe UI at 12 px, 96 DPI): a 30 px caption bar, a
-/// 40 px player bar and 20 px player icons.
+/// 40 px player bar and 20 px player icons. Kitara's font size is 12 px (9 pt), the Windows UI
+/// font size.
 /// </summary>
 public sealed record FrameMetrics(double LineHeight)
 {
@@ -27,7 +28,11 @@ public sealed record FrameMetrics(double LineHeight)
 
     public double CaptionHeight => Math.Round(LineHeight * 15 / 8);
     public double PlayerBarHeight => Math.Round(LineHeight * 5 / 2);
-    public double IconSize => Math.Round(LineHeight * 5 / 4);
+    /// <summary>
+    /// A line and a quarter, snapped to whole multiples of the icons' 20 px design grid: Fluent's
+    /// 1 px strokes only draw crisp at whole scales.
+    /// </summary>
+    public double IconSize => Math.Max(1, Math.Round(LineHeight * 5 / 4 / 20)) * 20;
 
     /// <summary>The small spacing unit: a quarter line (4 px at a 16 px line).</summary>
     public double Gap => Math.Max(1, Math.Round(LineHeight / 4));

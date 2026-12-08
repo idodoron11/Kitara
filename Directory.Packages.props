@@ -19,5 +19,6 @@
     <PackageVersion Include="xunit.v3" Version="[3.2.2]" />
     <PackageVersion Include="Avalonia.Headless.XUnit" Version="[12.2.1]" />
     <PackageVersion Include="Avalonia.Skia" Version="[12.2.1]" />
+    <PackageVersion Include="Avalonia.Fonts.Inter" Version="[12.2.1]" />
   </ItemGroup>
 </Project>
