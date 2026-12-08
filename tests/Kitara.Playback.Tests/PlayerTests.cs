@@ -93,6 +93,32 @@ public sealed class PlayerTests : IDisposable
     }
 
     [Fact]
+    public async Task Opening_a_second_file_while_one_plays_replaces_it_and_plays_the_new_one()
+    {
+        var first = TestMedia.WriteToneWav(_folder, "first.wav", 48000, 96_000);
+        var second = TestMedia.WriteToneWav(_folder, "second.wav", 48000, 12_000);
+        await _player.OpenAsync(first);
+        _recorder.WaitFor(s => s.State == PlayerState.Playing && s.Path == first);
+        Assert.True(_capture.Drain(new float[4800 * 2]) > 0);
+
+        await _player.OpenAsync(second);
+
+        var playing = _recorder.WaitFor(s => s.State == PlayerState.Playing && s.Path == second);
+        Assert.Equal(TimeSpan.FromSeconds(0.25), playing.Duration);
+        // Everything the output hands back from now on is the second file: exactly its 12,000 frames, then the end.
+        var drained = 0;
+        var buffer = new float[1024 * 2];
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (_player.Current.State != PlayerState.Stopped)
+        {
+            Assert.True(DateTime.UtcNow < deadline, "the second file never ended");
+            drained += _capture.Drain(buffer);
+        }
+        Assert.Equal(12_000, drained);
+        Assert.Equal(second, _player.Current.Path);
+    }
+
+    [Fact]
     public async Task An_open_failure_leaves_the_player_stopped_with_the_error_in_the_snapshot()
     {
         var missing = Path.Combine(_folder, "missing.flac");

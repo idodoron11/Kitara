@@ -6,8 +6,8 @@ using Kitara.Playback;
 namespace Kitara.App;
 
 /// <summary>
-/// The main window's top-level <c>DataContext</c>. The window's view handles the file dialog (and,
-/// later, drops) and passes a path to <see cref="OpenCommand"/>; this view model never touches the
+/// The main window's top-level <c>DataContext</c>. The window's view handles the file dialog and
+/// drops and passes a path to <see cref="OpenCommand"/>; this view model never touches the
 /// storage provider. UI-thread-only; disposed by its creator.
 /// </summary>
 public sealed partial class MainWindowViewModel(IPlayer player) : ObservableObject, IDisposable
