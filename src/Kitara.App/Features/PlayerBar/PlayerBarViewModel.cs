@@ -1,5 +1,4 @@
 using System.Globalization;
-using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Kitara.Playback;
@@ -8,22 +7,13 @@ namespace Kitara.App.Features.PlayerBar;
 
 /// <summary>
 /// The player bar (UI-24, basic): the open file's name, elapsed and total time, the progress bar
-/// and the play/pause, stop and seek commands. UI-thread-only: Playback's snapshots arrive on
-/// Playback's thread and are applied through <see cref="Dispatcher.UIThread"/>. Its creator
-/// disposes it, which ends the subscription.
+/// and the play/pause, stop and seek commands. UI-thread-only (see <see cref="PlayerViewModel"/>).
 /// </summary>
-public sealed partial class PlayerBarViewModel : ObservableObject, IDisposable
+public sealed partial class PlayerBarViewModel : PlayerViewModel
 {
-    private readonly IPlayer _player;
     private TimeSpan _duration;
-    private bool _disposed;
 
-    public PlayerBarViewModel(IPlayer player)
-    {
-        _player = player;
-        _player.Changed += OnPlayerChanged;
-        Apply(_player.Current);
-    }
+    public PlayerBarViewModel(IPlayer player) : base(player) => Apply(player.Current);
 
     /// <summary>The open file's name (no folder); empty with no file.</summary>
     [ObservableProperty]
@@ -49,15 +39,15 @@ public sealed partial class PlayerBarViewModel : ObservableObject, IDisposable
     public partial double Progress { get; private set; }
 
     [RelayCommand(CanExecute = nameof(HasFile))]
-    private void PlayPause() => _player.TogglePlayPause();
+    private void PlayPause() => Player.TogglePlayPause();
 
     [RelayCommand(CanExecute = nameof(HasFile))]
-    private void Stop() => _player.Stop();
+    private void Stop() => Player.Stop();
 
     /// <summary>Seeks to a fraction (0 to 1) of the track.</summary>
     [RelayCommand(CanExecute = nameof(CanSeek))]
     private void Seek(double fraction) =>
-        _player.Seek(TimeSpan.FromTicks((long)(Math.Clamp(fraction, 0, 1) * _duration.Ticks)));
+        Player.Seek(TimeSpan.FromTicks((long)(Math.Clamp(fraction, 0, 1) * _duration.Ticks)));
 
     private bool CanSeek(double fraction) => HasFile;
 
@@ -70,21 +60,9 @@ public sealed partial class PlayerBarViewModel : ObservableObject, IDisposable
             : string.Create(CultureInfo.InvariantCulture, $"{time.Minutes}:{time.Seconds:00}");
     }
 
-    public void Dispose()
+    protected override void Apply(PlayerSnapshot snapshot)
     {
-        _disposed = true;
-        _player.Changed -= OnPlayerChanged;
-    }
-
-    private void OnPlayerChanged(object? sender, PlayerSnapshot snapshot) =>
-        Dispatcher.UIThread.Post(() =>
-        {
-            if (!_disposed) Apply(snapshot);
-        });
-
-    private void Apply(PlayerSnapshot snapshot)
-    {
-        var hasFile = snapshot.Path is not null && snapshot.LastError is null;
+        var hasFile = snapshot.HasPlayableFile;
         _duration = hasFile ? snapshot.Duration : TimeSpan.Zero;
         FileName = hasFile ? Path.GetFileName(snapshot.Path!) : "";
         HasFile = hasFile;

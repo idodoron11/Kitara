@@ -40,8 +40,6 @@ public sealed partial class AudioEngine : IAudioEngine
 
     public event EventHandler<TimeSpan>? DurationChanged;
 
-    public AudioFormat OutputFormat => _output.Format;
-
     public bool HasEnded => _producer?.HasEnded ?? false;
 
     public TimeSpan Position
@@ -125,19 +123,16 @@ public sealed partial class AudioEngine : IAudioEngine
         thread.Start();
     }
 
-    public AudioError Play()
-    {
-        if (_decoder is null) return AudioError.OutputFailed;
-        var result = _output.Start();
-        LogStarted(_logger, result.Error);
-        return result.Succeeded ? AudioError.None : AudioError.OutputFailed;
-    }
+    public AudioError Play() => Transport(_output.Start, LogStarted);
 
-    public AudioError Pause()
+    public AudioError Pause() => Transport(_output.Stop, LogPaused);
+
+    /// <summary>Starts or stops the output (the ring keeps its frames) and logs the result.</summary>
+    private AudioError Transport(Func<AudioOutputResult> action, Action<ILogger, AudioOutputError> log)
     {
         if (_decoder is null) return AudioError.OutputFailed;
-        var result = _output.Stop();
-        LogPaused(_logger, result.Error);
+        var result = action();
+        log(_logger, result.Error);
         return result.Succeeded ? AudioError.None : AudioError.OutputFailed;
     }
 
@@ -196,14 +191,16 @@ public sealed partial class AudioEngine : IAudioEngine
     private void OnDeviceLost(object? sender, AudioOutputErrorEventArgs e)
     {
         LogDeviceLost(_logger, e.Message);
-        Failed?.Invoke(this, new AudioFailedEventArgs(AudioError.DeviceLost, e.Message));
+        RaiseFailed(AudioError.DeviceLost, e.Message);
     }
 
     private void OnOutputError(object? sender, AudioOutputErrorEventArgs e)
     {
         LogOutputError(_logger, e.Message);
-        Failed?.Invoke(this, new AudioFailedEventArgs(AudioError.OutputFailed, e.Message));
+        RaiseFailed(AudioError.OutputFailed, e.Message);
     }
+
+    private void RaiseFailed(AudioError error, string message) => Failed?.Invoke(this, new AudioFailedEventArgs(error, message));
 
     /// <summary>The producer for one open file: decode, write, and notice the end once the output has consumed it all.</summary>
     private sealed class Producer(AudioEngine engine, FFmpegDecoder decoder, long framesWritten = 0)
@@ -325,12 +322,12 @@ public sealed partial class AudioEngine : IAudioEngine
             if (ex is AudioDecodeException decode)
             {
                 LogDecodeFailed(engine._logger, path, decode.Message);
-                engine.Failed?.Invoke(engine, new AudioFailedEventArgs(decode.Error, decode.Message));
+                engine.RaiseFailed(decode.Error, decode.Message);
             }
             else
             {
                 LogProducerCrashed(engine._logger, ex, path);
-                engine.Failed?.Invoke(engine, new AudioFailedEventArgs(AudioError.CorruptFile, ex.Message));
+                engine.RaiseFailed(AudioError.CorruptFile, ex.Message);
             }
         }
     }

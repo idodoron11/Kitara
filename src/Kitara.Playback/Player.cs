@@ -109,13 +109,7 @@ public sealed partial class Player : IPlayer
             return;
         }
         var duration = opened.File!.Duration;
-        var started = _engine.Play();
-        if (started != AudioError.None)
-        {
-            _engine.Close();
-            Fail(new PlayerError(started, path, "The output device could not be started."));
-            return;
-        }
+        if (!StartOutput(path)) return;
         LogPlaying(_logger, path);
         Publish(new PlayerSnapshot(PlayerState.Playing, path, duration, TimeSpan.Zero, null));
     }
@@ -125,19 +119,22 @@ public sealed partial class Player : IPlayer
         switch (_current.State)
         {
             case PlayerState.Paused:
-                var resumed = _engine.Play();
-                if (resumed != AudioError.None)
-                {
-                    _engine.Close();
-                    Fail(new PlayerError(resumed, _current.Path!, "The output device could not be started."));
-                    return;
-                }
-                Publish(_current with { State = PlayerState.Playing, Position = _engine.Position });
+                if (StartOutput(_current.Path!)) Publish(_current with { State = PlayerState.Playing, Position = _engine.Position });
                 break;
-            case PlayerState.Stopped when _current.Path is not null && _current.LastError is null:
+            case PlayerState.Stopped when _current.HasPlayableFile:
                 OpenAndPlay(_current.Path); // from the start
                 break;
         }
+    }
+
+    /// <summary>Starts the engine's output; if it will not start, closes the engine and fails.</summary>
+    private bool StartOutput(string path)
+    {
+        var started = _engine.Play();
+        if (started == AudioError.None) return true;
+        _engine.Close();
+        Fail(new PlayerError(started, path, "The output device could not be started."));
+        return false;
     }
 
     private void DoPause()
@@ -149,14 +146,14 @@ public sealed partial class Player : IPlayer
 
     private void DoStop()
     {
-        if (_current.State is not (PlayerState.Playing or PlayerState.Paused)) return;
+        if (!_current.IsPlayingOrPaused) return;
         _engine.Close();
         Publish(_current with { State = PlayerState.Stopped, Position = TimeSpan.Zero });
     }
 
     private void DoSeek(TimeSpan position)
     {
-        if (_current.State is not (PlayerState.Playing or PlayerState.Paused)) return;
+        if (!_current.IsPlayingOrPaused) return;
         if (position < TimeSpan.Zero) position = TimeSpan.Zero;
         // A zero duration means unknown: the engine then stops at the real end (a seek past it ends the track).
         if (_current.Duration > TimeSpan.Zero && position > _current.Duration) position = _current.Duration;
@@ -202,7 +199,7 @@ public sealed partial class Player : IPlayer
     private void DoFail(int generation, AudioFailedEventArgs e)
     {
         if (generation != _openGeneration) return;
-        if (_current.Path is null || _current.State is not (PlayerState.Playing or PlayerState.Paused)) return;
+        if (_current.Path is null || !_current.IsPlayingOrPaused) return;
         _engine.Close();
         Fail(new PlayerError(e.Error, _current.Path, e.Message));
     }
@@ -212,7 +209,7 @@ public sealed partial class Player : IPlayer
         var generation = Volatile.Read(ref _openGeneration);
         TryPost(() =>
         {
-            if (generation != _openGeneration || _current.Path is null || _current.LastError is not null) return;
+            if (generation != _openGeneration || !_current.HasPlayableFile) return;
             Publish(_current with { Duration = duration });
         });
     }

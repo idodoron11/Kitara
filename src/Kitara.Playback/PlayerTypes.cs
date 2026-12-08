@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Kitara.Audio;
 
 namespace Kitara.Playback;
@@ -30,4 +31,11 @@ public sealed record PlayerError(AudioError Error, string Path, string Message);
 public sealed record PlayerSnapshot(PlayerState State, string? Path, TimeSpan Duration, TimeSpan Position, PlayerError? LastError)
 {
     public static PlayerSnapshot Empty { get; } = new(PlayerState.NoFile, null, TimeSpan.Zero, TimeSpan.Zero, null);
+
+    /// <summary>A file is open, or stopped and ready to play again (not one that failed).</summary>
+    [MemberNotNullWhen(true, nameof(Path))]
+    public bool HasPlayableFile => Path is not null && LastError is null;
+
+    /// <summary>Playing or paused: the engine holds the file open.</summary>
+    public bool IsPlayingOrPaused => State is PlayerState.Playing or PlayerState.Paused;
 }

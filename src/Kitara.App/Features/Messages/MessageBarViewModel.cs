@@ -1,4 +1,3 @@
-using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Kitara.Audio;
@@ -8,22 +7,14 @@ namespace Kitara.App.Features.Messages;
 
 /// <summary>
 /// The window's non-modal message: it names what went wrong when a file cannot be opened or
-/// played, until the owner dismisses it or another file starts playing. UI-thread-only: Playback's
-/// snapshots arrive on Playback's thread and are applied through <see cref="Dispatcher.UIThread"/>.
-/// Its creator disposes it, which ends the subscription.
+/// played, until the owner dismisses it or another file starts playing. UI-thread-only (see
+/// <see cref="PlayerViewModel"/>).
 /// </summary>
-public sealed partial class MessageBarViewModel : ObservableObject, IDisposable
+public sealed partial class MessageBarViewModel : PlayerViewModel
 {
-    private readonly IPlayer _player;
     private PlayerError? _shown;
-    private bool _disposed;
 
-    public MessageBarViewModel(IPlayer player)
-    {
-        _player = player;
-        _player.Changed += OnPlayerChanged;
-        Apply(_player.Current);
-    }
+    public MessageBarViewModel(IPlayer player) : base(player) => Apply(player.Current);
 
     /// <summary>The message; empty when none is shown.</summary>
     [ObservableProperty]
@@ -56,19 +47,7 @@ public sealed partial class MessageBarViewModel : ObservableObject, IDisposable
         };
     }
 
-    public void Dispose()
-    {
-        _disposed = true;
-        _player.Changed -= OnPlayerChanged;
-    }
-
-    private void OnPlayerChanged(object? sender, PlayerSnapshot snapshot) =>
-        Dispatcher.UIThread.Post(() =>
-        {
-            if (!_disposed) Apply(snapshot);
-        });
-
-    private void Apply(PlayerSnapshot snapshot)
+    protected override void Apply(PlayerSnapshot snapshot)
     {
         if (snapshot.LastError is { } error)
         {
