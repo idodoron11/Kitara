@@ -252,6 +252,58 @@ public sealed class PlayerTests : IDisposable
         Assert.Equal(PlayerState.Playing, seeked.State);
     }
 
+    [Fact]
+    public async Task A_length_that_becomes_known_after_the_open_updates_the_snapshot()
+    {
+        var path = TestMedia.WriteToneWav(_folder, "tone.wav", 48000, 3 * 48000);
+        var engine = new UnknownLengthEngine(_engine);
+        using var player = new Player(engine, NullLogger<Player>.Instance);
+        using var recorder = new SnapshotRecorder(player);
+        await player.OpenAsync(path);
+        recorder.WaitFor(s => s.State == PlayerState.Playing && s.Duration == TimeSpan.Zero);
+
+        engine.RaiseDurationChanged(TimeSpan.FromSeconds(3));
+
+        var known = recorder.WaitFor(s => s.Duration != TimeSpan.Zero);
+        Assert.Equal(TimeSpan.FromSeconds(3), known.Duration);
+        Assert.Equal(PlayerState.Playing, known.State);
+        Assert.Equal(path, known.Path);
+    }
+
+    [Fact]
+    public async Task A_length_found_for_the_previous_file_does_not_change_the_new_files_snapshot()
+    {
+        var first = TestMedia.WriteToneWav(_folder, "first.wav", 48000, 3 * 48000);
+        var second = TestMedia.WriteToneWav(_folder, "second.wav", 48000, 3 * 48000);
+        var engine = new UnknownLengthEngine(_engine);
+        using var player = new Player(engine, NullLogger<Player>.Instance);
+        using var recorder = new SnapshotRecorder(player);
+        await player.OpenAsync(first);
+        recorder.WaitFor(s => s.State == PlayerState.Playing && s.Path == first);
+
+        // The length is reported while the first file is open, but reaches Playback after the second open.
+        using var held = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        EventHandler<PlayerSnapshot> hold = (_, s) =>
+        {
+            if (s.State != PlayerState.Paused || s.Path != first) return;
+            held.Set();
+            release.Wait(TimeSpan.FromSeconds(10));
+        };
+        player.Changed += hold;
+        player.Pause();
+        Assert.True(held.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        var open = player.OpenAsync(second);
+        engine.RaiseDurationChanged(TimeSpan.FromSeconds(7));
+        release.Set();
+        await open;
+        player.Changed -= hold;
+
+        player.Pause(); // queued after the stale length
+        recorder.WaitFor(s => s.State == PlayerState.Paused && s.Path == second);
+        Assert.DoesNotContain(recorder.Seen, seen => seen.Snapshot.Duration == TimeSpan.FromSeconds(7));
+    }
+
     /// <summary>
     /// The real engine, except that it reports every file's length as unknown (zero), as it does
     /// for a stream whose container and packets give no length.
@@ -283,6 +335,11 @@ public sealed class PlayerTests : IDisposable
             add => inner.Failed += value;
             remove => inner.Failed -= value;
         }
+
+        public event EventHandler<TimeSpan>? DurationChanged;
+
+        /// <summary>Reports the open file's length, as the engine does once it has counted it.</summary>
+        public void RaiseDurationChanged(TimeSpan duration) => DurationChanged?.Invoke(this, duration);
 
         public void Dispose() { } // the test class owns the inner engine
     }

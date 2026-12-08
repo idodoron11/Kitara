@@ -161,35 +161,43 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
         for (var i = 0; i < _format->nb_streams; i++)
             if (i != _stream) _format->streams[i]->discard = AVDiscard.AVDISCARD_ALL;
 
+        var (duration, estimated) = Duration(path, avStream);
         Info = new AudioFileInfo(
             path,
             ffmpeg.avcodec_get_name(_codec->codec_id),
             _codec->sample_rate,
             _codec->ch_layout.nb_channels,
-            Duration(path, avStream));
+            duration,
+            estimated);
         _packet = ffmpeg.av_packet_alloc();
         _frame = ffmpeg.av_frame_alloc();
         return new AudioOpenResult(AudioError.None, Info, null);
     }
 
-    private TimeSpan Duration(string path, AVStream* stream)
+    /// <summary>The audio stream's index in the file (for <see cref="PacketDuration"/>).</summary>
+    public int StreamIndex => _stream;
+
+    private (TimeSpan Duration, bool Estimated) Duration(string path, AVStream* stream)
     {
         // FFmpeg's Musepack SV8 demuxer counts in blocks of up to 73,728 samples (1.67 s at 44.1 kHz)
         // and rounds down; the stream header holds the exact sample count.
-        if (_codec->codec_id == AVCodecID.AV_CODEC_ID_MUSEPACK8 && Musepack8Duration(path) is { } musepack) return musepack;
+        if (_codec->codec_id == AVCodecID.AV_CODEC_ID_MUSEPACK8 && Musepack8Duration(path) is { } musepack) return (musepack, false);
         // Raw streams (ADTS AAC, MP3 without a Xing header, ...): FFmpeg guesses from the bit rate,
-        // which misses for VBR. Adding up the packets is exact and quick (demuxing only).
-        if (_format->duration_estimation_method == AVDurationEstimationMethod.AVFMT_DURATION_FROM_BITRATE
-            && PacketDuration(path, _stream) is { } scanned) return scanned;
+        // which misses for VBR. The engine counts the packets after the open (PacketDuration): that
+        // reads the whole file, too slow for a long one inside the open.
+        var estimated = _format->duration_estimation_method == AVDurationEstimationMethod.AVFMT_DURATION_FROM_BITRATE;
         if (stream->duration != ffmpeg.AV_NOPTS_VALUE && stream->duration > 0)
-            return Ticks(stream->duration, stream->time_base.num, stream->time_base.den);
+            return (Ticks(stream->duration, stream->time_base.num, stream->time_base.den), estimated);
         if (_format->duration != ffmpeg.AV_NOPTS_VALUE && _format->duration > 0)
-            return Ticks(_format->duration, 1, ffmpeg.AV_TIME_BASE);
-        return TimeSpan.Zero;
+            return (Ticks(_format->duration, 1, ffmpeg.AV_TIME_BASE), estimated);
+        return (TimeSpan.Zero, estimated);
     }
 
-    /// <summary>The sum of the stream's packet durations, from a second, demux-only pass; null if any packet lacks one.</summary>
-    private static TimeSpan? PacketDuration(string path, int streamIndex)
+    /// <summary>
+    /// The sum of the stream's packet durations, from a second, demux-only pass over its own format
+    /// context (safe beside a decoder on another thread); null if any packet lacks one or it was cancelled.
+    /// </summary>
+    public static TimeSpan? PacketDuration(string path, int streamIndex, CancellationToken cancel)
     {
         AVFormatContext* format = null;
         if (ffmpeg.avformat_open_input(&format, path, null, null) < 0) return null;
@@ -201,6 +209,11 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
             long total = 0;
             while (ffmpeg.av_read_frame(format, packet) >= 0)
             {
+                if (cancel.IsCancellationRequested)
+                {
+                    ffmpeg.av_packet_unref(packet);
+                    return null;
+                }
                 var duration = packet->duration;
                 var ours = packet->stream_index == streamIndex;
                 ffmpeg.av_packet_unref(packet);

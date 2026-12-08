@@ -27,6 +27,7 @@ public sealed partial class Player : IPlayer
         _logger = logger;
         _engine.Ended += OnEnded;
         _engine.Failed += OnFailed;
+        _engine.DurationChanged += OnDurationChanged;
         _thread = new Thread(Run) { IsBackground = true, Name = ThreadName };
         _thread.Start();
     }
@@ -66,6 +67,7 @@ public sealed partial class Player : IPlayer
         if (_queue.IsAddingCompleted) return;
         _engine.Ended -= OnEnded;
         _engine.Failed -= OnFailed;
+        _engine.DurationChanged -= OnDurationChanged;
         TryPost(_engine.Close);
         _queue.CompleteAdding();
         if (Thread.CurrentThread != _thread) _thread.Join();
@@ -97,10 +99,10 @@ public sealed partial class Player : IPlayer
 
     private void OpenAndPlay(string path)
     {
-        var opened = _engine.Open(path);
-        // From here on, a failure the Audio threads report belongs to this file; one reported
-        // before (the previous file's device, queued behind this open) is stale.
+        // From here on, what the Audio threads report (a failure, a length) belongs to this file;
+        // a report read before (the previous file's, queued behind this open) is stale.
         Interlocked.Increment(ref _openGeneration);
+        var opened = _engine.Open(path);
         if (!opened.Succeeded)
         {
             Fail(new PlayerError(opened.Error, path, opened.Message ?? opened.Error.ToString()));
@@ -203,6 +205,16 @@ public sealed partial class Player : IPlayer
         if (_current.Path is null || _current.State is not (PlayerState.Playing or PlayerState.Paused)) return;
         _engine.Close();
         Fail(new PlayerError(e.Error, _current.Path, e.Message));
+    }
+
+    private void OnDurationChanged(object? sender, TimeSpan duration)
+    {
+        var generation = Volatile.Read(ref _openGeneration);
+        TryPost(() =>
+        {
+            if (generation != _openGeneration || _current.Path is null || _current.LastError is not null) return;
+            Publish(_current with { Duration = duration });
+        });
     }
 
     private bool TryPost(Action action)

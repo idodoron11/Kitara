@@ -220,6 +220,42 @@ public sealed class AudioEngineTests : IDisposable
     }
 
     [Fact]
+    public void A_raw_streams_estimated_length_is_followed_by_its_exact_length_without_delaying_the_open()
+    {
+        // ADTS AAC carries no length: FFmpeg guesses from the bit rate. Counting the packets is exact
+        // but reads the whole file, so it must not hold up the open (500 ms budget, long files).
+        var sample = FormatMedia.Create(_folder, ".aac")!;
+        using var capture = new CaptureAudioOutput();
+        using var engine = new AudioEngine(capture, NullLogger<AudioEngine>.Instance);
+        using var changed = new ManualResetEventSlim();
+        TimeSpan exact = default;
+        engine.DurationChanged += (_, duration) => { exact = duration; changed.Set(); };
+
+        var open = engine.Open(sample.Path);
+
+        Assert.Equal(AudioError.None, open.Error);
+        Assert.True(open.File!.DurationEstimated);
+        Assert.True(changed.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken), "the exact length never arrived");
+        Assert.InRange(exact, sample.Reference - TimeSpan.FromMilliseconds(50), sample.Reference + TimeSpan.FromMilliseconds(50));
+    }
+
+    [Fact]
+    public void A_file_whose_container_gives_its_length_has_no_estimate_to_correct()
+    {
+        var path = TestMedia.WriteToneWav(_folder, "tone.wav", 48000, 48000);
+        using var capture = new CaptureAudioOutput();
+        using var engine = new AudioEngine(capture, NullLogger<AudioEngine>.Instance);
+        var changes = 0;
+        engine.DurationChanged += (_, _) => Interlocked.Increment(ref changes);
+
+        var open = engine.Open(path);
+
+        Assert.False(open.File!.DurationEstimated);
+        Thread.Sleep(100);
+        Assert.Equal(0, changes);
+    }
+
+    [Fact]
     public void Opens_open_failures_and_device_events_are_logged()
     {
         var path = TestMedia.WriteToneWav(_folder, "tone.wav", 48000, 4800);

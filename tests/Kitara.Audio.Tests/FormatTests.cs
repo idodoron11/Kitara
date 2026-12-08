@@ -39,6 +39,9 @@ public sealed class FormatTests : IDisposable
         using var capture = new CaptureAudioOutput();
         using var engine = new AudioEngine(capture, NullLogger<AudioEngine>.Instance);
         var buffer = new float[1024 * 2];
+        using var exactKnown = new ManualResetEventSlim();
+        TimeSpan exact = default;
+        engine.DurationChanged += (_, duration) => { exact = duration; exactKnown.Set(); };
 
         var clock = Stopwatch.StartNew();
         var open = engine.Open(sample.Path);
@@ -50,13 +53,21 @@ public sealed class FormatTests : IDisposable
 
         var rest = AudioEngineTests.PlayToEnd(engine, capture);
         var decoded = TimeSpan.FromSeconds((first + rest.Length / 2) / (double)engine.OutputFormat.SampleRate);
+        // A bit-rate estimate is followed by the exact length (counted after the open).
+        var duration = open.File!.Duration;
+        if (open.File.DurationEstimated)
+        {
+            Assert.True(exactKnown.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken), "the exact length never arrived");
+            duration = exact;
+        }
         TestContext.Current.SendDiagnosticMessage(
-            $"{extension} ({open.File!.Codec}, {sample.Origin}): first frame {firstFrame.TotalMilliseconds:F1} ms, " +
-            $"duration {open.File.Duration.TotalMilliseconds:F1} ms, decoded {decoded.TotalMilliseconds:F1} ms, reference {sample.Reference.TotalMilliseconds} ms");
+            $"{extension} ({open.File.Codec}, {sample.Origin}): first frame {firstFrame.TotalMilliseconds:F1} ms, " +
+            $"duration {duration.TotalMilliseconds:F1} ms{(open.File.DurationEstimated ? $" (estimate {open.File.Duration.TotalMilliseconds:F1} ms)" : "")}, " +
+            $"decoded {decoded.TotalMilliseconds:F1} ms, reference {sample.Reference.TotalMilliseconds} ms");
 
         Assert.True(first > 0, "no frame reached the output");
         Assert.True(firstFrame <= FirstFrameBudget, $"the first frame took {firstFrame.TotalMilliseconds:F1} ms");
-        Assert.InRange(open.File.Duration, sample.Reference - DurationTolerance, sample.Reference + DurationTolerance);
+        Assert.InRange(duration, sample.Reference - DurationTolerance, sample.Reference + DurationTolerance);
         Assert.InRange(decoded, sample.Reference - DurationTolerance, sample.Reference + DurationTolerance);
     }
 

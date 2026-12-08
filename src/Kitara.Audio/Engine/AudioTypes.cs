@@ -33,7 +33,11 @@ public enum AudioError
 /// <param name="SampleRate">The file's own sample rate.</param>
 /// <param name="Channels">The file's channel count.</param>
 /// <param name="Duration">The file's duration, from the container (zero when the container does not say).</param>
-public sealed record AudioFileInfo(string Path, string Codec, int SampleRate, int Channels, TimeSpan Duration);
+/// <param name="DurationEstimated">
+/// True when <paramref name="Duration"/> is FFmpeg's guess from the bit rate (raw streams such as ADTS
+/// AAC or MP3 without a Xing header): the exact length follows in <see cref="IAudioEngine.DurationChanged"/>.
+/// </param>
+public sealed record AudioFileInfo(string Path, string Codec, int SampleRate, int Channels, TimeSpan Duration, bool DurationEstimated = false);
 
 /// <summary>The typed result of <see cref="IAudioEngine.Open"/>.</summary>
 /// <param name="Error">None, or why the file could not be opened.</param>

@@ -53,4 +53,11 @@ public interface IAudioEngine : IDisposable
 
     /// <summary>Playback failed after the file opened (decode error, device lost, output error).</summary>
     event EventHandler<AudioFailedEventArgs>? Failed;
+
+    /// <summary>
+    /// The exact length of the open file, once counted, when <see cref="AudioFileInfo.DurationEstimated"/>
+    /// said Open could only estimate it. Raised once, on a background thread, and never after the
+    /// file was closed (or another opened).
+    /// </summary>
+    event EventHandler<TimeSpan>? DurationChanged;
 }
