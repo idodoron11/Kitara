@@ -261,6 +261,43 @@ public sealed class PlayerTests : IDisposable
     }
 
     [Fact]
+    public async Task A_device_failure_of_the_previous_file_that_arrives_after_a_new_open_does_not_stop_the_new_file()
+    {
+        var first = TestMedia.WriteToneWav(_folder, "first.wav", 48000, 96_000);
+        var second = TestMedia.WriteToneWav(_folder, "second.wav", 48000, 96_000);
+        await _player.OpenAsync(first);
+        _recorder.WaitFor(s => s.State == PlayerState.Playing && s.Path == first);
+
+        // Hold Playback's thread inside the Paused event, so what follows queues up behind it.
+        using var held = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        EventHandler<PlayerSnapshot> hold = (_, s) =>
+        {
+            if (s.State != PlayerState.Paused || s.Path != first) return;
+            held.Set();
+            release.Wait(TimeSpan.FromSeconds(10));
+        };
+        _player.Changed += hold;
+        _player.Pause();
+        Assert.True(held.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+
+        // The new open is queued first; the old device's loss reaches Playback only after it.
+        var open = _player.OpenAsync(second);
+        using var failed = new ManualResetEventSlim();
+        _engine.Failed += (_, _) => failed.Set();
+        _capture.SimulateDeviceLost("the old device went away");
+        Assert.True(failed.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        release.Set();
+        await open;
+        _player.Changed -= hold;
+
+        _player.Pause(); // queued after the stale failure: once it has run, so has the failure
+        var after = _recorder.WaitFor(s => s.Path == second && (s.State == PlayerState.Paused || s.LastError is not null));
+        Assert.Null(after.LastError);
+        Assert.Equal(PlayerState.Paused, after.State);
+    }
+
+    [Fact]
     public async Task An_open_failure_leaves_the_player_stopped_with_the_error_in_the_snapshot()
     {
         var missing = Path.Combine(_folder, "missing.flac");

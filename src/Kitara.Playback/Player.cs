@@ -19,6 +19,7 @@ public sealed partial class Player : IPlayer
     private readonly Thread _thread;
     private PlayerSnapshot _current = PlayerSnapshot.Empty;
     private long _lastPositionUpdate;
+    private int _openGeneration; // bumped on Playback's thread each time the engine opens a file
 
     public Player(IAudioEngine engine, ILogger<Player> logger)
     {
@@ -97,6 +98,9 @@ public sealed partial class Player : IPlayer
     private void OpenAndPlay(string path)
     {
         var opened = _engine.Open(path);
+        // From here on, a failure the Audio threads report belongs to this file; one reported
+        // before (the previous file's device, queued behind this open) is stale.
+        Interlocked.Increment(ref _openGeneration);
         if (!opened.Succeeded)
         {
             Fail(new PlayerError(opened.Error, path, opened.Message ?? opened.Error.ToString()));
@@ -186,12 +190,19 @@ public sealed partial class Player : IPlayer
         if (_engine.HasEnded) DoStop();
     });
 
-    private void OnFailed(object? sender, AudioFailedEventArgs e) => TryPost(() =>
+    private void OnFailed(object? sender, AudioFailedEventArgs e)
     {
+        var generation = Volatile.Read(ref _openGeneration);
+        TryPost(() => DoFail(generation, e));
+    }
+
+    private void DoFail(int generation, AudioFailedEventArgs e)
+    {
+        if (generation != _openGeneration) return;
         if (_current.Path is null || _current.State is not (PlayerState.Playing or PlayerState.Paused)) return;
         _engine.Close();
         Fail(new PlayerError(e.Error, _current.Path, e.Message));
-    });
+    }
 
     private bool TryPost(Action action)
     {
