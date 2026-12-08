@@ -44,11 +44,18 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
         decoder = null;
         KitaraFFmpeg.EnsureLoaded();
         if (!File.Exists(path)) return AudioOpenResult.Failed(AudioError.UnreadableFile, "The file does not exist.");
+        // .m4p is FairPlay-protected AAC; without the keys it cannot be decoded (PB-01).
+        if (string.Equals(Path.GetExtension(path), ".m4p", StringComparison.OrdinalIgnoreCase))
+            return AudioOpenResult.Failed(AudioError.ProtectedFile, ProtectedMessage);
 
         AVFormatContext* format = null;
         var r = ffmpeg.avformat_open_input(&format, path, null, null);
         if (r < 0)
-            return AudioOpenResult.Failed(r == ffmpeg.AVERROR_INVALIDDATA ? AudioError.UnsupportedFormat : AudioError.UnreadableFile, ErrorText(r));
+            return AudioOpenResult.Failed(
+                r == ffmpeg.AVERROR_INVALIDDATA ? (Recognised(path) ? AudioError.CorruptFile : AudioError.UnsupportedFormat)
+                : r == ffmpeg.AVERROR_EOF ? AudioError.CorruptFile
+                : AudioError.UnreadableFile,
+                ErrorText(r));
 
         r = ffmpeg.avformat_find_stream_info(format, null);
         if (r < 0)
@@ -57,12 +64,27 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
             return AudioOpenResult.Failed(AudioError.CorruptFile, ErrorText(r));
         }
 
+        if (HasProtectedStream(format))
+        {
+            ffmpeg.avformat_close_input(&format);
+            return AudioOpenResult.Failed(AudioError.ProtectedFile, ProtectedMessage);
+        }
+
         AVCodec* codec = null;
         var stream = ffmpeg.av_find_best_stream(format, AVMediaType.AVMEDIA_TYPE_AUDIO, -1, -1, &codec, 0);
         if (stream < 0 || codec == null)
         {
             ffmpeg.avformat_close_input(&format);
             return AudioOpenResult.Failed(AudioError.UnsupportedFormat, stream < 0 ? ErrorText(stream) : "No decoder for the audio stream.");
+        }
+        var parameters = format->streams[stream]->codecpar;
+        if (parameters->sample_rate <= 0 || parameters->ch_layout.nb_channels <= 0)
+        {
+            // A demuxer took the file but found no usable audio in it: damaged if the file looked
+            // like that format, else not audio Kitara knows (a weak, extension-only match).
+            var weak = format->probe_score <= AVPROBE_SCORE_STRONG;
+            ffmpeg.avformat_close_input(&format);
+            return AudioOpenResult.Failed(weak ? AudioError.UnsupportedFormat : AudioError.CorruptFile, "The audio stream has no usable format.");
         }
 
         var created = new FFmpegDecoder(format, stream);
@@ -74,6 +96,54 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
         }
         decoder = created;
         return result;
+    }
+
+    private const string ProtectedMessage = "The file is protected (DRM) and cannot be played.";
+
+    // Probe scores above this come from the file's content, not just its extension
+    // (FFmpeg gives an extension-only match at most AVPROBE_SCORE_EXTENSION / 2 - 1).
+    private const int AVPROBE_SCORE_STRONG = ffmpeg.AVPROBE_SCORE_EXTENSION / 2;
+
+    /// <summary>Whether FFmpeg recognises the file's format from its content (so a failure to open it means damage).</summary>
+    private static bool Recognised(string path)
+    {
+        byte[] head;
+        try
+        {
+            using var file = File.OpenRead(path);
+            head = new byte[Math.Min(file.Length, 1 << 16) + ffmpeg.AVPROBE_PADDING_SIZE];
+            file.ReadExactly(head, 0, head.Length - ffmpeg.AVPROBE_PADDING_SIZE);
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+        var name = Marshal.StringToCoTaskMemUTF8(path);
+        try
+        {
+            fixed (byte* buffer = head)
+            {
+                var probe = new AVProbeData { filename = (byte*)name, buf = buffer, buf_size = head.Length - ffmpeg.AVPROBE_PADDING_SIZE };
+                var score = 0;
+                return ffmpeg.av_probe_input_format3(&probe, 1, &score) != null && score > AVPROBE_SCORE_STRONG;
+            }
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(name);
+        }
+    }
+
+    /// <summary>An audio stream whose sample entry is iTunes' FairPlay 'drms'.</summary>
+    private static bool HasProtectedStream(AVFormatContext* format)
+    {
+        const uint drms = 'd' | 'r' << 8 | 'm' << 16 | (uint)'s' << 24;
+        for (var i = 0; i < format->nb_streams; i++)
+        {
+            var parameters = format->streams[i]->codecpar;
+            if (parameters->codec_type == AVMediaType.AVMEDIA_TYPE_AUDIO && parameters->codec_tag == drms) return true;
+        }
+        return false;
     }
 
     private AudioOpenResult OpenCodec(string path, AVCodec* codec)

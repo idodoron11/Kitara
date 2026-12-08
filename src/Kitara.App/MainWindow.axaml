@@ -4,6 +4,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:app="using:Kitara.App"
         xmlns:playerBar="using:Kitara.App.Features.PlayerBar"
+        xmlns:messages="using:Kitara.App.Features.Messages"
         x:Class="Kitara.App.MainWindow"
         x:DataType="app:MainWindowViewModel"
         Title="Kitara"
@@ -13,6 +14,7 @@
         WindowStartupLocation="CenterScreen">
   <DockPanel>
     <playerBar:PlayerBarView DockPanel.Dock="Bottom" DataContext="{Binding PlayerBar}" />
+    <messages:MessageBarView DockPanel.Dock="Top" DataContext="{Binding Message}" />
     <Border Background="#FFFFFF" />
   </DockPanel>
 </Window>

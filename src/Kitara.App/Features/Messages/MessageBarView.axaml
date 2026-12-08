@@ -1,0 +1,20 @@
+<!-- The window's non-modal message (errors). Interim look until the Kitara Light tokens cover it. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="using:Kitara.App.Features.Messages"
+             x:Class="Kitara.App.Features.Messages.MessageBarView"
+             x:DataType="local:MessageBarViewModel"
+             IsVisible="{Binding IsVisible}">
+  <Border x:Name="MessageBar" Background="#FFF4CE" BorderBrush="#E0C97F" BorderThickness="0,0,0,1" Padding="10,4">
+    <Grid ColumnDefinitions="*,Auto">
+      <TextBlock x:Name="MessageText" Grid.Column="0" Text="{Binding Text}" Foreground="#282828"
+                 VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+      <Button x:Name="DismissMessageButton" Grid.Column="1" Command="{Binding DismissCommand}"
+              Background="Transparent" Padding="6,2" Margin="8,0,0,0" VerticalAlignment="Center"
+              ToolTip.Tip="Dismiss">
+        <Path Width="10" Height="10" Stretch="Uniform" Stroke="#282828" StrokeThickness="1.5"
+              Data="M0,0 L10,10 M10,0 L0,10" />
+      </Button>
+    </Grid>
+  </Border>
+</UserControl>

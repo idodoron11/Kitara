@@ -74,8 +74,15 @@ public sealed partial class AudioEngine : IAudioEngine
         LogFileOpened(_logger, path, info.Codec, info.SampleRate, info.Channels, info.Duration, output.Format.SampleRate, decoder.Resampler);
 
         // Fill the ring before returning, so the first frame is ready the moment Play starts the output.
+        // A file that fails here (damaged from its first frames) fails the open rather than play.
         _producer = new Producer(this, decoder);
-        if (!_producer.Prefill()) return opened;
+        var prefill = _producer.Prefill();
+        if (prefill is not null)
+        {
+            _producer = null;
+            Close();
+            return OpenFailed(path, prefill);
+        }
         _producer.Start();
         return opened;
     }
@@ -148,18 +155,17 @@ public sealed partial class AudioEngine : IAudioEngine
 
         public Thread? Thread { get; private set; }
 
-        /// <summary>Writes until the ring is full or the file ends. False if decoding failed (already reported).</summary>
-        public bool Prefill()
+        /// <summary>Writes until the ring is full or the file ends. Null, or why decoding failed.</summary>
+        public AudioOpenResult? Prefill()
         {
             try
             {
                 while (Pump()) { }
-                return true;
+                return null;
             }
-            catch (Exception ex)
+            catch (AudioDecodeException ex)
             {
-                Fail(ex);
-                return false;
+                return AudioOpenResult.Failed(ex.Error, ex.Message);
             }
         }
 
