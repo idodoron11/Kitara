@@ -16,7 +16,17 @@ SHA-256 of the sources (make-tone.py output):
   tone-44k1.wav 4b482f4de5927676bd7a2f6b53a9af307b81d9a538ba5ac4c7d9cc534c51f02d
   tone-32k.wav  987a871f1f214bbd0b63930bc229d468a24331bebf26b2383a06e054d0463222
 
-Missing (ticket 06): TAK and APE. No freely licensed sample was found, and no encoder for
-either is packaged by Ubuntu (TAK's is Windows freeware; Monkey's Audio needs building from
-its SDK). Add tone.tak and tone.ape here, made from tone-44k1.wav, and record them above;
-the per-extension tests skip those two until the files exist.
+TAK and APE (added 2026-12-08, ticket 06): no Ubuntu package has these encoders, so they were
+made on Windows from the same tone-44k1.wav (hash above) with the official encoders shipped in
+the Monkey's Audio 13.51 x64 installer (https://monkeysaudio.com/files/MAC_1351_x64.exe,
+Authenticode-signed by Matthew Ashland), unpacked with 7-Zip rather than installed:
+
+File       Frames / rate        Encoder                                       Command
+tone.ape   132300 @ 44100 Hz    Monkey's Audio MAC.exe 13.51 (BSD-3-Clause)    MAC.exe tone-44k1.wav tone.ape -c2000
+tone.tak   132300 @ 44100 Hz    TAK Takc.exe 2.3.3 (Thomas Becker, freeware;   Takc.exe -e tone-44k1.wav tone.tak
+                                bundled in the Monkey's Audio installer)
+
+SHA-256:
+  tone.ape 839b1a3c807d83179c39a1bd31cc0081fa9170524b63d9e399fcf8c272d330d0
+  tone.tak abaa7b90c74bc5951b6d97a1a07505727cd39771f072f9207cd89b58b45acd2b
+make-media.sh does not re-create these two (Windows-only encoders).
