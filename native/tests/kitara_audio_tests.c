@@ -512,13 +512,19 @@ static void test_null_backend_refills_at_once_after_a_flush_and_counts_a_flush_g
     CHECK(ka_output_write(out, tone, rate) == rate);
     CHECK(ka_output_start(out) == KA_OK);
     CHECK(wait_consumed(out, 480));
+    uint64_t underrunBefore = ka_output_underrun_frames(out);
+    double flushedAt = now_seconds();
     ka_output_flush(out);
     CHECK(ka_output_writable(out) == rate);
     CHECK(ka_output_write(out, tone, rate) == rate);
+    double refilledAt = now_seconds();
     sleep_ms(100);
-    /* At most one device period can fall between the flush and the write (the old ring refused the
-     * write until the consumer's next read, so the whole 100 ms starved). */
-    CHECK(ka_output_underrun_frames(out) < rate / 50);
+    /* Only the time between the flush and the refill can starve, plus the device periods read in
+     * it (two of miniaudio's default 10 ms). A descheduled test thread stretches that time, so the
+     * bound follows the clock. The old ring refused the write until the consumer's next read, so
+     * the whole 100 ms sleep starved. */
+    uint64_t gapFrames = (uint64_t)((refilledAt - flushedAt) * rate) + 1;
+    CHECK(ka_output_underrun_frames(out) - underrunBefore <= gapFrames + rate / 50);
 
     /* A flush that nothing refills leaves the device starving: that silence is an underrun. */
     ka_output_flush(out);
