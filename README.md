@@ -5,7 +5,70 @@ It aims to match the feature set of a full desktop music manager: playback of ev
 audio format, a large tagged library, static and smart playlists, format conversion,
 CD ripping and burning, and syncing to phones and other devices.
 
-> Status: planning. No code yet.
+> Status: early development (milestone 01, walking skeleton). Kitara opens one audio file at a
+> time (Ctrl+O / Cmd+O, the "Open file…" link, or a drop on the window) and plays it through the
+> default output device in shared mode, with play/pause (Space), stop and a seek bar. There is no
+> library or playlist yet.
+
+## Build, test and run
+
+You need the .NET 10 SDK (`global.json` pins it; any 10.0 feature band from 10.0.100 up works),
+CMake 3.25 or later, the platform's C compiler and Git LFS (a few test media files, such as
+MP3 and Speex samples FFmpeg cannot encode, are stored in LFS: run `git lfs pull` after cloning). Build the native wrapper (miniaudio output,
+ring buffer, libebur128) and run its C tests first; `Kitara.Audio` copies the library from
+`native/build/default/bin/`:
+
+```sh
+cmake --workflow --preset default   # run inside native/
+```
+
+On Windows CMake uses Visual Studio's generator; to use Ninja instead, set `CMAKE_GENERATOR=Ninja`
+and run it from a Visual Studio developer prompt.
+
+Kitara plays through its own audio-only FFmpeg, never a system copy. Fetch the pinned build
+for your machine once (and again whenever `external/ffmpeg/pin.json` changes); it checks the
+SHA-256 and unpacks into the gitignored `external/ffmpeg/dist/<rid>/`. On Windows, run it in Git Bash:
+
+```sh
+build/fetch-ffmpeg.sh            # or: build/fetch-ffmpeg.sh <rid>
+```
+
+```sh
+dotnet build Kitara.slnx
+dotnet test --solution Kitara.slnx
+dotnet run --project src/Kitara.App
+```
+
+Kitara writes a daily log (`kitara-YYYY-MM-DD.log`, kept 14 days) to `%LOCALAPPDATA%\Kitara\Logs`
+on Windows, `~/Library/Logs/Kitara` on macOS and `$XDG_STATE_HOME/kitara/logs` (default
+`~/.local/state/kitara/logs`) on Linux. Set `KITARA_LOG_LEVEL` (`Trace`, `Debug`, `Information`,
+`Warning`, `Error`, `Critical` or `None`) to change how much it logs; the default is `Information`.
+
+Native AOT publish for your machine (needs the platform's C toolchain: Visual Studio's
+"Desktop development with C++" workload on Windows, Xcode command-line tools on macOS,
+`clang` and `zlib1g-dev` on Linux):
+
+```sh
+dotnet publish src/Kitara.App -c Release -r <rid>   # win-x64, osx-arm64, linux-x64, ...
+```
+
+CI tests every push and pull request on Windows x64, macOS arm64 and Linux x64, and all six
+targets (adding Windows arm64, macOS x64 and Linux arm64) on pushes to `main`. Each run uploads
+an unsigned Native AOT build per target as `kitara-<rid>-<short sha>`; the run's summary says
+how to open it (on macOS, clear the quarantine flag with `xattr -dr com.apple.quarantine Kitara.app`).
+
+## Repository layout
+
+| Path | Contents |
+|---|---|
+| `src/Kitara.App` | Avalonia app: composition root, views, view models. The only project that references Avalonia. |
+| `src/Kitara.Platform` | Per-OS services (folders and the like). |
+| `src/Kitara.{Fields,Tags,Library,Audio,Playback,Playlists,Settings,Layout}` | Core modules. They never reference Avalonia or Platform. |
+| `native/` | The native wrapper (CMake): output ring, miniaudio output, capture output, and its C test program. |
+| `tests/` | xUnit v3 test projects. |
+| `build/` | Packaging scripts and the macOS bundle's `Info.plist`. |
+| `external/ffmpeg/` | Kitara's FFmpeg: `build.sh` (built and released by the FFmpeg workflow as `ffmpeg-<version>-k<n>`) and `pin.json` (the pinned release and its SHA-256 per RID). |
+| `third-party/` | Notices shipped with every build. |
 
 ## Planned stack
 

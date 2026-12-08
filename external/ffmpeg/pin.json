@@ -1,0 +1,11 @@
+{
+  "tag": "ffmpeg-9.1-k2",
+  "sha256": {
+    "win-x64": "129c77c82c07a2b8afc536e6b59c87040a7ee97d17afe42e4684ccb2e86acf3a",
+    "win-arm64": "22e81ffeb38d7d9654ff329f6d5d097bb9931949c4d3ab91dc5087ce9e370b27",
+    "osx-arm64": "ae185fe4c629f320b4daa9a67250da16efcff661c9ee40d1112c804e7291f66a",
+    "osx-x64": "668f58e10c806a005cab8af726b5a7fe9db47ec8ec536d995757d0f0c052a8c2",
+    "linux-x64": "c90c702af5ee4a1ae1ed1394abd5f93bb4f730f61d7f141f712e6ed2b00a46be",
+    "linux-arm64": "55b592103cba3cd199c136e183e097dc20778ef288a84584927f8a8762f7356b"
+  }
+}

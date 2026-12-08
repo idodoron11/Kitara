@@ -1,0 +1,18 @@
+<Project>
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)..'))" />
+
+  <!-- Product projects: everything ships in the Native AOT build, so the trim, AOT and
+       single-file analysers run on every product project and their warnings are errors
+       (TreatWarningsAsErrors from the root props). -->
+  <PropertyGroup>
+    <IsAotCompatible>true</IsAotCompatible>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableAotAnalyzer>true</EnableAotAnalyzer>
+    <EnableSingleFileAnalyzer>true</EnableSingleFileAnalyzer>
+  </PropertyGroup>
+
+  <!-- Core modules. Core never references Avalonia or Platform (checked in Directory.Build.targets). -->
+  <PropertyGroup Condition="'$(MSBuildProjectName)' == 'Kitara.Fields' Or '$(MSBuildProjectName)' == 'Kitara.Tags' Or '$(MSBuildProjectName)' == 'Kitara.Library' Or '$(MSBuildProjectName)' == 'Kitara.Audio' Or '$(MSBuildProjectName)' == 'Kitara.Playback' Or '$(MSBuildProjectName)' == 'Kitara.Playlists' Or '$(MSBuildProjectName)' == 'Kitara.Settings' Or '$(MSBuildProjectName)' == 'Kitara.Layout'">
+    <KitaraCore>true</KitaraCore>
+  </PropertyGroup>
+</Project>

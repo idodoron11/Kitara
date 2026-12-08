@@ -1,0 +1,32 @@
+Committed test media (Git LFS) for the formats Kitara's FFmpeg cannot encode itself.
+Every other format is encoded during the test run with Kitara's own FFmpeg (EncodedMedia.cs);
+MP1 is written during the run by Mpeg1Layer1.cs.
+
+All files are Kitara's own content: the same stereo tone as the generated media (440 Hz left,
+660 Hz right, amplitude 0.4, 16-bit), made by make-tone.py, then encoded on 2026-12-08 with
+Ubuntu 24.04's packaged encoders by make-media.sh. No third-party audio is included.
+Licence: the same as Kitara (GPL-3.0-or-later).
+
+File       Frames / rate        Encoder (Ubuntu 24.04 package)     Command
+tone.mp3   132300 @ 44100 Hz    lame 3.100-6build1                 lame -b 128 tone-44k1.wav (LAME gapless tag)
+tone.spx   96000 @ 32000 Hz     speex 1.2.1-2ubuntu2.24.04.2       speexenc -u tone-32k.wav (Ogg Speex, ultra-wideband)
+tone.mpc   132300 @ 44100 Hz    musepack-tools 2:0.1~r495-2build1  mpcenc --standard tone-44k1.wav (Musepack SV8)
+
+SHA-256 of the sources (make-tone.py output):
+  tone-44k1.wav 4b482f4de5927676bd7a2f6b53a9af307b81d9a538ba5ac4c7d9cc534c51f02d
+  tone-32k.wav  987a871f1f214bbd0b63930bc229d468a24331bebf26b2383a06e054d0463222
+
+TAK and APE (added 2026-12-08, ticket 06): no Ubuntu package has these encoders, so they were
+made on Windows from the same tone-44k1.wav (hash above) with the official encoders shipped in
+the Monkey's Audio 13.51 x64 installer (https://monkeysaudio.com/files/MAC_1351_x64.exe,
+Authenticode-signed by Matthew Ashland), unpacked with 7-Zip rather than installed:
+
+File       Frames / rate        Encoder                                       Command
+tone.ape   132300 @ 44100 Hz    Monkey's Audio MAC.exe 13.51 (BSD-3-Clause)    MAC.exe tone-44k1.wav tone.ape -c2000
+tone.tak   132300 @ 44100 Hz    TAK Takc.exe 2.3.3 (Thomas Becker, freeware;   Takc.exe -e tone-44k1.wav tone.tak
+                                bundled in the Monkey's Audio installer)
+
+SHA-256:
+  tone.ape 839b1a3c807d83179c39a1bd31cc0081fa9170524b63d9e399fcf8c272d330d0
+  tone.tak abaa7b90c74bc5951b6d97a1a07505727cd39771f072f9207cd89b58b45acd2b
+make-media.sh does not re-create these two (Windows-only encoders).

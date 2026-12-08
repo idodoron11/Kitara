@@ -1,0 +1,281 @@
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Kitara.Audio.Tests;
+
+/// <summary>The Audio engine (decode with Kitara's FFmpeg, resample, write to the output) over capture output.</summary>
+public sealed class AudioEngineTests : IDisposable
+{
+    private readonly string _folder = TestMedia.TempFolder();
+
+    public void Dispose() => Directory.Delete(_folder, recursive: true);
+
+    /// <summary>Plays the open file to its end, taking every frame from the capture output.</summary>
+    internal static float[] PlayToEnd(IAudioEngine engine, CaptureAudioOutput capture)
+    {
+        using var ended = new ManualResetEventSlim();
+        engine.Ended += (_, _) => ended.Set();
+        Assert.Equal(AudioError.None, engine.Play());
+        var captured = new List<float>();
+        var buffer = new float[4096 * 2];
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        while (true)
+        {
+            Assert.True(DateTime.UtcNow < deadline, "the file did not end");
+            var wasEnded = ended.IsSet; // read before draining: Ended means every frame was consumed
+            var n = capture.Drain(buffer);
+            captured.AddRange(buffer.AsSpan(0, n * 2));
+            if (n == 0 && wasEnded) return [.. captured];
+            if (n == 0) Thread.Sleep(1);
+        }
+    }
+
+    [Fact]
+    public void A_file_plays_to_its_end_and_its_decoded_length_matches_the_generated_length()
+    {
+        var path = TestMedia.WriteToneWav(_folder, "tone-48k.wav", 48000, 72_000);
+        using var capture = new CaptureAudioOutput();
+        using var engine = new AudioEngine(capture, NullLogger<AudioEngine>.Instance);
+
+        var open = engine.Open(path);
+
+        Assert.Equal(AudioError.None, open.Error);
+        Assert.Equal(TimeSpan.FromSeconds(1.5), open.File!.Duration);
+        Assert.Equal(48000, capture.Format.SampleRate);
+        var frames = PlayToEnd(engine, capture);
+        Assert.Equal(72_000 * 2, frames.Length);
+        Assert.Equal(TimeSpan.FromSeconds(1.5), engine.Position);
+    }
+
+    [Fact]
+    public void A_file_at_another_rate_is_resampled_to_the_output_rate()
+    {
+        // 44.1 kHz in, 48 kHz out (the capture output's rate, as a device's would be).
+        var path = TestMedia.WriteToneWav(_folder, "tone-44k1.wav", 44100, 88_200);
+        using var capture = new CaptureAudioOutput();
+        using var engine = new AudioEngine(capture, NullLogger<AudioEngine>.Instance);
+
+        var open = engine.Open(path);
+
+        Assert.Equal(AudioError.None, open.Error);
+        Assert.Equal(44100, open.File!.SampleRate);
+        Assert.Equal(48000, capture.Format.SampleRate);
+        var frames = PlayToEnd(engine, capture);
+        // Two seconds at 48 kHz, give or take the resampler's edges (well under a millisecond).
+        Assert.InRange(frames.Length / 2, 96_000 - 48, 96_000 + 48);
+        // Still the 440 Hz tone on the left: count rising zero crossings over the middle second.
+        var crossings = 0;
+        for (var i = 48_000; i < 96_000 - 1 && i + 1 < frames.Length / 2; i++)
+            if (frames[i * 2] < 0 && frames[(i + 1) * 2] >= 0) crossings++;
+        Assert.InRange(crossings, 439, 441);
+    }
+
+    /// <summary>Drains exactly <paramref name="frames"/> frames from the capture output (it must be started).</summary>
+    internal static float[] Take(CaptureAudioOutput capture, int frames)
+    {
+        var taken = new float[frames * 2];
+        var got = 0;
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (got < frames)
+        {
+            Assert.True(DateTime.UtcNow < deadline, "the output ran dry");
+            var n = capture.Drain(taken.AsSpan(got * 2));
+            got += n;
+            if (n == 0) Thread.Sleep(1);
+        }
+        return taken;
+    }
+
+    [Theory]
+    [InlineData(0.75)]   // inside the first ring's worth: the stale frames are still queued
+    [InlineData(3.21)]   // far ahead of what was decoded
+    [InlineData(1.0)]
+    public void A_seek_is_sample_exact_and_leaves_no_stale_frames(double seconds)
+    {
+        var path = TestMedia.WriteToneWav(_folder, "tone-5s.wav", 48000, 5 * 48000);
+        float[] reference;
+        using (var refCapture = new CaptureAudioOutput())
+        using (var refEngine = new AudioEngine(refCapture, NullLogger<AudioEngine>.Instance))
+        {
+            Assert.Equal(AudioError.None, refEngine.Open(path).Error);
+            reference = PlayToEnd(refEngine, refCapture);
+        }
+        using var capture = new CaptureAudioOutput();
+        using var engine = new AudioEngine(capture, NullLogger<AudioEngine>.Instance);
+        Assert.Equal(AudioError.None, engine.Open(path).Error);
+        Assert.Equal(AudioError.None, engine.Play());
+        Take(capture, 4800); // playing, with the ring full of what follows 0.1 s
+
+        engine.Seek(TimeSpan.FromSeconds(seconds));
+
+        var target = (int)Math.Round(seconds * 48000);
+        Assert.Equal(TimeSpan.FromSeconds(seconds), engine.Position);
+        var after = Take(capture, 9600);
+        Assert.Equal(reference.AsSpan(target * 2, 9600 * 2).ToArray(), after);
+        Assert.Equal(TimeSpan.FromSeconds(seconds + 0.2), engine.Position);
+    }
+
+    [Fact]
+    public void A_seek_while_paused_stays_paused_and_resumes_at_the_new_position()
+    {
+        var path = TestMedia.WriteToneWav(_folder, "tone-3s.wav", 48000, 3 * 48000);
+        using var capture = new CaptureAudioOutput();
+        using var engine = new AudioEngine(capture, NullLogger<AudioEngine>.Instance);
+        Assert.Equal(AudioError.None, engine.Open(path).Error);
+        Assert.Equal(AudioError.None, engine.Play());
+        Take(capture, 4800);
+        Assert.Equal(AudioError.None, engine.Pause());
+
+        engine.Seek(TimeSpan.FromSeconds(2));
+
+        Assert.Equal(0, capture.Drain(new float[480 * 2])); // still paused
+        Assert.Equal(TimeSpan.FromSeconds(2), engine.Position);
+        Assert.Equal(AudioError.None, engine.Play());
+        var frames = PlayToEnd(engine, capture);
+        Assert.Equal(48000 * 2, frames.Length); // exactly the last second
+        Assert.Equal(TimeSpan.FromSeconds(3), engine.Position);
+    }
+
+    [Fact]
+    public void A_seek_in_a_resampled_file_lands_on_the_target()
+    {
+        // 44.1 kHz in, 48 kHz out: the tone's phase after the seek matches the phase at the target.
+        var path = TestMedia.WriteToneWav(_folder, "tone-44k1.wav", 44100, 3 * 44100);
+        using var capture = new CaptureAudioOutput();
+        using var engine = new AudioEngine(capture, NullLogger<AudioEngine>.Instance);
+        Assert.Equal(AudioError.None, engine.Open(path).Error);
+        Assert.Equal(AudioError.None, engine.Play());
+
+        engine.Seek(TimeSpan.FromSeconds(1.5));
+
+        var after = Take(capture, 4800);
+        // Skip the resampler's start-up edge, then compare with the generated 440 Hz left channel.
+        for (var i = 480; i < 4800; i += 97)
+        {
+            var t = 1.5 + i / 48000.0;
+            var expected = 0.4 * Math.Sin(2 * Math.PI * 440 * t);
+            Assert.InRange(after[i * 2], expected - 0.01, expected + 0.01);
+        }
+    }
+
+    [Fact]
+    public void Forced_gen2_garbage_collections_during_playback_cause_no_underruns()
+    {
+        // The null backend consumes in real time, as a device does; capture cannot underrun.
+        var path = TestMedia.WriteToneWav(_folder, "tone-3s.wav", 48000, 3 * 48000);
+        using var output = new NullAudioOutput();
+        using var engine = new AudioEngine(output, NullLogger<AudioEngine>.Instance);
+        using var ended = new ManualResetEventSlim();
+        engine.Ended += (_, _) => ended.Set();
+        Assert.Equal(AudioError.None, engine.Open(path).Error);
+
+        var gen2Before = GC.CollectionCount(2);
+        using var stop = new CancellationTokenSource();
+        var stress = new Thread(() =>
+        {
+            while (!stop.IsCancellationRequested)
+            {
+                var garbage = new byte[200][];
+                for (var i = 0; i < garbage.Length; i++) garbage[i] = new byte[64 * 1024];
+                GC.Collect(2, GCCollectionMode.Forced, blocking: true, compacting: true);
+                Thread.Sleep(10);
+            }
+        }) { IsBackground = true };
+        stress.Start();
+        Assert.Equal(AudioError.None, engine.Play());
+
+        var finished = ended.Wait(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+        stop.Cancel();
+        stress.Join();
+
+        var gen2 = GC.CollectionCount(2) - gen2Before;
+        TestContext.Current.SendDiagnosticMessage($"{gen2} forced gen-2 collections during 3 s of playback; {output.UnderrunFrames} underrun frames");
+        Assert.True(finished, "the file did not end");
+        Assert.Equal(0, output.UnderrunFrames);
+        Assert.True(gen2 >= 20, $"only {gen2} gen-2 collections ran: too few to prove anything");
+        Assert.Equal(TimeSpan.FromSeconds(3), engine.Position);
+    }
+
+    [Fact]
+    public void Seeks_while_playing_refill_the_output_before_it_runs_dry()
+    {
+        // The null backend consumes in real time, as a device does. A seek flushes the full ring:
+        // the refill has to land before the device's next read, or the device plays silence.
+        var path = TestMedia.WriteToneWav(_folder, "tone-5s.wav", 48000, 5 * 48000);
+        using var output = new NullAudioOutput();
+        using var engine = new AudioEngine(output, NullLogger<AudioEngine>.Instance);
+        Assert.Equal(AudioError.None, engine.Open(path).Error);
+        Assert.Equal(AudioError.None, engine.Play());
+        Thread.Sleep(200);
+
+        foreach (var seconds in new[] { 3.0, 1.0, 4.0, 0.5, 2.5, 1.5 })
+        {
+            engine.Seek(TimeSpan.FromSeconds(seconds));
+            Thread.Sleep(150);
+        }
+
+        TestContext.Current.SendDiagnosticMessage($"{output.UnderrunFrames} underrun frames over six seeks");
+        Assert.Equal(0, output.UnderrunFrames);
+        Assert.InRange(engine.Position, TimeSpan.FromSeconds(1.5), TimeSpan.FromSeconds(2));
+    }
+
+    [Fact]
+    public void A_raw_streams_estimated_length_is_followed_by_its_exact_length_without_delaying_the_open()
+    {
+        // ADTS AAC carries no length: FFmpeg guesses from the bit rate. Counting the packets is exact
+        // but reads the whole file, so it must not hold up the open (500 ms budget, long files).
+        var sample = FormatMedia.Create(_folder, ".aac")!;
+        using var capture = new CaptureAudioOutput();
+        using var engine = new AudioEngine(capture, NullLogger<AudioEngine>.Instance);
+        using var changed = new ManualResetEventSlim();
+        TimeSpan exact = default;
+        engine.DurationChanged += (_, duration) => { exact = duration; changed.Set(); };
+
+        var open = engine.Open(sample.Path);
+
+        Assert.Equal(AudioError.None, open.Error);
+        Assert.True(open.File!.DurationEstimated);
+        Assert.True(changed.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken), "the exact length never arrived");
+        Assert.InRange(exact, sample.Reference - TimeSpan.FromMilliseconds(50), sample.Reference + TimeSpan.FromMilliseconds(50));
+    }
+
+    [Fact]
+    public void A_file_whose_container_gives_its_length_has_no_estimate_to_correct()
+    {
+        var path = TestMedia.WriteToneWav(_folder, "tone.wav", 48000, 48000);
+        using var capture = new CaptureAudioOutput();
+        using var engine = new AudioEngine(capture, NullLogger<AudioEngine>.Instance);
+        var changes = 0;
+        engine.DurationChanged += (_, _) => Interlocked.Increment(ref changes);
+
+        var open = engine.Open(path);
+
+        Assert.False(open.File!.DurationEstimated);
+        Thread.Sleep(100);
+        Assert.Equal(0, changes);
+    }
+
+    [Fact]
+    public void Opens_open_failures_and_device_events_are_logged()
+    {
+        var path = TestMedia.WriteToneWav(_folder, "tone.wav", 48000, 4800);
+        var missing = Path.Combine(_folder, "missing.flac");
+        var logger = new ListLogger<AudioEngine>();
+        using var capture = new CaptureAudioOutput();
+        using var engine = new AudioEngine(capture, logger);
+        using var lost = new ManualResetEventSlim();
+        engine.Failed += (_, e) => { if (e.Error == AudioError.DeviceLost) lost.Set(); };
+
+        engine.Open(missing);
+        engine.Open(path);
+        engine.Play();
+        capture.SimulateDeviceLost("unplugged");
+        Assert.True(lost.Wait(5000, TestContext.Current.CancellationToken));
+
+        var entries = logger.Entries;
+        Assert.Contains(entries, e => e.Level == LogLevel.Warning && e.Message.Contains(missing) && e.Message.Contains(nameof(AudioError.UnreadableFile)));
+        Assert.Contains(entries, e => e.Level == LogLevel.Information && e.Message.StartsWith("Output opened: 48000 Hz"));
+        Assert.Contains(entries, e => e.Level == LogLevel.Information && e.Message.Contains(path) && e.Message.Contains("pcm_s16le"));
+        Assert.Contains(entries, e => e.Level == LogLevel.Warning && e.Message.Contains("unplugged"));
+    }
+}

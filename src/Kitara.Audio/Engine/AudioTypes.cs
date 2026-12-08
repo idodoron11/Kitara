@@ -1,0 +1,59 @@
+namespace Kitara.Audio;
+
+/// <summary>Why Audio could not open or keep playing a file.</summary>
+public enum AudioError
+{
+    None,
+
+    /// <summary>No demuxer or decoder in Kitara's FFmpeg handles the file, or it has no audio stream.</summary>
+    UnsupportedFormat,
+
+    /// <summary>The file does not exist or cannot be read.</summary>
+    UnreadableFile,
+
+    /// <summary>The file is damaged: FFmpeg recognised it but failed to read or decode it.</summary>
+    CorruptFile,
+
+    /// <summary>The file is protected by DRM (for example FairPlay .m4p).</summary>
+    ProtectedFile,
+
+    /// <summary>No output device could be opened.</summary>
+    NoOutputDevice,
+
+    /// <summary>The output device went away while playing.</summary>
+    DeviceLost,
+
+    /// <summary>The output device opened but failed (to start, or while running).</summary>
+    OutputFailed,
+}
+
+/// <summary>What Audio found in an opened file.</summary>
+/// <param name="Path">The file's path, as given.</param>
+/// <param name="Codec">FFmpeg's codec name, for example "flac" or "pcm_s16le".</param>
+/// <param name="SampleRate">The file's own sample rate.</param>
+/// <param name="Channels">The file's channel count.</param>
+/// <param name="Duration">The file's duration, from the container (zero when the container does not say).</param>
+/// <param name="DurationEstimated">
+/// True when <paramref name="Duration"/> is FFmpeg's guess from the bit rate (raw streams such as ADTS
+/// AAC or MP3 without a Xing header): the exact length follows in <see cref="IAudioEngine.DurationChanged"/>.
+/// </param>
+public sealed record AudioFileInfo(string Path, string Codec, int SampleRate, int Channels, TimeSpan Duration, bool DurationEstimated = false);
+
+/// <summary>The typed result of <see cref="IAudioEngine.Open"/>.</summary>
+/// <param name="Error">None, or why the file could not be opened.</param>
+/// <param name="File">What was opened; null when <paramref name="Error"/> is not None.</param>
+/// <param name="Message">A human-readable detail (FFmpeg's or the device's message), or null.</param>
+public sealed record AudioOpenResult(AudioError Error, AudioFileInfo? File, string? Message)
+{
+    public bool Succeeded => Error == AudioError.None;
+
+    internal static AudioOpenResult Failed(AudioError error, string? message) => new(error, null, message);
+}
+
+/// <summary>Raised when playback of the open file fails after it started.</summary>
+public sealed class AudioFailedEventArgs(AudioError error, string message) : EventArgs
+{
+    public AudioError Error { get; } = error;
+
+    public string Message { get; } = message;
+}

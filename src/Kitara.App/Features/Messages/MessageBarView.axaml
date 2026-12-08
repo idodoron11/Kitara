@@ -1,0 +1,21 @@
+<!-- The window's non-modal message (errors), in Kitara Light's highlighted panel colours
+     (Panel.Body.Highlight) with Fluent's Dismiss icon; sizes follow the UI font. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="using:Kitara.App.Features.Messages"
+             xmlns:controls="using:Kitara.App.Controls"
+             x:Class="Kitara.App.Features.Messages.MessageBarView"
+             x:DataType="local:MessageBarViewModel">
+  <Border x:Name="MessageBar" IsVisible="{Binding IsVisible}"
+          Background="{DynamicResource K.MessageBg}" BorderBrush="{DynamicResource K.MessageBorder}"
+          BorderThickness="0,0,0,1" Padding="{DynamicResource K.MessagePadding}">
+    <Grid ColumnDefinitions="*,Auto">
+      <TextBlock x:Name="MessageText" Grid.Column="0" Text="{Binding Text}" Foreground="{DynamicResource K.MessageFg}"
+                 VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+      <Button x:Name="DismissMessageButton" Grid.Column="1" Classes="messageIcon"
+              Command="{Binding DismissCommand}" ToolTip.Tip="Dismiss">
+        <controls:Icon x:Name="DismissIcon" Data="{StaticResource Icon.Dismiss}" />
+      </Button>
+    </Grid>
+  </Border>
+</UserControl>

@@ -1,0 +1,373 @@
+using Microsoft.Extensions.Logging;
+
+namespace Kitara.Audio;
+
+/// <summary>
+/// The product <see cref="IAudioEngine"/>: one producer thread per open file ("kitara-producer")
+/// decodes with Kitara's FFmpeg and keeps the output's ring full. Shared mode: the output opens at
+/// the device's own rate and Kitara resamples to it.
+/// </summary>
+public sealed partial class AudioEngine : IAudioEngine
+{
+    private const int Channels = 2;
+    private const int ChunkFrames = 4096;
+
+    private readonly IAudioOutput _output;
+    private readonly ILogger<AudioEngine> _logger;
+    private FFmpegDecoder? _decoder;
+    private Producer? _producer;
+    private volatile int _sampleRate;
+    private volatile string? _path;
+    private readonly Lock _scanLock = new();
+    private CancellationTokenSource? _scan; // the open file's length count, while it runs
+
+    // Position = the frame a seek landed on + frames the consumer has passed since the flush.
+    private readonly Lock _positionLock = new();
+    private long _segmentFrame;   // output frame (from the file's start) the current segment starts at
+    private long _segmentWritten; // frames written to the output before the segment's first frame
+
+    public AudioEngine(IAudioOutput output, ILogger<AudioEngine> logger)
+    {
+        _output = output;
+        _logger = logger;
+        _output.DeviceLost += OnDeviceLost;
+        _output.Error += OnOutputError;
+    }
+
+    public event EventHandler? Ended;
+
+    public event EventHandler<AudioFailedEventArgs>? Failed;
+
+    public event EventHandler<TimeSpan>? DurationChanged;
+
+    public bool HasEnded => _producer?.HasEnded ?? false;
+
+    public TimeSpan Position
+    {
+        get
+        {
+            var rate = _sampleRate;
+            if (rate == 0) return TimeSpan.Zero;
+            long frame, written;
+            lock (_positionLock) (frame, written) = (_segmentFrame, _segmentWritten);
+            // Before the consumer applies a flush it is still in the frames written before it.
+            frame += Math.Max(0, _output.ReadPosition - written);
+            return new TimeSpan((long)((Int128)frame * TimeSpan.TicksPerSecond / rate));
+        }
+    }
+
+    public AudioOpenResult Open(string path)
+    {
+        Close();
+
+        var opened = FFmpegDecoder.Open(path, out var decoder);
+        if (!opened.Succeeded) return OpenFailed(path, opened);
+
+        var output = _output.Open(new AudioFormat(0, Channels));
+        if (!output.Succeeded)
+        {
+            decoder!.Dispose();
+            return OpenFailed(path, AudioOpenResult.Failed(
+                output.Error == AudioOutputError.NoOutputDevice ? AudioError.NoOutputDevice : AudioError.OutputFailed,
+                $"The output device could not be opened ({output.Error})."));
+        }
+        LogOutputOpened(_logger, output.Format.SampleRate, output.Format.Channels);
+
+        var configured = decoder!.ConfigureOutput(output.Format.SampleRate, Channels);
+        if (!configured.Succeeded)
+        {
+            decoder.Dispose();
+            _output.Close();
+            return OpenFailed(path, configured);
+        }
+
+        _decoder = decoder;
+        lock (_positionLock) (_segmentFrame, _segmentWritten) = (0, 0);
+        _sampleRate = output.Format.SampleRate;
+        _path = path;
+        var info = decoder.Info;
+        LogFileOpened(_logger, path, info.Codec, info.SampleRate, info.Channels, info.Duration, output.Format.SampleRate, decoder.Resampler);
+
+        // Fill the ring before returning, so the first frame is ready the moment Play starts the output.
+        // A file that fails here (damaged from its first frames) fails the open rather than play.
+        _producer = new Producer(this, decoder);
+        var prefill = _producer.Prefill();
+        if (prefill is not null)
+        {
+            _producer = null;
+            Close();
+            return OpenFailed(path, prefill);
+        }
+        _producer.Start();
+        if (info.DurationEstimated) StartLengthCount(path, decoder.StreamIndex);
+        return opened;
+    }
+
+    /// <summary>Counts the exact length on a background thread and reports it unless the file was closed first.</summary>
+    private void StartLengthCount(string path, int stream)
+    {
+        var scan = new CancellationTokenSource();
+        lock (_scanLock) _scan = scan;
+        var thread = new Thread(() =>
+        {
+            var exact = FFmpegDecoder.PacketDuration(path, stream, scan.Token);
+            if (exact is null) return;
+            // Under the lock, so Close cannot finish (and another file open) between the check and the event.
+            lock (_scanLock)
+            {
+                if (scan.IsCancellationRequested) return;
+                LogLengthCounted(_logger, path, exact.Value);
+                DurationChanged?.Invoke(this, exact.Value);
+            }
+        }) { IsBackground = true, Name = "kitara-length-count", Priority = ThreadPriority.BelowNormal };
+        thread.Start();
+    }
+
+    public AudioError Play() => Transport(_output.Start, LogStarted);
+
+    public AudioError Pause() => Transport(_output.Stop, LogPaused);
+
+    /// <summary>Starts or stops the output (the ring keeps its frames) and logs the result.</summary>
+    private AudioError Transport(Func<AudioOutputResult> action, Action<ILogger, AudioOutputError> log)
+    {
+        if (_decoder is null) return AudioError.OutputFailed;
+        var result = action();
+        log(_logger, result.Error);
+        return result.Succeeded ? AudioError.None : AudioError.OutputFailed;
+    }
+
+    public void Seek(TimeSpan position)
+    {
+        if (_decoder is null || _producer is null) return;
+        if (position < TimeSpan.Zero) position = TimeSpan.Zero;
+        _producer.StopAndJoin();
+        var written = _producer.FramesWritten;
+        var frame = (long)((Int128)position.Ticks * _sampleRate / TimeSpan.TicksPerSecond);
+        LogSeek(_logger, position);
+        _producer = new Producer(this, _decoder, written);
+        // Seek and decode the first chunk while the old frames still play, then flush and refill at
+        // once: the flush frees the whole ring, so the device's next read finds the new frames.
+        var sought = _producer.SeekAndDecode(position);
+        _output.Flush();
+        lock (_positionLock) (_segmentFrame, _segmentWritten) = (frame, written);
+        if (!sought || !_producer.PrefillOrFail()) return;
+        _producer.Start();
+    }
+
+    public void Close()
+    {
+        if (_producer is not null && Thread.CurrentThread == _producer.Thread)
+            throw new InvalidOperationException("Close the engine from the controlling thread, not from an Audio event handler.");
+        _producer?.StopAndJoin();
+        _producer = null;
+        lock (_scanLock)
+        {
+            _scan?.Cancel();
+            _scan = null;
+        }
+        if (_decoder is null) return;
+        _output.Stop();
+        _output.Close();
+        _decoder.Dispose();
+        _decoder = null;
+        _sampleRate = 0;
+        LogClosed(_logger, _path ?? "");
+        _path = null;
+    }
+
+    public void Dispose()
+    {
+        Close();
+        _output.DeviceLost -= OnDeviceLost;
+        _output.Error -= OnOutputError;
+    }
+
+    private AudioOpenResult OpenFailed(string path, AudioOpenResult result)
+    {
+        LogOpenFailed(_logger, path, result.Error, result.Message ?? "");
+        return result;
+    }
+
+    private void OnDeviceLost(object? sender, AudioOutputErrorEventArgs e)
+    {
+        LogDeviceLost(_logger, e.Message);
+        RaiseFailed(AudioError.DeviceLost, e.Message);
+    }
+
+    private void OnOutputError(object? sender, AudioOutputErrorEventArgs e)
+    {
+        LogOutputError(_logger, e.Message);
+        RaiseFailed(AudioError.OutputFailed, e.Message);
+    }
+
+    private void RaiseFailed(AudioError error, string message) => Failed?.Invoke(this, new AudioFailedEventArgs(error, message));
+
+    /// <summary>The producer for one open file: decode, write, and notice the end once the output has consumed it all.</summary>
+    private sealed class Producer(AudioEngine engine, FFmpegDecoder decoder, long framesWritten = 0)
+    {
+        private readonly float[] _buffer = new float[ChunkFrames * Channels];
+        private int _offset, _frames;
+        private bool _endOfFile, _finished;
+        private long _framesWritten = framesWritten; // since the output opened, across seeks
+        private volatile bool _stopRequested;
+        private volatile bool _ended;
+
+        public Thread? Thread { get; private set; }
+
+        public bool HasEnded => _ended;
+
+        /// <summary>Frames written to the output since it opened. Read only while the thread is stopped.</summary>
+        public long FramesWritten => _framesWritten;
+
+        /// <summary>Seeks the decoder and decodes the first chunk, writing nothing. False if that failed (already reported).</summary>
+        public bool SeekAndDecode(TimeSpan position)
+        {
+            try
+            {
+                decoder.Seek(position);
+                Decode();
+                return true;
+            }
+            catch (Exception ex)
+            {
+                Fail(ex);
+                return false;
+            }
+        }
+
+        /// <summary>Prefills. False if that failed (already reported).</summary>
+        public bool PrefillOrFail()
+        {
+            if (Prefill() is not { } failed) return true;
+            Fail(new AudioDecodeException(failed.Error, failed.Message ?? failed.Error.ToString()));
+            return false;
+        }
+
+        /// <summary>Writes until the ring is full or the file ends. Null, or why decoding failed.</summary>
+        public AudioOpenResult? Prefill()
+        {
+            try
+            {
+                while (Pump()) { }
+                return null;
+            }
+            catch (Exception ex)
+            {
+                return AudioOpenResult.Failed(ex is AudioDecodeException decode ? decode.Error : AudioError.CorruptFile, ex.Message);
+            }
+        }
+
+        public void Start()
+        {
+            Thread = new Thread(Run) { IsBackground = true, Name = "kitara-producer", Priority = ThreadPriority.AboveNormal };
+            Thread.Start();
+        }
+
+        public void StopAndJoin()
+        {
+            _stopRequested = true;
+            Thread?.Join();
+        }
+
+        private void Run()
+        {
+            try
+            {
+                while (!_stopRequested)
+                {
+                    if (Pump()) continue;
+                    if (_endOfFile && _frames == 0 && !_finished && engine._output.ReadPosition >= _framesWritten)
+                    {
+                        _finished = _ended = true;
+                        LogEnded(engine._logger, engine._path ?? "");
+                        engine.Ended?.Invoke(engine, EventArgs.Empty);
+                    }
+                    Thread.Sleep(5);
+                }
+            }
+            catch (Exception ex)
+            {
+                Fail(ex);
+            }
+        }
+
+        /// <summary>One step: decode a chunk if none is pending, write what fits. True if frames moved.</summary>
+        private bool Pump()
+        {
+            Decode();
+            if (_frames == 0) return false;
+            var written = engine._output.Write(_buffer.AsSpan(_offset * Channels, _frames * Channels));
+            _offset += written;
+            _frames -= written;
+            _framesWritten += written;
+            return written > 0;
+        }
+
+        /// <summary>Decodes the next chunk if none is pending; at the end of the file, marks the end of stream.</summary>
+        private void Decode()
+        {
+            if (_frames != 0 || _endOfFile) return;
+            _offset = 0;
+            _frames = decoder.Read(_buffer);
+            if (_frames > 0) return;
+            _endOfFile = true;
+            engine._output.MarkEndOfStream();
+        }
+
+        private void Fail(Exception ex)
+        {
+            _endOfFile = _finished = true;
+            engine._output.MarkEndOfStream();
+            var path = engine._path ?? "";
+            if (ex is AudioDecodeException decode)
+            {
+                LogDecodeFailed(engine._logger, path, decode.Message);
+                engine.RaiseFailed(decode.Error, decode.Message);
+            }
+            else
+            {
+                LogProducerCrashed(engine._logger, ex, path);
+                engine.RaiseFailed(AudioError.CorruptFile, ex.Message);
+            }
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Output opened: {SampleRate} Hz, {Channels} ch, f32, shared mode")]
+    private static partial void LogOutputOpened(ILogger logger, int sampleRate, int channels);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Opened {Path}: {Codec}, {SampleRate} Hz, {Channels} ch, {Duration}; output {OutputRate} Hz, resampler {Resampler}")]
+    private static partial void LogFileOpened(ILogger logger, string path, string codec, int sampleRate, int channels, TimeSpan duration, int outputRate, string resampler);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Could not open {Path}: {Error} ({Detail})")]
+    private static partial void LogOpenFailed(ILogger logger, string path, AudioError error, string detail);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Decoding {Path} failed: {Detail}")]
+    private static partial void LogDecodeFailed(ILogger logger, string path, string detail);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The producer thread failed while playing {Path}")]
+    private static partial void LogProducerCrashed(ILogger logger, Exception exception, string path);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Output device lost: {Detail}")]
+    private static partial void LogDeviceLost(ILogger logger, string detail);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Output device error: {Detail}")]
+    private static partial void LogOutputError(ILogger logger, string detail);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Output started ({Result})")]
+    private static partial void LogStarted(ILogger logger, AudioOutputError result);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Output stopped for pause ({Result})")]
+    private static partial void LogPaused(ILogger logger, AudioOutputError result);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Seek to {Position}; ring flushed")]
+    private static partial void LogSeek(ILogger logger, TimeSpan position);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Every frame of {Path} was played")]
+    private static partial void LogEnded(ILogger logger, string path);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Counted the exact length of {Path}: {Duration}")]
+    private static partial void LogLengthCounted(ILogger logger, string path, TimeSpan duration);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Closed {Path}")]
+    private static partial void LogClosed(ILogger logger, string path);
+}

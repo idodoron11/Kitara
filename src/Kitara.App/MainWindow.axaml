@@ -1,0 +1,41 @@
+<!-- The main window in Kitara Light (Main window layout; Look-and-feel fidelity bar). The window's
+     theme variant is always Dark, so the OS-drawn caption buttons (Windows) and the native caption
+     bar (macOS) are dark-appearance and draw light; the content sits in a theme scope set to Light,
+     where Kitara Light's tokens live. The caption row is added in code on Windows only. -->
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:chrome="using:Avalonia.Controls.Chrome"
+        xmlns:app="using:Kitara.App"
+        xmlns:playerBar="using:Kitara.App.Features.PlayerBar"
+        xmlns:messages="using:Kitara.App.Features.Messages"
+        x:Class="Kitara.App.MainWindow"
+        x:DataType="app:MainWindowViewModel"
+        chrome:WindowDrawnDecorations.TitleBarDecorations="MinimizeButton, MaximizeButton, CloseButton"
+        Title="Kitara"
+        RequestedThemeVariant="Dark"
+        FontSize="12"
+        Width="1280" Height="800"
+        MinWidth="640" MinHeight="400"
+        WindowStartupLocation="CenterScreen"
+        DragDrop.AllowDrop="True">
+  <ThemeVariantScope x:Name="ContentScope" RequestedThemeVariant="Light">
+    <DockPanel x:Name="Frame">
+      <playerBar:PlayerBarView DockPanel.Dock="Bottom" DataContext="{Binding PlayerBar}" />
+      <messages:MessageBarView DockPanel.Dock="Top" DataContext="{Binding Message}" />
+      <!-- The content area: empty in milestone 01. While no file is open it shows how to open one;
+           then the open file's name. -->
+      <Border x:Name="ContentArea" Background="{DynamicResource K.ContentBg}">
+        <Panel HorizontalAlignment="Center" VerticalAlignment="Center">
+          <StackPanel x:Name="OpenHint" Spacing="{DynamicResource K.Gap}" IsVisible="{Binding !PlayerBar.HasFile}">
+            <Button x:Name="OpenFileLink" Classes="link" Content="Open file…"
+                    HorizontalAlignment="Center" Click="OnOpenFileLinkClick" />
+            <TextBlock Foreground="{DynamicResource K.ContentFg2}" HorizontalAlignment="Center"
+                       Text="or drop an audio file on this window" />
+          </StackPanel>
+          <TextBlock x:Name="OpenFileNameText" Foreground="{DynamicResource K.ContentFg}"
+                     Text="{Binding PlayerBar.FileName}" IsVisible="{Binding PlayerBar.HasFile}" />
+        </Panel>
+      </Border>
+    </DockPanel>
+  </ThemeVariantScope>
+</Window>

@@ -1,0 +1,88 @@
+<!-- Application-level styles and icons, so every Kitara window gets them. Kitara Light's colour
+     tokens are added to the Light theme dictionary in code (Theme/KitaraLight.cs), together with
+     the skin table row each one comes from. -->
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:controls="using:Kitara.App.Controls"
+             x:Class="Kitara.App.App"
+             Name="Kitara">
+  <Application.Resources>
+    <!-- Each OS's UI font (Look-and-feel fidelity bar Q5): Fluent's default asks for Inter first;
+         Kitara bundles no font, so this names the platform default directly. -->
+    <FontFamily x:Key="ContentControlThemeFontFamily">$Default</FontFamily>
+    <!-- Fluent UI System Icons, regular weight, 20 px grid (MIT, Copyright (c) 2020 Microsoft
+         Corporation; github.com/microsoft/fluentui-system-icons at 01621fd,
+         assets/<Name>/SVG/ic_fluent_<name>_20_regular.svg). Path data copied verbatim. -->
+    <StreamGeometry x:Key="Icon.Play">M17.2204 8.68703C18.2558 9.25661 18.2558 10.7434 17.2204 11.313L7.2234 16.812C6.22371 17.362 5 16.6393 5 15.4991L5 4.50093C5 3.36068 6.22371 2.63805 7.2234 3.18795L17.2204 8.68703ZM16.7381 10.4377C17.0833 10.2478 17.0833 9.7522 16.7381 9.56234L6.74113 4.06327C6.4079 3.87997 6 4.12084 6 4.50093L6 15.4991C6 15.8792 6.4079 16.12 6.74114 15.9367L16.7381 10.4377Z</StreamGeometry>
+    <StreamGeometry x:Key="Icon.Pause">M5 2C3.89543 2 3 2.89543 3 4V16C3 17.1046 3.89543 18 5 18H7C8.10457 18 9 17.1046 9 16V4C9 2.89543 8.10457 2 7 2H5ZM4 4C4 3.44772 4.44772 3 5 3H7C7.55228 3 8 3.44772 8 4V16C8 16.5523 7.55228 17 7 17H5C4.44772 17 4 16.5523 4 16V4ZM13 2C11.8954 2 11 2.89543 11 4V16C11 17.1046 11.8954 18 13 18H15C16.1046 18 17 17.1046 17 16V4C17 2.89543 16.1046 2 15 2H13ZM12 4C12 3.44772 12.4477 3 13 3H15C15.5523 3 16 3.44772 16 4V16C16 16.5523 15.5523 17 15 17H13C12.4477 17 12 16.5523 12 16V4Z</StreamGeometry>
+    <StreamGeometry x:Key="Icon.Stop">M15.5 4C15.7761 4 16 4.22386 16 4.5V15.5C16 15.7761 15.7761 16 15.5 16H4.5C4.22386 16 4 15.7761 4 15.5V4.5C4 4.22386 4.22386 4 4.5 4H15.5ZM4.5 3C3.67157 3 3 3.67157 3 4.5V15.5C3 16.3284 3.67157 17 4.5 17H15.5C16.3284 17 17 16.3284 17 15.5V4.5C17 3.67157 16.3284 3 15.5 3H4.5Z</StreamGeometry>
+    <StreamGeometry x:Key="Icon.Dismiss">M4.08859 4.21569L4.14645 4.14645C4.32001 3.97288 4.58944 3.9536 4.78431 4.08859L4.85355 4.14645L10 9.293L15.1464 4.14645C15.32 3.97288 15.5894 3.9536 15.7843 4.08859L15.8536 4.14645C16.0271 4.32001 16.0464 4.58944 15.9114 4.78431L15.8536 4.85355L10.707 10L15.8536 15.1464C16.0271 15.32 16.0464 15.5894 15.9114 15.7843L15.8536 15.8536C15.68 16.0271 15.4106 16.0464 15.2157 15.9114L15.1464 15.8536L10 10.707L4.85355 15.8536C4.67999 16.0271 4.41056 16.0464 4.21569 15.9114L4.14645 15.8536C3.97288 15.68 3.9536 15.4106 4.08859 15.2157L4.14645 15.1464L9.293 10L4.14645 4.85355C3.97288 4.67999 3.9536 4.41056 4.08859 4.21569L4.14645 4.14645L4.08859 4.21569Z</StreamGeometry>
+  </Application.Resources>
+
+  <Application.Styles>
+    <FluentTheme />
+
+    <!-- A hyperlink-looking button (the empty content area's interim "Open file…" link). -->
+    <Style Selector="Button.link">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Foreground" Value="{DynamicResource K.LinkFg}" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.link /template/ ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Button.link:pointerover /template/ ContentPresenter, Button.link:pressed /template/ ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource K.LinkFg}" />
+      <Setter Property="TextBlock.TextDecorations" Value="Underline" />
+    </Style>
+
+    <!-- A flat icon button on the message bar, in the message's text colour. -->
+    <Style Selector="Button.messageIcon">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="Padding" Value="{DynamicResource K.IconPadding}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.messageIcon /template/ ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="CornerRadius" Value="0" />
+    </Style>
+    <Style Selector="Button.messageIcon controls|Icon">
+      <Setter Property="Width" Value="{DynamicResource K.SmallIconSize}" />
+      <Setter Property="Height" Value="{DynamicResource K.SmallIconSize}" />
+      <Setter Property="Foreground" Value="{DynamicResource K.MessageFg}" />
+    </Style>
+
+    <!-- The player bar's flat icon buttons (PlayerFlat.Control rows): no pill, no border; the icon
+         takes the default, highlight (hover) or disabled control colour. -->
+    <Style Selector="Button.transport">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="Padding" Value="{DynamicResource K.IconPadding}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.transport /template/ ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="CornerRadius" Value="0" />
+    </Style>
+    <Style Selector="Button.transport controls|Icon">
+      <Setter Property="Width" Value="{DynamicResource K.IconSize}" />
+      <Setter Property="Height" Value="{DynamicResource K.IconSize}" />
+      <Setter Property="Foreground" Value="{DynamicResource K.PlayerControl}" />
+    </Style>
+    <Style Selector="Button.transport:pointerover controls|Icon">
+      <Setter Property="Foreground" Value="{DynamicResource K.PlayerControlHighlight}" />
+    </Style>
+    <Style Selector="Button.transport:disabled controls|Icon">
+      <Setter Property="Foreground" Value="{DynamicResource K.PlayerControlDisabled}" />
+    </Style>
+  </Application.Styles>
+</Application>

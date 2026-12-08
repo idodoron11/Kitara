@@ -1,0 +1,155 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Platform.Storage;
+using Kitara.App.Frame;
+using Kitara.Audio;
+using Kitara.Platform;
+
+namespace Kitara.App;
+
+public sealed partial class MainWindow : Window
+{
+    private HostOs _hostOs;
+    private CaptionRow? _captionRow;
+
+    public MainWindow()
+    {
+        InitializeComponent();
+        ApplyMetrics();
+        HostOs = Host.Os;
+        // Tunnel, so Space toggles even when a button has focus (a focused button would click).
+        AddHandler(KeyDownEvent, OnPreviewKeyDown, RoutingStrategies.Tunnel);
+        ShowOpenFileDialog = ShowStorageProviderDialogAsync;
+        AddHandler(DragDrop.DragOverEvent, OnDragOver);
+        AddHandler(DragDrop.DropEvent, OnDrop);
+    }
+
+    private MainWindowViewModel? ViewModel => DataContext as MainWindowViewModel;
+
+    /// <summary>
+    /// The OS whose window frame is drawn (defaults to the running OS; tests pick one). Windows:
+    /// the client area is extended, Avalonia draws only minimise, maximise and close, and Kitara
+    /// draws its caption row. macOS: the native caption bar with traffic lights (dark, because the
+    /// window is Dark); the bundle supplies the name in the menu bar. Linux: the window manager's
+    /// decorations.
+    /// </summary>
+    public HostOs HostOs
+    {
+        get => _hostOs;
+        init => ApplyChrome(value);
+    }
+
+    private void ApplyChrome(HostOs os)
+    {
+        _hostOs = os;
+        var drawsCaptionRow = os == HostOs.Windows;
+        ExtendClientAreaToDecorationsHint = drawsCaptionRow;
+        if (drawsCaptionRow && _captionRow is null)
+        {
+            _captionRow = new CaptionRow();
+            DockPanel.SetDock(_captionRow, Dock.Top);
+            Frame.Children.Insert(0, _captionRow);
+        }
+        else if (!drawsCaptionRow && _captionRow is not null)
+        {
+            Frame.Children.Remove(_captionRow);
+            _captionRow = null;
+        }
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == FontSizeProperty || change.Property == FontFamilyProperty) ApplyMetrics();
+    }
+
+    /// <summary>Sizes follow the UI font (Look-and-feel fidelity bar Q5).</summary>
+    private void ApplyMetrics()
+    {
+        var metrics = FrameMetrics.Measure(FontFamily, FontSize);
+        metrics.ApplyTo(Resources);
+        ExtendClientAreaTitleBarHeightHint = metrics.CaptionHeight;
+    }
+
+    /// <summary>
+    /// Space toggles play/pause unless focus is in a text field. An interim binding: milestone 03's
+    /// command catalogue and configurable hotkeys replace it.
+    /// </summary>
+    private void OnPreviewKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Space || e.KeyModifiers != KeyModifiers.None) return;
+        if (FocusManager?.GetFocusedElement() is TextBox) return;
+        if (ViewModel?.PlayerBar.PlayPauseCommand is { } command && command.CanExecute(null)) command.Execute(null);
+        e.Handled = true;
+    }
+
+    /// <summary>
+    /// Shows the OS file dialog with the given options and returns the picked file's local path, or
+    /// null. Defaults to Avalonia's storage provider; tests stand in for the OS dialog here.
+    /// </summary>
+    public Func<FilePickerOpenOptions, Task<string?>> ShowOpenFileDialog { get; init; }
+
+    /// <summary>The open-file dialog's options: supported audio files by default, "All files" offered.</summary>
+    public static FilePickerOpenOptions OpenFileDialogOptions() => new()
+    {
+        Title = "Open file",
+        AllowMultiple = false,
+        FileTypeFilter =
+        [
+            new FilePickerFileType("Audio files")
+            {
+                Patterns = [.. SupportedFiles.Extensions.Select(extension => "*" + extension)],
+            },
+            new FilePickerFileType("All files") { Patterns = ["*.*"] },
+        ],
+    };
+
+    /// <summary>
+    /// Ctrl+O (Cmd+O on macOS) opens a file. An interim binding: milestone 03's command catalogue
+    /// and menus replace it.
+    /// </summary>
+    protected override void OnKeyDown(KeyEventArgs e)
+    {
+        base.OnKeyDown(e);
+        if (e.Handled || e.Key != Key.O) return;
+        var command = Host.Os == HostOs.MacOS ? KeyModifiers.Meta : KeyModifiers.Control;
+        if (e.KeyModifiers != command) return;
+        e.Handled = true;
+        _ = OpenFileAsync();
+    }
+
+    /// <summary>Asks the OS file dialog for one file and hands its path to the view model.</summary>
+    public async Task OpenFileAsync()
+    {
+        var path = await ShowOpenFileDialog(OpenFileDialogOptions());
+        if (path is not null) await OpenAsync(path);
+    }
+
+    private void OnOpenFileLinkClick(object? sender, RoutedEventArgs e) => _ = OpenFileAsync();
+
+    private async Task<string?> ShowStorageProviderDialogAsync(FilePickerOpenOptions options)
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(options);
+        return files.Count > 0 ? files[0].TryGetLocalPath() : null;
+    }
+
+    private static void OnDragOver(object? sender, DragEventArgs e) =>
+        e.DragEffects = e.DataTransfer.Contains(DataFormat.File) ? DragDropEffects.Copy : DragDropEffects.None;
+
+    /// <summary>A drop opens the first file with a supported extension; folders and other files are ignored.</summary>
+    private void OnDrop(object? sender, DragEventArgs e)
+    {
+        var path = (e.DataTransfer.TryGetFiles() ?? [])
+            .OfType<IStorageFile>()
+            .Select(file => file.TryGetLocalPath())
+            .FirstOrDefault(local => local is not null && SupportedFiles.IsSupported(local));
+        if (path is null) return;
+        e.Handled = true;
+        _ = OpenAsync(path);
+    }
+
+    private Task OpenAsync(string path) =>
+        ViewModel is { } viewModel ? viewModel.OpenCommand.ExecuteAsync(path) : Task.CompletedTask;
+}

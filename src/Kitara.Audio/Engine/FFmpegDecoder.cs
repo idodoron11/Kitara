@@ -1,0 +1,505 @@
+using System.Runtime.InteropServices;
+using FFmpeg.AutoGen;
+
+namespace Kitara.Audio;
+
+/// <summary>A decode failure in the middle of a file, with its typed error and FFmpeg's message.</summary>
+internal sealed class AudioDecodeException(AudioError error, string message) : Exception(message)
+{
+    public AudioError Error { get; } = error;
+}
+
+/// <summary>
+/// Decodes one file's best audio stream with Kitara's FFmpeg and converts it to interleaved f32 at
+/// the output's rate and channel count (soxr when FFmpeg has it, else swr). Encoder delay and
+/// padding are trimmed by FFmpeg's defaults. Not thread-safe: one thread uses it at a time.
+/// </summary>
+internal sealed unsafe class FFmpegDecoder : IDisposable
+{
+    private AVFormatContext* _format;
+    private AVCodecContext* _codec;
+    private SwrContext* _swr;
+    private AVPacket* _packet;
+    private AVFrame* _frame;
+    private readonly int _stream;
+    private int _outChannels;
+    private bool _demuxEnded, _decoderEnded, _resamplerDrained;
+    private float[] _pending = new float[8192 * 2];
+    private int _pendingOffset, _pendingFrames;
+    private long _framesDecoded;
+    private int _damagedPackets;
+    private string? _lastDamage;
+    private bool _packetHeld;       // _packet was refused with EAGAIN: send it again after draining the decoder
+    private long _skipTo = -1;      // after a seek: the first input sample to keep, until reached
+    private long _nextSample = -1;  // where the next decoded frame starts when it carries no timestamp
+
+    private FFmpegDecoder(AVFormatContext* format, int stream)
+    {
+        _format = format;
+        _stream = stream;
+    }
+
+    public AudioFileInfo Info { get; private set; } = null!;
+
+    /// <summary>"soxr", "swr", or "none" while the rates match.</summary>
+    public string Resampler { get; private set; } = "none";
+
+    /// <summary>Opens the file and its decoder. The result says why when it cannot.</summary>
+    public static AudioOpenResult Open(string path, out FFmpegDecoder? decoder)
+    {
+        decoder = null;
+        KitaraFFmpeg.EnsureLoaded();
+        if (!File.Exists(path)) return AudioOpenResult.Failed(AudioError.UnreadableFile, "The file does not exist.");
+        // .m4p is FairPlay-protected AAC; without the keys it cannot be decoded (PB-01).
+        if (string.Equals(Path.GetExtension(path), ".m4p", StringComparison.OrdinalIgnoreCase))
+            return AudioOpenResult.Failed(AudioError.ProtectedFile, ProtectedMessage);
+
+        AVFormatContext* format = null;
+        var r = ffmpeg.avformat_open_input(&format, path, null, null);
+        if (r < 0)
+            return AudioOpenResult.Failed(
+                r == ffmpeg.AVERROR_INVALIDDATA ? (Recognised(path) ? AudioError.CorruptFile : AudioError.UnsupportedFormat)
+                : r == ffmpeg.AVERROR_EOF ? AudioError.CorruptFile
+                : AudioError.UnreadableFile,
+                ErrorText(r));
+
+        r = ffmpeg.avformat_find_stream_info(format, null);
+        if (r < 0)
+        {
+            ffmpeg.avformat_close_input(&format);
+            return AudioOpenResult.Failed(AudioError.CorruptFile, ErrorText(r));
+        }
+
+        if (HasProtectedStream(format))
+        {
+            ffmpeg.avformat_close_input(&format);
+            return AudioOpenResult.Failed(AudioError.ProtectedFile, ProtectedMessage);
+        }
+
+        AVCodec* codec = null;
+        var stream = ffmpeg.av_find_best_stream(format, AVMediaType.AVMEDIA_TYPE_AUDIO, -1, -1, &codec, 0);
+        if (stream < 0 || codec == null)
+        {
+            ffmpeg.avformat_close_input(&format);
+            return AudioOpenResult.Failed(AudioError.UnsupportedFormat, stream < 0 ? ErrorText(stream) : "No decoder for the audio stream.");
+        }
+        var parameters = format->streams[stream]->codecpar;
+        if (parameters->sample_rate <= 0 || parameters->ch_layout.nb_channels <= 0)
+        {
+            // A demuxer took the file but found no usable audio in it: damaged if the file looked
+            // like that format, else not audio Kitara knows (a weak, extension-only match).
+            var weak = format->probe_score <= AVPROBE_SCORE_STRONG;
+            ffmpeg.avformat_close_input(&format);
+            return AudioOpenResult.Failed(weak ? AudioError.UnsupportedFormat : AudioError.CorruptFile, "The audio stream has no usable format.");
+        }
+
+        var created = new FFmpegDecoder(format, stream);
+        var result = created.OpenCodec(path, codec);
+        if (!result.Succeeded)
+        {
+            created.Dispose();
+            return result;
+        }
+        decoder = created;
+        return result;
+    }
+
+    private const string ProtectedMessage = "The file is protected (DRM) and cannot be played.";
+
+    // Probe scores above this come from the file's content, not just its extension
+    // (FFmpeg gives an extension-only match at most AVPROBE_SCORE_EXTENSION / 2 - 1).
+    private const int AVPROBE_SCORE_STRONG = ffmpeg.AVPROBE_SCORE_EXTENSION / 2;
+
+    /// <summary>Whether FFmpeg recognises the file's format from its content (so a failure to open it means damage).</summary>
+    private static bool Recognised(string path)
+    {
+        byte[] head;
+        try
+        {
+            using var file = File.OpenRead(path);
+            head = new byte[Math.Min(file.Length, 1 << 16) + ffmpeg.AVPROBE_PADDING_SIZE];
+            file.ReadExactly(head, 0, head.Length - ffmpeg.AVPROBE_PADDING_SIZE);
+        }
+        catch (IOException)
+        {
+            return false;
+        }
+        var name = Marshal.StringToCoTaskMemUTF8(path);
+        try
+        {
+            fixed (byte* buffer = head)
+            {
+                var probe = new AVProbeData { filename = (byte*)name, buf = buffer, buf_size = head.Length - ffmpeg.AVPROBE_PADDING_SIZE };
+                var score = 0;
+                return ffmpeg.av_probe_input_format3(&probe, 1, &score) != null && score > AVPROBE_SCORE_STRONG;
+            }
+        }
+        finally
+        {
+            Marshal.FreeCoTaskMem(name);
+        }
+    }
+
+    /// <summary>An audio stream whose sample entry is iTunes' FairPlay 'drms'.</summary>
+    private static bool HasProtectedStream(AVFormatContext* format)
+    {
+        const uint drms = 'd' | 'r' << 8 | 'm' << 16 | (uint)'s' << 24;
+        for (var i = 0; i < format->nb_streams; i++)
+        {
+            var parameters = format->streams[i]->codecpar;
+            if (parameters->codec_type == AVMediaType.AVMEDIA_TYPE_AUDIO && parameters->codec_tag == drms) return true;
+        }
+        return false;
+    }
+
+    private AudioOpenResult OpenCodec(string path, AVCodec* codec)
+    {
+        _codec = ffmpeg.avcodec_alloc_context3(codec);
+        var avStream = _format->streams[_stream];
+        var r = ffmpeg.avcodec_parameters_to_context(_codec, avStream->codecpar);
+        if (r >= 0) r = ffmpeg.avcodec_open2(_codec, codec, null);
+        if (r < 0) return AudioOpenResult.Failed(AudioError.UnsupportedFormat, ErrorText(r));
+        for (var i = 0; i < _format->nb_streams; i++)
+            if (i != _stream) _format->streams[i]->discard = AVDiscard.AVDISCARD_ALL;
+
+        var (duration, estimated) = Duration(path, avStream);
+        Info = new AudioFileInfo(
+            path,
+            ffmpeg.avcodec_get_name(_codec->codec_id),
+            _codec->sample_rate,
+            _codec->ch_layout.nb_channels,
+            duration,
+            estimated);
+        _packet = ffmpeg.av_packet_alloc();
+        _frame = ffmpeg.av_frame_alloc();
+        return new AudioOpenResult(AudioError.None, Info, null);
+    }
+
+    /// <summary>The audio stream's index in the file (for <see cref="PacketDuration"/>).</summary>
+    public int StreamIndex => _stream;
+
+    private (TimeSpan Duration, bool Estimated) Duration(string path, AVStream* stream)
+    {
+        // FFmpeg's Musepack SV8 demuxer counts in blocks of up to 73,728 samples (1.67 s at 44.1 kHz)
+        // and rounds down; the stream header holds the exact sample count.
+        if (_codec->codec_id == AVCodecID.AV_CODEC_ID_MUSEPACK8 && Musepack8Duration(path) is { } musepack) return (musepack, false);
+        // Raw streams (ADTS AAC, MP3 without a Xing header, ...): FFmpeg guesses from the bit rate,
+        // which misses for VBR. The engine counts the packets after the open (PacketDuration): that
+        // reads the whole file, too slow for a long one inside the open.
+        var estimated = _format->duration_estimation_method == AVDurationEstimationMethod.AVFMT_DURATION_FROM_BITRATE;
+        if (stream->duration != ffmpeg.AV_NOPTS_VALUE && stream->duration > 0)
+            return (Ticks(stream->duration, stream->time_base.num, stream->time_base.den), estimated);
+        if (_format->duration != ffmpeg.AV_NOPTS_VALUE && _format->duration > 0)
+            return (Ticks(_format->duration, 1, ffmpeg.AV_TIME_BASE), estimated);
+        return (TimeSpan.Zero, estimated);
+    }
+
+    /// <summary>
+    /// The sum of the stream's packet durations, from a second, demux-only pass over its own format
+    /// context (safe beside a decoder on another thread); null if any packet lacks one or it was cancelled.
+    /// </summary>
+    public static TimeSpan? PacketDuration(string path, int streamIndex, CancellationToken cancel)
+    {
+        AVFormatContext* format = null;
+        if (ffmpeg.avformat_open_input(&format, path, null, null) < 0) return null;
+        var packet = ffmpeg.av_packet_alloc();
+        try
+        {
+            if (ffmpeg.avformat_find_stream_info(format, null) < 0 || streamIndex >= format->nb_streams) return null;
+            var timeBase = format->streams[streamIndex]->time_base;
+            long total = 0;
+            while (ffmpeg.av_read_frame(format, packet) >= 0)
+            {
+                if (cancel.IsCancellationRequested)
+                {
+                    ffmpeg.av_packet_unref(packet);
+                    return null;
+                }
+                var duration = packet->duration;
+                var ours = packet->stream_index == streamIndex;
+                ffmpeg.av_packet_unref(packet);
+                if (!ours) continue;
+                if (duration <= 0) return null;
+                total += duration;
+            }
+            return total > 0 ? Ticks(total, timeBase.num, timeBase.den) : null;
+        }
+        finally
+        {
+            ffmpeg.av_packet_free(&packet);
+            ffmpeg.avformat_close_input(&format);
+        }
+    }
+
+    /// <summary>Samples / rate from a Musepack SV8 stream header ("MPCK", then the "SH" packet); null if it cannot be read.</summary>
+    internal static TimeSpan? Musepack8Duration(string path)
+    {
+        try
+        {
+            using var file = File.OpenRead(path);
+            var head = new byte[Math.Min(file.Length, 4096)];
+            file.ReadExactly(head);
+            if (head.Length < 4 || !head.AsSpan(0, 4).SequenceEqual("MPCK"u8)) return null;
+            var at = 4;
+            long VarLen()
+            {
+                long value = 0;
+                byte b;
+                do
+                {
+                    b = head[at++];
+                    value = value << 7 | (uint)(b & 0x7F);
+                } while ((b & 0x80) != 0);
+                return value;
+            }
+            while (at + 2 < head.Length)
+            {
+                var key = head.AsSpan(at, 2);
+                var start = at;
+                at += 2;
+                var size = VarLen();
+                if (key.SequenceEqual("SH"u8))
+                {
+                    at += 4 + 1; // CRC, stream version
+                    var samples = VarLen();
+                    VarLen(); // beginning silence
+                    int[] rates = [44100, 48000, 37800, 32000];
+                    var index = (head[at] >> 5) & 7;
+                    return index < rates.Length && samples > 0 ? Ticks(samples, 1, rates[index]) : null;
+                }
+                if (size <= 0) return null;
+                at = start + (int)size;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or IndexOutOfRangeException or ArgumentOutOfRangeException)
+        {
+        }
+        return null;
+    }
+
+    private static TimeSpan Ticks(long value, int num, int den) =>
+        new((long)((Int128)value * num * TimeSpan.TicksPerSecond / den));
+
+    /// <summary>Sets up conversion to interleaved f32 at <paramref name="sampleRate"/> and <paramref name="channels"/>.</summary>
+    public AudioOpenResult ConfigureOutput(int sampleRate, int channels)
+    {
+        _outChannels = channels;
+        AVChannelLayout inLayout = _codec->ch_layout;
+        if (inLayout.order == AVChannelOrder.AV_CHANNEL_ORDER_UNSPEC) ffmpeg.av_channel_layout_default(&inLayout, inLayout.nb_channels);
+        AVChannelLayout outLayout;
+        ffmpeg.av_channel_layout_default(&outLayout, channels);
+
+        var resampler = sampleRate == _codec->sample_rate ? "none" : KitaraFFmpeg.Describe().HasSoxr ? "soxr" : "swr";
+        SwrContext* swr = null;
+        var r = ffmpeg.swr_alloc_set_opts2(&swr, &outLayout, AVSampleFormat.AV_SAMPLE_FMT_FLT, sampleRate,
+                                           &inLayout, _codec->sample_fmt, _codec->sample_rate, 0, null);
+        if (r >= 0 && resampler == "soxr")
+        {
+            // Probed at load time (KitaraFFmpeg.Describe): av_opt_set alone accepts "soxr" even without libsoxr.
+            r = ffmpeg.av_opt_set(swr, "resampler", "soxr", 0);
+            if (r >= 0) r = ffmpeg.av_opt_set_int(swr, "precision", 28, 0);
+        }
+        if (r >= 0) r = ffmpeg.swr_init(swr);
+        if (r < 0)
+        {
+            ffmpeg.swr_free(&swr);
+            return AudioOpenResult.Failed(AudioError.UnsupportedFormat, ErrorText(r));
+        }
+        _swr = swr;
+        Resampler = resampler;
+        return new AudioOpenResult(AudioError.None, Info, null);
+    }
+
+    /// <summary>
+    /// Moves to <paramref name="target"/>, sample-exact: seeks the demuxer to the seek point at or
+    /// before it, then drops the decoded samples up to it. The next <see cref="Read"/> starts there.
+    /// </summary>
+    /// <exception cref="AudioDecodeException">The file could not be seeked.</exception>
+    public void Seek(TimeSpan target)
+    {
+        var stream = _format->streams[_stream];
+        var rate = _codec->sample_rate;
+        var sample = (long)((Int128)Math.Max(0, target.Ticks) * rate / TimeSpan.TicksPerSecond);
+        var start = stream->start_time == ffmpeg.AV_NOPTS_VALUE ? 0 : stream->start_time;
+        var tb = stream->time_base;
+        var ts = start + (long)((Int128)sample * tb.den / ((long)tb.num * rate));
+
+        var r = ffmpeg.avformat_seek_file(_format, _stream, long.MinValue, ts, ts, 0);
+        if (r < 0) r = ffmpeg.av_seek_frame(_format, _stream, ts, ffmpeg.AVSEEK_FLAG_BACKWARD);
+        if (r < 0) throw new AudioDecodeException(AudioError.CorruptFile, ErrorText(r));
+        ffmpeg.avcodec_flush_buffers(_codec);
+        if (_packetHeld)
+        {
+            ffmpeg.av_packet_unref(_packet); // from before the seek
+            _packetHeld = false;
+        }
+        r = ffmpeg.swr_init(_swr); // re-initialising empties the resampler's delay line
+        if (r < 0) throw new AudioDecodeException(AudioError.CorruptFile, ErrorText(r));
+        _demuxEnded = _decoderEnded = _resamplerDrained = false;
+        _pendingOffset = _pendingFrames = 0;
+        _skipTo = sample;
+        _nextSample = -1;
+    }
+
+    /// <summary>The input sample (from the stream's start) where <paramref name="frame"/> begins, or -1 if unknown.</summary>
+    private long FrameStart(AVFrame* frame)
+    {
+        var pts = frame->best_effort_timestamp != ffmpeg.AV_NOPTS_VALUE ? frame->best_effort_timestamp : frame->pts;
+        if (pts == ffmpeg.AV_NOPTS_VALUE) return _nextSample;
+        var stream = _format->streams[_stream];
+        var start = stream->start_time == ffmpeg.AV_NOPTS_VALUE ? 0 : stream->start_time;
+        var tb = stream->time_base;
+        var scaled = (Int128)(pts - start) * tb.num * _codec->sample_rate;
+        return (long)((scaled + tb.den / 2) / tb.den);
+    }
+
+    /// <summary>Converts a decoded frame, dropping the samples before a pending seek target. Returns frames produced.</summary>
+    private int ConvertFrame(AVFrame* frame)
+    {
+        var frames = frame->nb_samples;
+        var first = FrameStart(frame);
+        if (first >= 0) _nextSample = first + frames;
+        if (_skipTo < 0) return Convert(frame->extended_data, frames);
+
+        // Unknown start: take the frame as starting at the target.
+        var skip = first < 0 ? 0 : _skipTo - first;
+        if (skip >= frames) return 0;
+        _skipTo = -1;
+        if (skip <= 0) return Convert(frame->extended_data, frames);
+
+        var format = (AVSampleFormat)frame->format;
+        var planar = ffmpeg.av_sample_fmt_is_planar(format) != 0;
+        var channels = frame->ch_layout.nb_channels;
+        var planes = planar ? channels : 1;
+        var step = (long)ffmpeg.av_get_bytes_per_sample(format) * (planar ? 1 : channels) * skip;
+        var input = stackalloc byte*[planes];
+        for (var i = 0; i < planes; i++) input[i] = frame->extended_data[i] + step;
+        return Convert(input, frames - (int)skip);
+    }
+
+    /// <summary>Fills <paramref name="destination"/> with interleaved frames.</summary>
+    /// <returns>Frames written; 0 at the end of the file.</returns>
+    /// <exception cref="AudioDecodeException">The file could not be decoded further.</exception>
+    public int Read(Span<float> destination)
+    {
+        int want = destination.Length / _outChannels, got = 0;
+        while (got < want)
+        {
+            if (_pendingFrames > 0)
+            {
+                var n = Math.Min(_pendingFrames, want - got);
+                _pending.AsSpan(_pendingOffset * _outChannels, n * _outChannels).CopyTo(destination[(got * _outChannels)..]);
+                _pendingOffset += n;
+                _pendingFrames -= n;
+                got += n;
+                continue;
+            }
+            if (!Produce()) break;
+        }
+        return got;
+    }
+
+    /// <summary>Decodes and converts the next batch into the pending buffer; false at the end.</summary>
+    private bool Produce()
+    {
+        var eagain = ffmpeg.AVERROR(ffmpeg.EAGAIN);
+        while (true)
+        {
+            if (_decoderEnded)
+            {
+                // Every packet was damaged: the file is corrupt, not silent.
+                if (_framesDecoded == 0 && _damagedPackets > 0)
+                    throw new AudioDecodeException(AudioError.CorruptFile, _lastDamage ?? "No frame could be decoded.");
+                if (_resamplerDrained) return false;
+                if (Convert(null, 0) > 0) return true; // the resampler's delay line
+                _resamplerDrained = true;
+                return false;
+            }
+
+            var r = ffmpeg.avcodec_receive_frame(_codec, _frame);
+            if (r == 0)
+            {
+                _framesDecoded += _frame->nb_samples;
+                var n = ConvertFrame(_frame);
+                ffmpeg.av_frame_unref(_frame);
+                if (n > 0) return true;
+                continue;
+            }
+            if (r == ffmpeg.AVERROR_EOF) { _decoderEnded = true; continue; }
+            if (r != eagain) throw new AudioDecodeException(AudioError.CorruptFile, ErrorText(r));
+            if (_packetHeld)
+            {
+                // The decoder refused this packet until its output was read; it now has been.
+                _packetHeld = false;
+                Send(eagain, afterDrain: true);
+                continue;
+            }
+            if (_demuxEnded) { _decoderEnded = true; continue; }
+
+            r = ffmpeg.av_read_frame(_format, _packet);
+            if (r == ffmpeg.AVERROR_EOF)
+            {
+                _demuxEnded = true;
+                ffmpeg.avcodec_send_packet(_codec, null);
+                continue;
+            }
+            if (r < 0) throw new AudioDecodeException(AudioError.CorruptFile, ErrorText(r));
+            if (_packet->stream_index == _stream) Send(eagain, afterDrain: false);
+            else ffmpeg.av_packet_unref(_packet);
+        }
+    }
+
+    /// <summary>
+    /// Sends the read packet to the decoder. EAGAIN (output must be read first) keeps the packet to
+    /// send again once the decoder's output is drained; a damaged packet is skipped, as players do;
+    /// other failures end decoding.
+    /// </summary>
+    private void Send(int eagain, bool afterDrain)
+    {
+        var r = ffmpeg.avcodec_send_packet(_codec, _packet);
+        if (r == eagain && !afterDrain)
+        {
+            _packetHeld = true;
+            return;
+        }
+        ffmpeg.av_packet_unref(_packet);
+        if (r == ffmpeg.AVERROR_INVALIDDATA)
+        {
+            _damagedPackets++;
+            _lastDamage = ErrorText(r);
+        }
+        else if (r < 0) // including EAGAIN with the output drained, which FFmpeg's API rules out
+            throw new AudioDecodeException(AudioError.CorruptFile, ErrorText(r));
+    }
+
+    private int Convert(byte** input, int inputFrames)
+    {
+        var capacity = ffmpeg.swr_get_out_samples(_swr, inputFrames) + 64;
+        if (_pending.Length < capacity * _outChannels) _pending = new float[capacity * _outChannels];
+        fixed (float* pending = _pending)
+        {
+            var output = (byte*)pending;
+            var n = ffmpeg.swr_convert(_swr, &output, capacity, input, inputFrames);
+            if (n < 0) throw new AudioDecodeException(AudioError.CorruptFile, ErrorText(n));
+            _pendingOffset = 0;
+            _pendingFrames = n;
+            return n;
+        }
+    }
+
+    internal static string ErrorText(int error)
+    {
+        var buffer = stackalloc byte[256];
+        ffmpeg.av_strerror(error, buffer, 256);
+        return Marshal.PtrToStringUTF8((nint)buffer) ?? $"FFmpeg error {error}";
+    }
+
+    public void Dispose()
+    {
+        var frame = _frame; ffmpeg.av_frame_free(&frame); _frame = null;
+        var packet = _packet; ffmpeg.av_packet_free(&packet); _packet = null;
+        var swr = _swr; ffmpeg.swr_free(&swr); _swr = null;
+        var codec = _codec; ffmpeg.avcodec_free_context(&codec); _codec = null;
+        var format = _format; ffmpeg.avformat_close_input(&format); _format = null;
+    }
+}

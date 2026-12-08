@@ -1,0 +1,114 @@
+name: FFmpeg
+
+# Builds Kitara's own audio-only FFmpeg natively on all six targets and publishes it as
+# the GitHub Release named by external/ffmpeg/build.sh (ffmpeg-<version>-k<n>).
+# Runs only when its build inputs change, or by hand. An existing release is never
+# replaced: the pin file holds its hashes. Bump KITARA_BUILD in build.sh for a new one.
+on:
+  push:
+    paths:
+      - external/ffmpeg/build.sh
+      - .github/workflows/ffmpeg.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ffmpeg-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build (${{ matrix.rid }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, rid: win-x64, msystem: CLANG64 }
+          - { os: windows-11-arm, rid: win-arm64, msystem: CLANGARM64 }
+          - { os: macos-latest, rid: osx-arm64 }
+          - { os: macos-26-intel, rid: osx-x64 }
+          - { os: ubuntu-latest, rid: linux-x64 }
+          - { os: ubuntu-24.04-arm, rid: linux-arm64 }
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install tools (Windows, MSYS2)
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: ${{ matrix.msystem }}
+          update: true
+          install: make tar xz
+          pacboy: >-
+            clang:p cmake:p ninja:p llvm-tools:p
+            ${{ matrix.rid == 'win-x64' && 'nasm:p' || '' }}
+
+      - name: Install tools (macOS)
+        if: runner.os == 'macOS'
+        run: brew install nasm
+
+      - name: Install tools (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y nasm cmake
+
+      - name: Build (Windows)
+        if: runner.os == 'Windows'
+        shell: msys2 {0}
+        run: external/ffmpeg/build.sh "${{ matrix.rid }}" out/ffmpeg
+
+      - name: Build
+        if: runner.os != 'Windows'
+        run: external/ffmpeg/build.sh "${{ matrix.rid }}" out/ffmpeg
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ffmpeg-${{ matrix.rid }}
+          path: out/ffmpeg/
+          if-no-files-found: error
+
+  release:
+    name: Publish the release
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: out/artifacts
+          pattern: ffmpeg-*
+          merge-multiple: true
+
+      - name: Publish
+        run: |
+          tag=$(external/ffmpeg/build.sh --tag)
+          if gh release view "$tag" >/dev/null 2>&1; then
+            echo "::warning::Release $tag already exists and is never replaced. Bump KITARA_BUILD in external/ffmpeg/build.sh to publish a new one."
+            exit 0
+          fi
+          mkdir -p out/release
+          cp out/artifacts/*.tar.gz out/artifacts/*.sha256 out/release/
+          (cd out/release && cat ./*.sha256 > SHA256SUMS)
+          # The exact sources (hash-checked) and the script that built the libraries.
+          external/ffmpeg/build.sh --fetch-sources out/release
+          cp external/ffmpeg/build.sh .github/workflows/ffmpeg.yml out/release/
+          cat > out/release-notes.md <<NOTES
+          Kitara's own audio-only FFmpeg, built by [ffmpeg.yml](https://github.com/$GITHUB_REPOSITORY/blob/$GITHUB_SHA/.github/workflows/ffmpeg.yml)
+          from commit $GITHUB_SHA ([run]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID)).
+
+          - \`kitara-$tag-<rid>.tar.gz\`: the shared libraries for one RID and their licences; SHA-256 in the \`.sha256\` files and \`SHA256SUMS\`.
+          - The exact source tarballs of FFmpeg and libsoxr, unpatched, and \`build.sh\`, the script that built every archive.
+
+          Kitara pins this release by hash in \`external/ffmpeg/pin.json\`.
+          NOTES
+          gh release create "$tag" --target "$GITHUB_SHA" --title "Kitara FFmpeg $tag" --notes-file out/release-notes.md out/release/*

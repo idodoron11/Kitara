@@ -1,0 +1,292 @@
+element	bg	bg2	fg	fg2	bdr	value
+MenuButton.Default			#E1E1E1		#969696	
+MenuButton.Border	#505050					
+UseModernMenuButton						true
+MenuButtonSharp						true
+TitlebarActiveForeColour	#E1E1E1					
+TitlebarInactiveForeColour	#BEBEBE					
+42662102	#3C3C3C					
+1148802185			#E1E1E1			
+ApplicationBackColour	#FFFFFF					
+WindowBackColour	#F8F8F8					
+MainPanelMargin.Left						0
+MainPanelMargin.Right						0
+MainPanelMargin.Top						0
+MainPanelMargin.Bottom						0
+MainPanelSeparatorMargin						0
+MenuBar.Default	#E6E6E6		#000000			
+MenuBarSeparator	#EBEBEB	#FFFFFF				
+Menu.ParentItem.Highlight	#EBEBEB				#969696	
+Menu.ParentItem.Pressed	#F2F2F2					
+Menu.DropDown.Default	#FAFAFA		#000000		#DCDCDC	
+Menu.DropDown.Highlight	#F5ECAC				#E3D898	
+Menu.DropDown.Disabled			#6E6E6E			
+Menu.DropDownMargin	#F0F0F0					
+Menu.DropDownSeparator	#DCDCDC					
+Menu.DropDownCheckBox.Default	#FFFFFF					
+Menu.DropDownCheckBox.Highlight	#FFFFFF					
+Menu.DropDownCheckBoxImage			#00A651			
+Menu.DropDownCheckBoxBorder.Default	#8C8C8C					
+Menu.DropDownCheckBoxBorder.Highlight	#8C8C8C					
+InlineMenuBar.Default			#AAAAAA			
+InlineMenu.ParentItem.Highlight	#464646				#646464	
+InlineMenu.ParentItem.Pressed	#F2F2F2		#000000			
+Panel.CommandButtonOverride	#B9B9B9		#000000			
+Panel.HeaderButtonOverride.Highlight	#C8C8C8		#000000			
+Panel.HeaderButtonOverride.Disabled	#555555		#969696			
+CaptionBar.CommandButtonOverride	#555555		#D2D2D2			
+Controls.SearchBox.Default	#F9F9F9		#000000			
+Controls.SearchBox.Lowlight			#5A5A5A			
+Panel.SearchBox					#828282	
+CaptionBar.SearchBox.Default	#F5F5F5		#000000			
+CaptionBar.SearchBox.Lowlight			#646464			
+Panel.SubHeader.Default	#F5F5F5		#646464			
+Panel.Header.Default	#D2D2D2		#828282			
+Panel.HeaderControl.Default	#D2D2D2		#828282			
+TabsBar.Tab.Highlight	#F4F4F4	#FCFCFC	#000000			
+TabsBar.Tab.Default	#E6E6E6		#000000			
+TabsBar.TabAddButton.Default	#E6E6E6		#696969			
+TabsBar.Background	#E6E6E6					
+TabsBar.Tab.Separator	#A5A5A5					
+TabsBar.TabCloseButton.Default			#DCDCDC			
+TabsBar.TabCloseButton.Highlight	#FAFAFA		#0A0A0A			
+TabsBar.BorderLine					#DADADA	
+TabsBar.TabInCaptionBar.Default	#3C3C3C		#9B9B9B			
+TabsBar.TabInCaptionBar.Separator	#555555					
+TabsBar.TabInCaptionBar.Highlight	#3C3C3C		#F5F5F5			
+TabsBar.InactiveTabInCaptionIconMask	#AF3C3C3C					
+TabsBar.TabInCaptionBarCloseButton.Default			#D2D2D2			
+TabsBar.TabInCaptionBarAddButton.Default	#3C3C3C		#969696			
+TabsBar.TabInCaptionBarBlended.Default			#969696			
+TabsBar.TabInCaptionBarBlended.Highlight			#F5F5F5			
+TabsBar.TabInCaptionBarBlended.InactiveTabIconMask	#A03C3C3C					
+CaptionBar.HeaderControl.Default			#D2D2D2			
+CaptionBar.HeaderControl.Disabled			#696969			
+HeaderBar	#FBFBFB		#A0A0A0		#F0F0F0	
+AzBar.Default			#323232			
+AzBar.Lowlight			#6E6E6E			
+Panel.HeaderButtonOverride.Default			#000000			
+Panel.HeaderButtonOverride.Disabled			#828282			
+Panel.SectionHeader.Default	#F8F8F8		#000000			
+Panel.Body.Default	#F8F8F8		#000000		#E1E1E1	
+Panel.Body.Highlight	#F5ECAC		#000000		#E3D898	
+Panel.Body.Lowlight	#E6E6E6		#000000		#DFDFDF	
+Controls.Counter	#EBEBEB		#000000			
+Panel.TabSelector.Default	#EBEBEB		#6E6E6E		#E1E1E1	
+Panel.TabSelector.Highlight	#EBEBEB		#000000		#EBEBEB	
+Panel.TabSelector.Lowlight	#EBEBEB		#6E6E6E		#EBEBEB	
+Panel.ChildHeader.Default	#EBEBEB		#8C8C8C		#E1E1E1	
+Panel.ChildHeaderControl.Default	#AAAAAA		#505050			
+Panel.ChildHeaderControl.Highlight	#878787		#FAFAFA			
+Panel.ChildBody.Default	#F8F8F8		#000000			
+Panel.ChildBody.Highlight	#F5ECAC		#000000		#E3D898	
+Panel.ChildBody.Lowlight	#E6E6E6		#000000		#DFDFDF	
+Panel.ChildBody.ScrollBar	#D2D2D2				#828282	
+Panel.ChildBody.ScrollBarThumb	#FFFFFF		#7B7B7B		#FFFFFF	
+Panel.ChildBody.ScrollBarBackground	#F8F8F8					
+LibraryExplorer.Header.Default	#E6E6E6		#3C3C3C		#DCDCDC	
+Panel.StatusBar.Default	#C8C8C8		#737373		#BEBEBE	
+Panel.StatusBarControl.Default			#878787			
+-1492325286	#FDFDFD		#A5A5A5		#EBEBEB	
+1095279334			#B4B4B4			
+Panel.StatusBarInPanel.Default	#FCFCFC		#A5A5A5		#EBEBEB	
+Panel.StatusBarControlInPanel.Default			#AFAFAF			
+Content[TrackDetail].Body.Default	#FFFFFF		#000000		#DFDFDF	
+Content[TrackDetail].Body.ListHeader	#F8F8F8		#000000		#E1E1E1	
+Content[TrackDetail].Body.Highlight	#F5ECAC		#000000		#E3D898	
+Content[TrackDetail].Body.Lowlight	#E8E8E8		#000000		#E1E1E1	
+Content[TrackDetail].Body.Disabled			#A0A0A0			
+Content[TrackDetail].ListAlternating.Default	#F9F9F9		#000000			
+Content[TrackDetail].ListAlternating.Disabled	#E1E1E1		#A0A0A0			
+FilterPanel.Default	#F8F8F8		#000000	#9B9B9B		
+FilterPanel.ListAlternating.Default	#F8F8F8		#000000	#9B9B9B		
+FilterPanel.Highlight	#F5ECAC		#000000	#919191	#E3D898	
+FilterPanel.Lowlight	#E8E8E8		#000000	#9B9B9B	#E1E1E1	
+FilterPanel.ScrollBar	#D2D2D2				#828282	
+FilterPanel.ScrollBarBackground	#F8F8F8					
+ColumnBrowser.ListHeader	#F5F5F5		#000000		#D7D7D7	
+ColumnBrowser.Default	#F8F8F8		#000000			
+ColumnBrowser.ListAlternating.Default	#F8F8F8		#000000			
+ColumnBrowser.Highlight	#F5ECAC		#000000		#E3D898	
+ColumnBrowser.Lowlight	#E8E8E8		#000000		#E1E1E1	
+ColumnBrowser.ScrollBar	#D2D2D2				#828282	
+ColumnBrowser.ScrollBarBackground	#F8F8F8					
+Content[AlbumAndTracks]						
+Content[AlbumAndTracks].ArtistSplitterLine	#BEBEBE	#FFFFFF				
+Content[AlbumAndTracks].ArtistSplitterLineLR	#E6E6E6					
+Content[AlbumAndTracks].Header			#000000			
+Content[Artwork]						
+Content[Artwork].GroupingHeader			#000000			
+Content[TrackDetail].Header			#000000			
+Content[Artwork].HeaderControl.Default	#FFFFFF	#FFFFFF	#969696		#9B9B9B	
+Content[Artwork].SplitterLine	#BEBEBE	#FCFCFC				
+Content[Artwork].Body.Default	#FCFCFC		#000000		#DCDCDC	
+Content[Artwork].Body.Highlight	#919191					
+Content[Artwork].Body.Lowlight	#DFDFDF					
+Content[Artwork].ScrollBar	#D2D2D2				#828282	
+Content[Artwork].ScrollBarBackground	#FCFCFC					
+Controls.ArtworkFrame					#EBEBEB	
+Content[Artwork].Expanded	#F8F8F8		#000000	#6E6E6E		
+410386979	#FFFFFF	#BE9696	#0A0A0A	#808080	#DEDEDE	
+-2119941704			#6E6E6E			
+57201746			#A0A0A0			
+Content[ArtistProfile]						
+LyricsPanel						
+TrackInfoPanel						
+ArtworkPanel						
+1406928688	#E6E6E6					
+NowPlayingList[TrackDetail].ListHeader	#F8F8F8		#000000		#E1E1E1	
+NowPlayingList[TrackDetail].Default	#F8F8F8		#000000		#E1E1E1	
+NowPlayingList[TrackDetail].ListAlternating.Default	#F8F8F8		#000000			
+NowPlayingList[TrackDetail].ListAlternating.Disabled			#000000			
+NowPlayingList[TrackDetail].Highlight	#F5ECAC		#000000		#E3D898	
+NowPlayingList[TrackDetail].Lowlight	#E6E6E6		#000000		#DFDFDF	
+NowPlayingList[TrackDetail].Disabled			#6E6E6E			
+NowPlayingList.ScrollBar	#D2D2D2				#828282	
+NowPlayingList.ScrollBarThumb	#FFFFFF		#7B7B7B		#FFFFFF	
+NowPlayingList.ScrollBarBackground	#F8F8F8					
+Content[NowPlaying].Body.Default	#FFFFFF		#000000			
+Panel.StarRating.Default			#646464	#C8C8C8		
+Panel.StarRating.Highlight			#646464	#C8C8C8		
+Panel.StarRating.Lowlight			#646464	#C8C8C8		
+Panel.NotLovedIcon.Highlight			#E29A92	#D2C07A		
+Panel.NotLovedIcon.Lowlight				#E2E2E2		
+NowPlayingTabsBar.Background	#E6E6E6				#FFFFFF	
+NowPlayingTabsBar.Tab.Default	#CDCDCD		#646464		#E6E6E6	
+NowPlayingTabsBar.Tab.Highlight	#F0F0F0		#3C3C3C		#D7D7D7	
+Panel.ScrollBar.Default	#D2D2D2				#828282	
+Panel.ScrollBarBackground.Default	#FFFFFF					
+LeftNavigator.ScrollBar	#D2D2D2				#828282	
+LeftNavigator.ScrollBarBackground	#F8F8F8					
+Player.StarRating.Default			#323232			
+Player.StarRating.Lowlight			#9B9B9B			
+PlayerFlat.Background	#C8C8C8					
+PlayerFlat.BackgroundBorder					#BFBFBF	
+PlayerFlat.DisplayPanel	#EBEBEB		#000000			
+PlayerFlat.NotLovedIcon			#6E6E6E			
+PlayerFlat.ProgressBarMiddle	#C1C1C1					
+PlayerFlat.ProgressBar	#EFEFEF		#646464		#BEBEBE	
+PlayerFlat.Control.Default			#282828			
+PlayerFlat.Control.Disabled			#787878			
+PlayerFlat.Control.Highlight			#6E6E6E			
+PlayerFlat.VolumeIcon			#303030			
+PlayerFlat.VolumeSlideBar			#A0A0A0			
+PlayerFlat.VolumeSliderButton			#3C3C3C			
+PlayerFlat.StarRating.Default			#3C3C3C			
+PlayerFlat.StarRating.Lowlight			#B4B4B4			
+PlayerFlat.SpectrumDefault	#B4B4B4					
+PlayerFlat.SpectrumDead	#AAAAAA					
+PlayerFlat.SpectrumHigh	#505050					
+PlayerFlat.SpectrumMedium	#464646					
+PlayerFlat.SpectrumLow	#3C3C3C					
+PlayerFlat.Wavebar			#5A5A5A	#969696		
+PlayerFlat.Wavebar.Inner			#707070	#A4A4A4		
+PlayerTopFlat.Background	#F5F5F5					
+PlayerTopFlat.DisplayPanel	#F5F5F5		#000000			
+PlayerTopFlat.ProgressBar	#FBFBFB		#5A5A5A		#E6E6E6	
+PlayerTopFlat.ProgressBarMiddle	#CBCBCB					
+PlayerTopFlat.NotLovedIcon			#737373			
+PlayerTopFlat.Control.Default			#2B2B2B			
+PlayerTopFlat.Control.Disabled			#787878			
+PlayerTopFlat.Control.Highlight			#6E6E6E			
+PlayerTopFlat.VolumeIcon			#323232			
+PlayerTopFlat.VolumeSlideBar			#C8C8C8			
+PlayerTopFlat.VolumeSliderButton			#464646			
+PlayerTopFlat.StarRating.Default			#4B4B4B			
+PlayerTopFlat.StarRating.Lowlight			#C0C0C0			
+PlayerTopFlat.SpectrumDefault	#D7D7D7					
+PlayerTopFlat.SpectrumDead	#D2D2D2					
+PlayerTopFlat.SpectrumLow	#3C3C3C					
+PlayerTopFlat.SpectrumMedium	#464646					
+PlayerTopFlat.SpectrumHigh	#505050					
+PlayerTopFlat.Wavebar			#5A5A5A	#969696		
+PlayerTopFlat.Wavebar.Inner			#5A5A5A	#969696		
+PlayerSidebar.Background	#F8F8F8		#323232			
+PlayerSidebar.Control.Default			#464646			
+PlayerSidebar.Control.Disabled			#5A5A5A			
+PlayerSidebar.Control.Highlight			#787878			
+PlayerSidebar.ProgressBar	#DCDCDC				#5F5F5F	
+PlayerSidebar.ProgressButton			#555555			
+MiniPlayer.Background	#CDCDCD	#B9B9B9	#000000		#E1E1E1	
+Compact.Player.Background	#000000		#E6E6E6			
+Compact.Player.ProgressBar			#EBC400			
+Compact.Player.ProgressButton			#EBC400			
+Compact.Player.Control.Default			#E6E6E6			
+Compact.Player.Control.Disabled			#646464			
+Compact.Player.Control.Highlight			#FAFAFA			
+Compact.Player.Wavebar			#C19C1E	#505050		
+Compact.Player.Wavebar.Inner			#DFB83C	#6E6E6E		
+Compact.LeftPanel	#F8F8F8					
+Compact.RightPanel.Default	#F8F8F8		#000000			
+Compact.RightPanel.Disabled	#F8F8F8		#000000			
+Player.Wavebar			#9F9F9F	#C9C9C9		
+Player.Wavebar.Inner			#ACACAC	#E2E2E2		
+InputPanel.Default	#F5F5F5		#191919		#BEBEBE	
+InputPanel.Prompt			#7D7D7D			
+InputPanel.Highlight			#646464			
+Controls.FaintLine	#FFFFFF	#A0A0A0				
+PreferencesPanel.Default	#F1F1F1				#E3E3E3	
+Controls.VerticalMenu.Default	#E6E6E6		#464646		#B4B4B4	
+Controls.VerticalMenu.Highlight	#A0A0A0		#FFFFFF			
+Controls.VerticalMenu.Lowlight	#A0A0A0		#F0F0F0			
+Controls.DropdownButton.Default	#E1E1E1	#BEBEBE	#464646		#D7D7D7	
+Controls.DropdownButton.Disabled	#E1E1E1	#D2D2D2	#B4B4B4		#D2D2D2	
+Controls.InputControl.Default	#FFFFFF		#000000		#8C8C8C	
+Controls.InputControl.Disabled	#F8F8F8		#969696		#B4B4B4	
+Controls.RadioButton.Default	#00A651					
+Controls.RadioButton.Disabled	#969696					
+Controls.Button.Default	#D2D2D2		#505050			
+Controls.Button.Disabled	#DCDCDC		#C8C8C8			
+Controls.SliderLine.Default			#969696			
+Controls.SliderLine.Disabled			#C8C8C8			
+Controls.SliderButton.Default	#969696		#282828			
+Controls.SliderButton.Disabled	#C8C8C8		#828282			
+Controls.ScrollBarThumb.Default	#F5F5F5	#C8C8C8	#646464		#FFFFFF	
+Controls.ScrollBar.Default	#C8C8C8	#B4B4B4				
+Controls.ScrollBarBackground.Default	#F5F5F5	#FAFAFA				
+Controls.TabHeader.Default	#E1E1E1		#464646		#969696	
+Controls.TabHeader.Highlight	#F5F5F5		#000000			
+Controls.TabHeader.Lowlight	#FFFFFF		#000000			
+Toolbar.Background	#F8F8F8		#000000			
+Toolbar.Body	#F8F8F8		#EBEBEB			
+Controls.StarRating.Default	#F8F8F8		#323232		#F8F8F8	
+Menu.CommandButton.Default			#323232			
+Menu.CommandButton.Selected	#FFFFFF		#000000		#E1E1E1	
+NowPlayingPopup.Border					#B4B4B4	
+NowPlayingPopup.Body	#F0F0F0		#1E1E1E	#787878		
+NavigatorPanel.Body.Default						
+MiniPlayer.StarRating.Default	#8F8F8F		#464646			
+MiniPlayer.StarRating.Lowlight			#BEBEBE			
+MusicExplorerHeader	#F7F7F7		#000000	#000000		
+MusicExplorerHeaderBar.Default	#E6E6E6		#000000			
+MusicExplorerHeaderBar.Lowlight			#6E6E6E			
+MusicExplorerHeaderBar.Highlight			#000000			
+MusicExplorerTopTracks	#F8F8F8		#6E6E6E			
+Controls.LargeTickBoxFill	#FFFFFF					
+Controls.PanelLayoutArea	#F8F8F8					
+DeviceSettings.VerticalMenu.Default	#EEEEEE				#D7D7D7	
+DeviceSettings.VerticalMenu.Highlight	#BEBEBE		#0A0A0A			
+DeviceSettings.VerticalMenu.Lowlight	#BEBEBE		#1E1E1E			
+DisableWindowBorders						false
+UseNativeButtonTheme						true
+UseSystemColors						false
+UseArtworkBorders						true
+FullNodeSelect						true
+ScrollBarMargin						3
+ScrollbarNoArrows						true
+ScrollBarLowlightNarrowOnly						true
+PlayerInfoCentered						false
+UseSquareTabCorners						true
+AllowCenteredTabInCaptionBar						true
+Content[NowPlaying].Body.Default.DisableAdjustment						true
+WindowBorderWidth						0
+926136730						true
+-1944834110						true
+FormBorderTop						image 1x28
+FormBorderTopLeft						image 5x28
+FormBorderTopRight						image 5x28
+FormBorderLeft						image 4x1
+FormBorderRight						image 4x1
+FormBorderBottom						image 1x4
+FormBorderBottomLeft						image 4x4
+FormBorderBottomRight						image 4x4
