@@ -73,9 +73,8 @@ public static unsafe class EncodedMedia
                 Check(ffmpeg.av_frame_get_buffer(frame, 0), "frame buffer");
                 fixed (float* input = tone)
                 {
-                    var inputs = stackalloc byte*[1];
-                    inputs[0] = (byte*)input;
-                    Check(ffmpeg.swr_convert(swr, (byte**)&frame->extended_data[0], size, inputs, size), "convert");
+                    var interleaved = (byte*)input;
+                    Check(ffmpeg.swr_convert(swr, frame->extended_data, size, &interleaved, size), "convert");
                 }
                 frame->pts = start;
                 Check(ffmpeg.avcodec_send_frame(codec, frame), "encode");

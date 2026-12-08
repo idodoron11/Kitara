@@ -74,8 +74,8 @@ public sealed class MessageBarTests : IDisposable
 
         await viewModel.OpenCommand.ExecuteAsync(TestMedia.WriteToneWav(_folder, "tone.wav", 48000, 96_000));
 
-        UiWaitUntil(() => viewModel.PlayerBar.IsPlaying, "playing");
-        Assert.False(viewModel.Message.IsVisible);
+        UiWaitUntil(() => !viewModel.Message.IsVisible, "the message is cleared");
+        Assert.Equal(PlayerState.Playing, _player.Current.State);
     }
 
     [AvaloniaFact]

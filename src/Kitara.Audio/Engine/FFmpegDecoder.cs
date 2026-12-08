@@ -26,6 +26,9 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
     private bool _demuxEnded, _decoderEnded, _resamplerDrained;
     private float[] _pending = new float[8192 * 2];
     private int _pendingOffset, _pendingFrames;
+    private long _framesDecoded;
+    private int _damagedPackets;
+    private string? _lastDamage;
 
     private FFmpegDecoder(AVFormatContext* format, int stream)
     {
@@ -161,19 +164,101 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
             ffmpeg.avcodec_get_name(_codec->codec_id),
             _codec->sample_rate,
             _codec->ch_layout.nb_channels,
-            Duration(avStream));
+            Duration(path, avStream));
         _packet = ffmpeg.av_packet_alloc();
         _frame = ffmpeg.av_frame_alloc();
         return new AudioOpenResult(AudioError.None, Info, null);
     }
 
-    private TimeSpan Duration(AVStream* stream)
+    private TimeSpan Duration(string path, AVStream* stream)
     {
+        // FFmpeg's Musepack SV8 demuxer counts in blocks of up to 73,728 samples (1.67 s at 44.1 kHz)
+        // and rounds down; the stream header holds the exact sample count.
+        if (_codec->codec_id == AVCodecID.AV_CODEC_ID_MUSEPACK8 && Musepack8Duration(path) is { } musepack) return musepack;
+        // Raw streams (ADTS AAC, MP3 without a Xing header, ...): FFmpeg guesses from the bit rate,
+        // which misses for VBR. Adding up the packets is exact and quick (demuxing only).
+        if (_format->duration_estimation_method == AVDurationEstimationMethod.AVFMT_DURATION_FROM_BITRATE
+            && PacketDuration(path, _stream) is { } scanned) return scanned;
         if (stream->duration != ffmpeg.AV_NOPTS_VALUE && stream->duration > 0)
             return Ticks(stream->duration, stream->time_base.num, stream->time_base.den);
         if (_format->duration != ffmpeg.AV_NOPTS_VALUE && _format->duration > 0)
             return Ticks(_format->duration, 1, ffmpeg.AV_TIME_BASE);
         return TimeSpan.Zero;
+    }
+
+    /// <summary>The sum of the stream's packet durations, from a second, demux-only pass; null if any packet lacks one.</summary>
+    private static TimeSpan? PacketDuration(string path, int streamIndex)
+    {
+        AVFormatContext* format = null;
+        if (ffmpeg.avformat_open_input(&format, path, null, null) < 0) return null;
+        var packet = ffmpeg.av_packet_alloc();
+        try
+        {
+            if (ffmpeg.avformat_find_stream_info(format, null) < 0 || streamIndex >= format->nb_streams) return null;
+            var timeBase = format->streams[streamIndex]->time_base;
+            long total = 0;
+            while (ffmpeg.av_read_frame(format, packet) >= 0)
+            {
+                var duration = packet->duration;
+                var ours = packet->stream_index == streamIndex;
+                ffmpeg.av_packet_unref(packet);
+                if (!ours) continue;
+                if (duration <= 0) return null;
+                total += duration;
+            }
+            return total > 0 ? Ticks(total, timeBase.num, timeBase.den) : null;
+        }
+        finally
+        {
+            ffmpeg.av_packet_free(&packet);
+            ffmpeg.avformat_close_input(&format);
+        }
+    }
+
+    /// <summary>Samples / rate from a Musepack SV8 stream header ("MPCK", then the "SH" packet); null if it cannot be read.</summary>
+    internal static TimeSpan? Musepack8Duration(string path)
+    {
+        try
+        {
+            using var file = File.OpenRead(path);
+            var head = new byte[Math.Min(file.Length, 4096)];
+            file.ReadExactly(head);
+            if (head.Length < 4 || !head.AsSpan(0, 4).SequenceEqual("MPCK"u8)) return null;
+            var at = 4;
+            long VarLen()
+            {
+                long value = 0;
+                byte b;
+                do
+                {
+                    b = head[at++];
+                    value = value << 7 | (uint)(b & 0x7F);
+                } while ((b & 0x80) != 0);
+                return value;
+            }
+            while (at + 2 < head.Length)
+            {
+                var key = head.AsSpan(at, 2);
+                var start = at;
+                at += 2;
+                var size = VarLen();
+                if (key.SequenceEqual("SH"u8))
+                {
+                    at += 4 + 1; // CRC, stream version
+                    var samples = VarLen();
+                    VarLen(); // beginning silence
+                    int[] rates = [44100, 48000, 37800, 32000];
+                    var index = (head[at] >> 5) & 7;
+                    return index < rates.Length && samples > 0 ? Ticks(samples, 1, rates[index]) : null;
+                }
+                if (size <= 0) return null;
+                at = start + (int)size;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or IndexOutOfRangeException or ArgumentOutOfRangeException)
+        {
+        }
+        return null;
     }
 
     private static TimeSpan Ticks(long value, int num, int den) =>
@@ -239,6 +324,9 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
         {
             if (_decoderEnded)
             {
+                // Every packet was damaged: the file is corrupt, not silent.
+                if (_framesDecoded == 0 && _damagedPackets > 0)
+                    throw new AudioDecodeException(AudioError.CorruptFile, _lastDamage ?? "No frame could be decoded.");
                 if (_resamplerDrained) return false;
                 if (Convert(null, 0) > 0) return true; // the resampler's delay line
                 _resamplerDrained = true;
@@ -248,6 +336,7 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
             var r = ffmpeg.avcodec_receive_frame(_codec, _frame);
             if (r == 0)
             {
+                _framesDecoded += _frame->nb_samples;
                 var n = Convert(_frame->extended_data, _frame->nb_samples);
                 ffmpeg.av_frame_unref(_frame);
                 if (n > 0) return true;
@@ -268,6 +357,11 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
             if (_packet->stream_index == _stream)
             {
                 r = ffmpeg.avcodec_send_packet(_codec, _packet);
+                if (r == ffmpeg.AVERROR_INVALIDDATA)
+                {
+                    _damagedPackets++;
+                    _lastDamage = ErrorText(r);
+                }
                 // A damaged packet is skipped, as players do; other failures end decoding.
                 if (r < 0 && r != ffmpeg.AVERROR_INVALIDDATA && r != eagain)
                 {

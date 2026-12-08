@@ -3,9 +3,8 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="using:Kitara.App.Features.Messages"
              x:Class="Kitara.App.Features.Messages.MessageBarView"
-             x:DataType="local:MessageBarViewModel"
-             IsVisible="{Binding IsVisible}">
-  <Border x:Name="MessageBar" Background="#FFF4CE" BorderBrush="#E0C97F" BorderThickness="0,0,0,1" Padding="10,4">
+             x:DataType="local:MessageBarViewModel">
+  <Border x:Name="MessageBar" IsVisible="{Binding IsVisible}" Background="#FFF4CE" BorderBrush="#E0C97F" BorderThickness="0,0,0,1" Padding="10,4">
     <Grid ColumnDefinitions="*,Auto">
       <TextBlock x:Name="MessageText" Grid.Column="0" Text="{Binding Text}" Foreground="#282828"
                  VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
