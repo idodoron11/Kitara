@@ -60,6 +60,67 @@ public sealed class FormatTests : IDisposable
         Assert.InRange(decoded, sample.Reference - DurationTolerance, sample.Reference + DurationTolerance);
     }
 
+    [Theory]
+    [MemberData(nameof(Extensions))]
+    public void A_seek_lands_where_an_unbroken_decode_has_that_position(string extension)
+    {
+        var sample = FormatMedia.Create(_folder, extension, sweep: true);
+        if (sample is null) Assert.Skip($"no committed {extension} sample yet (see Media/Committed/ORIGIN.txt)");
+        var target = TimeSpan.FromSeconds(1.5);
+        float[] unbroken, seeked;
+        int rate;
+        using (var capture = new CaptureAudioOutput())
+        using (var engine = new AudioEngine(capture, NullLogger<AudioEngine>.Instance))
+        {
+            Assert.Equal(AudioError.None, engine.Open(sample.Path).Error);
+            unbroken = AudioEngineTests.PlayToEnd(engine, capture);
+            rate = engine.OutputFormat.SampleRate;
+        }
+        using (var capture = new CaptureAudioOutput())
+        using (var engine = new AudioEngine(capture, NullLogger<AudioEngine>.Instance))
+        {
+            Assert.Equal(AudioError.None, engine.Open(sample.Path).Error);
+            engine.Seek(target);
+            seeked = AudioEngineTests.PlayToEnd(engine, capture);
+        }
+
+        // Where in the unbroken decode the seeked audio best matches (left channel, 4096 frames,
+        // skipping the first 1024 seeked frames, where a lossy decoder is still warming up). Lags are
+        // tried nearest first, and a farther one wins only if it matches clearly better.
+        const int skip = 1024, window = 4096, search = 2400; // ±50 ms at 48 kHz
+        var expected = (int)(target.TotalSeconds * rate) + skip;
+        double Error(int lag)
+        {
+            double error = 0;
+            for (var i = 0; i < window; i++) error += Math.Abs(seeked[(skip + i) * 2] - unbroken[(expected + lag + i) * 2]);
+            return error / window;
+        }
+        int bestLag = 0;
+        var bestError = Error(0);
+        for (var d = 1; d <= search; d++)
+            foreach (var lag in (int[])[-d, d])
+            {
+                var error = Error(lag);
+                if (error < bestError * 0.5) (bestError, bestLag) = (error, lag);
+            }
+        var exact = seeked.AsSpan(skip * 2, window * 2).SequenceEqual(unbroken.AsSpan(expected * 2, window * 2));
+        var offMs = bestLag * 1000.0 / rate;
+        TestContext.Current.SendDiagnosticMessage(
+            $"{extension} ({sample.Origin}): seek to {target.TotalSeconds} s lands {offMs:F2} ms off (mean |diff| {bestError:E2}), sample-exact {exact}" +
+            (sample.Aperiodic ? "" : " (periodic tone: offsets only show modulo 4.5 ms)"));
+        var tolerance = SeekToleranceMs.GetValueOrDefault(extension, 1.0);
+        Assert.InRange(offMs, -tolerance, tolerance);
+    }
+
+    // Measured 2026-12-08 (win-x64, k2): every other sample lands within 1 ms, most sample-exact.
+    // These containers place packets only to the millisecond, and FFmpeg's decoders cannot correct
+    // it: Matroska (Vorbis) lands 9.3 ms late, ASF (WMA) 13.9 ms early. Speex is the committed
+    // periodic tone, so a lossy decoder's warm-up makes its offset unmeasurable (-1.8 ms seen).
+    private static readonly Dictionary<string, double> SeekToleranceMs = new()
+    {
+        [".mka"] = 20, [".wma"] = 20, [".spx"] = 5,
+    };
+
     [Fact]
     public void Every_extension_the_app_offers_has_a_sample()
     {

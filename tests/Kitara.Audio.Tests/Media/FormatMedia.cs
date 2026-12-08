@@ -1,7 +1,8 @@
 namespace Kitara.Audio.Tests;
 
 /// <summary>A sample of one PB-01 extension and the length of the tone it holds.</summary>
-public sealed record FormatSample(string Path, TimeSpan Reference, string Origin);
+/// <param name="Aperiodic">Whether it holds the sweep (else the tone, periodic every 1/220 s).</param>
+public sealed record FormatSample(string Path, TimeSpan Reference, string Origin, bool Aperiodic = false);
 
 /// <summary>
 /// One sample file per extension that PB-01 places in milestone 01: encoded during the run with
@@ -22,13 +23,14 @@ public static class FormatMedia
     private static readonly string CommittedFolder = Path.Combine(AppContext.BaseDirectory, "Media", "Committed");
 
     /// <summary>Makes the sample for <paramref name="extension"/> in <paramref name="folder"/>; null when its committed file is missing.</summary>
-    public static FormatSample? Create(string folder, string extension)
+    /// <param name="sweep">Encode a rising sweep instead of the tone where the sample is encoded now (committed and MP1 samples stay periodic).</param>
+    public static FormatSample? Create(string folder, string extension, bool sweep = false)
     {
         var path = Path.Combine(folder, "tone" + extension);
         FormatSample Encoded(string muxer, string encoder, int rate, params (string, string)[] options)
         {
-            EncodedMedia.Write(path, muxer, encoder, rate, Seconds * rate, 0, options);
-            return new FormatSample(path, TimeSpan.FromSeconds(Seconds), $"encoded now: {muxer}/{encoder} {rate} Hz");
+            EncodedMedia.Write(path, muxer, encoder, rate, Seconds * rate, 0, sweep, options);
+            return new FormatSample(path, TimeSpan.FromSeconds(Seconds), $"encoded now: {muxer}/{encoder} {rate} Hz", sweep);
         }
         FormatSample? Committed(string file)
         {
