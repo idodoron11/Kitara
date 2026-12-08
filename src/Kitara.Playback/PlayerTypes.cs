@@ -24,7 +24,7 @@ public sealed record PlayerError(AudioError Error, string Path, string Message);
 /// <summary>An immutable picture of the player at one moment.</summary>
 /// <param name="State">What the player is doing.</param>
 /// <param name="Path">The open file; null with no file.</param>
-/// <param name="Duration">The open file's duration; zero with no file.</param>
+/// <param name="Duration">The open file's duration; zero with no file or when the length is unknown.</param>
 /// <param name="Position">Where playback is, from frames the output consumed.</param>
 /// <param name="LastError">The last failure, until the next successful open; else null.</param>
 public sealed record PlayerSnapshot(PlayerState State, string? Path, TimeSpan Duration, TimeSpan Position, PlayerError? LastError)

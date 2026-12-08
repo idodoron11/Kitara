@@ -156,7 +156,8 @@ public sealed partial class Player : IPlayer
     {
         if (_current.State is not (PlayerState.Playing or PlayerState.Paused)) return;
         if (position < TimeSpan.Zero) position = TimeSpan.Zero;
-        if (position > _current.Duration) position = _current.Duration;
+        // A zero duration means unknown: the engine then stops at the real end (a seek past it ends the track).
+        if (_current.Duration > TimeSpan.Zero && position > _current.Duration) position = _current.Duration;
         _engine.Seek(position);
         LogSeek(_logger, position);
         Publish(_current with { Position = position });

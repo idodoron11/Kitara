@@ -235,6 +235,59 @@ public sealed class PlayerTests : IDisposable
     }
 
     [Fact]
+    public async Task Seek_works_in_a_file_whose_length_is_unknown()
+    {
+        var path = TestMedia.WriteToneWav(_folder, "tone.wav", 48000, 3 * 48000);
+        using var player = new Player(new UnknownLengthEngine(_engine), NullLogger<Player>.Instance);
+        using var recorder = new SnapshotRecorder(player);
+        await player.OpenAsync(path);
+        var playing = recorder.WaitFor(s => s.State == PlayerState.Playing);
+        Assert.Equal(TimeSpan.Zero, playing.Duration); // unknown
+        recorder.Clear();
+
+        player.Seek(TimeSpan.FromSeconds(2));
+
+        var seeked = recorder.WaitFor(s => s.Position != TimeSpan.Zero);
+        Assert.Equal(TimeSpan.FromSeconds(2), seeked.Position);
+        Assert.Equal(PlayerState.Playing, seeked.State);
+    }
+
+    /// <summary>
+    /// The real engine, except that it reports every file's length as unknown (zero), as it does
+    /// for a stream whose container and packets give no length.
+    /// </summary>
+    private sealed class UnknownLengthEngine(IAudioEngine inner) : IAudioEngine
+    {
+        public AudioOpenResult Open(string path)
+        {
+            var result = inner.Open(path);
+            return result.File is null ? result : result with { File = result.File with { Duration = TimeSpan.Zero } };
+        }
+
+        public AudioError Play() => inner.Play();
+        public AudioError Pause() => inner.Pause();
+        public void Seek(TimeSpan position) => inner.Seek(position);
+        public void Close() => inner.Close();
+        public AudioFormat OutputFormat => inner.OutputFormat;
+        public TimeSpan Position => inner.Position;
+        public bool HasEnded => inner.HasEnded;
+
+        public event EventHandler? Ended
+        {
+            add => inner.Ended += value;
+            remove => inner.Ended -= value;
+        }
+
+        public event EventHandler<AudioFailedEventArgs>? Failed
+        {
+            add => inner.Failed += value;
+            remove => inner.Failed -= value;
+        }
+
+        public void Dispose() { } // the test class owns the inner engine
+    }
+
+    [Fact]
     public async Task Opening_a_second_file_while_one_plays_replaces_it_and_plays_the_new_one()
     {
         var first = TestMedia.WriteToneWav(_folder, "first.wav", 48000, 96_000);

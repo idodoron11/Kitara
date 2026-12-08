@@ -34,7 +34,7 @@ public interface IPlayer : IDisposable
     void Stop();
 
     /// <summary>
-    /// Moves to <paramref name="position"/> (clamped to the track) while playing or paused, keeping
+    /// Moves to <paramref name="position"/> (clamped to the track; only below when its length is unknown) while playing or paused, keeping
     /// the state: paused stays paused. Ignored while stopped or with no file.
     /// </summary>
     void Seek(TimeSpan position);
