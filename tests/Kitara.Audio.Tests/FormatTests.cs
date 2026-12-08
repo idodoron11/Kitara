@@ -97,8 +97,12 @@ public sealed class FormatTests : IDisposable
 
         // Where in the unbroken decode the seeked audio best matches (left channel, 4096 frames,
         // skipping the first 1024 seeked frames, where a lossy decoder is still warming up). Lags are
-        // tried nearest first, and a farther one wins only if it matches clearly better.
+        // tried nearest first, and a farther one wins only if it matches clearly better. A match already
+        // within rounding noise ends the search: the tone repeats exactly every 50 ms (2400 frames at
+        // 48 kHz) and soxr leaves ~1e-16 residue at its exact zero crossings, so for a lossless sample the
+        // ±50 ms aliases score as near zero as lag 0, and which is lower differs by OS (TAK/APE, linux-x64).
         const int skip = 1024, window = 4096, search = 2400; // ±50 ms at 48 kHz
+        const double noise = 1e-9; // mean |diff|; one 24-bit step is 1.2e-7
         var expected = (int)(target.TotalSeconds * rate) + skip;
         double Error(int lag)
         {
@@ -108,7 +112,7 @@ public sealed class FormatTests : IDisposable
         }
         int bestLag = 0;
         var bestError = Error(0);
-        for (var d = 1; d <= search; d++)
+        for (var d = 1; d <= search && bestError > noise; d++)
             foreach (var lag in (int[])[-d, d])
             {
                 var error = Error(lag);
