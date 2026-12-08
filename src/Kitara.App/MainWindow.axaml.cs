@@ -2,6 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using Kitara.Audio;
 
 namespace Kitara.App;
 
@@ -12,6 +13,9 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
         // Tunnel, so Space toggles even when a button has focus (a focused button would click).
         AddHandler(KeyDownEvent, OnPreviewKeyDown, RoutingStrategies.Tunnel);
+        ShowOpenFileDialog = ShowStorageProviderDialogAsync;
+        AddHandler(DragDrop.DragOverEvent, OnDragOver);
+        AddHandler(DragDrop.DropEvent, OnDrop);
     }
 
     private MainWindowViewModel? ViewModel => DataContext as MainWindowViewModel;
@@ -27,6 +31,27 @@ public sealed partial class MainWindow : Window
         if (ViewModel?.PlayerBar.PlayPauseCommand is { } command && command.CanExecute(null)) command.Execute(null);
         e.Handled = true;
     }
+
+    /// <summary>
+    /// Shows the OS file dialog with the given options and returns the picked file's local path, or
+    /// null. Defaults to Avalonia's storage provider; tests stand in for the OS dialog here.
+    /// </summary>
+    public Func<FilePickerOpenOptions, Task<string?>> ShowOpenFileDialog { get; init; }
+
+    /// <summary>The open-file dialog's options: supported audio files by default, "All files" offered.</summary>
+    public static FilePickerOpenOptions OpenFileDialogOptions() => new()
+    {
+        Title = "Open file",
+        AllowMultiple = false,
+        FileTypeFilter =
+        [
+            new FilePickerFileType("Audio files")
+            {
+                Patterns = [.. SupportedFiles.Extensions.Select(extension => "*" + extension)],
+            },
+            new FilePickerFileType("All files") { Patterns = ["*.*"] },
+        ],
+    };
 
     /// <summary>
     /// Ctrl+O (Cmd+O on macOS) opens a file. An interim binding: milestone 03's command catalogue
@@ -45,12 +70,33 @@ public sealed partial class MainWindow : Window
     /// <summary>Asks the OS file dialog for one file and hands its path to the view model.</summary>
     public async Task OpenFileAsync()
     {
-        var files = await StorageProvider.OpenFilePickerAsync(new FilePickerOpenOptions
-        {
-            Title = "Open file",
-            AllowMultiple = false,
-        });
-        var path = files.Count > 0 ? files[0].TryGetLocalPath() : null;
-        if (path is not null && ViewModel is { } viewModel) await viewModel.OpenCommand.ExecuteAsync(path);
+        var path = await ShowOpenFileDialog(OpenFileDialogOptions());
+        if (path is not null) await OpenAsync(path);
     }
+
+    private void OnOpenFileLinkClick(object? sender, RoutedEventArgs e) => _ = OpenFileAsync();
+
+    private async Task<string?> ShowStorageProviderDialogAsync(FilePickerOpenOptions options)
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(options);
+        return files.Count > 0 ? files[0].TryGetLocalPath() : null;
+    }
+
+    private static void OnDragOver(object? sender, DragEventArgs e) =>
+        e.DragEffects = e.DataTransfer.Contains(DataFormat.File) ? DragDropEffects.Copy : DragDropEffects.None;
+
+    /// <summary>A drop opens the first file with a supported extension; folders and other files are ignored.</summary>
+    private void OnDrop(object? sender, DragEventArgs e)
+    {
+        var path = (e.DataTransfer.TryGetFiles() ?? [])
+            .OfType<IStorageFile>()
+            .Select(file => file.TryGetLocalPath())
+            .FirstOrDefault(local => local is not null && SupportedFiles.IsSupported(local));
+        if (path is null) return;
+        e.Handled = true;
+        _ = OpenAsync(path);
+    }
+
+    private Task OpenAsync(string path) =>
+        ViewModel is { } viewModel ? viewModel.OpenCommand.ExecuteAsync(path) : Task.CompletedTask;
 }
