@@ -96,3 +96,8 @@ uint32_t ka_ring_read(ka_ring* ring, float* dst, uint32_t frameCount)
     KA_STORE(&ring->readPos, r + n, RELEASE);
     return n;
 }
+
+uint64_t ka_ring_read_position(ka_ring* ring)
+{
+    return KA_LOAD(&ring->readPos, ACQUIRE);
+}

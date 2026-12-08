@@ -16,7 +16,7 @@
  *
  * Threads: one producer thread calls ka_output_write / ka_output_writable / ka_output_flush; the
  * control calls (open, start, stop, close, destroy) must not overlap each other or the producer.
- * ka_output_frames_consumed and ka_output_underrun_frames may be called from any thread. */
+ * ka_output_frames_consumed, ka_output_read_position and ka_output_underrun_frames may be called from any thread. */
 #ifndef KITARA_AUDIO_H
 #define KITARA_AUDIO_H
 
@@ -82,6 +82,11 @@ KA_API void ka_output_flush(ka_output* output);
 
 /* Frames the consumer has taken from the ring since open (flushed frames are not counted). */
 KA_API uint64_t ka_output_frames_consumed(ka_output* output);
+
+/* The consumer's place in the stream of written frames since open: every frame written before it
+ * has been played or dropped by a flush. Right after a flush is applied it equals the number of
+ * frames written before the flush, so a host can place the frames it writes after a flush. */
+KA_API uint64_t ka_output_read_position(ka_output* output);
 
 /* Producer call: no frames follow until the next write, so the silence the device plays after the
  * last frame is not an underrun. The next write with frames (or a flush, then a write) ends that state. */

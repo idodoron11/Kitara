@@ -73,6 +73,8 @@ public abstract class NativeAudioOutput : IAudioOutput
 
     public long FramesConsumed => Handle == 0 ? 0 : (long)NativeMethods.ka_output_frames_consumed(Handle);
 
+    public long ReadPosition => Handle == 0 ? 0 : (long)NativeMethods.ka_output_read_position(Handle);
+
     public void MarkEndOfStream()
     {
         if (Handle != 0) NativeMethods.ka_output_end_of_stream(Handle);

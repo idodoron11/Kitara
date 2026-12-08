@@ -77,6 +77,72 @@ public sealed class MainWindowViewModelTests : IDisposable
     }
 
     [AvaloniaFact]
+    public void With_no_file_open_the_transport_commands_are_disabled_and_the_time_is_blank()
+    {
+        using var viewModel = new MainWindowViewModel(_player);
+        var bar = viewModel.PlayerBar;
+
+        Assert.False(bar.PlayPauseCommand.CanExecute(null));
+        Assert.False(bar.StopCommand.CanExecute(null));
+        Assert.False(bar.SeekCommand.CanExecute(0.5));
+        Assert.Equal("", bar.ElapsedText);
+        Assert.Equal("", bar.TotalText);
+        Assert.Equal(0, bar.Progress);
+    }
+
+    [AvaloniaFact]
+    public async Task The_player_bar_shows_elapsed_and_total_time_and_progress()
+    {
+        var path = TestMedia.WriteToneWav(_folder, "tone.wav", 48000, 75 * 48000 / 10); // 7.5 s
+        using var viewModel = new MainWindowViewModel(_player);
+        var bar = viewModel.PlayerBar;
+        await viewModel.OpenCommand.ExecuteAsync(path);
+        UiWaitUntil(() => bar.IsPlaying, "playing");
+
+        Assert.Equal("0:00", bar.ElapsedText);
+        Assert.Equal("0:07", bar.TotalText);
+        Assert.True(bar.StopCommand.CanExecute(null));
+        Assert.True(bar.SeekCommand.CanExecute(0.5));
+
+        bar.SeekCommand.Execute(0.4); // 3 s
+        UiWaitUntil(() => bar.ElapsedText == "0:03", "the elapsed time follows the seek");
+        Assert.Equal(0.4, bar.Progress, 3);
+        Assert.Equal(TimeSpan.FromSeconds(3), _player.Current.Position);
+    }
+
+    [AvaloniaFact]
+    public async Task The_stop_command_stops_at_the_start_and_play_then_starts_from_there()
+    {
+        var path = TestMedia.WriteToneWav(_folder, "tone.wav", 48000, 5 * 48000);
+        using var viewModel = new MainWindowViewModel(_player);
+        var bar = viewModel.PlayerBar;
+        await viewModel.OpenCommand.ExecuteAsync(path);
+        UiWaitUntil(() => bar.IsPlaying, "playing");
+        bar.SeekCommand.Execute(0.5);
+        UiWaitUntil(() => bar.ElapsedText == "0:02", "seeked");
+
+        bar.StopCommand.Execute(null);
+
+        UiWaitUntil(() => _player.Current.State == PlayerState.Stopped && bar.ElapsedText == "0:00", "stopped at the start");
+        Assert.False(bar.IsPlaying);
+        Assert.Equal(0, bar.Progress);
+        Assert.Equal("0:05", bar.TotalText);
+        Assert.True(bar.PlayPauseCommand.CanExecute(null)); // the file stays open: play starts it again
+        bar.PlayPauseCommand.Execute(null);
+        UiWaitUntil(() => bar.IsPlaying, "playing again");
+    }
+
+    [Theory]
+    [InlineData(0, "0:00")]
+    [InlineData(59.9, "0:59")]
+    [InlineData(61, "1:01")]
+    [InlineData(3599, "59:59")]
+    [InlineData(3600, "1:00:00")]
+    [InlineData(4000.5, "1:06:40")]
+    public void Times_show_as_minutes_and_seconds_with_hours_from_one_hour(double seconds, string expected) =>
+        Assert.Equal(expected, PlayerBarViewModel.FormatTime(TimeSpan.FromSeconds(seconds)));
+
+    [AvaloniaFact]
     public void Disposing_the_view_model_ends_its_subscription_to_playback()
     {
         var viewModel = new MainWindowViewModel(_player);

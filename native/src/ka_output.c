@@ -254,6 +254,11 @@ KA_API uint64_t ka_output_frames_consumed(ka_output* o)
     return o ? atomic_load_explicit(&o->framesConsumed, memory_order_relaxed) : 0;
 }
 
+KA_API uint64_t ka_output_read_position(ka_output* o)
+{
+    return o ? ka_ring_read_position(&o->ring) : 0;
+}
+
 KA_API void ka_output_end_of_stream(ka_output* o)
 {
     if (o) atomic_store(&o->expectData, 0);

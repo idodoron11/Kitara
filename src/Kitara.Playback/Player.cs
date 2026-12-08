@@ -56,6 +56,10 @@ public sealed partial class Player : IPlayer
         else DoPlay();
     });
 
+    public void Stop() => TryPost(DoStop);
+
+    public void Seek(TimeSpan position) => TryPost(() => DoSeek(position));
+
     public void Dispose()
     {
         if (_queue.IsAddingCompleted) return;
@@ -137,6 +141,23 @@ public sealed partial class Player : IPlayer
         Publish(_current with { State = PlayerState.Paused, Position = _engine.Position });
     }
 
+    private void DoStop()
+    {
+        if (_current.State is not (PlayerState.Playing or PlayerState.Paused)) return;
+        _engine.Close();
+        Publish(_current with { State = PlayerState.Stopped, Position = TimeSpan.Zero });
+    }
+
+    private void DoSeek(TimeSpan position)
+    {
+        if (_current.State is not (PlayerState.Playing or PlayerState.Paused)) return;
+        if (position < TimeSpan.Zero) position = TimeSpan.Zero;
+        if (position > _current.Duration) position = _current.Duration;
+        _engine.Seek(position);
+        LogSeek(_logger, position);
+        Publish(_current with { Position = position });
+    }
+
     private void UpdatePosition()
     {
         var position = _engine.Position;
@@ -159,11 +180,10 @@ public sealed partial class Player : IPlayer
 
     // ------------------------------------------------------------------ Audio's threads
 
+    // A seek, stop or open queued before this runs makes the Ended stale: HasEnded then says false.
     private void OnEnded(object? sender, EventArgs e) => TryPost(() =>
     {
-        if (_current.State is not (PlayerState.Playing or PlayerState.Paused)) return;
-        _engine.Close();
-        Publish(_current with { State = PlayerState.Stopped, Position = TimeSpan.Zero });
+        if (_engine.HasEnded) DoStop();
     });
 
     private void OnFailed(object? sender, AudioFailedEventArgs e) => TryPost(() =>
@@ -188,6 +208,9 @@ public sealed partial class Player : IPlayer
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Playing {Path}")]
     private static partial void LogPlaying(ILogger logger, string path);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Seek to {Position}")]
+    private static partial void LogSeek(ILogger logger, TimeSpan position);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Playback of {Path} failed: {Error} ({Detail})")]
     private static partial void LogFailed(ILogger logger, string path, AudioError error, string detail);

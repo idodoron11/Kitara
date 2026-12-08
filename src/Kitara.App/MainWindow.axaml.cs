@@ -11,12 +11,26 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        // Tunnel, so Space toggles even when a button has focus (a focused button would click).
+        AddHandler(KeyDownEvent, OnPreviewKeyDown, RoutingStrategies.Tunnel);
         ShowOpenFileDialog = ShowStorageProviderDialogAsync;
         AddHandler(DragDrop.DragOverEvent, OnDragOver);
         AddHandler(DragDrop.DropEvent, OnDrop);
     }
 
     private MainWindowViewModel? ViewModel => DataContext as MainWindowViewModel;
+
+    /// <summary>
+    /// Space toggles play/pause unless focus is in a text field. An interim binding: milestone 03's
+    /// command catalogue and configurable hotkeys replace it.
+    /// </summary>
+    private void OnPreviewKeyDown(object? sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Space || e.KeyModifiers != KeyModifiers.None) return;
+        if (FocusManager?.GetFocusedElement() is TextBox) return;
+        if (ViewModel?.PlayerBar.PlayPauseCommand is { } command && command.CanExecute(null)) command.Execute(null);
+        e.Handled = true;
+    }
 
     /// <summary>
     /// Shows the OS file dialog with the given options and returns the picked file's local path, or

@@ -21,6 +21,8 @@ public sealed class NoDeviceOutput : IAudioOutput
 
     public long FramesConsumed => 0;
 
+    public long ReadPosition => 0;
+
     public void MarkEndOfStream() { }
 
     public long UnderrunFrames => 0;

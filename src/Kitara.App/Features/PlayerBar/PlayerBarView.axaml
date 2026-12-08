@@ -1,12 +1,15 @@
 <!-- The player bar (UI-24, basic). Interim look: milestone 01 ticket 09 brings MusicBee's flat
-     light player bar, Fluent icons and the theme tokens. -->
+     light player bar, Fluent icons and the theme tokens (the colours here are the PlayerFlat rows
+     of the factory skin table). The progress bar sits in MusicBee's middle position, under the
+     file name inside the display panel. -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="using:Kitara.App.Features.PlayerBar"
+             xmlns:controls="using:Kitara.App.Controls"
              x:Class="Kitara.App.Features.PlayerBar.PlayerBarView"
              x:DataType="local:PlayerBarViewModel">
   <Border Background="#C8C8C8" BorderBrush="#BFBFBF" BorderThickness="0,1,0,0" Padding="8,4">
-    <Grid ColumnDefinitions="Auto,*">
+    <Grid ColumnDefinitions="Auto,Auto,*">
       <Button Grid.Column="0" x:Name="PlayPauseButton"
               Command="{Binding PlayPauseCommand}"
               Background="Transparent" Padding="6" VerticalAlignment="Center"
@@ -16,9 +19,32 @@
           <Path Fill="#282828" Data="M3,1 H7 V15 H3 Z M9,1 H13 V15 H9 Z" IsVisible="{Binding IsPlaying}" />
         </Panel>
       </Button>
-      <Border Grid.Column="1" Background="#EBEBEB" Margin="24,0" Padding="8,2">
-        <TextBlock x:Name="FileNameText" Text="{Binding FileName}" Foreground="#282828"
-                   HorizontalAlignment="Center" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+      <Button Grid.Column="1" x:Name="StopButton"
+              Command="{Binding StopCommand}"
+              Background="Transparent" Padding="6" VerticalAlignment="Center"
+              ToolTip.Tip="Stop">
+        <Path Width="16" Height="16" Fill="#282828" Data="M3,3 H13 V13 H3 Z" />
+      </Button>
+      <Border Grid.Column="2" Background="#EBEBEB" Margin="24,0" Padding="8,2,8,0">
+        <Grid RowDefinitions="*,Auto" ColumnDefinitions="*,Auto">
+          <TextBlock Grid.Column="0" x:Name="FileNameText" Text="{Binding FileName}" Foreground="#282828"
+                     HorizontalAlignment="Center" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+          <TextBlock Grid.Column="1" x:Name="TimeText" Foreground="#282828" VerticalAlignment="Center"
+                     Margin="8,0,0,0" IsVisible="{Binding HasFile}">
+            <TextBlock.Text>
+              <MultiBinding StringFormat="{}{0} / {1}">
+                <Binding Path="ElapsedText" />
+                <Binding Path="TotalText" />
+              </MultiBinding>
+            </TextBlock.Text>
+          </TextBlock>
+          <controls:SeekBar Grid.Row="1" Grid.ColumnSpan="2" x:Name="ProgressBar"
+                            Height="9" TrackThickness="2"
+                            TrackBrush="#C1C1C1" FillBrush="#646464"
+                            Value="{Binding Progress}"
+                            Command="{Binding SeekCommand}"
+                            IsEnabled="{Binding HasFile}" />
+        </Grid>
       </Border>
     </Grid>
   </Border>

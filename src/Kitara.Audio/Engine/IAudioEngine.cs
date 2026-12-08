@@ -6,7 +6,7 @@ namespace Kitara.Audio;
 /// interleaved f32 frames into the output's ring.
 /// </summary>
 /// <remarks>
-/// The control calls (<see cref="Open"/>, <see cref="Play"/>, <see cref="Pause"/>, <see cref="Close"/>,
+/// The control calls (<see cref="Open"/>, <see cref="Play"/>, <see cref="Pause"/>, <see cref="Seek"/>, <see cref="Close"/>,
 /// <see cref="IDisposable.Dispose"/>) come from one thread at a time (Playback's own thread).
 /// <see cref="Position"/> may be read from any thread. <see cref="Ended"/> and <see cref="Failed"/>
 /// are raised on Audio's own threads (the producer or the output's notification thread).
@@ -25,6 +25,14 @@ public interface IAudioEngine : IDisposable
     /// <summary>Stops the output where it is; the ring keeps its frames, so <see cref="Play"/> resumes.</summary>
     AudioError Pause();
 
+    /// <summary>
+    /// Moves playback to <paramref name="position"/>, sample-exact, and keeps the output's state
+    /// (a paused output stays paused). Frames already queued are flushed from the consumer side,
+    /// so none of them play after the seek. A position past the end ends the file
+    /// (<see cref="Ended"/>). Does nothing while no file is open.
+    /// </summary>
+    void Seek(TimeSpan position);
+
     /// <summary>Stops the producer and closes the file and the output.</summary>
     void Close();
 
@@ -33,6 +41,12 @@ public interface IAudioEngine : IDisposable
 
     /// <summary>Where playback is in the open file, from frames the output has actually consumed.</summary>
     TimeSpan Position { get; }
+
+    /// <summary>
+    /// True once <see cref="Ended"/> has been raised for the open file, until the next seek, open or
+    /// close. Lets a handler that runs later tell whether that Ended is still current.
+    /// </summary>
+    bool HasEnded { get; }
 
     /// <summary>Every frame of the open file has been consumed by the output.</summary>
     event EventHandler? Ended;

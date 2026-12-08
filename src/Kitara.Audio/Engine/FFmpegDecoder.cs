@@ -29,6 +29,8 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
     private long _framesDecoded;
     private int _damagedPackets;
     private string? _lastDamage;
+    private long _skipTo = -1;      // after a seek: the first input sample to keep, until reached
+    private long _nextSample = -1;  // where the next decoded frame starts when it carries no timestamp
 
     private FFmpegDecoder(AVFormatContext* format, int stream)
     {
@@ -294,6 +296,68 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
         return new AudioOpenResult(AudioError.None, Info, null);
     }
 
+    /// <summary>
+    /// Moves to <paramref name="target"/>, sample-exact: seeks the demuxer to the seek point at or
+    /// before it, then drops the decoded samples up to it. The next <see cref="Read"/> starts there.
+    /// </summary>
+    /// <exception cref="AudioDecodeException">The file could not be seeked.</exception>
+    public void Seek(TimeSpan target)
+    {
+        var stream = _format->streams[_stream];
+        var rate = _codec->sample_rate;
+        var sample = (long)((Int128)Math.Max(0, target.Ticks) * rate / TimeSpan.TicksPerSecond);
+        var start = stream->start_time == ffmpeg.AV_NOPTS_VALUE ? 0 : stream->start_time;
+        var tb = stream->time_base;
+        var ts = start + (long)((Int128)sample * tb.den / ((long)tb.num * rate));
+
+        var r = ffmpeg.avformat_seek_file(_format, _stream, long.MinValue, ts, ts, 0);
+        if (r < 0) r = ffmpeg.av_seek_frame(_format, _stream, ts, ffmpeg.AVSEEK_FLAG_BACKWARD);
+        if (r < 0) throw new AudioDecodeException(AudioError.CorruptFile, ErrorText(r));
+        ffmpeg.avcodec_flush_buffers(_codec);
+        r = ffmpeg.swr_init(_swr); // re-initialising empties the resampler's delay line
+        if (r < 0) throw new AudioDecodeException(AudioError.CorruptFile, ErrorText(r));
+        _demuxEnded = _decoderEnded = _resamplerDrained = false;
+        _pendingOffset = _pendingFrames = 0;
+        _skipTo = sample;
+        _nextSample = -1;
+    }
+
+    /// <summary>The input sample (from the stream's start) where <paramref name="frame"/> begins, or -1 if unknown.</summary>
+    private long FrameStart(AVFrame* frame)
+    {
+        var pts = frame->best_effort_timestamp != ffmpeg.AV_NOPTS_VALUE ? frame->best_effort_timestamp : frame->pts;
+        if (pts == ffmpeg.AV_NOPTS_VALUE) return _nextSample;
+        var stream = _format->streams[_stream];
+        var start = stream->start_time == ffmpeg.AV_NOPTS_VALUE ? 0 : stream->start_time;
+        var tb = stream->time_base;
+        var scaled = (Int128)(pts - start) * tb.num * _codec->sample_rate;
+        return (long)((scaled + tb.den / 2) / tb.den);
+    }
+
+    /// <summary>Converts a decoded frame, dropping the samples before a pending seek target. Returns frames produced.</summary>
+    private int ConvertFrame(AVFrame* frame)
+    {
+        var frames = frame->nb_samples;
+        var first = FrameStart(frame);
+        if (first >= 0) _nextSample = first + frames;
+        if (_skipTo < 0) return Convert(frame->extended_data, frames);
+
+        // Unknown start: take the frame as starting at the target.
+        var skip = first < 0 ? 0 : _skipTo - first;
+        if (skip >= frames) return 0;
+        _skipTo = -1;
+        if (skip <= 0) return Convert(frame->extended_data, frames);
+
+        var format = (AVSampleFormat)frame->format;
+        var planar = ffmpeg.av_sample_fmt_is_planar(format) != 0;
+        var channels = frame->ch_layout.nb_channels;
+        var planes = planar ? channels : 1;
+        var step = (long)ffmpeg.av_get_bytes_per_sample(format) * (planar ? 1 : channels) * skip;
+        var input = stackalloc byte*[planes];
+        for (var i = 0; i < planes; i++) input[i] = frame->extended_data[i] + step;
+        return Convert(input, frames - (int)skip);
+    }
+
     /// <summary>Fills <paramref name="destination"/> with interleaved frames.</summary>
     /// <returns>Frames written; 0 at the end of the file.</returns>
     /// <exception cref="AudioDecodeException">The file could not be decoded further.</exception>
@@ -337,7 +401,7 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
             if (r == 0)
             {
                 _framesDecoded += _frame->nb_samples;
-                var n = Convert(_frame->extended_data, _frame->nb_samples);
+                var n = ConvertFrame(_frame);
                 ffmpeg.av_frame_unref(_frame);
                 if (n > 0) return true;
                 continue;
