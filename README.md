@@ -84,8 +84,8 @@ how to open it (on macOS, clear the quarantine flag with `xattr -dr com.apple.qu
 
 ## Specification
 
-Kitara is built from a clean-room behavior specification kept in a separate repository
-(`musicbee-clone/docs/spec`). The implementation must follow the specs only; it must not
+Kitara is built from a clean-room behavior specification kept in a separate repository.
+The implementation must follow the specs only; it must not
 copy code, text, artwork or skins from any other product.
 
 ## License
