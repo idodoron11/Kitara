@@ -22,34 +22,25 @@ namespace Kitara.App.Tests.Snapshots;
 /// baseline writes the rendered image to <c>snapshots-actual/</c> in the test output folder, which CI
 /// uploads when the tests fail; to accept it, copy it over the baseline in this folder.
 /// </summary>
-public sealed class MainWindowSnapshotTests : IDisposable
+public sealed class MainWindowSnapshotTests : PlaybackTestBase
 {
     /// <summary>The largest difference allowed in any colour channel of any pixel.</summary>
     private const int ChannelTolerance = 16;
 
-    private readonly string _folder = TestMedia.TempFolder();
-    private readonly CaptureAudioOutput _capture = new();
-    private readonly AudioEngine _engine;
-    private readonly Player _player;
     private readonly MainWindowViewModel _viewModel;
 
     public MainWindowSnapshotTests()
     {
-        _engine = new AudioEngine(_capture, NullLogger<AudioEngine>.Instance);
-        _player = new Player(_engine, NullLogger<Player>.Instance);
         _viewModel = new MainWindowViewModel(_player);
     }
 
-    public void Dispose()
+    public override void Dispose()
     {
         _viewModel.Dispose();
-        _player.Dispose();
-        _engine.Dispose();
-        _capture.Dispose();
-        Directory.Delete(_folder, recursive: true);
+        base.Dispose();
     }
 
-    private static string OsName => LogFolder.CurrentOs() switch
+    private static string OsName => Host.Os switch
     {
         HostOs.Windows => "windows",
         HostOs.MacOS => "macos",
@@ -64,17 +55,6 @@ public sealed class MainWindowSnapshotTests : IDisposable
         window.Show();
         Dispatcher.UIThread.RunJobs();
         return window;
-    }
-
-    private static void UiWaitUntil(Func<bool> condition, string what)
-    {
-        var deadline = DateTime.UtcNow.AddSeconds(10);
-        while (!condition())
-        {
-            Assert.True(DateTime.UtcNow < deadline, $"timed out waiting until {what}");
-            Dispatcher.UIThread.RunJobs();
-            Thread.Sleep(5);
-        }
     }
 
     [AvaloniaFact]

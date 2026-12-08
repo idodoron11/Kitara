@@ -18,7 +18,7 @@ public sealed partial class MainWindow : Window
     {
         InitializeComponent();
         ApplyMetrics();
-        HostOs = LogFolder.CurrentOs();
+        HostOs = Host.Os;
         // Tunnel, so Space toggles even when a button has focus (a focused button would click).
         AddHandler(KeyDownEvent, OnPreviewKeyDown, RoutingStrategies.Tunnel);
         ShowOpenFileDialog = ShowStorageProviderDialogAsync;
@@ -114,7 +114,7 @@ public sealed partial class MainWindow : Window
     {
         base.OnKeyDown(e);
         if (e.Handled || e.Key != Key.O) return;
-        var command = OperatingSystem.IsMacOS() ? KeyModifiers.Meta : KeyModifiers.Control;
+        var command = Host.Os == HostOs.MacOS ? KeyModifiers.Meta : KeyModifiers.Control;
         if (e.KeyModifiers != command) return;
         e.Handled = true;
         _ = OpenFileAsync();

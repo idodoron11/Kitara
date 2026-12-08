@@ -36,7 +36,7 @@ internal static partial class Program
 
     private static AppBuilder BuildAvaloniaApp(ILoggerFactory? loggerFactory)
     {
-        if (OperatingSystem.IsLinux())
+        if (Host.Os == HostOs.Linux)
         {
             // The window manager's decorations only: the experimental X11 drawn decorations stay off.
             foreach (var variable in KitaraPlatformOptions.X11DrawnDecorationVariables) Environment.SetEnvironmentVariable(variable, null);

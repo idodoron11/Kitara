@@ -13,38 +13,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Kitara.App.Tests.Features;
 
 /// <summary>The window's non-modal error message, with real Playback and Audio over capture output.</summary>
-public sealed class MessageBarTests : IDisposable
+public sealed class MessageBarTests : PlaybackTestBase
 {
-    private readonly string _folder = TestMedia.TempFolder();
-    private readonly CaptureAudioOutput _capture = new();
-    private readonly AudioEngine _engine;
-    private readonly Player _player;
-
-    public MessageBarTests()
-    {
-        _engine = new AudioEngine(_capture, NullLogger<AudioEngine>.Instance);
-        _player = new Player(_engine, NullLogger<Player>.Instance);
-    }
-
-    public void Dispose()
-    {
-        _player.Dispose();
-        _engine.Dispose();
-        _capture.Dispose();
-        Directory.Delete(_folder, recursive: true);
-    }
-
-    private static void UiWaitUntil(Func<bool> condition, string what)
-    {
-        var deadline = DateTime.UtcNow.AddSeconds(10);
-        while (!condition())
-        {
-            Assert.True(DateTime.UtcNow < deadline, $"timed out waiting until {what}");
-            Dispatcher.UIThread.RunJobs();
-            Thread.Sleep(5);
-        }
-    }
-
     [AvaloniaFact]
     public async Task A_damaged_file_shows_a_message_naming_the_problem_until_it_is_dismissed()
     {

@@ -17,7 +17,7 @@ public static class LogFolder
 {
     /// <summary>The log folder for the OS Kitara is running on.</summary>
     public static string ForCurrentOs() =>
-        Resolve(CurrentOs(), new LogFolderInputs(
+        Resolve(Host.Os, new LogFolderInputs(
             Home: Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
             LocalAppData: Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             XdgStateHome: Environment.GetEnvironmentVariable("XDG_STATE_HOME")));
@@ -34,13 +34,6 @@ public static class LogFolder
             _ => throw new ArgumentOutOfRangeException(nameof(os), os, "Unknown OS."),
         };
     }
-
-    /// <summary>The OS Kitara is running on.</summary>
-    public static HostOs CurrentOs() =>
-        OperatingSystem.IsWindows() ? HostOs.Windows
-        : OperatingSystem.IsMacOS() ? HostOs.MacOS
-        : OperatingSystem.IsLinux() ? HostOs.Linux
-        : throw new PlatformNotSupportedException("Kitara runs on Windows, macOS and Linux.");
 
     // The XDG Base Directory spec: an unset, empty or relative XDG_STATE_HOME is ignored.
     private static string LinuxStateHome(LogFolderInputs inputs) =>

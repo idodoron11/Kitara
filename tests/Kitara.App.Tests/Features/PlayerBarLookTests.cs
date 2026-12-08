@@ -15,28 +15,19 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Kitara.App.Tests.Features;
 
 /// <summary>The player bar's look: icons coloured by tokens, sizes from the UI font.</summary>
-public sealed class PlayerBarLookTests : IDisposable
+public sealed class PlayerBarLookTests : PlaybackTestBase
 {
-    private readonly string _folder = TestMedia.TempFolder();
-    private readonly CaptureAudioOutput _capture = new();
-    private readonly AudioEngine _engine;
-    private readonly Player _player;
     private readonly MainWindowViewModel _viewModel;
 
     public PlayerBarLookTests()
     {
-        _engine = new AudioEngine(_capture, NullLogger<AudioEngine>.Instance);
-        _player = new Player(_engine, NullLogger<Player>.Instance);
         _viewModel = new MainWindowViewModel(_player);
     }
 
-    public void Dispose()
+    public override void Dispose()
     {
         _viewModel.Dispose();
-        _player.Dispose();
-        _engine.Dispose();
-        _capture.Dispose();
-        Directory.Delete(_folder, recursive: true);
+        base.Dispose();
     }
 
     private MainWindow ShowWindow()

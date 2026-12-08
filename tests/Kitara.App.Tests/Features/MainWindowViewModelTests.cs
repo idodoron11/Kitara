@@ -9,39 +9,8 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Kitara.App.Tests.Features;
 
 /// <summary>The main window's and player bar's view models, with real Playback and Audio over capture output.</summary>
-public sealed class MainWindowViewModelTests : IDisposable
+public sealed class MainWindowViewModelTests : PlaybackTestBase
 {
-    private readonly string _folder = TestMedia.TempFolder();
-    private readonly CaptureAudioOutput _capture = new();
-    private readonly AudioEngine _engine;
-    private readonly Player _player;
-
-    public MainWindowViewModelTests()
-    {
-        _engine = new AudioEngine(_capture, NullLogger<AudioEngine>.Instance);
-        _player = new Player(_engine, NullLogger<Player>.Instance);
-    }
-
-    public void Dispose()
-    {
-        _player.Dispose();
-        _engine.Dispose();
-        _capture.Dispose();
-        Directory.Delete(_folder, recursive: true);
-    }
-
-    /// <summary>Runs the UI thread's queued work until <paramref name="condition"/> holds.</summary>
-    private static void UiWaitUntil(Func<bool> condition, string what)
-    {
-        var deadline = DateTime.UtcNow.AddSeconds(10);
-        while (!condition())
-        {
-            Assert.True(DateTime.UtcNow < deadline, $"timed out waiting until {what}");
-            Dispatcher.UIThread.RunJobs();
-            Thread.Sleep(5);
-        }
-    }
-
     [AvaloniaFact]
     public async Task The_open_command_with_a_path_starts_playback_and_the_player_bar_shows_the_file_name()
     {

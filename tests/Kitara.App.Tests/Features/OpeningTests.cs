@@ -9,6 +9,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Kitara.Audio;
 using Kitara.Audio.Tests;
+using Kitara.Platform;
 using Kitara.Playback;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -19,30 +20,21 @@ namespace Kitara.App.Tests.Features;
 /// the empty content area's hint and link, drops, and the file dialog. The OS file dialog is the one
 /// thing stood in for (<see cref="MainWindow.ShowOpenFileDialog"/>).
 /// </summary>
-public sealed class OpeningTests : IDisposable
+public sealed class OpeningTests : PlaybackTestBase
 {
-    private readonly string _folder = TestMedia.TempFolder();
-    private readonly CaptureAudioOutput _capture = new();
-    private readonly AudioEngine _engine;
-    private readonly Player _player;
     private readonly MainWindowViewModel _viewModel;
     private readonly List<FilePickerOpenOptions> _dialogs = [];
     private string? _dialogPick;
 
     public OpeningTests()
     {
-        _engine = new AudioEngine(_capture, NullLogger<AudioEngine>.Instance);
-        _player = new Player(_engine, NullLogger<Player>.Instance);
         _viewModel = new MainWindowViewModel(_player);
     }
 
-    public void Dispose()
+    public override void Dispose()
     {
         _viewModel.Dispose();
-        _player.Dispose();
-        _engine.Dispose();
-        _capture.Dispose();
-        Directory.Delete(_folder, recursive: true);
+        base.Dispose();
     }
 
     private MainWindow ShowWindow()
@@ -59,17 +51,6 @@ public sealed class OpeningTests : IDisposable
         window.Show();
         Dispatcher.UIThread.RunJobs();
         return window;
-    }
-
-    private static void UiWaitUntil(Func<bool> condition, string what)
-    {
-        var deadline = DateTime.UtcNow.AddSeconds(10);
-        while (!condition())
-        {
-            Assert.True(DateTime.UtcNow < deadline, $"timed out waiting until {what}");
-            Dispatcher.UIThread.RunJobs();
-            Thread.Sleep(5);
-        }
     }
 
     private static T Part<T>(Window window, string name) where T : Control =>
@@ -120,7 +101,7 @@ public sealed class OpeningTests : IDisposable
         var window = ShowWindow();
 
         Click(window, Part<Button>(window, "OpenFileLink"));
-        window.KeyPress(Key.O, OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control, PhysicalKey.O, "o");
+        window.KeyPress(Key.O, Host.Os == HostOs.MacOS ? RawInputModifiers.Meta : RawInputModifiers.Control, PhysicalKey.O, "o");
         Dispatcher.UIThread.RunJobs();
 
         Assert.Equal(2, _dialogs.Count);
