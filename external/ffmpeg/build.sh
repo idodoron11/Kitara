@@ -21,17 +21,28 @@ FFMPEG_URL="https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz"
 SOXR_VERSION=0.1.3
 SOXR_SHA256=b111c15fdc8c029989330ff559184198c161100a59312f5dc19ddeb9b5a15889
 SOXR_URL="https://sourceforge.net/projects/soxr/files/soxr-$SOXR_VERSION-Source.tar.xz/download"
-KITARA_BUILD=1
+KITARA_BUILD=2
 
 TAG="ffmpeg-$FFMPEG_VERSION-k$KITARA_BUILD"
 REPO_URL="https://github.com/idodoron11/Kitara"
 
-# Milestone 01 scope (PB-01 formats for this first build; ticket 06 widens it).
-DEMUXERS=flac,ogg,mp3,aac,mov,wav,aiff
-PARSERS=flac,vorbis,opus,aac,mpegaudio
-DECODERS=flac,vorbis,opus,aac,aac_fixed,mp3,mp3float
+# Milestone 01 scope: the PB-01 extensions of milestone 01 (ticket 06).
+#   .mp3 .mp3pro .mp2 .mp1 .mpa .m2a .mla: mp3   .m4a .m4b (.m4p only to report it): mov
+#   .aac: aac (ADTS)   .flac: flac   .ogg .oga .opus .spx: ogg   .webm .mka: matroska
+#   .wv: wv   .tak: tak   .mpc .mp+ .mpp: mpc (SV7), mpc8 (SV8)   .ape: ape   .tta: tta
+#   .ac3: ac3   .adx: adx   .wav .bwf: wav   .aif .aiff: aiff   .wma: asf
+DEMUXERS=aac,ac3,adx,aiff,ape,asf,flac,matroska,mov,mp3,mpc,mpc8,ogg,tak,tta,wav,wv
+PARSERS=aac,ac3,adx,flac,mpegaudio,opus,tak,vorbis
+DECODERS=aac,aac_fixed,alac,ac3,ac3_fixed,eac3,adpcm_adx,adpcm_ms,adpcm_ima_wav,ape,flac
+DECODERS+=,mp1,mp1float,mp2,mp2float,mp3,mp3float,mpc7,mpc8,opus,speex,tak,tta,vorbis,wavpack
+DECODERS+=,wmav1,wmav2,wmapro,wmalossless
 DECODERS+=,pcm_s16le,pcm_s16be,pcm_s24le,pcm_s24be,pcm_s32le,pcm_s32be
 DECODERS+=,pcm_f32le,pcm_f32be,pcm_f64le,pcm_f64be,pcm_u8,pcm_s8,pcm_alaw,pcm_mulaw
+# FFmpeg's own encoders and muxers, so the tests generate their media with this build
+# (and later milestones convert with it). Formats with no native encoder here (MP3, MP1,
+# Speex, TAK, APE, Musepack) come from the tests' committed media instead.
+ENCODERS=flac,pcm_s16le,pcm_s16be,aac,opus,vorbis,mp2,ac3,wavpack,tta,adpcm_adx,wmav2
+MUXERS=flac,wav,aiff,mov,ipod,adts,ogg,matroska,webm,mp2,ac3,wv,tta,adx,asf
 
 usage() { echo "usage: $0 <rid> <out-dir> | --tag | --fetch-sources <dir>" >&2; exit 2; }
 
@@ -130,6 +141,8 @@ flags=(
   --enable-demuxer="$DEMUXERS"
   --enable-parser="$PARSERS"
   --enable-decoder="$DECODERS"
+  --enable-encoder="$ENCODERS"
+  --enable-muxer="$MUXERS"
   --extra-cflags="-I$soxr_inc"
   --extra-ldflags="-L$soxr_lib"
   --extra-libs="-lm"
@@ -162,9 +175,11 @@ check_config() {
   check_kind demuxer "$DEMUXERS" || bad=1
   check_kind parser "$PARSERS" || bad=1
   check_kind decoder "$DECODERS" || bad=1
+  check_kind encoder "$ENCODERS" || bad=1
+  check_kind muxer "$MUXERS" || bad=1
   check_kind protocol file || bad=1
   grep "^#define CONFIG_[A-Z0-9_]*_BSF 1$" "$work/ffmpeg-src/config_components.h" || true  # selected by demuxers
-  for want in encoder muxer filter; do
+  for want in filter; do
     if grep -q "^#define CONFIG_[A-Z0-9_]*_$(upper $want) 1$" "$work/ffmpeg-src/config_components.h"; then
       echo "unexpected ${want}s enabled:" >&2
       grep "^#define CONFIG_[A-Z0-9_]*_$(upper $want) 1$" "$work/ffmpeg-src/config_components.h" >&2
