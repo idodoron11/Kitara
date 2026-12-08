@@ -1,0 +1,70 @@
+using Avalonia.Controls;
+using Avalonia.Media;
+using Avalonia.Styling;
+
+namespace Kitara.App.Theme;
+
+/// <summary>A column of the factory skin table (<c>default-skin-elements.tsv</c> in the spec).</summary>
+public enum SkinColumn
+{
+    Bg,
+    Bg2,
+    Fg,
+    Fg2,
+    Bdr,
+}
+
+/// <summary>The factory skin table row (element and column) a token's colour comes from.</summary>
+public readonly record struct SkinRow(string Element, SkinColumn Column);
+
+/// <summary>
+/// One theme token: a brush resource key, its colour, the skin row it comes from, and the reason
+/// when it has no row or differs from it.
+/// </summary>
+public sealed record ThemeToken(string Key, Color Color, SkinRow? Row, string? Reason = null);
+
+/// <summary>
+/// Kitara Light: MusicBee's factory skin (<c>MusicBee3</c>), the only theme in milestone 01
+/// (Look-and-feel fidelity bar; Kitara Dark and theme switching come with milestone 03). Tokens are
+/// brush resources (<c>K.*</c>) in the application's <see cref="ThemeVariant.Light"/> theme
+/// dictionary; the window content sits in a theme scope set to Light, while the window itself is
+/// always Dark so the OS-drawn caption buttons stay light on the dark caption bar.
+/// </summary>
+public static class KitaraLight
+{
+    private static ThemeToken Token(string key, string color, string element, SkinColumn column) =>
+        new(key, Color.Parse(color), new SkinRow(element, column));
+
+    public static IReadOnlyList<ThemeToken> Tokens { get; } =
+    [
+        // The frame.
+        // The caption bar's row has no name in any shipped skin (it stays a hash); it was identified
+        // as the caption bar by its colour in the reference screenshots.
+        Token("K.Caption", "#3C3C3C", "42662102", SkinColumn.Bg),
+        Token("K.ContentBg", "#FFFFFF", "ApplicationBackColour", SkinColumn.Bg),
+        Token("K.ContentFg", "#000000", "Content[TrackDetail].Body.Default", SkinColumn.Fg),
+        // A hash-named row: the secondary text colour in the reference screenshots (the hint's second line).
+        Token("K.ContentFg2", "#A0A0A0", "57201746", SkinColumn.Fg),
+        new("K.LinkFg", Color.Parse("#1A5FB4"), null,
+            "The factory skin has no hyperlink colour. Kitara's own, for the interim \"Open file…\" link (milestone 01 only; milestone 03's menus replace it)."),
+
+        // The player bar: the PlayerFlat rows.
+        Token("K.PlayerBg", "#C8C8C8", "PlayerFlat.Background", SkinColumn.Bg),
+        Token("K.PlayerBorder", "#BFBFBF", "PlayerFlat.BackgroundBorder", SkinColumn.Bdr),
+        Token("K.PlayerDisplay", "#EBEBEB", "PlayerFlat.DisplayPanel", SkinColumn.Bg),
+        Token("K.PlayerDisplayFg", "#000000", "PlayerFlat.DisplayPanel", SkinColumn.Fg),
+        Token("K.PlayerControl", "#282828", "PlayerFlat.Control.Default", SkinColumn.Fg),
+        Token("K.PlayerControlDisabled", "#787878", "PlayerFlat.Control.Disabled", SkinColumn.Fg),
+        Token("K.PlayerControlHighlight", "#6E6E6E", "PlayerFlat.Control.Highlight", SkinColumn.Fg),
+        Token("K.PlayerTrack", "#C1C1C1", "PlayerFlat.ProgressBarMiddle", SkinColumn.Bg),
+        Token("K.PlayerFill", "#646464", "PlayerFlat.ProgressBar", SkinColumn.Fg),
+    ];
+
+    /// <summary>The Kitara Light theme dictionary: one solid brush per token.</summary>
+    public static ResourceDictionary CreateDictionary()
+    {
+        var dictionary = new ResourceDictionary();
+        foreach (var token in Tokens) dictionary[token.Key] = new SolidColorBrush(token.Color);
+        return dictionary;
+    }
+}

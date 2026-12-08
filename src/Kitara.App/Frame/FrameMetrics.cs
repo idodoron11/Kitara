@@ -1,0 +1,55 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Media;
+using Avalonia.Media.TextFormatting;
+
+namespace Kitara.App.Frame;
+
+/// <summary>
+/// The frame's sizes, derived from the UI font's line height rather than fixed pixels (Look-and-feel
+/// fidelity bar Q5), so they follow each OS's UI font and a larger font size. The ratios reproduce
+/// MusicBee's factory frame at a 16 px line (Segoe UI at 12 px, 96 DPI): a 30 px caption bar, a
+/// 40 px player bar and 20 px player icons.
+/// </summary>
+public sealed record FrameMetrics(double LineHeight)
+{
+    public const string CaptionHeightKey = "K.CaptionHeight";
+    public const string PlayerBarHeightKey = "K.PlayerBarHeight";
+    public const string IconSizeKey = "K.IconSize";
+    public const string IconPaddingKey = "K.IconPadding";
+    public const string GapKey = "K.Gap";
+    public const string DisplayPanelMarginKey = "K.DisplayPanelMargin";
+    public const string DisplayPanelPaddingKey = "K.DisplayPanelPadding";
+    public const string TimeTextMarginKey = "K.TimeTextMargin";
+    public const string SeekBarHeightKey = "K.SeekBarHeight";
+
+    public double CaptionHeight => Math.Round(LineHeight * 15 / 8);
+    public double PlayerBarHeight => Math.Round(LineHeight * 5 / 2);
+    public double IconSize => Math.Round(LineHeight * 5 / 4);
+
+    /// <summary>The small spacing unit: a quarter line (4 px at a 16 px line).</summary>
+    public double Gap => Math.Max(1, Math.Round(LineHeight / 4));
+
+    /// <summary>Measures one line of <paramref name="family"/> at <paramref name="fontSize"/>.</summary>
+    public static FrameMetrics Measure(FontFamily family, double fontSize)
+    {
+        using var layout = new TextLayout("Ag", new Typeface(family), fontSize, null);
+        return new FrameMetrics(layout.Height);
+    }
+
+    /// <summary>Publishes the sizes as resources the frame's views use through DynamicResource.</summary>
+    public void ApplyTo(IResourceDictionary resources)
+    {
+        resources[CaptionHeightKey] = CaptionHeight;
+        resources[PlayerBarHeightKey] = PlayerBarHeight;
+        resources[IconSizeKey] = IconSize;
+        resources[IconPaddingKey] = new Thickness(Gap);
+        resources[GapKey] = Gap;
+        // The display panel sits between the transport buttons and the right edge, set in by six gaps.
+        resources[DisplayPanelMarginKey] = new Thickness(Gap * 6, 0, Gap * 6, 0);
+        resources[DisplayPanelPaddingKey] = new Thickness(Gap * 2, 0, Gap * 2, 0);
+        resources[TimeTextMarginKey] = new Thickness(Gap * 2, 0, 0, 0);
+        // The slim progress bar's hit area: a gap above and below its 2 px track, plus one.
+        resources[SeekBarHeightKey] = Gap * 2 + 1;
+    }
+}

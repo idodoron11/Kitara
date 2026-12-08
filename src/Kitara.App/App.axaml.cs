@@ -1,6 +1,8 @@
 using Avalonia;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
+using Avalonia.Styling;
+using Kitara.App.Theme;
 using Kitara.Audio;
 using Kitara.Playback;
 using Microsoft.Extensions.Logging;
@@ -13,7 +15,12 @@ public sealed partial class App : Application
     /// <summary>Where the composition root gets loggers for the modules it constructs.</summary>
     public ILoggerFactory LoggerFactory { get; init; } = NullLoggerFactory.Instance;
 
-    public override void Initialize() => AvaloniaXamlLoader.Load(this);
+    public override void Initialize()
+    {
+        AvaloniaXamlLoader.Load(this);
+        // Kitara Light is the only theme in milestone 01; its tokens live in the Light dictionary.
+        Resources.ThemeDictionaries[ThemeVariant.Light] = KitaraLight.CreateDictionary();
+    }
 
     /// <summary>
     /// The composition root: hand-written, no container. It builds Audio (shared output on the

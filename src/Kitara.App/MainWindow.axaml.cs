@@ -1,16 +1,24 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using Kitara.App.Frame;
 using Kitara.Audio;
+using Kitara.Platform;
 
 namespace Kitara.App;
 
 public sealed partial class MainWindow : Window
 {
+    private HostOs _hostOs;
+    private CaptionRow? _captionRow;
+
     public MainWindow()
     {
         InitializeComponent();
+        ApplyMetrics();
+        HostOs = LogFolder.CurrentOs();
         // Tunnel, so Space toggles even when a button has focus (a focused button would click).
         AddHandler(KeyDownEvent, OnPreviewKeyDown, RoutingStrategies.Tunnel);
         ShowOpenFileDialog = ShowStorageProviderDialogAsync;
@@ -19,6 +27,51 @@ public sealed partial class MainWindow : Window
     }
 
     private MainWindowViewModel? ViewModel => DataContext as MainWindowViewModel;
+
+    /// <summary>
+    /// The OS whose window frame is drawn (defaults to the running OS; tests pick one). Windows:
+    /// the client area is extended, Avalonia draws only minimise, maximise and close, and Kitara
+    /// draws its caption row. macOS: the native caption bar with traffic lights (dark, because the
+    /// window is Dark); the bundle supplies the name in the menu bar. Linux: the window manager's
+    /// decorations.
+    /// </summary>
+    public HostOs HostOs
+    {
+        get => _hostOs;
+        init => ApplyChrome(value);
+    }
+
+    private void ApplyChrome(HostOs os)
+    {
+        _hostOs = os;
+        var drawsCaptionRow = os == HostOs.Windows;
+        ExtendClientAreaToDecorationsHint = drawsCaptionRow;
+        if (drawsCaptionRow && _captionRow is null)
+        {
+            _captionRow = new CaptionRow();
+            DockPanel.SetDock(_captionRow, Dock.Top);
+            Frame.Children.Insert(0, _captionRow);
+        }
+        else if (!drawsCaptionRow && _captionRow is not null)
+        {
+            Frame.Children.Remove(_captionRow);
+            _captionRow = null;
+        }
+    }
+
+    protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
+    {
+        base.OnPropertyChanged(change);
+        if (change.Property == FontSizeProperty || change.Property == FontFamilyProperty) ApplyMetrics();
+    }
+
+    /// <summary>Sizes follow the UI font (Look-and-feel fidelity bar Q5).</summary>
+    private void ApplyMetrics()
+    {
+        var metrics = FrameMetrics.Measure(FontFamily, FontSize);
+        metrics.ApplyTo(Resources);
+        ExtendClientAreaTitleBarHeightHint = metrics.CaptionHeight;
+    }
 
     /// <summary>
     /// Space toggles play/pause unless focus is in a text field. An interim binding: milestone 03's

@@ -1,0 +1,106 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Avalonia.Styling;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Kitara.App.Frame;
+using Kitara.Platform;
+
+namespace Kitara.App.Tests.Features;
+
+/// <summary>The window frame per OS (Main window layout; Look-and-feel fidelity bar Q6), headless.</summary>
+public sealed class WindowFrameTests
+{
+    private static T? Part<T>(Window window, string name) where T : Control =>
+        window.GetVisualDescendants().OfType<T>().SingleOrDefault(c => c.Name == name);
+
+    private static MainWindow Show(HostOs os)
+    {
+        var window = new MainWindow { HostOs = os };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        return window;
+    }
+
+    [AvaloniaTheory]
+    [InlineData(HostOs.Windows)]
+    [InlineData(HostOs.MacOS)]
+    [InlineData(HostOs.Linux)]
+    public void The_window_is_always_dark_and_its_content_sits_in_a_Kitara_Light_scope(HostOs os)
+    {
+        var window = Show(os);
+
+        Assert.Equal(ThemeVariant.Dark, window.ActualThemeVariant);
+        var scope = Part<ThemeVariantScope>(window, "ContentScope")!;
+        Assert.Equal(ThemeVariant.Light, scope.ActualThemeVariant);
+        Assert.Equal(ThemeVariant.Light, Part<Control>(window, "ContentArea")!.ActualThemeVariant);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void On_Windows_the_client_area_is_extended_and_Kitara_draws_the_caption_row()
+    {
+        var window = Show(HostOs.Windows);
+
+        Assert.True(window.ExtendClientAreaToDecorationsHint);
+        var caption = Part<CaptionRow>(window, "CaptionRow");
+        Assert.NotNull(caption);
+        Assert.True(caption.IsEffectivelyVisible);
+        Assert.True(caption.Bounds.Height > 0);
+        Assert.Equal(0, caption.TranslatePoint(default, window)!.Value.Y);
+        window.Close();
+    }
+
+    [AvaloniaTheory]
+    [InlineData(HostOs.MacOS)]
+    [InlineData(HostOs.Linux)]
+    public void On_macOS_and_Linux_the_native_decorations_stay_and_there_is_no_caption_row(HostOs os)
+    {
+        var window = Show(os);
+
+        Assert.False(window.ExtendClientAreaToDecorationsHint);
+        Assert.Null(Part<CaptionRow>(window, "CaptionRow"));
+        Assert.Equal("Kitara", window.Title);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void Double_clicking_the_empty_caption_row_maximises_and_again_restores()
+    {
+        var window = Show(HostOs.Windows);
+        var caption = Part<CaptionRow>(window, "CaptionRow")!;
+        var point = caption.TranslatePoint(new Point(caption.Bounds.Width / 2, caption.Bounds.Height / 2), window)!.Value;
+
+        DoubleClick(window, point);
+        Assert.Equal(WindowState.Maximized, window.WindowState);
+
+        // Let the double-click time pass, or the next two clicks would count as the third and fourth.
+        Thread.Sleep(Application.Current!.PlatformSettings!.GetDoubleTapTime(PointerType.Mouse) + TimeSpan.FromMilliseconds(50));
+        DoubleClick(window, point);
+        Assert.Equal(WindowState.Normal, window.WindowState);
+        window.Close();
+    }
+
+    private static void DoubleClick(Window window, Point point)
+    {
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    [Fact]
+    public void Avalonias_experimental_X11_drawn_decorations_are_off()
+    {
+        var options = KitaraPlatformOptions.X11;
+
+#pragma warning disable AVALONIA_X11_CSD, AVALONIA_X11_FORCE_CSD
+        Assert.False(options.EnableDrawnDecorations);
+        Assert.False(options.ForceDrawnDecorations);
+#pragma warning restore AVALONIA_X11_CSD, AVALONIA_X11_FORCE_CSD
+    }
+}

@@ -194,7 +194,7 @@ public sealed class MainWindowTests : IDisposable
         using var _ = viewModel;
         await OpenPausedAsync(viewModel);
         var box = new TextBox();
-        ((Panel)window.Content!).Children.Add(box);
+        Part<Panel>(window, "Frame").Children.Add(box);
         Dispatcher.UIThread.RunJobs();
         box.Focus();
 

@@ -1,36 +1,36 @@
-<!-- The player bar (UI-24, basic). Interim look: milestone 01 ticket 09 brings MusicBee's flat
-     light player bar, Fluent icons and the theme tokens (the colours here are the PlayerFlat rows
-     of the factory skin table). The progress bar sits in MusicBee's middle position, under the
-     file name inside the display panel. -->
+<!-- The player bar (UI-24, basic): MusicBee's flat light player bar (the PlayerFlat rows of the
+     factory skin, as Kitara Light tokens) with Fluent icons. Sizes come from the UI font's line
+     height (Frame/FrameMetrics.cs). The progress bar sits in MusicBee's factory middle position,
+     under the file name inside the display panel. -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:local="using:Kitara.App.Features.PlayerBar"
              xmlns:controls="using:Kitara.App.Controls"
              x:Class="Kitara.App.Features.PlayerBar.PlayerBarView"
              x:DataType="local:PlayerBarViewModel">
-  <Border Background="#C8C8C8" BorderBrush="#BFBFBF" BorderThickness="0,1,0,0" Padding="8,4">
+  <Border x:Name="PlayerBar" Height="{DynamicResource K.PlayerBarHeight}"
+          Background="{DynamicResource K.PlayerBg}" BorderBrush="{DynamicResource K.PlayerBorder}"
+          BorderThickness="0,1,0,0" Padding="{DynamicResource K.IconPadding}">
     <Grid ColumnDefinitions="Auto,Auto,*">
-      <Button Grid.Column="0" x:Name="PlayPauseButton"
-              Command="{Binding PlayPauseCommand}"
-              Background="Transparent" Padding="6" VerticalAlignment="Center"
-              ToolTip.Tip="Play/Pause">
-        <Panel Width="16" Height="16">
-          <Path Fill="#282828" Data="M3,1 L14,8 L3,15 Z" IsVisible="{Binding !IsPlaying}" />
-          <Path Fill="#282828" Data="M3,1 H7 V15 H3 Z M9,1 H13 V15 H9 Z" IsVisible="{Binding IsPlaying}" />
+      <Button Grid.Column="0" x:Name="PlayPauseButton" Classes="transport"
+              Command="{Binding PlayPauseCommand}" ToolTip.Tip="Play/Pause">
+        <Panel>
+          <controls:Icon x:Name="PlayIcon" Data="{StaticResource Icon.Play}" IsVisible="{Binding !IsPlaying}" />
+          <controls:Icon x:Name="PauseIcon" Data="{StaticResource Icon.Pause}" IsVisible="{Binding IsPlaying}" />
         </Panel>
       </Button>
-      <Button Grid.Column="1" x:Name="StopButton"
-              Command="{Binding StopCommand}"
-              Background="Transparent" Padding="6" VerticalAlignment="Center"
-              ToolTip.Tip="Stop">
-        <Path Width="16" Height="16" Fill="#282828" Data="M3,3 H13 V13 H3 Z" />
+      <Button Grid.Column="1" x:Name="StopButton" Classes="transport"
+              Command="{Binding StopCommand}" ToolTip.Tip="Stop">
+        <controls:Icon x:Name="StopIcon" Data="{StaticResource Icon.Stop}" />
       </Button>
-      <Border Grid.Column="2" Background="#EBEBEB" Margin="24,0" Padding="8,2,8,0">
-        <Grid RowDefinitions="*,Auto" ColumnDefinitions="*,Auto">
-          <TextBlock Grid.Column="0" x:Name="FileNameText" Text="{Binding FileName}" Foreground="#282828"
+      <Border Grid.Column="2" x:Name="DisplayPanel" Background="{DynamicResource K.PlayerDisplay}"
+              Margin="{DynamicResource K.DisplayPanelMargin}">
+        <Grid RowDefinitions="*,Auto" ColumnDefinitions="*,Auto" Margin="{DynamicResource K.DisplayPanelPadding}">
+          <TextBlock Grid.Column="0" x:Name="FileNameText" Text="{Binding FileName}"
+                     Foreground="{DynamicResource K.PlayerDisplayFg}"
                      HorizontalAlignment="Center" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-          <TextBlock Grid.Column="1" x:Name="TimeText" Foreground="#282828" VerticalAlignment="Center"
-                     Margin="8,0,0,0" IsVisible="{Binding HasFile}">
+          <TextBlock Grid.Column="1" x:Name="TimeText" Foreground="{DynamicResource K.PlayerDisplayFg}"
+                     VerticalAlignment="Center" Margin="{DynamicResource K.TimeTextMargin}" IsVisible="{Binding HasFile}">
             <TextBlock.Text>
               <MultiBinding StringFormat="{}{0} / {1}">
                 <Binding Path="ElapsedText" />
@@ -39,8 +39,8 @@
             </TextBlock.Text>
           </TextBlock>
           <controls:SeekBar Grid.Row="1" Grid.ColumnSpan="2" x:Name="ProgressBar"
-                            Height="9" TrackThickness="2"
-                            TrackBrush="#C1C1C1" FillBrush="#646464"
+                            Height="{DynamicResource K.SeekBarHeight}" TrackThickness="2"
+                            TrackBrush="{DynamicResource K.PlayerTrack}" FillBrush="{DynamicResource K.PlayerFill}"
                             Value="{Binding Progress}"
                             Command="{Binding SeekCommand}"
                             IsEnabled="{Binding HasFile}" />

@@ -10,4 +10,7 @@
   <ItemGroup>
     <Compile Include="..\Kitara.Audio.Tests\Media\TestMedia.cs" Link="Media\TestMedia.cs" />
   </ItemGroup>
+  <ItemGroup>
+    <None Include="Theme\default-skin-elements.tsv" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
 </Project>
