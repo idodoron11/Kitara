@@ -1,4 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- The linked EncodedMedia writes test media through FFmpeg.AutoGen's pointer API. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="xunit.v3" />
   </ItemGroup>
@@ -7,6 +11,9 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\Kitara.Audio.Tests\Media\TestMedia.cs" Link="Media\TestMedia.cs" />
+    <Compile Include="..\Kitara.Audio.Tests\Media\EncodedMedia.cs" Link="Media\EncodedMedia.cs" />
+    <Compile Include="..\Kitara.Audio.Tests\Media\BadMedia.cs" Link="Media\BadMedia.cs" />
+    <Compile Include="..\Kitara.Audio.Tests\NoDeviceOutput.cs" Link="NoDeviceOutput.cs" />
     <Compile Include="..\Kitara.Audio.Tests\ListLogger.cs" Link="ListLogger.cs" />
   </ItemGroup>
 </Project>

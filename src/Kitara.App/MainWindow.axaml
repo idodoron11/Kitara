@@ -7,6 +7,7 @@
         xmlns:chrome="using:Avalonia.Controls.Chrome"
         xmlns:app="using:Kitara.App"
         xmlns:playerBar="using:Kitara.App.Features.PlayerBar"
+        xmlns:messages="using:Kitara.App.Features.Messages"
         x:Class="Kitara.App.MainWindow"
         x:DataType="app:MainWindowViewModel"
         chrome:WindowDrawnDecorations.TitleBarDecorations="MinimizeButton, MaximizeButton, CloseButton"
@@ -20,6 +21,7 @@
   <ThemeVariantScope x:Name="ContentScope" RequestedThemeVariant="Light">
     <DockPanel x:Name="Frame">
       <playerBar:PlayerBarView DockPanel.Dock="Bottom" DataContext="{Binding PlayerBar}" />
+      <messages:MessageBarView DockPanel.Dock="Top" DataContext="{Binding Message}" />
       <!-- The content area: empty in milestone 01. While no file is open it shows how to open one;
            then the open file's name. -->
       <Border x:Name="ContentArea" Background="{DynamicResource K.ContentBg}">

@@ -1,6 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <Import Project="../../external/ffmpeg/ffmpeg.props" />
 
+  <PropertyGroup>
+    <!-- EncodedMedia writes test media through FFmpeg.AutoGen's pointer API. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="xunit.v3" />
   </ItemGroup>
@@ -11,5 +15,9 @@
     <!-- The pinned release tag (external/ffmpeg/pin.json), so the test can tell Kitara's own
          FFmpeg from any other copy: Kitara's build reports "<version>-k<n>". -->
     <AssemblyMetadata Include="KitaraFFmpegTag" Value="$(KitaraFFmpegTag)" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Committed (Git LFS) samples of the formats Kitara's FFmpeg cannot encode; see ORIGIN.txt. -->
+    <None Include="Media/Committed/tone.*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

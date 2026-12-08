@@ -22,6 +22,8 @@ public sealed record FrameMetrics(double LineHeight)
     public const string DisplayPanelPaddingKey = "K.DisplayPanelPadding";
     public const string TimeTextMarginKey = "K.TimeTextMargin";
     public const string SeekBarHeightKey = "K.SeekBarHeight";
+    public const string SmallIconSizeKey = "K.SmallIconSize";
+    public const string MessagePaddingKey = "K.MessagePadding";
 
     public double CaptionHeight => Math.Round(LineHeight * 15 / 8);
     public double PlayerBarHeight => Math.Round(LineHeight * 5 / 2);
@@ -43,6 +45,8 @@ public sealed record FrameMetrics(double LineHeight)
         resources[CaptionHeightKey] = CaptionHeight;
         resources[PlayerBarHeightKey] = PlayerBarHeight;
         resources[IconSizeKey] = IconSize;
+        resources[SmallIconSizeKey] = LineHeight;
+        resources[MessagePaddingKey] = new Thickness(Gap * 2, 0, Gap, 0);
         resources[IconPaddingKey] = new Thickness(Gap);
         resources[GapKey] = Gap;
         // The display panel sits between the transport buttons and the right edge, set in by six gaps.

@@ -48,6 +48,11 @@ public static class KitaraLight
         new("K.LinkFg", Color.Parse("#1A5FB4"), null,
             "The factory skin has no hyperlink colour. Kitara's own, for the interim \"Open file…\" link (milestone 01 only; milestone 03's menus replace it)."),
 
+        // The non-modal message bar: MusicBee's highlighted panel body.
+        Token("K.MessageBg", "#F5ECAC", "Panel.Body.Highlight", SkinColumn.Bg),
+        Token("K.MessageFg", "#000000", "Panel.Body.Highlight", SkinColumn.Fg),
+        Token("K.MessageBorder", "#E3D898", "Panel.Body.Highlight", SkinColumn.Bdr),
+
         // The player bar: the PlayerFlat rows.
         Token("K.PlayerBg", "#C8C8C8", "PlayerFlat.Background", SkinColumn.Bg),
         Token("K.PlayerBorder", "#BFBFBF", "PlayerFlat.BackgroundBorder", SkinColumn.Bdr),
