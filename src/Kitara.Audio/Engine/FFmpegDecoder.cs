@@ -29,6 +29,7 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
     private long _framesDecoded;
     private int _damagedPackets;
     private string? _lastDamage;
+    private bool _packetHeld;       // _packet was refused with EAGAIN: send it again after draining the decoder
     private long _skipTo = -1;      // after a seek: the first input sample to keep, until reached
     private long _nextSample = -1;  // where the next decoded frame starts when it carries no timestamp
 
@@ -327,6 +328,11 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
         if (r < 0) r = ffmpeg.av_seek_frame(_format, _stream, ts, ffmpeg.AVSEEK_FLAG_BACKWARD);
         if (r < 0) throw new AudioDecodeException(AudioError.CorruptFile, ErrorText(r));
         ffmpeg.avcodec_flush_buffers(_codec);
+        if (_packetHeld)
+        {
+            ffmpeg.av_packet_unref(_packet); // from before the seek
+            _packetHeld = false;
+        }
         r = ffmpeg.swr_init(_swr); // re-initialising empties the resampler's delay line
         if (r < 0) throw new AudioDecodeException(AudioError.CorruptFile, ErrorText(r));
         _demuxEnded = _decoderEnded = _resamplerDrained = false;
@@ -421,6 +427,13 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
             }
             if (r == ffmpeg.AVERROR_EOF) { _decoderEnded = true; continue; }
             if (r != eagain) throw new AudioDecodeException(AudioError.CorruptFile, ErrorText(r));
+            if (_packetHeld)
+            {
+                // The decoder refused this packet until its output was read; it now has been.
+                _packetHeld = false;
+                Send(eagain, afterDrain: true);
+                continue;
+            }
             if (_demuxEnded) { _decoderEnded = true; continue; }
 
             r = ffmpeg.av_read_frame(_format, _packet);
@@ -431,23 +444,32 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
                 continue;
             }
             if (r < 0) throw new AudioDecodeException(AudioError.CorruptFile, ErrorText(r));
-            if (_packet->stream_index == _stream)
-            {
-                r = ffmpeg.avcodec_send_packet(_codec, _packet);
-                if (r == ffmpeg.AVERROR_INVALIDDATA)
-                {
-                    _damagedPackets++;
-                    _lastDamage = ErrorText(r);
-                }
-                // A damaged packet is skipped, as players do; other failures end decoding.
-                if (r < 0 && r != ffmpeg.AVERROR_INVALIDDATA && r != eagain)
-                {
-                    ffmpeg.av_packet_unref(_packet);
-                    throw new AudioDecodeException(AudioError.CorruptFile, ErrorText(r));
-                }
-            }
-            ffmpeg.av_packet_unref(_packet);
+            if (_packet->stream_index == _stream) Send(eagain, afterDrain: false);
+            else ffmpeg.av_packet_unref(_packet);
         }
+    }
+
+    /// <summary>
+    /// Sends the read packet to the decoder. EAGAIN (output must be read first) keeps the packet to
+    /// send again once the decoder's output is drained; a damaged packet is skipped, as players do;
+    /// other failures end decoding.
+    /// </summary>
+    private void Send(int eagain, bool afterDrain)
+    {
+        var r = ffmpeg.avcodec_send_packet(_codec, _packet);
+        if (r == eagain && !afterDrain)
+        {
+            _packetHeld = true;
+            return;
+        }
+        ffmpeg.av_packet_unref(_packet);
+        if (r == ffmpeg.AVERROR_INVALIDDATA)
+        {
+            _damagedPackets++;
+            _lastDamage = ErrorText(r);
+        }
+        else if (r < 0) // including EAGAIN with the output drained, which FFmpeg's API rules out
+            throw new AudioDecodeException(AudioError.CorruptFile, ErrorText(r));
     }
 
     private int Convert(byte** input, int inputFrames)
