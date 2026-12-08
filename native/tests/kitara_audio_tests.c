@@ -147,6 +147,92 @@ static void test_flush_drops_exactly_the_frames_written_before_it(void)
     ka_ring_uninit(&ring);
 }
 
+static void test_flushed_frames_free_their_space_for_the_frames_after_the_flush(void)
+{
+    ka_ring ring;
+    static float in[2 * 100], out[2 * 100];
+    CHECK(ka_ring_init(&ring, 2, 100) == 0);
+
+    /* A full ring, then a seek: the refill must not wait for the consumer to apply the flush. */
+    fill_sequence(in, 0, 100, 2);
+    CHECK(ka_ring_write(&ring, in, 100) == 100);
+    CHECK(ka_ring_writable(&ring) == 0);
+    ka_ring_request_flush(&ring);
+    CHECK(ka_ring_writable(&ring) == 100);
+    fill_sequence(in, 5000, 100, 2);
+    CHECK(ka_ring_write(&ring, in, 100) == 100);
+
+    CHECK(ka_ring_read(&ring, out, 100) == 100);
+    CHECK(is_sequence(out, 5000, 100, 2));
+    CHECK(ka_ring_read_position(&ring) == 200);
+    ka_ring_uninit(&ring);
+}
+
+enum { FLUSH_FRAMES = 2000000, FLUSH_SKIP = 1000, FLUSH_CAPACITY = 4801 };
+
+typedef struct { ka_ring* ring; _Atomic int done; uint64_t lastFrame; } flush_args;
+
+/* Writes a counting stream and, every few thousand frames, flushes and jumps ahead, like a seek. */
+static void flush_producer(void* p)
+{
+    flush_args* a = (flush_args*)p;
+    static float chunk[SPSC_CHANNELS * 1000];
+    uint64_t next = 0, sinceFlush = 0;
+    uint32_t rng = 3;
+    while (next < FLUSH_FRAMES) {
+        uint32_t want = 1 + next_random(&rng) % 1000;
+        fill_sequence(chunk, next, want, SPSC_CHANNELS);
+        uint32_t done = 0;
+        while (done < want) {
+            uint32_t n = ka_ring_write(a->ring, chunk + done * SPSC_CHANNELS, want - done);
+            if (n == 0) yield_now();
+            done += n;
+        }
+        next += want;
+        a->lastFrame = next - 1;
+        sinceFlush += want;
+        if (sinceFlush > 3000 + next_random(&rng) % 5000 && next + FLUSH_SKIP < FLUSH_FRAMES) {
+            ka_ring_request_flush(a->ring);
+            next += FLUSH_SKIP;
+            sinceFlush = 0;
+        }
+    }
+    atomic_store(&a->done, 1);
+}
+
+static void test_flushes_never_hand_the_consumer_torn_or_stale_frames(void)
+{
+    ka_ring ring;
+    static float chunk[SPSC_CHANNELS * 777];
+    uint32_t rng = 11;
+    int consecutive = 1, monotonic = 1;
+    int64_t last = -1;
+    CHECK(ka_ring_init(&ring, SPSC_CHANNELS, FLUSH_CAPACITY) == 0);
+
+    flush_args args = { &ring, 0, 0 };
+    thread_start start = { flush_producer, &args };
+    test_thread producer = thread_run(&start);
+    for (;;) {
+        int finished = atomic_load(&args.done);
+        uint32_t n = ka_ring_read(&ring, chunk, 1 + next_random(&rng) % 777);
+        if (n == 0) {
+            if (finished) break;
+            yield_now();
+            continue;
+        }
+        uint64_t first = (uint64_t)chunk[0] / SPSC_CHANNELS;
+        if (!is_sequence(chunk, first, n, SPSC_CHANNELS)) consecutive = 0;
+        if ((int64_t)first <= last) monotonic = 0;
+        last = (int64_t)(first + n - 1);
+    }
+    thread_join(producer);
+
+    CHECK(consecutive);
+    CHECK(monotonic);
+    CHECK(last == (int64_t)args.lastFrame);
+    ka_ring_uninit(&ring);
+}
+
 static void test_discard_empties_the_ring_while_no_consumer_runs(void)
 {
     ka_ring ring;
@@ -412,6 +498,35 @@ static void test_null_backend_counts_underruns_only_while_frames_are_expected(vo
     ka_output_destroy(out);
 }
 
+static void test_null_backend_refills_at_once_after_a_flush_and_counts_a_flush_gap_as_an_underrun(void)
+{
+    ka_output* out = NULL;
+    uint32_t rate = 0;
+    static float tone[2 * 192000];
+    CHECK(ka_output_create(KA_BACKEND_NULL, &out) == KA_OK);
+    CHECK(ka_output_open(out, 2, 0, &rate) == KA_OK);
+    CHECK(rate <= 192000);
+    fill_sequence(tone, 0, rate, 2);
+
+    /* Playing from a full ring, a flush frees the whole ring for the refill straight away. */
+    CHECK(ka_output_write(out, tone, rate) == rate);
+    CHECK(ka_output_start(out) == KA_OK);
+    CHECK(wait_consumed(out, 480));
+    ka_output_flush(out);
+    CHECK(ka_output_writable(out) == rate);
+    CHECK(ka_output_write(out, tone, rate) == rate);
+    sleep_ms(100);
+    /* At most one device period can fall between the flush and the write (the old ring refused the
+     * write until the consumer's next read, so the whole 100 ms starved). */
+    CHECK(ka_output_underrun_frames(out) < rate / 50);
+
+    /* A flush that nothing refills leaves the device starving: that silence is an underrun. */
+    ka_output_flush(out);
+    sleep_ms(100);
+    CHECK(ka_output_underrun_frames(out) > 0);
+    ka_output_destroy(out);
+}
+
 static void test_events_reach_the_waiting_thread_with_their_message(void)
 {
     ka_output* out = NULL;
@@ -435,6 +550,8 @@ int main(void)
     test_ring_is_correct_with_one_producer_and_one_consumer_running_concurrently();
     test_flush_drops_exactly_the_frames_written_before_it();
     test_read_position_counts_frames_read_and_frames_dropped_by_a_flush();
+    test_flushed_frames_free_their_space_for_the_frames_after_the_flush();
+    test_flushes_never_hand_the_consumer_torn_or_stale_frames();
     test_discard_empties_the_ring_while_no_consumer_runs();
     test_f32_to_s32_keeps_every_24_bit_sample_through_an_s24_device_format();
     test_f32_to_s32_keeps_every_16_bit_sample_through_an_s16_device_format();
@@ -445,6 +562,7 @@ int main(void)
     test_null_backend_opens_starts_stops_closes_and_reopens();
     test_null_backend_refuses_a_rate_other_than_the_devices();
     test_null_backend_counts_underruns_only_while_frames_are_expected();
+    test_null_backend_refills_at_once_after_a_flush_and_counts_a_flush_gap_as_an_underrun();
     test_events_reach_the_waiting_thread_with_their_message();
     if (g_failures) fprintf(stderr, "%d check(s) failed\n", g_failures);
     else printf("all native tests passed\n");

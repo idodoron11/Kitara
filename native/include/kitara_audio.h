@@ -73,11 +73,14 @@ KA_API int ka_output_start(ka_output* output);
 KA_API int ka_output_stop(ka_output* output);
 KA_API void ka_output_close(ka_output* output);
 
-/* Producer calls. Never block. */
+/* Producer calls. Never block (a flush while the output runs may spin for the length of one
+ * consumer copy). */
 KA_API uint32_t ka_output_write(ka_output* output, const float* frames, uint32_t frameCount);
 KA_API uint32_t ka_output_writable(ka_output* output);
 /* Drops every frame written so far. While the output runs the consumer drops them at its next
- * read (so frames written after the flush are kept); while it is stopped they go at once. */
+ * read (so frames written after the flush are kept); while it is stopped they go at once. Either
+ * way their space is writable when this returns, so a seek can refill the ring before the next read.
+ * A flush does not end "frames expected": if nothing is written after it, the silence is an underrun. */
 KA_API void ka_output_flush(ka_output* output);
 
 /* Frames the consumer has taken from the ring since open (flushed frames are not counted). */
@@ -89,10 +92,10 @@ KA_API uint64_t ka_output_frames_consumed(ka_output* output);
 KA_API uint64_t ka_output_read_position(ka_output* output);
 
 /* Producer call: no frames follow until the next write, so the silence the device plays after the
- * last frame is not an underrun. The next write with frames (or a flush, then a write) ends that state. */
+ * last frame is not an underrun. The next write with frames ends that state. */
 KA_API void ka_output_end_of_stream(ka_output* output);
 /* Silent frames the device callback played because the ring ran dry while frames were expected
- * (after a write and before end of stream or a flush), since open. Capture outputs never underrun. */
+ * (after a write and before end of stream), since open. Capture outputs never underrun. */
 KA_API uint64_t ka_output_underrun_frames(ka_output* output);
 
 /* Capture outputs only: takes up to frameCount frames into dst, as fast as the caller likes.

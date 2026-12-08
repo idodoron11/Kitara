@@ -22,7 +22,8 @@ struct ka_output {
     uint32_t sampleRate;
     _Atomic uint64_t framesConsumed;
     _Atomic uint64_t underrunFrames; /* silence played while frames were expected */
-    _Atomic int expectData;          /* set by a write; cleared by end of stream and flush */
+    _Atomic int expectData;          /* set by a write; cleared by end of stream (a flush keeps it: a
+                                        flush nothing refills starves the device) */
     _Atomic int captureRunning;   /* capture: the consumer may read */
     _Atomic int deviceRunning;    /* device/null: started and not yet stopped or lost */
     _Atomic int stopRequested;    /* the host asked for the stop that miniaudio reports next */
@@ -244,7 +245,6 @@ KA_API uint32_t ka_output_writable(ka_output* o)
 KA_API void ka_output_flush(ka_output* o)
 {
     if (!o || !o->ringReady) return;
-    atomic_store(&o->expectData, 0);
     if (consumer_may_run(o)) ka_ring_request_flush(&o->ring);
     else ka_ring_discard(&o->ring);
 }

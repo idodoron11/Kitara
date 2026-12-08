@@ -124,10 +124,13 @@ public sealed partial class AudioEngine : IAudioEngine
         var written = _producer.FramesWritten;
         var frame = (long)((Int128)position.Ticks * _sampleRate / TimeSpan.TicksPerSecond);
         LogSeek(_logger, position);
+        _producer = new Producer(this, _decoder, written);
+        // Seek and decode the first chunk while the old frames still play, then flush and refill at
+        // once: the flush frees the whole ring, so the device's next read finds the new frames.
+        var sought = _producer.SeekAndDecode(position);
         _output.Flush();
         lock (_positionLock) (_segmentFrame, _segmentWritten) = (frame, written);
-        _producer = new Producer(this, _decoder, written);
-        if (!_producer.SeekAndPrefill(position)) return;
+        if (!sought || !_producer.PrefillOrFail()) return;
         _producer.Start();
     }
 
@@ -189,18 +192,25 @@ public sealed partial class AudioEngine : IAudioEngine
         /// <summary>Frames written to the output since it opened. Read only while the thread is stopped.</summary>
         public long FramesWritten => _framesWritten;
 
-        /// <summary>Seeks the decoder, then prefills. False if that failed (already reported).</summary>
-        public bool SeekAndPrefill(TimeSpan position)
+        /// <summary>Seeks the decoder and decodes the first chunk, writing nothing. False if that failed (already reported).</summary>
+        public bool SeekAndDecode(TimeSpan position)
         {
             try
             {
                 decoder.Seek(position);
+                Decode();
+                return true;
             }
             catch (Exception ex)
             {
                 Fail(ex);
                 return false;
             }
+        }
+
+        /// <summary>Prefills. False if that failed (already reported).</summary>
+        public bool PrefillOrFail()
+        {
             if (Prefill() is not { } failed) return true;
             Fail(new AudioDecodeException(failed.Error, failed.Message ?? failed.Error.ToString()));
             return false;
@@ -257,23 +267,24 @@ public sealed partial class AudioEngine : IAudioEngine
         /// <summary>One step: decode a chunk if none is pending, write what fits. True if frames moved.</summary>
         private bool Pump()
         {
-            if (_frames == 0 && !_endOfFile)
-            {
-                _offset = 0;
-                _frames = decoder.Read(_buffer);
-                if (_frames == 0)
-                {
-                    _endOfFile = true;
-                    engine._output.MarkEndOfStream();
-                    return false;
-                }
-            }
+            Decode();
             if (_frames == 0) return false;
             var written = engine._output.Write(_buffer.AsSpan(_offset * Channels, _frames * Channels));
             _offset += written;
             _frames -= written;
             _framesWritten += written;
             return written > 0;
+        }
+
+        /// <summary>Decodes the next chunk if none is pending; at the end of the file, marks the end of stream.</summary>
+        private void Decode()
+        {
+            if (_frames != 0 || _endOfFile) return;
+            _offset = 0;
+            _frames = decoder.Read(_buffer);
+            if (_frames > 0) return;
+            _endOfFile = true;
+            engine._output.MarkEndOfStream();
         }
 
         private void Fail(Exception ex)

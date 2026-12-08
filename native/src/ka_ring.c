@@ -16,6 +16,7 @@ int ka_ring_init(ka_ring* ring, uint32_t channels, uint32_t capacityFrames)
     atomic_init(&ring->writePos, 0);
     atomic_init(&ring->readPos, 0);
     atomic_init(&ring->flushPos, 0);
+    atomic_init(&ring->reading, 0);
     if (channels == 0 || capacityFrames == 0) return 1;
     ring->data = (float*)calloc((size_t)channels * capacityFrames, sizeof(float));
     if (!ring->data) return 1;
@@ -53,6 +54,9 @@ uint32_t ka_ring_writable(ka_ring* ring)
 {
     uint64_t w = KA_LOAD(&ring->writePos, RELAXED);
     uint64_t r = KA_LOAD(&ring->readPos, ACQUIRE);
+    /* Frames before flushPos are dropped: no read can reach them any more (see request_flush). */
+    uint64_t f = KA_LOAD(&ring->flushPos, RELAXED);
+    if (f > r) r = f;
     return ring->capacity - (uint32_t)(w - r);
 }
 
@@ -69,7 +73,11 @@ uint32_t ka_ring_write(ka_ring* ring, const float* frames, uint32_t frameCount)
 
 void ka_ring_request_flush(ka_ring* ring)
 {
-    KA_STORE(&ring->flushPos, KA_LOAD(&ring->writePos, RELAXED), RELEASE);
+    /* Sequentially consistent store/load pair with the consumer's `reading` store/flushPos load:
+     * either the consumer's read sees this flush, or this sees that read in progress and waits for
+     * it to end. Afterwards no read can touch a slot before flushPos, so writable() may hand them out. */
+    atomic_store(&ring->flushPos, KA_LOAD(&ring->writePos, RELAXED));
+    while (atomic_load(&ring->reading)) { /* one memcpy at most */ }
 }
 
 void ka_ring_discard(ka_ring* ring)
@@ -81,8 +89,9 @@ void ka_ring_discard(ka_ring* ring)
 
 uint32_t ka_ring_read(ka_ring* ring, float* dst, uint32_t frameCount)
 {
+    atomic_store(&ring->reading, 1);
     uint64_t r = KA_LOAD(&ring->readPos, RELAXED);
-    uint64_t f = KA_LOAD(&ring->flushPos, ACQUIRE);
+    uint64_t f = atomic_load(&ring->flushPos);
     if (f > r) {
         /* The producer published flushPos after writing every frame before it, so f <= writePos. */
         r = f;
@@ -91,9 +100,11 @@ uint32_t ka_ring_read(ka_ring* ring, float* dst, uint32_t frameCount)
     uint64_t w = KA_LOAD(&ring->writePos, ACQUIRE);
     uint32_t n = (uint32_t)(w - r);
     if (n > frameCount) n = frameCount;
-    if (n == 0) return 0;
-    copy_frames(ring, r, dst, n, 0);
-    KA_STORE(&ring->readPos, r + n, RELEASE);
+    if (n > 0) {
+        copy_frames(ring, r, dst, n, 0);
+        KA_STORE(&ring->readPos, r + n, RELEASE);
+    }
+    KA_STORE(&ring->reading, 0, RELEASE);
     return n;
 }
 

@@ -197,6 +197,29 @@ public sealed class AudioEngineTests : IDisposable
     }
 
     [Fact]
+    public void Seeks_while_playing_refill_the_output_before_it_runs_dry()
+    {
+        // The null backend consumes in real time, as a device does. A seek flushes the full ring:
+        // the refill has to land before the device's next read, or the device plays silence.
+        var path = TestMedia.WriteToneWav(_folder, "tone-5s.wav", 48000, 5 * 48000);
+        using var output = new NullAudioOutput();
+        using var engine = new AudioEngine(output, NullLogger<AudioEngine>.Instance);
+        Assert.Equal(AudioError.None, engine.Open(path).Error);
+        Assert.Equal(AudioError.None, engine.Play());
+        Thread.Sleep(200);
+
+        foreach (var seconds in new[] { 3.0, 1.0, 4.0, 0.5, 2.5, 1.5 })
+        {
+            engine.Seek(TimeSpan.FromSeconds(seconds));
+            Thread.Sleep(150);
+        }
+
+        TestContext.Current.SendDiagnosticMessage($"{output.UnderrunFrames} underrun frames over six seeks");
+        Assert.Equal(0, output.UnderrunFrames);
+        Assert.InRange(engine.Position, TimeSpan.FromSeconds(1.5), TimeSpan.FromSeconds(2));
+    }
+
+    [Fact]
     public void Opens_open_failures_and_device_events_are_logged()
     {
         var path = TestMedia.WriteToneWav(_folder, "tone.wav", 48000, 4800);
