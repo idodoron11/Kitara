@@ -31,7 +31,7 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
 
     public MainWindowSnapshotTests()
     {
-        _viewModel = new MainWindowViewModel(_player);
+        _viewModel = new MainWindowViewModel(_player, _library);
     }
 
     public override void Dispose()

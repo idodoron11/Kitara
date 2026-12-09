@@ -19,7 +19,7 @@ public sealed class MessageBarTests : PlaybackTestBase
     public async Task A_damaged_file_shows_a_message_naming_the_problem_until_it_is_dismissed()
     {
         var path = BadMedia.TruncatedDamagedFlac(_folder, "Broken Song.flac");
-        using var viewModel = new MainWindowViewModel(_player);
+        using var viewModel = new MainWindowViewModel(_player, _library);
         Assert.False(viewModel.Message.IsVisible);
 
         await viewModel.OpenCommand.ExecuteAsync(path);
@@ -37,7 +37,7 @@ public sealed class MessageBarTests : PlaybackTestBase
     [AvaloniaFact]
     public async Task A_file_that_plays_after_a_failure_clears_the_message()
     {
-        using var viewModel = new MainWindowViewModel(_player);
+        using var viewModel = new MainWindowViewModel(_player, _library);
         await viewModel.OpenCommand.ExecuteAsync(Path.Combine(_folder, "missing.flac"));
         UiWaitUntil(() => viewModel.Message.IsVisible, "the message shows");
         Assert.Contains("could not be read", viewModel.Message.Text);
@@ -54,7 +54,7 @@ public sealed class MessageBarTests : PlaybackTestBase
         using var output = new NoDeviceOutput();
         using var engine = new AudioEngine(output, NullLogger<AudioEngine>.Instance);
         using var player = new Player(engine, NullLogger<Player>.Instance);
-        using var viewModel = new MainWindowViewModel(player);
+        using var viewModel = new MainWindowViewModel(player, _library);
 
         await viewModel.OpenCommand.ExecuteAsync(TestMedia.WriteToneWav(_folder, "tone.wav", 48000, 4800));
 
@@ -66,7 +66,7 @@ public sealed class MessageBarTests : PlaybackTestBase
     public async Task The_window_shows_the_protected_file_message_and_its_button_dismisses_it()
     {
         var path = BadMedia.ProtectedM4p(_folder, "Bought Song.m4p");
-        using var viewModel = new MainWindowViewModel(_player);
+        using var viewModel = new MainWindowViewModel(_player, _library);
         var window = new MainWindow { DataContext = viewModel };
         window.Show();
         var bar = window.GetVisualDescendants().OfType<Border>().Single(b => b.Name == "MessageBar");

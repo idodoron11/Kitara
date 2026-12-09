@@ -26,7 +26,7 @@
       <Border Grid.Column="2" x:Name="DisplayPanel" Background="{DynamicResource K.PlayerDisplay}"
               Margin="{DynamicResource K.DisplayPanelMargin}">
         <Grid RowDefinitions="*,Auto" ColumnDefinitions="*,Auto" Margin="{DynamicResource K.DisplayPanelPadding}">
-          <TextBlock Grid.Column="0" x:Name="FileNameText" Text="{Binding FileName}"
+          <TextBlock Grid.Column="0" x:Name="DisplayNameText" Text="{Binding DisplayName}"
                      Foreground="{DynamicResource K.PlayerDisplayFg}"
                      HorizontalAlignment="Center" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
           <TextBlock Grid.Column="1" x:Name="TimeText" Foreground="{DynamicResource K.PlayerDisplayFg}"

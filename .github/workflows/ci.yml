@@ -133,6 +133,8 @@ jobs:
           $log = Get-ChildItem "$env:LOCALAPPDATA\Kitara\Logs\kitara-*.log" | Sort-Object LastWriteTime | Select-Object -Last 1
           Get-Content $log.FullName
           if (-not (Select-String -Path $log.FullName -Pattern 'Kitara FFmpeg \S+ loaded' -Quiet)) { throw 'The AOT app did not load FFmpeg' }
+          # ... and opened the Library (SQLite under Native AOT) in the default folder.
+          if (-not (Select-String -Path $log.FullName -Pattern 'Library opened in ' -Quiet)) { throw 'The AOT app did not open the Library' }
 
       - name: Smoke test the packaged app (macOS)
         if: runner.os == 'macOS'
@@ -147,6 +149,8 @@ jobs:
           # The Native AOT app loaded Kitara's FFmpeg (the composition root logs it at start).
           cat ~/Library/Logs/Kitara/kitara-*.log
           grep -E 'Kitara FFmpeg [^ ]+ loaded' ~/Library/Logs/Kitara/kitara-*.log
+          # ... and opened the Library (SQLite under Native AOT) in the default folder.
+          grep -E 'Library opened in ' ~/Library/Logs/Kitara/kitara-*.log
 
       - name: Smoke test the packaged app (Linux)
         if: runner.os == 'Linux'
@@ -163,6 +167,8 @@ jobs:
           logs="${XDG_STATE_HOME:-$HOME/.local/state}/kitara/logs"
           cat "$logs"/kitara-*.log
           grep -E 'Kitara FFmpeg [^ ]+ loaded' "$logs"/kitara-*.log
+          # ... and opened the Library (SQLite under Native AOT) in the default folder.
+          grep -E 'Library opened in ' "$logs"/kitara-*.log
 
       - name: Upload (Windows, zip)
         if: runner.os == 'Windows'

@@ -28,7 +28,7 @@ public sealed class OpeningTests : PlaybackTestBase
 
     public OpeningTests()
     {
-        _viewModel = new MainWindowViewModel(_player);
+        _viewModel = new MainWindowViewModel(_player, _library);
     }
 
     public override void Dispose()
@@ -64,20 +64,24 @@ public sealed class OpeningTests : PlaybackTestBase
     }
 
     [AvaloniaFact]
-    public async Task The_empty_area_shows_the_hint_until_a_file_is_open_and_then_the_files_name()
+    public async Task The_hint_shows_while_the_library_is_empty_even_with_a_file_open()
     {
         var window = ShowWindow();
         var hint = Part<Control>(window, "OpenHint");
-        var name = Part<TextBlock>(window, "OpenFileNameText");
         Assert.True(hint.IsEffectivelyVisible);
-        Assert.False(name.IsEffectivelyVisible);
         Assert.Contains("Open file", Part<Button>(window, "OpenFileLink").Content?.ToString());
 
+        // Opening a file plays it without adding it, so the Library stays empty.
         await _viewModel.OpenCommand.ExecuteAsync(TestMedia.WriteToneWav(_folder, "Some Song.wav", 48000, 96_000));
-        UiWaitUntil(() => _player.Current.State == PlayerState.Playing && !hint.IsEffectivelyVisible, "the hint is hidden");
+        UiWaitUntil(() => _player.Current.State == PlayerState.Playing, "the file plays");
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(hint.IsEffectivelyVisible);
+        Assert.Equal("Some Song.wav", _viewModel.PlayerBar.DisplayName);
 
-        Assert.True(name.IsEffectivelyVisible);
-        Assert.Equal("Some Song.wav", name.Text);
+        var music = Directory.CreateDirectory(Path.Combine(_folder, "music")).FullName;
+        TestMedia.WriteToneWav(music, "Added.wav", 48000, 96_000);
+        await _viewModel.TrackList.AddCommand.ExecuteAsync(new[] { music });
+        UiWaitUntil(() => !hint.IsEffectivelyVisible, "the hint is hidden once the Library has a Track");
         window.Close();
     }
 
@@ -120,7 +124,7 @@ public sealed class OpeningTests : PlaybackTestBase
     }
 
     [AvaloniaFact]
-    public async Task A_drop_of_a_folder_an_unsupported_file_and_two_supported_files_opens_the_first_supported_file()
+    public async Task A_drop_outside_the_track_list_of_a_folder_an_unsupported_file_and_two_supported_files_opens_the_first_supported_file()
     {
         var window = ShowWindow();
         var folder = Directory.CreateDirectory(Path.Combine(_folder, "Album.flac")).FullName; // a folder, even if named like a file
@@ -134,7 +138,9 @@ public sealed class OpeningTests : PlaybackTestBase
         data.Add(DataTransferItem.CreateFile((await window.StorageProvider.TryGetFileFromPathAsync(unsupported))!));
         data.Add(DataTransferItem.CreateFile((await window.StorageProvider.TryGetFileFromPathAsync(first))!));
         data.Add(DataTransferItem.CreateFile((await window.StorageProvider.TryGetFileFromPathAsync(second))!));
-        var point = new Point(window.Bounds.Width / 2, window.Bounds.Height / 3);
+        // On the player bar's display panel: outside the track list, so milestone 01's play-on-drop applies.
+        var panel = Part<Control>(window, "DisplayPanel");
+        var point = panel.TranslatePoint(new Point(4, panel.Bounds.Height / 2), window)!.Value;
 
         window.DragDrop(point, RawDragEventType.DragEnter, data, DragDropEffects.Copy);
         window.DragDrop(point, RawDragEventType.DragOver, data, DragDropEffects.Copy);
@@ -142,6 +148,7 @@ public sealed class OpeningTests : PlaybackTestBase
 
         UiWaitUntil(() => _player.Current.State == PlayerState.Playing, "the dropped file plays");
         Assert.Equal(first, _player.Current.Path);
+        Assert.True(_viewModel.TrackList.IsEmpty, "nothing was added to the Library");
         window.Close();
     }
 }

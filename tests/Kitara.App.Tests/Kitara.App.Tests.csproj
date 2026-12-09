@@ -8,15 +8,20 @@
     <PackageReference Include="Avalonia.Headless.XUnit" />
     <PackageReference Include="Avalonia.Skia" />
     <PackageReference Include="Avalonia.Fonts.Inter" />
+    <PackageReference Include="Microsoft.Data.Sqlite" />
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\Kitara.App\Kitara.App.csproj" />
+    <!-- Test setup only: TagLib# (the fork) writes the tags of the test media. -->
+    <ProjectReference Include="..\..\external\taglib-sharp\src\TaglibSharp\TaglibSharp.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\Kitara.Audio.Tests\Media\TestMedia.cs" Link="Media\TestMedia.cs" />
     <Compile Include="..\Kitara.Audio.Tests\Media\EncodedMedia.cs" Link="Media\EncodedMedia.cs" />
     <Compile Include="..\Kitara.Audio.Tests\Media\BadMedia.cs" Link="Media\BadMedia.cs" />
     <Compile Include="..\Kitara.Audio.Tests\NoDeviceOutput.cs" Link="NoDeviceOutput.cs" />
+    <Compile Include="..\Kitara.Tags.Tests\Media\TaggedMedia.cs" Link="Media\TaggedMedia.cs" />
+    <None Include="..\Kitara.Audio.Tests\Media\Committed\tone.mp3" Link="Media\Committed\tone.mp3" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <None Include="Theme\default-skin-elements.tsv" CopyToOutputDirectory="PreserveNewest" />

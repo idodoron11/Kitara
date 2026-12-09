@@ -48,6 +48,16 @@ public static class KitaraLight
         new("K.LinkFg", Color.Parse("#1A5FB4"), null,
             "The factory skin has no hyperlink colour. Kitara's own, for the interim \"Open file…\" link (milestone 01 only; milestone 03's menus replace it)."),
 
+        // The track list: the Track details content rows.
+        Token("K.ListBg", "#FFFFFF", "Content[TrackDetail].Body.Default", SkinColumn.Bg),
+        Token("K.ListFg", "#000000", "Content[TrackDetail].Body.Default", SkinColumn.Fg),
+        Token("K.ListAltBg", "#F9F9F9", "Content[TrackDetail].ListAlternating.Default", SkinColumn.Bg),
+        Token("K.ListHeaderBg", "#F8F8F8", "Content[TrackDetail].Body.ListHeader", SkinColumn.Bg),
+        Token("K.ListHeaderBorder", "#E1E1E1", "Content[TrackDetail].Body.ListHeader", SkinColumn.Bdr),
+        Token("K.ListHeaderFg", "#000000", "Content[TrackDetail].Header", SkinColumn.Fg),
+        Token("K.ListSelectionBg", "#F5ECAC", "Content[TrackDetail].Body.Highlight", SkinColumn.Bg),
+        Token("K.ListSelectionFg", "#000000", "Content[TrackDetail].Body.Highlight", SkinColumn.Fg),
+
         // The non-modal message bar: MusicBee's highlighted panel body.
         Token("K.MessageBg", "#F5ECAC", "Panel.Body.Highlight", SkinColumn.Bg),
         Token("K.MessageFg", "#000000", "Panel.Body.Highlight", SkinColumn.Fg),
