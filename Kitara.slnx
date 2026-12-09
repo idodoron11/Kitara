@@ -13,6 +13,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Kitara.App.Tests/Kitara.App.Tests.csproj" />
+    <Project Path="tests/Kitara.Fields.Tests/Kitara.Fields.Tests.csproj" />
     <Project Path="tests/Kitara.Audio.Tests/Kitara.Audio.Tests.csproj" />
     <Project Path="tests/Kitara.Platform.Tests/Kitara.Platform.Tests.csproj" />
     <Project Path="tests/Kitara.Playback.Tests/Kitara.Playback.Tests.csproj" />
