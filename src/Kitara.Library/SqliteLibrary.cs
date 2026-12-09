@@ -17,11 +17,18 @@ public sealed partial class SqliteLibrary : ILibrary
     /// <summary>The database file in the Library folder.</summary>
     public const string DatabaseFileName = "library.db";
 
+    /// <summary>
+    /// The media sub-folders a Library folder holds (LT-04): created on open when missing, never
+    /// emptied or moved. Nothing is written into them in milestone 02.
+    /// </summary>
+    public static readonly IReadOnlyList<string> MediaFolderNames = ["Music", "Audiobooks", "Video", "Podcasts", "Playlists", "Exported Playlists"];
+
     private const int ScanBatchSize = 100;
     private const int StatusOk = 0;
 
     private readonly string connectionString;
     private readonly WriterThread writer;
+    private readonly FileStream lockFile; // held open: the Library's lock (Storage/LibraryLock)
     private readonly ITagReader tags;
     private readonly ILogger<SqliteLibrary> logger;
     private readonly TimeProvider time;
@@ -30,9 +37,10 @@ public sealed partial class SqliteLibrary : ILibrary
     private int activeReads;
     private bool disposed;
 
-    private SqliteLibrary(string folder, string connectionString, SqliteConnection writeConnection, ITagReader tags, ILogger<SqliteLibrary> logger, TimeProvider time)
+    private SqliteLibrary(string folder, string connectionString, SqliteConnection writeConnection, FileStream lockFile, ITagReader tags, ILogger<SqliteLibrary> logger, TimeProvider time)
     {
         Folder = folder;
+        this.lockFile = lockFile;
         this.connectionString = connectionString;
         writer = new WriterThread(writeConnection);
         this.tags = tags;
@@ -48,37 +56,53 @@ public sealed partial class SqliteLibrary : ILibrary
     public string Folder { get; }
 
     /// <summary>
-    /// Opens the Library in <paramref name="folder"/>, creating the folder and its database (at the
-    /// newest schema version) when absent.
+    /// Opens the Library in <paramref name="folder"/>, creating the folder, its media sub-folders
+    /// and its database (at the newest schema version) when absent, and takes the Library's lock
+    /// until <see cref="Dispose"/>.
     /// </summary>
     /// <param name="time">The clock for date added; the system clock by default.</param>
+    /// <exception cref="LibraryOpenException">
+    /// <see cref="LibraryOpenFailure.InUse"/> when another process holds the lock;
+    /// <see cref="LibraryOpenFailure.Unavailable"/> when the folder cannot be created or the
+    /// database cannot be read.
+    /// </exception>
     public static SqliteLibrary Open(string folder, ITagReader tags, ILogger<SqliteLibrary> logger, TimeProvider? time = null)
     {
         ArgumentNullException.ThrowIfNull(folder);
         ArgumentNullException.ThrowIfNull(tags);
         ArgumentNullException.ThrowIfNull(logger);
-        Directory.CreateDirectory(folder);
-        var connectionString = new SqliteConnectionStringBuilder
-        {
-            DataSource = Path.Combine(folder, DatabaseFileName),
-            Mode = SqliteOpenMode.ReadWriteCreate,
-        }.ToString();
-        var connection = new SqliteConnection(connectionString);
+        FileStream? lockFile = null;
+        SqliteConnection? connection = null;
         try
         {
+            Directory.CreateDirectory(folder);
+            lockFile = LibraryLock.Acquire(folder);
+            foreach (var name in MediaFolderNames) Directory.CreateDirectory(Path.Combine(folder, name));
+            var connectionString = new SqliteConnectionStringBuilder
+            {
+                DataSource = Path.Combine(folder, DatabaseFileName),
+                Mode = SqliteOpenMode.ReadWriteCreate,
+            }.ToString();
+            connection = new SqliteConnection(connectionString);
             connection.Open();
             Execute(connection, "PRAGMA journal_mode = WAL;");
             Execute(connection, "PRAGMA foreign_keys = ON;");
             Upgrade(connection);
+            LogOpened(logger, folder);
+            return new SqliteLibrary(folder, connectionString, connection, lockFile, tags, logger, time ?? TimeProvider.System);
         }
-        catch
+        catch (Exception ex)
         {
-            connection.Dispose();
-            throw;
-        }
+            if (connection is not null)
+            {
+                connection.Dispose();
+                SqliteConnection.ClearPool(connection);
+            }
 
-        LogOpened(logger, folder);
-        return new SqliteLibrary(folder, connectionString, connection, tags, logger, time ?? TimeProvider.System);
+            lockFile?.Dispose();
+            if (ex is LibraryOpenException) throw;
+            throw new LibraryOpenException(LibraryOpenFailure.Unavailable, folder, $"The library in {folder} could not be opened: {ex.Message}", ex);
+        }
     }
 
     /// <inheritdoc />
@@ -108,7 +132,8 @@ public sealed partial class SqliteLibrary : ILibrary
             cancellationToken);
 
     /// <summary>
-    /// Finishes queued writes, waits for running reads, and closes the database. Calls made after
+    /// Finishes queued writes, waits for running reads, closes the database and releases the
+    /// Library's lock. Calls made after
     /// it throw <see cref="ObjectDisposedException"/>.
     /// </summary>
     public void Dispose()
@@ -121,8 +146,8 @@ public sealed partial class SqliteLibrary : ILibrary
         }
 
         writer.Dispose();
-        using var pooled = new SqliteConnection(connectionString);
-        SqliteConnection.ClearPool(pooled);
+        using (var pooled = new SqliteConnection(connectionString)) SqliteConnection.ClearPool(pooled);
+        lockFile.Dispose(); // last: the database is closed before another Kitara may open it
     }
 
     /// <summary>Runs <paramref name="read"/> on a pool thread with its own reader connection (WAL: never blocked by the writer).</summary>
