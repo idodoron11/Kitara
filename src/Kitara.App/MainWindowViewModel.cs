@@ -2,6 +2,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Kitara.App.Features.Messages;
 using Kitara.App.Features.PlayerBar;
+using Kitara.App.Features.Scanning;
 using Kitara.App.Features.TrackList;
 using Kitara.Library;
 using Kitara.Playback;
@@ -22,13 +23,17 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         this.player = player;
         PlayerBar = new PlayerBarViewModel(player);
         Message = new MessageBarViewModel(player);
-        TrackList = new TrackListViewModel(library, player, PlayerBar);
+        Scanner = new LibraryScanner(library, Message);
+        TrackList = new TrackListViewModel(library, player, PlayerBar, Scanner);
     }
 
     public PlayerBarViewModel PlayerBar { get; }
 
     /// <summary>The non-modal message naming why a file could not be opened or played.</summary>
     public MessageBarViewModel Message { get; }
+
+    /// <summary>Runs the <b>Scans</b> that add music and shows them in <see cref="Message"/>.</summary>
+    public LibraryScanner Scanner { get; }
 
     /// <summary>The track list over the open <b>Library</b>.</summary>
     public TrackListViewModel TrackList { get; }
@@ -47,6 +52,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public void Dispose()
     {
         TrackList.Dispose();
+        Scanner.Dispose();
         Message.Dispose();
         PlayerBar.Dispose();
     }
