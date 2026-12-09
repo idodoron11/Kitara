@@ -16,5 +16,6 @@
     <Project Path="tests/Kitara.Audio.Tests/Kitara.Audio.Tests.csproj" />
     <Project Path="tests/Kitara.Platform.Tests/Kitara.Platform.Tests.csproj" />
     <Project Path="tests/Kitara.Playback.Tests/Kitara.Playback.Tests.csproj" />
+    <Project Path="tests/Kitara.Tags.AotCheck/Kitara.Tags.AotCheck.csproj" />
   </Folder>
 </Solution>

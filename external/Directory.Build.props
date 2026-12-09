@@ -1,0 +1,7 @@
+<Project>
+  <!-- Boundary for third-party source under external/ (the TagLib# fork in external/taglib-sharp).
+       Deliberately does NOT import the repository's root Directory.Build.props: Kitara's nullable,
+       warnings-as-errors, code-style and AOT-analyser settings are for Kitara's own projects and
+       must not apply to upstream code. A submodule with its own Directory.Build.props (TagLib# has
+       one) is shadowed by it anyway; this file covers anything under external/ that has none. -->
+</Project>

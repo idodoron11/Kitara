@@ -1,2 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\Kitara.Tags\Kitara.Tags.csproj" />
+  </ItemGroup>
 </Project>
