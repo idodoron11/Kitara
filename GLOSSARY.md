@@ -56,8 +56,28 @@ _Avoid_: song, file, item, entry
 The part of the **Library** a **Track** belongs to: Music, Inbox, Podcasts, Audiobooks, Video or Radio.
 _Avoid_: category, library type
 
+**Field**:
+One named value of a **Track**, such as Artist or Play count, identified by its **Field code**.
+_Avoid_: attribute, property, column, tag
+
+**Field code**:
+The permanent number that identifies a **Field**; it never changes once given.
+_Avoid_: tag code, field id
+
+**Tag**:
+A value as a file stores it; a **Field** holds the **Library**'s copy of it.
+_Avoid_: metadata, field
+
+**Derived field**:
+A read-only **Field** that Kitara computes from other **Fields**.
+_Avoid_: computed field
+
+**Scan**:
+Adding the files under chosen folders to a **Library**; opening a file plays it without adding it.
+_Avoid_: import, sync
+
 **Multi-value field**:
-A field that holds an ordered list of values, such as several artists or genres.
+A **Field** that holds an ordered list of values, such as several artists or genres.
 _Avoid_: list tag, split field
 
 **Not written**:
