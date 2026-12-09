@@ -1,5 +1,10 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Kitara.Fields\Kitara.Fields.csproj" />
     <ProjectReference Include="..\Kitara.Tags\Kitara.Tags.csproj" />
   </ItemGroup>
 </Project>

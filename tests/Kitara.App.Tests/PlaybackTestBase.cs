@@ -1,14 +1,18 @@
 using Avalonia.Threading;
 using Kitara.Audio;
 using Kitara.Audio.Tests;
+using Kitara.Library;
 using Kitara.Playback;
+using Kitara.Tags;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Kitara.App.Tests;
 
 /// <summary>
-/// What most App tests stand on: real Playback and Audio over capture output, and a temporary
-/// folder for the media they write. Disposed in reverse order of creation.
+/// What most App tests stand on: real Playback and Audio over capture output, a real
+/// <b>Library</b> (SQLite and the Tags module) in a temporary folder, and that folder for the media
+/// they write. Disposed in reverse order of creation.
 /// </summary>
 public abstract class PlaybackTestBase : IDisposable
 {
@@ -16,18 +20,22 @@ public abstract class PlaybackTestBase : IDisposable
     protected readonly CaptureAudioOutput _capture = new();
     protected readonly AudioEngine _engine;
     protected readonly Player _player;
+    protected readonly SqliteLibrary _library;
 
     protected PlaybackTestBase()
     {
         _engine = new AudioEngine(_capture, NullLogger<AudioEngine>.Instance);
         _player = new Player(_engine, NullLogger<Player>.Instance);
+        _library = SqliteLibrary.Open(Path.Combine(_folder, "library"), new TagReader(), NullLogger<SqliteLibrary>.Instance);
     }
 
     public virtual void Dispose()
     {
+        _library.Dispose();
         _player.Dispose();
         _engine.Dispose();
         _capture.Dispose();
+        SqliteConnection.ClearAllPools();
         Directory.Delete(_folder, recursive: true);
         GC.SuppressFinalize(this);
     }

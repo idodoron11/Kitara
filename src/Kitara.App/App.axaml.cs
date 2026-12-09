@@ -4,7 +4,10 @@ using Avalonia.Markup.Xaml;
 using Avalonia.Styling;
 using Kitara.App.Theme;
 using Kitara.Audio;
+using Kitara.Library;
+using Kitara.Platform;
 using Kitara.Playback;
+using Kitara.Tags;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -24,7 +27,8 @@ public sealed partial class App : Application
 
     /// <summary>
     /// The composition root: hand-written, no container. It builds Audio (shared output on the
-    /// default device), Playback and the view models, and disposes them in reverse order at exit.
+    /// default device), Playback, the <b>Library</b> in the default folder (created on first start)
+    /// and the view models, and disposes them in reverse order at exit.
     /// </summary>
     public override void OnFrameworkInitializationCompleted()
     {
@@ -34,11 +38,15 @@ public sealed partial class App : Application
             var output = new DeviceAudioOutput();
             var engine = new AudioEngine(output, LoggerFactory.CreateLogger<AudioEngine>());
             var player = new Player(engine, LoggerFactory.CreateLogger<Player>());
-            var viewModel = new MainWindowViewModel(player);
+            // Ticket 04 of milestone 02 adds the lock ("Kitara is already running") and the message
+            // for a Library that cannot be opened.
+            var library = SqliteLibrary.Open(LibraryFolder.ForCurrentOs(), new TagReader(), LoggerFactory.CreateLogger<SqliteLibrary>());
+            var viewModel = new MainWindowViewModel(player, library);
             desktop.MainWindow = new MainWindow { DataContext = viewModel };
             desktop.Exit += (_, _) =>
             {
                 viewModel.Dispose();
+                library.Dispose();
                 player.Dispose();
                 engine.Dispose();
                 output.Dispose();

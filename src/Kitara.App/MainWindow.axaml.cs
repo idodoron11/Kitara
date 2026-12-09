@@ -24,6 +24,7 @@ public sealed partial class MainWindow : Window
         ShowOpenFileDialog = ShowStorageProviderDialogAsync;
         AddHandler(DragDrop.DragOverEvent, OnDragOver);
         AddHandler(DragDrop.DropEvent, OnDrop);
+        ContentArea.AddHandler(DragDrop.DropEvent, OnTrackListDrop);
     }
 
     private MainWindowViewModel? ViewModel => DataContext as MainWindowViewModel;
@@ -138,7 +139,23 @@ public sealed partial class MainWindow : Window
     private static void OnDragOver(object? sender, DragEventArgs e) =>
         e.DragEffects = e.DataTransfer.Contains(DataFormat.File) ? DragDropEffects.Copy : DragDropEffects.None;
 
-    /// <summary>A drop opens the first file with a supported extension; folders and other files are ignored.</summary>
+    /// <summary>
+    /// A drop on the track list (the content area) adds the dropped folders and files to the
+    /// Library: folders are scanned, files follow the same rules. It is handled here, so the
+    /// window's play-on-drop does not also run.
+    /// </summary>
+    private void OnTrackListDrop(object? sender, DragEventArgs e)
+    {
+        var paths = (e.DataTransfer.TryGetFiles() ?? [])
+            .Select(item => item.TryGetLocalPath())
+            .OfType<string>()
+            .ToArray();
+        if (paths.Length == 0 || ViewModel is not { } viewModel) return;
+        e.Handled = true;
+        _ = viewModel.TrackList.AddCommand.ExecuteAsync(paths);
+    }
+
+    /// <summary>A drop outside the track list opens the first file with a supported extension; folders and other files are ignored.</summary>
     private void OnDrop(object? sender, DragEventArgs e)
     {
         var path = (e.DataTransfer.TryGetFiles() ?? [])

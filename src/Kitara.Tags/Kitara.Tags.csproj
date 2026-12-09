@@ -1,5 +1,8 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <ItemGroup>
+    <ProjectReference Include="..\Kitara.Fields\Kitara.Fields.csproj" />
+  </ItemGroup>
+  <ItemGroup>
     <!-- TagLib#, built from Kitara's fork (submodule external/taglib-sharp, kitara branch). Only
          Kitara.Tags may reference it (checked in src/Directory.Build.targets). -->
     <ProjectReference Include="..\..\external\taglib-sharp\src\TaglibSharp\TaglibSharp.csproj" />

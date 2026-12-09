@@ -1,0 +1,192 @@
+using Kitara.Audio.Tests;
+using Kitara.Fields;
+using Kitara.Tags;
+using Kitara.Tags.Tests;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Kitara.Library.Tests;
+
+/// <summary>
+/// The <b>Library</b> through its public interface, over a real SQLite database, the real Tags
+/// module and real files in a temporary folder.
+/// </summary>
+public sealed class LibraryTests : IDisposable
+{
+    private static readonly FieldCode[] ListFields = [FieldCode.Artist, FieldCode.Title, FieldCode.Album, FieldCode.FilePath];
+
+    private readonly string _root = TestMedia.TempFolder();
+    private readonly string _libraryFolder;
+    private readonly string _music;
+    private SqliteLibrary? _library;
+
+    public LibraryTests()
+    {
+        _libraryFolder = Path.Combine(_root, "library");
+        _music = Directory.CreateDirectory(Path.Combine(_root, "music")).FullName;
+    }
+
+    private SqliteLibrary Library => _library ??= SqliteLibrary.Open(_libraryFolder, new TagReader(), NullLogger<SqliteLibrary>.Instance);
+
+    public void Dispose()
+    {
+        _library?.Dispose();
+        Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
+        Directory.Delete(_root, recursive: true);
+    }
+
+    [Fact]
+    public void Opening_a_new_folder_creates_the_library_database()
+    {
+        Assert.False(Directory.Exists(_libraryFolder));
+
+        _ = Library;
+
+        Assert.True(File.Exists(Path.Combine(_libraryFolder, "library.db")));
+        Assert.Equal(_libraryFolder, Library.Folder);
+    }
+
+    [Fact]
+    public async Task A_new_library_lists_no_tracks()
+    {
+        var list = await Library.ReadTrackListAsync(new TrackListQuery(ListFields), TestContext.Current.CancellationToken);
+
+        Assert.Equal(0, list.Count);
+    }
+
+    [Fact]
+    public async Task A_scan_adds_exactly_the_qualifying_files_under_the_folder_linked_in_place()
+    {
+        var top = TaggedMedia.Mp3(_music, "top.mp3", new TestTags(Title: "Top"));
+        var deep = TaggedMedia.Flac(Directory.CreateDirectory(Path.Combine(_music, "a", "b")).FullName, "deep.flac", new TestTags(Title: "Deep"));
+        var upper = TaggedMedia.Mp3(_music, "UPPER.MP3", new TestTags(Title: "Upper"));
+        Junk("small.mp3", 10 * 1024);       // under 20 KB
+        Junk("cover.jpg", 40 * 1024);       // not audio
+        Junk("booklet.pdf", 40 * 1024);
+        Junk("album.cue", 40 * 1024);
+        Junk("album.m3u", 40 * 1024);
+        Junk("clip.mp4", 40 * 1024);        // video
+        Junk("Track01.cda", 40 * 1024);     // CD tracks are never scanned
+        Junk("radio.asx", 40 * 1024);       // nor streams
+
+        var summary = await Library.ScanAsync([_music], TestContext.Current.CancellationToken);
+
+        var list = await Library.ReadTrackListAsync(new TrackListQuery(ListFields), TestContext.Current.CancellationToken);
+        Assert.Equal(new[] { deep, top, upper }.Order(StringComparer.Ordinal), Paths(list).Order(StringComparer.Ordinal));
+        Assert.Equal(3, summary.Added);
+        Assert.Equal(0, summary.Unreadable);
+    }
+
+    [Fact]
+    public async Task A_scanned_track_holds_its_tags_and_audio_properties()
+    {
+        var path = TaggedMedia.Flac(_music, "song.flac", new TestTags(Title: "Song", Artist: "Singer", Album: "Record", Year: 1999, Genre: "Pop"));
+        await Library.ScanAsync([_music], TestContext.Current.CancellationToken);
+
+        var list = await Library.ReadTrackListAsync(
+            new TrackListQuery([FieldCode.Title, FieldCode.Artist, FieldCode.Album, FieldCode.Year, FieldCode.Genre, FieldCode.FileDuration, FieldCode.FilePath]),
+            TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, list.Count);
+        Assert.Equal("Song", list.Value(0, FieldCode.Title).Text);
+        Assert.Equal("Singer", list.Value(0, FieldCode.Artist).Text);
+        Assert.Equal("Record", list.Value(0, FieldCode.Album).Text);
+        Assert.Equal(new DateTime(1999, 1, 1), list.Value(0, FieldCode.Year).Date);
+        Assert.Equal("Pop", list.Value(0, FieldCode.Genre).Text);
+        Assert.InRange(list.Value(0, FieldCode.FileDuration).Time!.Value.TotalSeconds, 2.99, 3.01);
+        Assert.Equal(path, list.Value(0, FieldCode.FilePath).Text);
+    }
+
+    [Fact]
+    public async Task The_track_list_is_sorted_by_artist_then_album_disc_track_and_path()
+    {
+        // Written in scrambled order; names give the expected position.
+        Track("6.mp3", "Beta", "Xylo", disc: 2, track: 1);
+        Track("4.mp3", "Beta", "Xylo", disc: 1, track: 2);
+        Track("1.mp3", "alpha", "Zed", disc: 0, track: 9);   // artist order ignores case
+        Track("3.mp3", "Beta", "Xylo", disc: 1, track: 1);
+        Track("2.mp3", "Beta", "Wave", disc: 3, track: 3);
+        Track("5b.mp3", "Beta", "Xylo", disc: 1, track: 3);
+        Track("5a.mp3", "Beta", "Xylo", disc: 1, track: 3);  // same tags as 5b: path decides
+        Track("0.mp3", null, "Any", disc: 0, track: 0);      // no artist sorts first
+
+        await Library.ScanAsync([_music], TestContext.Current.CancellationToken);
+        var list = await Library.ReadTrackListAsync(new TrackListQuery(ListFields), TestContext.Current.CancellationToken);
+
+        Assert.Equal(
+            ["0.mp3", "1.mp3", "2.mp3", "3.mp3", "4.mp3", "5a.mp3", "5b.mp3", "6.mp3"],
+            Paths(list).Select(Path.GetFileName));
+    }
+
+    [Fact]
+    public async Task A_track_list_gives_each_field_its_distinct_values_in_sort_order_with_a_rank_per_track()
+    {
+        Track("a.mp3", "Beta", "One", disc: 0, track: 1);
+        Track("b.mp3", "Alpha", "Two", disc: 0, track: 1);
+        Track("c.mp3", "Beta", "Three", disc: 0, track: 2);
+        await Library.ScanAsync([_music], TestContext.Current.CancellationToken);
+
+        var list = await Library.ReadTrackListAsync(new TrackListQuery(ListFields), TestContext.Current.CancellationToken);
+
+        var artists = list.Pool(FieldCode.Artist);
+        Assert.Equal(["Alpha", "Beta"], artists.Values.Select(v => v.Text));
+        Assert.Equal([0, 1, 1], Enumerable.Range(0, list.Count).Select(artists.RankAt));
+        Assert.Equal(["Two", "One", "Three"], Enumerable.Range(0, list.Count).Select(row => list.Value(row, FieldCode.Album).Text));
+    }
+
+    [Fact]
+    public async Task A_tracks_path_is_found_by_its_id()
+    {
+        var path = Track("song.mp3", "Artist", "Album", disc: 0, track: 1);
+        await Library.ScanAsync([_music], TestContext.Current.CancellationToken);
+        var list = await Library.ReadTrackListAsync(new TrackListQuery([FieldCode.Title]), TestContext.Current.CancellationToken);
+
+        Assert.Equal(path, await Library.FindPathAsync(list.TrackAt(0), TestContext.Current.CancellationToken));
+        Assert.Null(await Library.FindPathAsync(new TrackId(long.MaxValue), TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public async Task A_scan_raises_a_change_event_for_the_tracks_it_added()
+    {
+        Track("one.mp3", "A", "B", disc: 0, track: 1);
+        Track("two.mp3", "A", "B", disc: 0, track: 2);
+        var changes = new List<LibraryChange>();
+        Library.Changed += (_, change) => { lock (changes) changes.Add(change); };
+
+        await Library.ScanAsync([_music], TestContext.Current.CancellationToken);
+
+        lock (changes) Assert.Equal(2, changes.Sum(c => c.TracksAdded));
+    }
+
+    [Fact]
+    public async Task Scanning_a_folder_again_does_not_add_its_tracks_twice()
+    {
+        Track("one.mp3", "A", "B", disc: 0, track: 1);
+        await Library.ScanAsync([_music], TestContext.Current.CancellationToken);
+
+        var again = await Library.ScanAsync([_music], TestContext.Current.CancellationToken);
+
+        var list = await Library.ReadTrackListAsync(new TrackListQuery(ListFields), TestContext.Current.CancellationToken);
+        Assert.Equal(1, list.Count);
+        Assert.Equal(0, again.Added);
+    }
+
+    [Fact]
+    public async Task An_unreadable_file_is_counted_and_not_added()
+    {
+        Junk("broken.mp3", 40 * 1024);
+
+        var summary = await Library.ScanAsync([_music], TestContext.Current.CancellationToken);
+
+        Assert.Equal(1, summary.Unreadable);
+        Assert.Equal(0, summary.Added);
+        Assert.Equal(0, (await Library.ReadTrackListAsync(new TrackListQuery(ListFields), TestContext.Current.CancellationToken)).Count);
+    }
+
+    private string Track(string name, string? artist, string album, uint disc, uint track) =>
+        TaggedMedia.Mp3(_music, name, new TestTags(Title: name, Artist: artist, Album: album, DiscNo: disc, TrackNo: track));
+
+    private void Junk(string name, int bytes) => File.WriteAllBytes(Path.Combine(_music, name), new byte[bytes]);
+
+    private static IEnumerable<string> Paths(TrackList list) =>
+        Enumerable.Range(0, list.Count).Select(row => list.Value(row, FieldCode.FilePath).Text!);
+}
