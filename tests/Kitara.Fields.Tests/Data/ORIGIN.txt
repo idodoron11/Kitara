@@ -1,0 +1,25 @@
+Reference data for the field registry tests. The registry (src/Kitara.Fields/FieldRegistry.cs)
+is plain code; these tables are what it is checked against.
+
+tag-fields.tsv
+  Copied unchanged from the planning repository's docs/spec/data/tag-fields.tsv: every Field
+  code (0-218, gaps 36, 37, 68, 69, 77, 90) and its name.
+
+field-data-types.tsv
+  Copied unchanged from the planning repository's docs/spec/data/field-data-types.tsv: the LT-07
+  data types and their numbers.
+
+field-catalog.tsv
+  Transcribed from the LT-06 field catalog tables in the planning repository's
+  docs/spec/library-and-tagging.md: each code's storage class (File, Prop, DB, Derived, Status)
+  and LT-07 data type. Where LT-06 is not one of those five classes or gives no type, the note
+  column records the choice:
+  - a class named as two options ("File/Prop", "DB/File", "File or sidecar", "DB or Derived",
+    "File (optional) / DB", "File/linked") takes the first one named;
+  - code 0 (None, class "-") is held as Status, so it is never stored or written;
+  - a missing type is taken from the field's meaning: lists, names and composites String,
+    counts, numbers and gains Number, flags Boolean, offsets Time, ratings Rating;
+  - Custom1-20 are File String (LT-08), Virtual1-50 Derived String (LT-09);
+  - the video fields (119-121), with no class in LT-06, are File;
+  - codes 217 (FileSizeInBytes, Prop Number) and 218 (LibraryFilterName, Derived String) are
+    not in LT-06's tables.

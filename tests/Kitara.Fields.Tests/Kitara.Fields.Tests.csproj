@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Kitara.Fields\Kitara.Fields.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Reference data the registry is checked against; see Data/ORIGIN.txt. -->
+    <None Include="Data/*.tsv" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
