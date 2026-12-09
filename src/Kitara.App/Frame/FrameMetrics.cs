@@ -18,6 +18,7 @@ public sealed record FrameMetrics(double LineHeight)
     public const string PlayerBarHeightKey = "K.PlayerBarHeight";
     public const string IconSizeKey = "K.IconSize";
     public const string IconPaddingKey = "K.IconPadding";
+    public const string PlayerBarPaddingKey = "K.PlayerBarPadding";
     public const string GapKey = "K.Gap";
     public const string DisplayPanelMarginKey = "K.DisplayPanelMargin";
     public const string DisplayPanelPaddingKey = "K.DisplayPanelPadding";
@@ -26,7 +27,9 @@ public sealed record FrameMetrics(double LineHeight)
     public const string SmallIconSizeKey = "K.SmallIconSize";
     public const string MessagePaddingKey = "K.MessagePadding";
 
+    /// <summary>The reference caption bar's 29 px at a 16 px line.</summary>
     public double CaptionHeight => Math.Round(LineHeight * 29 / 16);
+    /// <summary>The reference player bar's 36 px at a 16 px line: two and a quarter lines.</summary>
     public double PlayerBarHeight => Math.Round(LineHeight * 9 / 4);
     /// <summary>
     /// A line and a quarter, snapped to whole multiples of the icons' 20 px design grid: Fluent's
@@ -53,6 +56,9 @@ public sealed record FrameMetrics(double LineHeight)
         resources[SmallIconSizeKey] = LineHeight;
         resources[MessagePaddingKey] = new Thickness(Gap * 2, 0, Gap, 0);
         resources[IconPaddingKey] = new Thickness(Gap);
+        // Half a gap above and below: the transport buttons carry their own gap around the icon, and
+        // a full gap would squeeze them out of the 36 px bar.
+        resources[PlayerBarPaddingKey] = new Thickness(Gap, Gap / 2);
         resources[GapKey] = Gap;
         // The display panel sits between the transport buttons and the right edge, set in by six gaps.
         resources[DisplayPanelMarginKey] = new Thickness(Gap * 6, 0, Gap * 6, 0);
