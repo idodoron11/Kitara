@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- AOT test host: checks that the TagLib# fork opens files when compiled with Native AOT
+       (TagLib#'s file-type registration uses reflection). CI publishes it with Native AOT and runs it:
+         Kitara.Tags.AotCheck <TagLib# samples folder>
+       It also builds and runs under JIT. Not an xunit project. -->
+  <PropertyGroup>
+    <IsTestProject>false</IsTestProject>
+    <PublishAot>true</PublishAot>
+    <!-- Show each TagLib# trim/AOT warning instead of one summary warning per assembly. -->
+    <TrimmerSingleWarn>false</TrimmerSingleWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Using Remove="Xunit" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\external\taglib-sharp\src\TaglibSharp\TaglibSharp.csproj" />
+  </ItemGroup>
+</Project>

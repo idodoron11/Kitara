@@ -14,7 +14,10 @@ CD ripping and burning, and syncing to phones and other devices.
 
 You need the .NET 10 SDK (`global.json` pins it; any 10.0 feature band from 10.0.100 up works),
 CMake 3.25 or later, the platform's C compiler and Git LFS (a few test media files, such as
-MP3 and Speex samples FFmpeg cannot encode, are stored in LFS: run `git lfs pull` after cloning). Build the native wrapper (miniaudio output,
+MP3 and Speex samples FFmpeg cannot encode, are stored in LFS: run `git lfs pull` after cloning).
+TagLib# is built from source from Kitara's fork, a submodule in `external/taglib-sharp`: clone with
+`git clone --recurse-submodules`, or run `git submodule update --init` in an existing clone (not
+`--recursive`: the fork's own nested samples submodule is not needed). Build the native wrapper (miniaudio output,
 ring buffer, libebur128) and run its C tests first; `Kitara.Audio` copies the library from
 `native/build/default/bin/`:
 
@@ -68,6 +71,8 @@ how to open it (on macOS, clear the quarantine flag with `xattr -dr com.apple.qu
 | `tests/` | xUnit v3 test projects. |
 | `build/` | Packaging scripts and the macOS bundle's `Info.plist`. |
 | `external/ffmpeg/` | Kitara's FFmpeg: `build.sh` (built and released by the FFmpeg workflow as `ffmpeg-<version>-k<n>`) and `pin.json` (the pinned release and its SHA-256 per RID). |
+| `external/taglib-sharp/` | TagLib#, Kitara's fork ([idodoron11/Kitara-taglib](https://github.com/idodoron11/Kitara-taglib)), as a submodule pinned to a commit on its `kitara` branch (cut from `TaglibSharp-2.3.0.0`). `external/Directory.Build.props` keeps Kitara's build settings off it. Only `Kitara.Tags` references it. |
+| `tests/Kitara.Tags.AotCheck` | AOT test host: CI publishes it with Native AOT and checks that TagLib# opens an MP3 and a FLAC. |
 | `third-party/` | Notices shipped with every build. |
 
 ## Planned stack

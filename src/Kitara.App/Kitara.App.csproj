@@ -7,6 +7,8 @@
     <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
     <BuiltInComInteropSupport>false</BuiltInComInteropSupport>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- No XML doc files of referenced projects (TagLib#) in the published app. -->
+    <PublishReferencesDocumentationFiles>false</PublishReferencesDocumentationFiles>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia" />
@@ -19,6 +21,7 @@
     <PackageReference Include="NLog.Extensions.Logging" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\Kitara.Library\Kitara.Library.csproj" />
     <ProjectReference Include="..\Kitara.Playback\Kitara.Playback.csproj" />
     <ProjectReference Include="..\Kitara.Platform\Kitara.Platform.csproj" />
   </ItemGroup>
