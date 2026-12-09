@@ -1,0 +1,64 @@
+using System.Text;
+using Kitara.Fields;
+
+namespace Kitara.Library.Storage;
+
+/// <summary>
+/// The <c>library.db</c> schema (ADR 0002, SQLite access layer): ordered scripts, one per version,
+/// with the version kept in <c>PRAGMA user_version</c>. Version 1 is generated from the field
+/// registry: a wide <c>track</c> table with one column per stored <b>Field</b> (never Derived),
+/// named <c>f</c> + <b>Field code</b>, and the <c>track_value</c> side table for
+/// <b>Multi-value fields</b>.
+/// </summary>
+internal static class Schema
+{
+    // Declared before Scripts: static initialisers run in textual order and Version1 reads it.
+
+    /// <summary>The stored fields, each with its column, in ascending <b>Field code</b> order.</summary>
+    public static IReadOnlyList<FieldDefinition> StoredFields { get; } =
+        [.. FieldRegistry.All.Where(f => f.Code != FieldCode.None && f.StorageClass != StorageClass.Derived)];
+
+    /// <summary>The scripts, in order: script <c>i</c> upgrades version <c>i</c> to <c>i + 1</c>.</summary>
+    public static IReadOnlyList<string> Scripts { get; } = [Version1()];
+
+    /// <summary>The newest schema version, the one this build writes.</summary>
+    public static int Version => Scripts.Count;
+
+    /// <summary>The column of a stored field.</summary>
+    public static string Column(FieldCode code) => "f" + (int)code;
+
+    private static string Version1()
+    {
+        var sql = new StringBuilder();
+        sql.AppendLine("CREATE TABLE track (");
+        sql.AppendLine("  id INTEGER PRIMARY KEY AUTOINCREMENT,");
+        sql.AppendLine("  path_key TEXT NOT NULL,");
+        sql.AppendLine("  cue_track INTEGER NOT NULL DEFAULT 0,");
+        sql.AppendLine("  section INTEGER NOT NULL,");
+        sql.AppendLine("  status INTEGER NOT NULL,");
+        foreach (var field in StoredFields)
+        {
+            sql.Append("  ").Append(Column(field.Code)).Append(' ').Append(ColumnType(field.DataType)).AppendLine(",");
+        }
+
+        sql.AppendLine("  UNIQUE (path_key, cue_track)");
+        sql.AppendLine(");");
+        sql.AppendLine("CREATE TABLE track_value (");
+        sql.AppendLine("  track INTEGER NOT NULL REFERENCES track (id) ON DELETE CASCADE,");
+        sql.AppendLine("  field INTEGER NOT NULL,");
+        sql.AppendLine("  position INTEGER NOT NULL,");
+        sql.AppendLine("  value TEXT NOT NULL,");
+        sql.AppendLine("  role INTEGER NOT NULL DEFAULT 0,");
+        sql.AppendLine("  PRIMARY KEY (track, field, position)");
+        sql.AppendLine(");");
+        sql.AppendLine("CREATE INDEX track_value_field_value ON track_value (field, value);");
+        return sql.ToString();
+    }
+
+    private static string ColumnType(FieldDataType type) => type switch
+    {
+        FieldDataType.Number => "REAL",
+        FieldDataType.Rating or FieldDataType.Boolean or FieldDataType.Time => "INTEGER",
+        _ => "TEXT", // String, Enum, Url, Date (ISO text, precision kept), None, Constant
+    };
+}
