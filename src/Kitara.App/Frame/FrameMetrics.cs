@@ -8,9 +8,9 @@ namespace Kitara.App.Frame;
 /// <summary>
 /// The frame's sizes, derived from the UI font's line height rather than fixed pixels (Look-and-feel
 /// fidelity bar Q5), so they follow each OS's UI font and a larger font size. The ratios reproduce
-/// MusicBee's factory frame at a 16 px line (Segoe UI at 12 px, 96 DPI): a 30 px caption bar, a
-/// 40 px player bar and 20 px player icons. Kitara's font size is 12 px (9 pt), the Windows UI
-/// font size.
+/// MusicBee's factory frame at a 16 px line (Segoe UI at 12 px, 96 DPI), as measured on the
+/// reference screenshots at 1280x800: a 29 px caption bar, a 36 px player bar and 20 px player
+/// icons. Kitara's font size is 12 px (9 pt), the Windows UI font size.
 /// </summary>
 public sealed record FrameMetrics(double LineHeight)
 {
@@ -18,6 +18,7 @@ public sealed record FrameMetrics(double LineHeight)
     public const string PlayerBarHeightKey = "K.PlayerBarHeight";
     public const string IconSizeKey = "K.IconSize";
     public const string IconPaddingKey = "K.IconPadding";
+    public const string PlayerBarPaddingKey = "K.PlayerBarPadding";
     public const string GapKey = "K.Gap";
     public const string DisplayPanelMarginKey = "K.DisplayPanelMargin";
     public const string DisplayPanelPaddingKey = "K.DisplayPanelPadding";
@@ -26,8 +27,10 @@ public sealed record FrameMetrics(double LineHeight)
     public const string SmallIconSizeKey = "K.SmallIconSize";
     public const string MessagePaddingKey = "K.MessagePadding";
 
-    public double CaptionHeight => Math.Round(LineHeight * 15 / 8);
-    public double PlayerBarHeight => Math.Round(LineHeight * 5 / 2);
+    /// <summary>The reference caption bar's 29 px at a 16 px line.</summary>
+    public double CaptionHeight => Math.Round(LineHeight * 29 / 16);
+    /// <summary>The reference player bar's 36 px at a 16 px line: two and a quarter lines.</summary>
+    public double PlayerBarHeight => Math.Round(LineHeight * 9 / 4);
     /// <summary>
     /// A line and a quarter, snapped to whole multiples of the icons' 20 px design grid: Fluent's
     /// 1 px strokes only draw crisp at whole scales.
@@ -53,6 +56,9 @@ public sealed record FrameMetrics(double LineHeight)
         resources[SmallIconSizeKey] = LineHeight;
         resources[MessagePaddingKey] = new Thickness(Gap * 2, 0, Gap, 0);
         resources[IconPaddingKey] = new Thickness(Gap);
+        // Half a gap above and below: the transport buttons carry their own gap around the icon, and
+        // a full gap would squeeze them out of the 36 px bar.
+        resources[PlayerBarPaddingKey] = new Thickness(Gap, Gap / 2);
         resources[GapKey] = Gap;
         // The display panel sits between the transport buttons and the right edge, set in by six gaps.
         resources[DisplayPanelMarginKey] = new Thickness(Gap * 6, 0, Gap * 6, 0);

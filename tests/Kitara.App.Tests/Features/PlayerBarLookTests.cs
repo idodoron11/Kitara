@@ -114,6 +114,17 @@ public sealed class PlayerBarLookTests : PlaybackTestBase
     }
 
     [AvaloniaFact]
+    public void The_transport_buttons_fit_the_player_bar_unsqueezed()
+    {
+        var window = ShowWindow();
+
+        // A 20 px icon with a 4 px gap above and below it.
+        Assert.Equal(28, Part<Button>(window, "PlayPauseButton").Bounds.Height);
+        Assert.Equal(28, Part<Button>(window, "StopButton").Bounds.Height);
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public void Kitara_sets_no_font_so_text_uses_the_OS_UI_font()
     {
         var window = ShowWindow();

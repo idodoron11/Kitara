@@ -10,7 +10,7 @@
              x:DataType="local:PlayerBarViewModel">
   <Border x:Name="PlayerBar" Height="{DynamicResource K.PlayerBarHeight}"
           Background="{DynamicResource K.PlayerBg}" BorderBrush="{DynamicResource K.PlayerBorder}"
-          BorderThickness="0,1,0,0" Padding="{DynamicResource K.IconPadding}">
+          BorderThickness="0,1,0,0" Padding="{DynamicResource K.PlayerBarPadding}">
     <Grid ColumnDefinitions="Auto,Auto,*">
       <Button Grid.Column="0" x:Name="PlayPauseButton" Classes="transport"
               Command="{Binding PlayPauseCommand}" ToolTip.Tip="Play/Pause">
