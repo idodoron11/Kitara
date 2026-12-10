@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Kitara.App.Features.Scanning;
 using Kitara.Audio;
 using Kitara.Playback;
 
@@ -11,7 +12,7 @@ namespace Kitara.App.Features.Messages;
 /// <b>Scan</b> is going, with Cancel, and what it did. A playback error wins over the scan's text
 /// until it is dismissed. UI-thread-only (see <see cref="PlayerViewModel"/>).
 /// </summary>
-public sealed partial class MessageBarViewModel : PlayerViewModel
+public sealed partial class MessageBarViewModel : PlayerViewModel, IScanMessages
 {
     private PlayerError? _shown;
     private bool _showingError;

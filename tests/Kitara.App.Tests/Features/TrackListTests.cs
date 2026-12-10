@@ -39,9 +39,9 @@ public sealed class TrackListTests : PlaybackTestBase
         base.Dispose();
     }
 
-    private MainWindow ShowWindow()
+    private MainWindow ShowWindow(IScrollWake? wake = null)
     {
-        var window = new MainWindow { DataContext = _viewModel };
+        var window = new MainWindow { DataContext = _viewModel, ScrollWake = wake ?? IScrollWake.None };
         window.Show();
         Dispatcher.UIThread.RunJobs();
         return window;
@@ -211,10 +211,9 @@ public sealed class TrackListTests : PlaybackTestBase
     [AvaloniaFact]
     public async Task Scrolling_wakes_the_wake_up_timer_and_a_click_does_not()
     {
-        var window = ShowWindow();
-        var list = await ShowWithTracksAsync(window, 60);
         var wake = new CountingWake();
-        list.Wake = wake;
+        var window = ShowWindow(wake);
+        var list = await ShowWithTracksAsync(window, 60);
 
         var point = CentreOf(window, list, list.RowBounds(2));
         window.MouseDown(point, MouseButton.Left);
@@ -229,6 +228,12 @@ public sealed class TrackListTests : PlaybackTestBase
         Part<ScrollBar>(window, "TrackListScrollBar").Value += 50;
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(2, wake.Pokes);
+
+        // Once scrolling stops, nothing pokes it any more (the wake stops by itself).
+        RenderFrame();
+        Thread.Sleep(100);
+        RenderFrame();
+        Assert.Equal(2, wake.Pokes);
         window.Close();
     }
 
@@ -239,13 +244,11 @@ public sealed class TrackListTests : PlaybackTestBase
         Dispatcher.UIThread.RunJobs();
     }
 
-    private sealed class CountingWake : ScrollWake
+    private sealed class CountingWake : IScrollWake
     {
         public int Pokes { get; private set; }
 
-        public override bool IsRunning => false;
-
-        public override void Poke() => Pokes++;
+        public void Poke() => Pokes++;
     }
 
     private static int ColumnOf(TrackListView list, string header) =>

@@ -100,6 +100,9 @@ public sealed class FieldRegistryTests
     [InlineData("Playlists", 14)]
     [InlineData("LibraryFilterName", 14)]
     [InlineData("GenreCategory", 23)]
+    [InlineData("ArtistsWithPerformerRole", 10)]
+    [InlineData("ArtistsWithGuestRole", 10)]
+    [InlineData("ArtistsWithRemixerRole", 10)]
     [InlineData("InstrumentsPerformers", 24)]
     [InlineData("Highlight", 25)]
     public void A_derived_field_computed_later_records_its_owning_milestone(string name, int milestone)
@@ -121,8 +124,7 @@ public sealed class FieldRegistryTests
         [
             "ArtistAndTitle", "TrackAndTitle", "DiscAndTrackNo", "AlbumAndYear", "DisplayTitle",
             "YearOnly", "Decade", "ArtistPeople", "ComposerPeople", "Artists", "ArtistsWithArtistRole",
-            "ArtistsWithPerformerRole", "ArtistsWithGuestRole", "ArtistsWithRemixerRole", "Composers",
-            "Genres", "GenreSplits", "HasLyrics", "FileReplayGain",
+            "Composers", "Genres", "GenreSplits", "HasLyrics", "FileReplayGain",
         ];
 
         var computed = FieldRegistry.All.Where(field => field.IsComputed).Select(field => field.Name);

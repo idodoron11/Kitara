@@ -77,6 +77,21 @@ public sealed class TagReaderTests : IDisposable
         Assert.False(string.IsNullOrEmpty(result.Error));
     }
 
+    [Fact]
+    public void A_file_that_makes_taglib_throw_an_unexpected_exception_is_unreadable_with_a_reason()
+    {
+        // An ASF header object GUID cut short: TagLib# throws ArgumentOutOfRangeException (not one
+        // of its own exceptions) reading past the end of the file.
+        var path = Path.Combine(_folder, "truncated.wma");
+        File.WriteAllBytes(path, Convert.FromHexString("314FA51E69194DBDF4"));
+
+        var result = _reader.Read(path);
+
+        Assert.Equal(TagReadOutcome.Unreadable, result.Outcome);
+        Assert.Equal(0, result.Fields.Count);
+        Assert.False(string.IsNullOrEmpty(result.Error));
+    }
+
     private static void AssertBasicFields(FieldValues fields)
     {
         Assert.Equal("Kathy's Song", fields[FieldCode.Title].Text);

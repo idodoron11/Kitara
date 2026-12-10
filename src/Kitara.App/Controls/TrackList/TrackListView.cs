@@ -20,7 +20,7 @@ namespace Kitara.App.Controls.TrackList;
 /// (<see cref="TrackListBody"/>), with cell text drawn as glyph runs from the word shape cache
 /// (<see cref="CellText"/>). Only rows whose look changed are redrawn. The selection
 /// (<see cref="TrackSelection"/>) is kept by <b>Track</b>, so it survives a refresh of the rows.
-/// While it scrolls, the Windows wake-up timer (<see cref="ScrollWake"/>) keeps frames on time.
+/// While it scrolls, it pokes its <see cref="Wake"/> (the Windows wake-up timer) to keep frames on time.
 /// </summary>
 /// <remarks>
 /// Milestone 02: the factory columns fitted to the panel (<see cref="ColumnFit"/>), mouse wheel and
@@ -133,8 +133,8 @@ public sealed class TrackListView : Control
         set => SetValue(PlayingTrackProperty, value);
     }
 
-    /// <summary>The wake-up timer told about scrolling; tests replace it.</summary>
-    internal ScrollWake Wake { get; set; } = ScrollWake.Shared;
+    /// <summary>The wake-up timer told about scrolling; the window sets the composition root's.</summary>
+    internal IScrollWake Wake { get; set; } = IScrollWake.None;
 
     /// <summary>How many times a row has been drawn, for tests and measurements.</summary>
     internal long RowsDrawn { get; private set; }

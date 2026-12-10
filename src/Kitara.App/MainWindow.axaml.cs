@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using Kitara.App.Controls.TrackList;
 using Kitara.App.Frame;
 using Kitara.Audio;
 using Kitara.Library;
@@ -31,6 +32,13 @@ public sealed partial class MainWindow : Window
     }
 
     private MainWindowViewModel? ViewModel => DataContext as MainWindowViewModel;
+
+    /// <summary>What the track list pokes while it scrolls (the composition root gives Platform's); does nothing by default.</summary>
+    public IScrollWake ScrollWake
+    {
+        get => TrackList.Wake;
+        init => TrackList.Wake = value;
+    }
 
     /// <summary>
     /// The OS whose window frame is drawn (defaults to the running OS; tests pick one). Windows:

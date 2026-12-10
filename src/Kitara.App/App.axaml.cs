@@ -62,7 +62,7 @@ public sealed partial class App : Application
             var engine = new AudioEngine(output, LoggerFactory.CreateLogger<AudioEngine>());
             var player = new Player(engine, LoggerFactory.CreateLogger<Player>());
             var viewModel = new MainWindowViewModel(player, library);
-            desktop.MainWindow = new MainWindow { DataContext = viewModel };
+            desktop.MainWindow = new MainWindow { DataContext = viewModel, ScrollWake = new PlatformScrollWake(Platform.ScrollWake.ForCurrentOs()) };
             desktop.Exit += (_, _) =>
             {
                 viewModel.Dispose();

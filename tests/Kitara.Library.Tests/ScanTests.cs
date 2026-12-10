@@ -195,6 +195,31 @@ public sealed class ScanTests : IDisposable
     }
 
     [Fact]
+    public async Task A_file_whose_reading_throws_is_counted_unreadable_and_logged_and_the_scan_goes_on()
+    {
+        Track("a.mp3", "A");
+        var throwing = Track("b.mp3", "B");
+        Track("c.mp3", "C");
+        var reader = new ThrowingTagReader(new TagReader(), throwing);
+        using var library = SqliteLibrary.Open(_libraryFolder, reader, _log);
+
+        var summary = await library.ScanAsync([_music], Token);
+
+        Assert.Equal(new ScanSummary(Added: 2, Skipped: 0, Unreadable: 1), summary);
+        Assert.Contains(_log.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains(throwing, StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Cancellation_thrown_by_a_reader_is_not_taken_for_an_unreadable_file()
+    {
+        var throwing = Track("a.mp3", "A");
+        var reader = new ThrowingTagReader(new TagReader(), throwing, new OperationCanceledException());
+        using var library = SqliteLibrary.Open(_libraryFolder, reader, _log);
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => library.ScanAsync([_music], Token));
+    }
+
+    [Fact]
     public async Task An_unreadable_file_is_counted_logged_and_not_added()
     {
         var broken = Junk("broken.flac", 40 * 1024);
@@ -254,6 +279,13 @@ public sealed class ScanTests : IDisposable
             OnRead?.Invoke(count);
             return result;
         }
+    }
+
+    /// <summary>Throws reading one path (as TagLib# does on some malformed data); reads the rest with the inner reader.</summary>
+    private sealed class ThrowingTagReader(ITagReader inner, string throwingPath, Exception? exception = null) : ITagReader
+    {
+        public TagReadResult Read(string path) =>
+            path == throwingPath ? throw exception ?? new ArgumentOutOfRangeException(nameof(path)) : inner.Read(path);
     }
 
     /// <summary>Takes every file as a type with no tag support, so it is added untagged.</summary>

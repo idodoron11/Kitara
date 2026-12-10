@@ -61,13 +61,21 @@ internal static class TagFormats
     /// <summary>The DSDIFF DIIN chunk's tag, or null (TagLib# has no <see cref="TagTypes"/> value for it).</summary>
     public static TagLib.Dsdiff.DiinTag? DiinOf(TagLib.File file) => (file as TagLib.Dsdiff.File)?.DiinTag;
 
-    /// <summary>Reads the file's blocks of the given types (those present), most preferred first.</summary>
+    /// <summary>
+    /// Reads the file's blocks of the given types that are on disk, most preferred first. TagLib#
+    /// makes some tags in memory on open (WavPack, Musepack and Monkey's Audio get an APEv2 tag
+    /// filled from the ID3 tags), so a tag not on disk is not read.
+    /// </summary>
     public static List<BlockFields> ReadBlocks(TagLib.File file, IReadOnlyList<TagTypes> types)
     {
         var blocks = new List<BlockFields>(types.Count);
+        var onDisk = file.TagTypesOnDisk;
         foreach (var type in types)
         {
-            if (file.GetTag(type, create: false) is { } tag && Readers.TryGetValue(type, out var read)) blocks.Add(read(tag));
+            if (onDisk.HasFlag(type) && file.GetTag(type, create: false) is { } tag && Readers.TryGetValue(type, out var read))
+            {
+                blocks.Add(read(tag));
+            }
         }
 
         // DSDIFF: the DIIN chunk's title and artist are read only when the file has no ID3v2 tag (LT-25).

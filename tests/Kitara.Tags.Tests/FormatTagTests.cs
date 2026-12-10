@@ -319,13 +319,18 @@ public sealed class FormatTagTests : IDisposable
     [Fact]
     public void An_apev2_type_ignores_an_id3v1_tag()
     {
-        var path = TaggedMedia.Edit(TaggedMedia.Tone(_folder, "id3.wv"), file =>
-            file.Tag<TagLib.Id3v1.Tag>(TagTypes.Id3v1).Title = "Not read");
+        // Appended by hand, so the file has no APEv2 tag: TagLib# then makes one in memory with the
+        // ID3v1 tag's values, which must not be read either.
+        var path = TaggedMedia.Tone(_folder, "id3.wv");
+        using (var stream = new FileStream(path, FileMode.Append))
+        {
+            stream.Write(new TagLib.Id3v1.Tag { Title = "Not read", Performers = ["Not read"] }.Render().Data);
+        }
 
         var result = _reader.Read(path);
 
-        Assert.True(result.Blocks.HasFlag(TagBlocks.Id3v1));
-        Assert.True(result.Fields[FieldCode.Title].IsEmpty);
+        Assert.Equal(TagBlocks.None, result.Blocks);
+        Assert.Equal(0, result.Fields.Count);
     }
 
     /// <summary>An MP4 atom name: its "©" is the single byte 0xA9.</summary>

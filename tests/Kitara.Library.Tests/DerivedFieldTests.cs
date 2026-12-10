@@ -164,8 +164,8 @@ public sealed class DerivedFieldTests : IDisposable
 
         foreach (var field in new[] { FieldCode.Artists, FieldCode.ArtistPeople, FieldCode.ArtistsWithArtistRole })
         {
-            Assert.Equal("Zed\u001FAC/DC", tracks["two.flac"][field].Text);
-            Assert.Equal("artist1\u001Fartist2", tracks["joined.flac"][field].Text);
+            Assert.Equal(["Zed", "AC/DC"], Texts(tracks["two.flac"][field]));
+            Assert.Equal(["artist1", "artist2"], Texts(tracks["joined.flac"][field]));
             Assert.True(tracks["nothing.flac"][field].IsEmpty);
         }
 
@@ -186,7 +186,7 @@ public sealed class DerivedFieldTests : IDisposable
 
         foreach (var field in new[] { FieldCode.Composers, FieldCode.ComposerPeople })
         {
-            Assert.Equal("Lennon\u001FMcCartney", tracks["two.flac"][field].Text);
+            Assert.Equal(["Lennon", "McCartney"], Texts(tracks["two.flac"][field]));
             Assert.Equal("Bach", tracks["one.flac"][field].Text);
             Assert.True(tracks["nothing.flac"][field].IsEmpty);
         }
@@ -203,8 +203,8 @@ public sealed class DerivedFieldTests : IDisposable
 
         foreach (var field in new[] { FieldCode.Genres, FieldCode.GenreSplits })
         {
-            Assert.Equal("Rock\u001FPop", tracks["split.flac"][field].Text);
-            Assert.Equal("Jazz\u001FBlues", tracks["repeated.flac"][field].Text);
+            Assert.Equal(["Rock", "Pop"], Texts(tracks["split.flac"][field]));
+            Assert.Equal(["Jazz", "Blues"], Texts(tracks["repeated.flac"][field]));
             Assert.True(tracks["nothing.flac"][field].IsEmpty);
         }
     }
@@ -272,6 +272,9 @@ public sealed class DerivedFieldTests : IDisposable
         });
 
     /// <summary>Scans the music folder, then reads <paramref name="field"/> for every Track, keyed by file name.</summary>
+    /// <summary>The values a list field holds in a row, as the track list gives them (<see cref="ListValues.Split"/>).</summary>
+    private static string[] Texts(FieldValue value) => [.. ListValues.Split(value).Select(item => item.Text!)];
+
     private async Task<Dictionary<string, FieldValue>> Read(FieldCode field) =>
         (await ReadAll(field)).ToDictionary(track => track.Key, track => track.Value[field], StringComparer.Ordinal);
 

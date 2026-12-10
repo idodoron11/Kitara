@@ -1,6 +1,7 @@
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Kitara.App.Features.TrackList;
 using Kitara.Playback;
 
 namespace Kitara.App.Features.PlayerBar;
@@ -9,7 +10,7 @@ namespace Kitara.App.Features.PlayerBar;
 /// The player bar (UI-24, basic): the open file's name, elapsed and total time, the progress bar
 /// and the play/pause, stop and seek commands. UI-thread-only (see <see cref="PlayerViewModel"/>).
 /// </summary>
-public sealed partial class PlayerBarViewModel : PlayerViewModel
+public sealed partial class PlayerBarViewModel : PlayerViewModel, IPlayingTrackDisplay
 {
     private TimeSpan _duration;
     private (string Path, string Label)? _track;

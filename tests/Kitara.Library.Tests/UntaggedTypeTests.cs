@@ -77,6 +77,21 @@ public sealed class UntaggedTypeTests : IDisposable
     }
 
     [Fact]
+    public async Task A_file_whose_only_tag_is_one_kitara_does_not_read_takes_its_file_name_as_title()
+    {
+        // WavPack reads only its APEv2 tag (LT-25); TagLib# still finds the ID3v1 tag at its end.
+        var path = TaggedMedia.Tone(_music, "id3 only.wv");
+        using (var stream = new FileStream(path, FileMode.Append))
+        {
+            stream.Write(new TagLib.Id3v1.Tag { Title = "Ignored", Performers = ["Ignored Artist"] }.Render().Data);
+        }
+
+        await _library.ScanAsync([_music], TestContext.Current.CancellationToken);
+
+        Assert.Equal("id3 only", (await ReadTracks())["id3 only.wv"][FieldCode.Title].Text);
+    }
+
+    [Fact]
     public async Task A_type_kitara_cannot_play_is_added_with_its_tag_and_no_properties()
     {
         // An OptimFROG-like file (header, filler, APEv2 tag): FFmpeg cannot probe OptimFROG.
