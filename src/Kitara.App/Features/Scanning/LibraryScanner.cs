@@ -1,6 +1,6 @@
 using System.Globalization;
 using Avalonia.Threading;
-using Kitara.App.Features.Messages;
+using Kitara.App.Features.TrackList;
 using Kitara.Library;
 
 namespace Kitara.App.Features.Scanning;
@@ -11,10 +11,10 @@ namespace Kitara.App.Features.Scanning;
 /// scanning thread and is shown through <see cref="Dispatcher.UIThread"/>, the newest only.
 /// UI-thread-only; disposed by its creator.
 /// </summary>
-public sealed class LibraryScanner : IDisposable
+public sealed class LibraryScanner : IMusicScans, IDisposable
 {
     private readonly ILibrary library;
-    private readonly MessageBarViewModel message;
+    private readonly IScanMessages message;
     private CancellationTokenSource cancel = new();
     private Task queue = Task.CompletedTask;
     private int running;
@@ -23,7 +23,7 @@ public sealed class LibraryScanner : IDisposable
     private int progressPosted;
     private bool disposed;
 
-    public LibraryScanner(ILibrary library, MessageBarViewModel message)
+    public LibraryScanner(ILibrary library, IScanMessages message)
     {
         this.library = library;
         this.message = message;

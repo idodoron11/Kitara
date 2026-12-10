@@ -2,8 +2,6 @@ using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Kitara.App.Controls.TrackList;
-using Kitara.App.Features.PlayerBar;
-using Kitara.App.Features.Scanning;
 using Kitara.Fields;
 using Kitara.Library;
 using Kitara.Playback;
@@ -20,15 +18,15 @@ public sealed partial class TrackListViewModel : ObservableObject, IDisposable
 {
     private readonly ILibrary library;
     private readonly IPlayer player;
-    private readonly PlayerBarViewModel playerBar;
-    private readonly LibraryScanner scanner;
+    private readonly IPlayingTrackDisplay playerBar;
+    private readonly IMusicScans scanner;
     private readonly TrackListQuery query;
     private (TrackId Track, string Path)? opened;
     private bool refreshing;
     private bool refreshPending;
     private bool disposed;
 
-    public TrackListViewModel(ILibrary library, IPlayer player, PlayerBarViewModel playerBar, LibraryScanner scanner)
+    public TrackListViewModel(ILibrary library, IPlayer player, IPlayingTrackDisplay playerBar, IMusicScans scanner)
     {
         this.library = library;
         this.player = player;
