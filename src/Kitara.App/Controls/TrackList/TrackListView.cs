@@ -14,14 +14,16 @@ namespace Kitara.App.Controls.TrackList;
 /// Kitara's track list: a custom-drawn, virtualised list of <b>Tracks</b> (Track list prototype V2's
 /// design, written fresh). It binds one immutable <see cref="TrackListRows"/> snapshot, never a view
 /// model per row; only the visible rows are drawn, each by a pooled row control in a moving strip
-/// (<see cref="TrackListBody"/>), with cell text drawn as cached glyph runs (<see cref="CellText"/>).
-/// The selection is kept by <b>Track</b>, so it survives a refresh of the rows.
+/// (<see cref="TrackListBody"/>), with cell text drawn as glyph runs from the word shape cache
+/// (<see cref="CellText"/>). Only rows whose look changed are redrawn. The selection
+/// (<see cref="TrackSelection"/>) is kept by <b>Track</b>, so it survives a refresh of the rows.
+/// While it scrolls, the Windows wake-up timer (<see cref="ScrollWake"/>) keeps frames on time.
 /// </summary>
 /// <remarks>
-/// Milestone 02, ticket 03: columns at their factory widths, mouse wheel and scroll bar, click
-/// selects, double-click runs <see cref="ActivateCommand"/>. Tickets 12 and 13 add the word shape
-/// cache, the Windows wake-up timer, auto-fit widths, keys, Ctrl/Shift selection, hover, the playing
-/// marker and rating stars; milestone 07 sorting, grouping and column changes.
+/// Milestone 02: columns at their factory widths, mouse wheel and scroll bar, click selects,
+/// double-click runs <see cref="ActivateCommand"/>. Ticket 13 adds auto-fit widths, keys,
+/// Ctrl/Shift selection, hover, the playing marker and rating stars; milestone 07 sorting, grouping
+/// and column changes.
 /// </remarks>
 public sealed class TrackListView : Control
 {
@@ -47,7 +49,8 @@ public sealed class TrackListView : Control
     private readonly TrackListHeader header;
     private readonly TrackListBody body;
     private readonly ScrollBar scrollBar;
-    private readonly HashSet<TrackId> selection = [];
+    private readonly TrackSelection selection = new();
+    private readonly Dictionary<string, IBrush> brushes = [];
     private CellText? text;
     private double cellPadding;
     private bool updatingScrollBar;
@@ -65,6 +68,7 @@ public sealed class TrackListView : Control
         };
         scrollBar.PropertyChanged += OnScrollBarPropertyChanged;
         ActualThemeVariantChanged += OnThemeChanged;
+        ResourcesChanged += (_, _) => OnThemeChanged(this, EventArgs.Empty);
         foreach (var child in new Control[] { header, body, scrollBar })
         {
             VisualChildren.Add(child);
@@ -89,6 +93,12 @@ public sealed class TrackListView : Control
         get => GetValue(ActivateCommandProperty);
         set => SetValue(ActivateCommandProperty, value);
     }
+
+    /// <summary>The wake-up timer told about scrolling; tests replace it.</summary>
+    internal ScrollWake Wake { get; set; } = ScrollWake.Shared;
+
+    /// <summary>How many times a row has been drawn, for tests and measurements.</summary>
+    internal long RowsDrawn { get; private set; }
 
     /// <summary>The height of a row and of the header, derived from the font's line height.</summary>
     public double RowHeight { get; private set; } = 1;
@@ -119,9 +129,10 @@ public sealed class TrackListView : Control
         }
     }
 
-    // A theme change redraws everything: brushes are looked up when drawing.
+    // A theme change redraws everything with the new brushes.
     private void OnThemeChanged(object? sender, EventArgs e)
     {
+        brushes.Clear();
         header.InvalidateVisual();
         body.InvalidateVisual();
         body.InvalidateRows();
@@ -148,43 +159,70 @@ public sealed class TrackListView : Control
     }
 
     /// <summary>Scrolls by <paramref name="delta"/> device-independent pixels (positive: down).</summary>
-    internal void ScrollBy(double delta) => SetOffset(VerticalOffset + delta);
+    internal void ScrollBy(double delta)
+    {
+        Wake.Poke();
+        SetOffset(VerticalOffset + delta);
+    }
 
     internal void OnRowPressed(int row, int clickCount)
     {
         if (Rows is not { } rows) return;
         Focus();
-        selection.Clear();
-        selection.Add(rows.TrackAt(row));
-        body.InvalidateRows();
+        ChangeSelection(rows, () => selection.SelectOnly(rows.TrackAt(row)));
         if (clickCount == 2 && ActivateCommand is { } command && command.CanExecute(row)) command.Execute(row);
     }
 
-    internal IBrush Brush(string key) =>
-        this.TryFindResource(key, ActualThemeVariant, out var value) && value is IBrush brush ? brush : Brushes.Magenta;
+    /// <summary>Changes the selection and redraws only the visible rows whose selected state changed.</summary>
+    private void ChangeSelection(TrackListRows rows, Action change)
+    {
+        var before = body.ShownRows().Where(row => selection.Contains(rows.TrackAt(row))).ToHashSet();
+        change();
+        body.InvalidateRows(row => before.Contains(row) != selection.Contains(rows.TrackAt(row)));
+    }
 
-    /// <summary>Draws one row: its whole bounds filled (so blank areas take clicks), then its cells.</summary>
+    /// <summary>The theme brush for <paramref name="key"/>, looked up once per theme.</summary>
+    internal IBrush Brush(string key)
+    {
+        if (brushes.TryGetValue(key, out var brush)) return brush;
+        brush = this.TryFindResource(key, ActualThemeVariant, out var value) && value is IBrush found ? found : Brushes.Magenta;
+        brushes[key] = brush;
+        return brush;
+    }
+
+    /// <summary>Draws one row: its whole bounds filled (so blank areas take clicks), then its visible cells.</summary>
     internal void DrawRow(DrawingContext context, int row, Size size)
     {
-        if (Rows is not { } rows || row >= rows.Count) return;
+        if (Rows is not { } rows || row >= rows.Count || Columns is not { } columns || text is null) return;
+        RowsDrawn++;
         var selected = selection.Contains(rows.TrackAt(row));
         var background = selected ? SelectionBackgroundKey : row % 2 == 1 ? AlternateBackgroundKey : BackgroundKey;
         context.FillRectangle(Brush(background), new Rect(size));
-        DrawCells(context, size, Brush(selected ? SelectionForegroundKey : ForegroundKey), (_, column) => rows.Text(row, column));
+        var foreground = Brush(selected ? SelectionForegroundKey : ForegroundKey);
+        double x = 0;
+        for (var c = 0; c < columns.Count && x < size.Width; c++)
+        {
+            DrawCell(context, foreground, rows.Text(row, c), columns[c], x, size.Height);
+            x += columns[c].Width;
+        }
     }
 
-    /// <summary>Draws the text of each visible column across a row of <paramref name="size"/>.</summary>
-    internal void DrawCells(DrawingContext context, Size size, IBrush brush, Func<TrackListColumn, int, string> textOf)
+    /// <summary>Draws the column titles across the header.</summary>
+    internal void DrawHeaderCells(DrawingContext context, Size size, IBrush brush)
     {
         if (Columns is not { } columns || text is null) return;
         double x = 0;
         for (var c = 0; c < columns.Count && x < size.Width; c++)
         {
-            var column = columns[c];
-            var cell = new Rect(x + cellPadding, 0, Math.Max(0, column.Width - (2 * cellPadding)), size.Height);
-            text.Draw(context, brush, textOf(column, c), cell, column.Alignment);
-            x += column.Width;
+            DrawCell(context, brush, columns[c].Header, columns[c], x, size.Height);
+            x += columns[c].Width;
         }
+    }
+
+    private void DrawCell(DrawingContext context, IBrush brush, string cellText, TrackListColumn column, double x, double height)
+    {
+        var cell = new Rect(x + cellPadding, 0, Math.Max(0, column.Width - (2 * cellPadding)), height);
+        text!.Draw(context, brush, cellText, cell, column.Alignment);
     }
 
     private void EnsureText()
@@ -231,6 +269,10 @@ public sealed class TrackListView : Control
 
     private void OnScrollBarPropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs e)
     {
-        if (!updatingScrollBar && e.Property == RangeBase.ValueProperty) SetOffset(scrollBar.Value);
+        if (!updatingScrollBar && e.Property == RangeBase.ValueProperty)
+        {
+            Wake.Poke();
+            SetOffset(scrollBar.Value);
+        }
     }
 }

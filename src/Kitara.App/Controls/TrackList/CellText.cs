@@ -1,4 +1,3 @@
-using System.Globalization;
 using Avalonia;
 using Avalonia.Layout;
 using Avalonia.Media;
@@ -7,102 +6,102 @@ using Avalonia.Media.TextFormatting;
 namespace Kitara.App.Controls.TrackList;
 
 /// <summary>
-/// Draws cell text as glyph runs (Track list prototype V2): a string is shaped once per width with
-/// Avalonia's shaper (kerning kept), trimmed with an ellipsis to the cell like
-/// <see cref="TextTrimming.CharacterEllipsis"/>, and cached. A run carries no brush or position, so
-/// one cached run serves every row, colour and place. UI-thread-only.
+/// Draws cell text (Track list prototype V2): as glyph runs built from the per-word shape cache
+/// (<see cref="GlyphTable"/>, kerning kept), trimmed with an ellipsis to the cell like
+/// <see cref="TextTrimming.CharacterEllipsis"/>. A run carries no brush or position, so one cached
+/// run serves every row, colour and place. Strings the word cache does not cover (other scripts,
+/// mixed directions, characters the font lacks) are drawn from a cached text layout, which shapes
+/// the whole string with font fallback and bidi. Both caches keep two generations. UI-thread-only.
 /// </summary>
-/// <remarks>
-/// Milestone 02's first cut shapes whole strings with the list's typeface only; ticket 12 adds V2's
-/// per-word shape cache, the two-generation cache and the fallback for scripts the typeface lacks.
-/// </remarks>
 internal sealed class CellText
 {
-    private const int CacheLimit = 20_000;
+    private const int RunGeneration = 10_000;
+    private const int LayoutGeneration = 2_000;
 
-    private readonly Dictionary<(string Text, int Width), Run> cache = [];
-    private readonly GlyphTypeface glyphTypeface;
+    private readonly Typeface typeface;
     private readonly double size;
-    private readonly double baseline;
-    private readonly ushort ellipsisGlyph;
-    private readonly double ellipsisAdvance;
+    private readonly GlyphTable table;
+    private readonly TwoGenerationCache<(string Text, int Width), CellRun?> runs = new(RunGeneration);
+    private readonly TwoGenerationCache<(string Text, int Width, IBrush Brush), TextLayout> layouts = new(LayoutGeneration);
 
     public CellText(Typeface typeface, double size)
     {
-        glyphTypeface = typeface.GlyphTypeface;
+        this.typeface = typeface;
         this.size = size;
-        var metrics = glyphTypeface.Metrics;
+        table = GlyphTable.For(typeface);
+        var metrics = typeface.GlyphTypeface.Metrics;
         var scale = size / metrics.DesignEmHeight;
-        baseline = -metrics.Ascent * scale;
+        Baseline = -metrics.Ascent * scale;
         LineHeight = metrics.LineSpacing * scale;
-        if (!TryGlyph('…', out ellipsisGlyph, out var advance)) TryGlyph('.', out ellipsisGlyph, out advance);
-        ellipsisAdvance = advance * scale;
     }
 
     /// <summary>The height of one line of text.</summary>
     public double LineHeight { get; }
 
+    /// <summary>The distance from the top of a line to its baseline.</summary>
+    public double Baseline { get; }
+
+    /// <summary>How many strings were laid out whole (not drawn from the word cache), for diagnostics and tests.</summary>
+    public int LayoutsMade { get; private set; }
+
+    /// <summary>Where the baseline of text drawn in <paramref name="cell"/> lies: text is centred vertically.</summary>
+    public double BaselineIn(Rect cell) => cell.Y + ((cell.Height - LineHeight) / 2) + Baseline;
+
+    /// <summary>A one-line text layout trimmed like cell text: the shaped path that cell text matches.</summary>
+    public static TextLayout Layout(string text, Typeface typeface, double size, IBrush brush, double width) =>
+        new(
+            text,
+            typeface,
+            size,
+            brush,
+            TextAlignment.Left,
+            TextWrapping.NoWrap,
+            TextTrimming.CharacterEllipsis,
+            null,
+            FlowDirection.LeftToRight,
+            width,
+            double.PositiveInfinity,
+            0,
+            0,
+            1);
+
     /// <summary>Draws <paramref name="text"/> in <paramref name="cell"/>, centred vertically, trimmed to its width.</summary>
     public void Draw(DrawingContext context, IBrush brush, string text, Rect cell, HorizontalAlignment alignment)
     {
         if (text.Length == 0 || cell.Width < 1) return;
-        var run = Get(text, (int)cell.Width);
-        var x = alignment == HorizontalAlignment.Right ? cell.Right - run.Width : cell.X;
-        using (context.PushTransform(Matrix.CreateTranslation(x, cell.Y + (cell.Height - LineHeight) / 2)))
+        var width = (int)cell.Width;
+        if (!runs.TryGet((text, width), out var run))
         {
-            context.DrawGlyphRun(brush, run.Glyphs);
-        }
-    }
-
-    private Run Get(string text, int width)
-    {
-        if (cache.TryGetValue((text, width), out var run)) return run;
-        if (cache.Count >= CacheLimit) cache.Clear();
-        run = Shape(text, width);
-        cache[(text, width)] = run;
-        return run;
-    }
-
-    private Run Shape(string text, int maxWidth)
-    {
-        using var shaped = TextShaper.Current.ShapeText(
-            text.AsMemory(),
-            new TextShaperOptions(glyphTypeface, size, 0, CultureInfo.CurrentCulture));
-        var glyphs = new List<GlyphInfo>(shaped.Length + 1);
-        double width = 0;
-        for (var i = 0; i < shaped.Length; i++)
-        {
-            var glyph = shaped[i];
-            glyphs.Add(glyph);
-            width += glyph.GlyphAdvance;
+            run = table.Build(text, size, width, Baseline);
+            runs.Add((text, width), run);
         }
 
-        if (width > maxWidth)
+        if (run is { } glyphs)
         {
-            // Keep whole glyphs while they fit with the ellipsis after them.
-            double kept = 0;
-            var count = 0;
-            while (count < glyphs.Count && kept + glyphs[count].GlyphAdvance + ellipsisAdvance <= maxWidth)
+            var x = alignment == HorizontalAlignment.Right ? cell.Right - glyphs.Width : cell.X;
+            using (context.PushTransform(Matrix.CreateTranslation(x, cell.Y + ((cell.Height - LineHeight) / 2))))
             {
-                kept += glyphs[count++].GlyphAdvance;
+                context.DrawGlyphRun(brush, glyphs.Run);
+                if (glyphs.Ellipsis is { } ellipsis) context.DrawGlyphRun(brush, ellipsis);
             }
 
-            var cluster = count < glyphs.Count ? glyphs[count].GlyphCluster : text.Length;
-            glyphs.RemoveRange(count, glyphs.Count - count);
-            glyphs.Add(new GlyphInfo(ellipsisGlyph, cluster, ellipsisAdvance));
-            width = kept + ellipsisAdvance;
+            return;
         }
 
-        return new Run(new GlyphRun(glyphTypeface, size, text.AsMemory(), glyphs, new Point(0, baseline)), width);
+        var layout = LayoutOf(text, width, brush);
+        var left = alignment == HorizontalAlignment.Right ? cell.Right - layout.WidthIncludingTrailingWhitespace : cell.X;
+        layout.Draw(context, new Point(left, BaselineIn(cell) - layout.Baseline));
     }
 
-    private bool TryGlyph(char character, out ushort glyph, out ushort advance)
+    /// <summary>Whether <paramref name="text"/> at <paramref name="width"/> is drawn from the word cache rather than laid out whole.</summary>
+    public bool DrawsFromWords(string text, int width) => table.Build(text, size, width, Baseline) is not null;
+
+    private TextLayout LayoutOf(string text, int width, IBrush brush)
     {
-        advance = 0;
-        return glyphTypeface.CharacterToGlyphMap.TryGetGlyph(character, out glyph)
-            && glyph != 0
-            && glyphTypeface.TryGetHorizontalGlyphAdvance(glyph, out advance);
+        if (layouts.TryGet((text, width, brush), out var layout)) return layout;
+        LayoutsMade++;
+        layout = Layout(text, typeface, size, brush, width);
+        layouts.Add((text, width, brush), layout);
+        return layout;
     }
-
-    private readonly record struct Run(GlyphRun Glyphs, double Width);
 }
