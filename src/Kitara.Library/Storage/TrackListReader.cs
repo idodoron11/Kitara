@@ -1,24 +1,44 @@
 using System.Globalization;
+using System.Text;
 using Kitara.Fields;
 using Microsoft.Data.Sqlite;
+using SQLitePCL;
 
 namespace Kitara.Library.Storage;
 
 /// <summary>
 /// Reads a <see cref="TrackList"/> with a narrow column load: only the requested fields' columns and
-/// the sort's, one pass. Each column becomes a value pool (distinct values decoded once, sorted by
-/// <see cref="FieldValueComparer"/>, a rank per row); rows are sorted by comparing ranks.
+/// the sort's, in one pass. Each column becomes a value pool (distinct values decoded once, sorted by
+/// <see cref="FieldValueComparer"/>, a rank per row), the pools built in parallel; rows are sorted
+/// by comparing ranks, packed into one 64-bit key when they fit.
 /// </summary>
+/// <remarks>
+/// This is the start-up read, so it steps SQLite's statement itself (the handle under
+/// Microsoft.Data.Sqlite's connection) instead of going through a data reader: a value is taken as
+/// its number or as its UTF-8 bytes, and text becomes a string only once per distinct value. At
+/// 500,000 Tracks that is several times faster than reading each cell as a string.
+/// </remarks>
 internal static class TrackListReader
 {
-    /// <summary>The default sort (Kitara's choice until milestone 07): Artist, Album, disc, track, path.</summary>
-    private static readonly FieldCode[] DefaultSort =
-        [FieldCode.Artist, FieldCode.Album, FieldCode.DiscNo, FieldCode.TrackNo, FieldCode.FilePath];
+    /// <summary>
+    /// The default sort (Kitara's choice until milestone 07): Artist, Album, disc, track, then
+    /// <see cref="TieBreak"/>.
+    /// </summary>
+    private static readonly FieldCode[] DefaultSort = [FieldCode.Artist, FieldCode.Album, FieldCode.DiscNo, FieldCode.TrackNo];
+
+    /// <summary>
+    /// The default sort's last field. It only orders Tracks that tie on every other sort field, which
+    /// is rare, so unless the list shows it, it is read for those Tracks only.
+    /// </summary>
+    private const FieldCode TieBreak = FieldCode.FilePath;
+
+    /// <summary>How many Track ids one tie-break read names.</summary>
+    private const int TieBreakChunk = 5_000;
 
     public static TrackList Read(SqliteConnection connection, TrackListQuery query, Section section, CultureInfo culture, CancellationToken cancellationToken)
     {
-        var columns = query.Fields.Concat(DefaultSort).Distinct().Select(FieldRegistry.Get).ToArray();
-        foreach (var field in columns)
+        var fields = query.Fields.Concat(DefaultSort).Distinct().Select(FieldRegistry.Get).ToArray();
+        foreach (var field in fields)
         {
             if (field.StorageClass == StorageClass.Derived || field.Code == FieldCode.None)
             {
@@ -26,121 +46,309 @@ internal static class TrackListReader
             }
         }
 
-        var ids = new List<long>();
-        var raw = columns.Select(_ => new List<object?>()).ToArray();
-        using (var command = connection.CreateCommand())
-        {
-            command.CommandText =
-                $"SELECT id, {string.Join(", ", columns.Select(f => Schema.Column(f.Code)))} FROM track WHERE section = $section";
-            command.Parameters.AddWithValue("$section", (int)section);
-            using var reader = command.ExecuteReader();
-            while (reader.Read())
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                ids.Add(reader.GetInt64(0));
-                for (var c = 0; c < columns.Length; c++)
-                {
-                    raw[c].Add(reader.IsDBNull(c + 1) ? null : reader.GetValue(c + 1));
-                }
-            }
-        }
+        var columns = fields.Select(Column.For).ToArray();
+        var ids = ReadRows(connection, fields, columns, section, cancellationToken);
 
-        var unsortedPools = new Dictionary<FieldCode, Pool>();
-        for (var c = 0; c < columns.Length; c++)
-        {
-            unsortedPools[columns[c].Code] = BuildPool(columns[c], raw[c], culture);
-        }
+        var built = new Pool[columns.Length];
+        Parallel.For(
+            0,
+            columns.Length,
+            new ParallelOptions { CancellationToken = cancellationToken },
+            c => built[c] = columns[c].BuildPool(culture));
+        var byCode = new Dictionary<FieldCode, Pool>();
+        for (var c = 0; c < fields.Length; c++) byCode[fields[c].Code] = built[c];
 
-        var order = SortedRows(ids.Count, DefaultSort.Select(code => unsortedPools[code].SortKeys).ToArray());
-        var tracks = order.Select(row => new TrackId(ids[row])).ToArray();
+        var sort = DefaultSort.Select(code => byCode[code]).ToArray();
+        var order = SortedRows(ids.Count, sort);
+        var tieBreak = byCode.TryGetValue(TieBreak, out var shown)
+            ? (Comparison<int>)((x, y) => shown.SortKeys[x].CompareTo(shown.SortKeys[y]))
+            : null;
+        BreakTies(order, sort, rows => tieBreak ?? ReadTieBreak(connection, ids, rows, culture, cancellationToken));
+
+        var tracks = new TrackId[order.Length];
+        for (var i = 0; i < order.Length; i++) tracks[i] = new TrackId(ids[order[i]]);
         var pools = new Dictionary<FieldCode, ValuePool>();
-        foreach (var code in query.Fields)
+        foreach (var code in query.Fields.Distinct())
         {
-            var pool = unsortedPools[code];
-            pools[code] = new ValuePool(code, pool.Values, order.Select(row => pool.Ranks[row]).ToArray());
+            var pool = byCode[code];
+            var ranks = new int[order.Length];
+            for (var i = 0; i < order.Length; i++) ranks[i] = pool.Ranks[order[i]];
+            pools[code] = new ValuePool(code, pool.Values, ranks);
         }
 
         return new TrackList(tracks, [.. query.Fields], pools);
     }
 
-    private static Pool BuildPool(FieldDefinition field, List<object?> column, CultureInfo culture)
+    /// <summary>
+    /// Orders each run of rows that tie on every sort field by the tie-break comparison (then by
+    /// read order). <paramref name="comparisonFor"/> is asked once, with every tied row, and only
+    /// when there are ties.
+    /// </summary>
+    private static void BreakTies(int[] order, Pool[] sort, Func<List<int>, Comparison<int>> comparisonFor)
     {
-        // Distinct raw values first (null is its own entry), so each is decoded and compared once.
-        var distinct = new Dictionary<object, int>();
-        var hasEmpty = false;
-        var firstPass = new int[column.Count];
-        for (var row = 0; row < column.Count; row++)
+        var runs = new List<(int Start, int Length)>();
+        var tied = new List<int>();
+        for (var start = 0; start < order.Length;)
         {
-            var value = column[row];
-            if (value is null)
+            var end = start + 1;
+            while (end < order.Length && sort.All(pool => pool.SortKeys[order[end]] == pool.SortKeys[order[start]])) end++;
+            if (end - start > 1)
             {
-                hasEmpty = true;
-                firstPass[row] = -1;
-                continue;
+                runs.Add((start, end - start));
+                for (var i = start; i < end; i++) tied.Add(order[i]);
             }
 
-            if (!distinct.TryGetValue(value, out var index))
-            {
-                index = distinct.Count;
-                distinct.Add(value, index);
-            }
-
-            firstPass[row] = index;
+            start = end;
         }
 
-        var decoded = new FieldValue[distinct.Count];
-        foreach (var (value, index) in distinct)
+        if (runs.Count == 0) return;
+        var comparison = comparisonFor(tied);
+        var comparer = Comparer<int>.Create((x, y) =>
         {
-            decoded[index] = ColumnValues.FromColumn(field.DataType, value);
-        }
-
-        var byValue = Enumerable.Range(0, decoded.Length).ToArray();
-        var comparer = FieldValueComparer.For(field.DataType, culture);
-        Array.Sort(byValue, (x, y) => comparer.Compare(decoded[x], decoded[y]));
-
-        var offset = hasEmpty ? 1 : 0;
-        var values = new FieldValue[decoded.Length + offset];
-        var rankOf = new int[decoded.Length];
-        for (var rank = 0; rank < byValue.Length; rank++)
-        {
-            values[rank + offset] = decoded[byValue[rank]];
-            rankOf[byValue[rank]] = rank + offset;
-        }
-
-        // Values that compare equal (the same text in another case) stay distinct for display but
-        // sort as one: each gets the sort key of the first of them.
-        var sortKeyOf = new int[values.Length];
-        for (var rank = 1; rank < values.Length; rank++)
-        {
-            sortKeyOf[rank] = rank > offset && comparer.Compare(values[rank - 1], values[rank]) == 0 ? sortKeyOf[rank - 1] : rank;
-        }
-
-        var ranks = new int[column.Count];
-        var sortKeys = new int[column.Count];
-        for (var row = 0; row < column.Count; row++)
-        {
-            ranks[row] = firstPass[row] < 0 ? 0 : rankOf[firstPass[row]];
-            sortKeys[row] = sortKeyOf[ranks[row]];
-        }
-
-        return new Pool(values, ranks, sortKeys);
+            var byTieBreak = comparison(x, y);
+            return byTieBreak != 0 ? byTieBreak : x.CompareTo(y);
+        });
+        foreach (var (start, length) in runs) Array.Sort(order, start, length, comparer);
     }
 
-    private sealed record Pool(FieldValue[] Values, int[] Ranks, int[] SortKeys);
-
-    private static int[] SortedRows(int count, int[][] sortRanks)
+    /// <summary>Reads the tie-break field of the given rows only, and compares rows by it.</summary>
+    private static Comparison<int> ReadTieBreak(SqliteConnection connection, List<long> ids, List<int> rows, CultureInfo culture, CancellationToken cancellationToken)
     {
-        var rows = Enumerable.Range(0, count).ToArray();
+        var rowOf = new Dictionary<long, int>(rows.Count);
+        foreach (var row in rows) rowOf[ids[row]] = row;
+        var field = FieldRegistry.Get(TieBreak);
+        var values = new Dictionary<int, FieldValue>(rows.Count);
+        foreach (var chunk in rows.Chunk(TieBreakChunk))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            var sql = $"SELECT id, {Schema.Column(TieBreak)} FROM track WHERE id IN ({string.Join(",", chunk.Select(row => ids[row].ToString(CultureInfo.InvariantCulture)))})";
+            Check(connection, raw.sqlite3_prepare_v2(connection.Handle, sql, out var statement));
+            using (statement)
+            {
+                int result;
+                while ((result = raw.sqlite3_step(statement)) == raw.SQLITE_ROW)
+                {
+                    var text = raw.sqlite3_column_type(statement, 1) == raw.SQLITE_NULL ? null : raw.sqlite3_column_text(statement, 1).utf8_to_string();
+                    values[rowOf[raw.sqlite3_column_int64(statement, 0)]] = ColumnValues.FromColumn(field.DataType, text);
+                }
+
+                if (result != raw.SQLITE_DONE) Check(connection, result);
+            }
+        }
+
+        var comparer = FieldValueComparer.For(field.DataType, culture);
+        return (x, y) => comparer.Compare(values.GetValueOrDefault(x), values.GetValueOrDefault(y));
+    }
+
+    /// <summary>Steps the narrow select, handing each cell to its column; returns the Track ids in read order.</summary>
+    private static List<long> ReadRows(SqliteConnection connection, FieldDefinition[] fields, Column[] columns, Section section, CancellationToken cancellationToken)
+    {
+        var sql = $"SELECT id, {string.Join(", ", fields.Select(f => Schema.Column(f.Code)))} FROM track WHERE section = {(int)section}";
+        Check(connection, raw.sqlite3_prepare_v2(connection.Handle, sql, out var statement));
+        using (statement)
+        {
+            var ids = new List<long>();
+            int result;
+            while ((result = raw.sqlite3_step(statement)) == raw.SQLITE_ROW)
+            {
+                if ((ids.Count & 0xFFF) == 0) cancellationToken.ThrowIfCancellationRequested();
+                ids.Add(raw.sqlite3_column_int64(statement, 0));
+                for (var c = 0; c < columns.Length; c++)
+                {
+                    columns[c].Add(statement, c + 1);
+                }
+            }
+
+            if (result != raw.SQLITE_DONE) Check(connection, result);
+            return ids;
+        }
+    }
+
+    private static void Check(SqliteConnection connection, int result)
+    {
+        if (result != raw.SQLITE_OK) SqliteException.ThrowExceptionForRC(result, connection.Handle);
+    }
+
+    /// <summary>
+    /// The row order by the sort fields' sort keys, then the row read order. When every key's range
+    /// fits, the keys are packed into one 64-bit number per row and sorted as numbers.
+    /// </summary>
+    private static int[] SortedRows(int count, Pool[] sort)
+    {
+        var rows = new int[count];
+        for (var i = 0; i < count; i++) rows[i] = i;
+        var bits = sort.Select(pool => BitsFor(pool.Values.Length)).ToArray();
+        var rowBits = BitsFor(count);
+        if (bits.Sum() + rowBits <= 63)
+        {
+            var keys = new long[count];
+            for (var row = 0; row < count; row++)
+            {
+                long key = 0;
+                for (var s = 0; s < sort.Length; s++) key = (key << bits[s]) | (uint)sort[s].SortKeys[row];
+                keys[row] = (key << rowBits) | (uint)row;
+            }
+
+            Array.Sort(keys, rows);
+            return rows;
+        }
+
         Array.Sort(rows, (x, y) =>
         {
-            foreach (var ranks in sortRanks)
+            foreach (var pool in sort)
             {
-                var byField = ranks[x].CompareTo(ranks[y]);
+                var byField = pool.SortKeys[x].CompareTo(pool.SortKeys[y]);
                 if (byField != 0) return byField;
             }
 
             return x.CompareTo(y);
         });
         return rows;
+    }
+
+    // Bits to hold 0 .. values - 1.
+    private static int BitsFor(int values) => values <= 1 ? 0 : 32 - int.LeadingZeroCount(values - 1);
+
+    /// <summary>
+    /// A column's pool. <see cref="Ranks"/> index <see cref="Values"/> per row (read order);
+    /// <see cref="SortKeys"/> are the ranks with values that compare equal (the same text in another
+    /// case) sharing the key of the first of them, so they sort as one while staying distinct values.
+    /// </summary>
+    private sealed record Pool(FieldValue[] Values, int[] Ranks, int[] SortKeys);
+
+    /// <summary>One column as read: its distinct raw values and, per row, the index of its value (-1 for none).</summary>
+    private abstract class Column
+    {
+        private readonly List<int> rows = [];
+
+        protected Column(FieldDefinition field) => Field = field;
+
+        protected FieldDefinition Field { get; }
+
+        public static Column For(FieldDefinition field) => field.DataType switch
+        {
+            FieldDataType.Number => new NumberColumn<double>(field, static (statement, ordinal) => raw.sqlite3_column_double(statement, ordinal)),
+            FieldDataType.Rating or FieldDataType.Boolean or FieldDataType.Time =>
+                new NumberColumn<long>(field, static (statement, ordinal) => raw.sqlite3_column_int64(statement, ordinal)),
+            _ => new TextColumn(field),
+        };
+
+        public void Add(sqlite3_stmt statement, int ordinal) =>
+            rows.Add(raw.sqlite3_column_type(statement, ordinal) == raw.SQLITE_NULL ? -1 : IndexOf(statement, ordinal));
+
+        public Pool BuildPool(CultureInfo culture)
+        {
+            var decoded = Decode();
+            var byValue = new int[decoded.Length];
+            for (var i = 0; i < byValue.Length; i++) byValue[i] = i;
+            var comparer = FieldValueComparer.For(Field.DataType, culture);
+            Array.Sort(decoded.ToArray(), byValue, comparer);
+
+            var hasEmpty = rows.Contains(-1);
+            var offset = hasEmpty ? 1 : 0;
+            var values = new FieldValue[decoded.Length + offset];
+            var rankOf = new int[decoded.Length];
+            for (var rank = 0; rank < byValue.Length; rank++)
+            {
+                values[rank + offset] = decoded[byValue[rank]];
+                rankOf[byValue[rank]] = rank + offset;
+            }
+
+            var sortKeyOf = new int[values.Length];
+            for (var rank = 1; rank < values.Length; rank++)
+            {
+                sortKeyOf[rank] = rank > offset && comparer.Compare(values[rank - 1], values[rank]) == 0 ? sortKeyOf[rank - 1] : rank;
+            }
+
+            var ranks = new int[rows.Count];
+            var sortKeys = new int[rows.Count];
+            for (var row = 0; row < rows.Count; row++)
+            {
+                var rank = rows[row] < 0 ? 0 : rankOf[rows[row]];
+                ranks[row] = rank;
+                sortKeys[row] = sortKeyOf[rank];
+            }
+
+            return new Pool(values, ranks, sortKeys);
+        }
+
+        /// <summary>The index of the cell's (non-null) value among the column's distinct values, adding it if new; -1 for no value.</summary>
+        protected abstract int IndexOf(sqlite3_stmt statement, int ordinal);
+
+        /// <summary>The distinct values as field values, by index.</summary>
+        protected abstract FieldValue[] Decode();
+    }
+
+    private sealed class NumberColumn<T>(FieldDefinition field, Func<sqlite3_stmt, int, T> read) : Column(field)
+        where T : struct
+    {
+        private readonly Dictionary<T, int> distinct = [];
+
+        protected override int IndexOf(sqlite3_stmt statement, int ordinal)
+        {
+            var value = read(statement, ordinal);
+            if (!distinct.TryGetValue(value, out var index))
+            {
+                index = distinct.Count;
+                distinct.Add(value, index);
+            }
+
+            return index;
+        }
+
+        protected override FieldValue[] Decode()
+        {
+            var decoded = new FieldValue[distinct.Count];
+            foreach (var (value, index) in distinct) decoded[index] = ColumnValues.FromColumn(Field.DataType, value);
+            return decoded;
+        }
+    }
+
+    /// <summary>A text column, its distinct values kept as UTF-8 bytes until decoded: a repeated value allocates nothing.</summary>
+    private sealed class TextColumn(FieldDefinition field) : Column(field)
+    {
+        private readonly Dictionary<byte[], int> distinct = new(Utf8Comparer.Instance);
+
+        protected override int IndexOf(sqlite3_stmt statement, int ordinal)
+        {
+            var bytes = raw.sqlite3_column_blob(statement, ordinal);
+            if (bytes.IsEmpty) return -1; // "" is no value, as null is
+            var lookup = distinct.GetAlternateLookup<ReadOnlySpan<byte>>();
+            if (!lookup.TryGetValue(bytes, out var index))
+            {
+                index = distinct.Count;
+                lookup.TryAdd(bytes, index);
+            }
+
+            return index;
+        }
+
+        protected override FieldValue[] Decode()
+        {
+            var decoded = new FieldValue[distinct.Count];
+            foreach (var (bytes, index) in distinct) decoded[index] = ColumnValues.FromColumn(Field.DataType, Encoding.UTF8.GetString(bytes));
+            return decoded;
+        }
+    }
+
+    /// <summary>Compares UTF-8 byte strings by content, also against a span, so a lookup needs no array.</summary>
+    private sealed class Utf8Comparer : IEqualityComparer<byte[]>, IAlternateEqualityComparer<ReadOnlySpan<byte>, byte[]>
+    {
+        public static Utf8Comparer Instance { get; } = new();
+
+        public bool Equals(byte[]? x, byte[]? y) => x.AsSpan().SequenceEqual(y);
+
+        public int GetHashCode(byte[] obj) => GetHashCode((ReadOnlySpan<byte>)obj);
+
+        public bool Equals(ReadOnlySpan<byte> alternate, byte[] other) => alternate.SequenceEqual(other);
+
+        public int GetHashCode(ReadOnlySpan<byte> alternate)
+        {
+            var hash = default(HashCode);
+            hash.AddBytes(alternate);
+            return hash.ToHashCode();
+        }
+
+        public byte[] Create(ReadOnlySpan<byte> alternate) => alternate.ToArray();
     }
 }

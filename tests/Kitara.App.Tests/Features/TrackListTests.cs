@@ -183,6 +183,69 @@ public sealed class TrackListTests : PlaybackTestBase
         window.Close();
     }
 
+    [AvaloniaFact]
+    public async Task A_click_redraws_only_the_rows_whose_selection_changed()
+    {
+        var window = ShowWindow();
+        var list = await ShowWithTracksAsync(window, 12);
+        RenderFrame();
+        var point = CentreOf(window, list, list.RowBounds(3));
+
+        var before = list.RowsDrawn;
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
+        RenderFrame();
+        Assert.Equal(1, list.RowsDrawn - before); // the newly selected row
+
+        before = list.RowsDrawn;
+        point = CentreOf(window, list, list.RowBounds(5));
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
+        RenderFrame();
+        Assert.Equal(2, list.RowsDrawn - before); // the old and the new selected row
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Scrolling_wakes_the_wake_up_timer_and_a_click_does_not()
+    {
+        var window = ShowWindow();
+        var list = await ShowWithTracksAsync(window, 60);
+        var wake = new CountingWake();
+        list.Wake = wake;
+
+        var point = CentreOf(window, list, list.RowBounds(2));
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(0, wake.Pokes);
+
+        window.MouseWheel(point, new Vector(0, -1));
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(1, wake.Pokes);
+
+        Part<ScrollBar>(window, "TrackListScrollBar").Value += 50;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(2, wake.Pokes);
+        window.Close();
+    }
+
+    private static void RenderFrame()
+    {
+        Dispatcher.UIThread.RunJobs();
+        AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    private sealed class CountingWake : ScrollWake
+    {
+        public int Pokes { get; private set; }
+
+        public override bool IsRunning => false;
+
+        public override void Poke() => Pokes++;
+    }
+
     private static int ColumnOf(TrackListView list, string header) =>
         list.Columns!.Select((c, i) => (c, i)).Single(x => x.c.Header == header).i;
 
