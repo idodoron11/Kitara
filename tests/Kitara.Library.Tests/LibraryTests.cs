@@ -118,6 +118,22 @@ public sealed class LibraryTests : IDisposable
     }
 
     [Fact]
+    public async Task Tracks_tied_on_every_tag_are_ordered_by_path_even_when_the_list_does_not_show_it()
+    {
+        // Written so the read order differs from the path order.
+        foreach (var name in new[] { "d.mp3", "B.mp3", "c.mp3", "a.mp3" }) Track(name, "Same", "Same", disc: 1, track: 1);
+        Track("0.mp3", "Same", "Same", disc: 1, track: 2);
+
+        await Library.ScanAsync([_music], TestContext.Current.CancellationToken);
+        var list = await Library.ReadTrackListAsync(new TrackListQuery([FieldCode.Title]), TestContext.Current.CancellationToken);
+
+        // The test helper titles each track with its file name.
+        Assert.Equal(
+            ["a.mp3", "B.mp3", "c.mp3", "d.mp3", "0.mp3"],
+            Enumerable.Range(0, list.Count).Select(row => list.Value(row, FieldCode.Title).Text));
+    }
+
+    [Fact]
     public async Task A_track_list_gives_each_field_its_distinct_values_in_sort_order_with_a_rank_per_track()
     {
         Track("a.mp3", "Beta", "One", disc: 0, track: 1);
@@ -131,6 +147,31 @@ public sealed class LibraryTests : IDisposable
         Assert.Equal(["Alpha", "Beta"], artists.Values.Select(v => v.Text));
         Assert.Equal([0, 1, 1], Enumerable.Range(0, list.Count).Select(artists.RankAt));
         Assert.Equal(["Two", "One", "Three"], Enumerable.Range(0, list.Count).Select(row => list.Value(row, FieldCode.Album).Text));
+    }
+
+    [Fact]
+    public async Task Number_and_date_pools_are_in_value_order_with_no_value_first_and_case_variants_stay_distinct_values()
+    {
+        TaggedMedia.Mp3(_music, "a.mp3", new TestTags(Title: "a", Artist: "beta", Year: 2001, TrackNo: 10));
+        TaggedMedia.Mp3(_music, "b.mp3", new TestTags(Title: "b", Artist: "Beta", Year: 1999, TrackNo: 9));
+        TaggedMedia.Mp3(_music, "c.mp3", new TestTags(Title: "c", Artist: "Alpha", TrackNo: 2));
+        await Library.ScanAsync([_music], TestContext.Current.CancellationToken);
+
+        var list = await Library.ReadTrackListAsync(
+            new TrackListQuery([FieldCode.Artist, FieldCode.Year, FieldCode.TrackNo, FieldCode.Title]), TestContext.Current.CancellationToken);
+
+        // "beta" and "Beta" sort as one artist, so the track number orders them.
+        Assert.Equal(["c", "b", "a"], Enumerable.Range(0, list.Count).Select(row => list.Value(row, FieldCode.Title).Text));
+        var years = list.Pool(FieldCode.Year);
+        Assert.Equal([null, 1999, 2001], years.Values.Select(v => v.Date?.Year));
+        Assert.Equal([0, 1, 2], Enumerable.Range(0, list.Count).Select(years.RankAt));
+        var numbers = list.Pool(FieldCode.TrackNo);
+        Assert.Equal([2.0, 9, 10], numbers.Values.Select(v => v.Number!.Value));
+        Assert.Equal([0, 1, 2], Enumerable.Range(0, list.Count).Select(numbers.RankAt));
+        var artists = list.Pool(FieldCode.Artist);
+        Assert.Equal("Alpha", artists.Values[0].Text);
+        Assert.Equal(["Beta", "beta"], artists.Values.Skip(1).Select(v => v.Text!).Order(StringComparer.Ordinal));
+        Assert.Equal(["Beta", "beta"], new[] { artists.ValueAt(1).Text!, artists.ValueAt(2).Text! });
     }
 
     [Fact]
