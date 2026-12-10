@@ -15,6 +15,10 @@ public enum StorageClass
     /// <summary>Computed from other <b>Fields</b> when read; never stored.</summary>
     Derived,
 
-    /// <summary>Transient state of the user interface or a job; never stored.</summary>
+    /// <summary>
+    /// State of a <b>Track</b> in the user interface or a job (an alert, a download's progress).
+    /// Stored in the <b>Library</b> database like a Db field (ADR 0002 stores the File, Prop, Db and
+    /// Status classes), never in the file; a <b>Scan</b> never writes it.
+    /// </summary>
     Status,
 }
