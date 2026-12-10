@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Kitara.App.Controls.TrackList;
 using Kitara.App.Features.PlayerBar;
+using Kitara.App.Features.Scanning;
 using Kitara.Fields;
 using Kitara.Library;
 using Kitara.Playback;
@@ -20,16 +21,18 @@ public sealed partial class TrackListViewModel : ObservableObject, IDisposable
     private readonly ILibrary library;
     private readonly IPlayer player;
     private readonly PlayerBarViewModel playerBar;
+    private readonly LibraryScanner scanner;
     private readonly TrackListQuery query;
     private bool refreshing;
     private bool refreshPending;
     private bool disposed;
 
-    public TrackListViewModel(ILibrary library, IPlayer player, PlayerBarViewModel playerBar)
+    public TrackListViewModel(ILibrary library, IPlayer player, PlayerBarViewModel playerBar, LibraryScanner scanner)
     {
         this.library = library;
         this.player = player;
         this.playerBar = playerBar;
+        this.scanner = scanner;
         query = new TrackListQuery([.. Columns.Select(c => c.Field).OfType<FieldCode>()]);
         library.Changed += OnLibraryChanged;
         Refresh();
@@ -52,9 +55,9 @@ public sealed partial class TrackListViewModel : ObservableObject, IDisposable
         library.Changed -= OnLibraryChanged;
     }
 
-    /// <summary>Adds the folders (scanned recursively) and files to the Library.</summary>
-    [RelayCommand]
-    private Task AddAsync(IReadOnlyList<string> paths) => library.ScanAsync(paths);
+    /// <summary>Adds the folders (scanned recursively) and files to the Library; the message bar shows the <b>Scan</b>.</summary>
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private Task AddAsync(IReadOnlyList<string> paths) => scanner.ScanAsync(paths);
 
     /// <summary>Plays the <b>Track</b> in <paramref name="row"/>, replacing what plays; the player bar shows "Artist - Title".</summary>
     [RelayCommand]

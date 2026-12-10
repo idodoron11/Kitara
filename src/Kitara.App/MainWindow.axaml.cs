@@ -5,6 +5,7 @@ using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
 using Kitara.App.Frame;
 using Kitara.Audio;
+using Kitara.Library;
 using Kitara.Platform;
 
 namespace Kitara.App;
@@ -22,6 +23,8 @@ public sealed partial class MainWindow : Window
         // Tunnel, so Space toggles even when a button has focus (a focused button would click).
         AddHandler(KeyDownEvent, OnPreviewKeyDown, RoutingStrategies.Tunnel);
         ShowOpenFileDialog = ShowStorageProviderDialogAsync;
+        ShowFolderDialog = ShowStorageProviderFolderDialogAsync;
+        ShowAddFilesDialog = ShowStorageProviderFilesDialogAsync;
         AddHandler(DragDrop.DragOverEvent, OnDragOver);
         AddHandler(DragDrop.DropEvent, OnDrop);
         ContentArea.AddHandler(DragDrop.DropEvent, OnTrackListDrop);
@@ -108,18 +111,81 @@ public sealed partial class MainWindow : Window
     };
 
     /// <summary>
-    /// Ctrl+O (Cmd+O on macOS) opens a file. An interim binding: milestone 03's command catalogue
-    /// and menus replace it.
+    /// Shows the OS folder picker with the given options and returns the picked folder's local path,
+    /// or null. Defaults to Avalonia's storage provider; tests stand in for the OS picker here.
+    /// </summary>
+    public Func<FolderPickerOpenOptions, Task<string?>> ShowFolderDialog { get; init; }
+
+    /// <summary>
+    /// Shows the OS file picker with the given options and returns the picked files' local paths
+    /// (none if cancelled). Defaults to Avalonia's storage provider; tests stand in for the OS picker here.
+    /// </summary>
+    public Func<FilePickerOpenOptions, Task<IReadOnlyList<string>>> ShowAddFilesDialog { get; init; }
+
+    /// <summary>The add-folder picker's options: one folder.</summary>
+    public static FolderPickerOpenOptions AddFolderDialogOptions() => new()
+    {
+        Title = "Add folder",
+        AllowMultiple = false,
+    };
+
+    /// <summary>
+    /// The add-files picker's options: several files, filtered to the extensions a <b>Scan</b> takes
+    /// (no "All files": other files would not be added).
+    /// </summary>
+    public static FilePickerOpenOptions AddFilesDialogOptions() => new()
+    {
+        Title = "Add files",
+        AllowMultiple = true,
+        FileTypeFilter =
+        [
+            new FilePickerFileType("Audio files")
+            {
+                Patterns = [.. ScannedFiles.Extensions.Order(StringComparer.Ordinal).Select(extension => "*" + extension)],
+            },
+        ],
+    };
+
+    /// <summary>
+    /// Ctrl+O (Cmd+O on macOS) opens a file without adding it; Ctrl+Shift+O (Cmd+Shift+O) adds a
+    /// folder. Interim bindings: milestone 03's command catalogue and menus replace them.
     /// </summary>
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
         if (e.Handled || e.Key != Key.O) return;
         var command = Host.Os == HostOs.MacOS ? KeyModifiers.Meta : KeyModifiers.Control;
-        if (e.KeyModifiers != command) return;
-        e.Handled = true;
-        _ = OpenFileAsync();
+        if (e.KeyModifiers == command)
+        {
+            e.Handled = true;
+            _ = OpenFileAsync();
+        }
+        else if (e.KeyModifiers == (command | KeyModifiers.Shift))
+        {
+            e.Handled = true;
+            _ = AddFolderAsync();
+        }
     }
+
+    /// <summary>Asks the OS folder picker for a folder and adds it to the Library (a <b>Scan</b>).</summary>
+    public async Task AddFolderAsync()
+    {
+        var path = await ShowFolderDialog(AddFolderDialogOptions());
+        if (path is not null) await AddAsync([path]);
+    }
+
+    /// <summary>Asks the OS file picker for files and adds them to the Library under the Scan's rules.</summary>
+    public async Task AddFilesAsync()
+    {
+        var paths = await ShowAddFilesDialog(AddFilesDialogOptions());
+        if (paths.Count > 0) await AddAsync(paths);
+    }
+
+    /// <summary>Interim: milestone 03's Add folder command replaces this link.</summary>
+    private void OnAddFolderLinkClick(object? sender, RoutedEventArgs e) => _ = AddFolderAsync();
+
+    /// <summary>Interim: milestone 03's Add files command replaces this link.</summary>
+    private void OnAddFilesLinkClick(object? sender, RoutedEventArgs e) => _ = AddFilesAsync();
 
     /// <summary>Asks the OS file dialog for one file and hands its path to the view model.</summary>
     public async Task OpenFileAsync()
@@ -136,6 +202,18 @@ public sealed partial class MainWindow : Window
         return files.Count > 0 ? files[0].TryGetLocalPath() : null;
     }
 
+    private async Task<string?> ShowStorageProviderFolderDialogAsync(FolderPickerOpenOptions options)
+    {
+        var folders = await StorageProvider.OpenFolderPickerAsync(options);
+        return folders.Count > 0 ? folders[0].TryGetLocalPath() : null;
+    }
+
+    private async Task<IReadOnlyList<string>> ShowStorageProviderFilesDialogAsync(FilePickerOpenOptions options)
+    {
+        var files = await StorageProvider.OpenFilePickerAsync(options);
+        return [.. files.Select(file => file.TryGetLocalPath()).OfType<string>()];
+    }
+
     private static void OnDragOver(object? sender, DragEventArgs e) =>
         e.DragEffects = e.DataTransfer.Contains(DataFormat.File) ? DragDropEffects.Copy : DragDropEffects.None;
 
@@ -150,9 +228,9 @@ public sealed partial class MainWindow : Window
             .Select(item => item.TryGetLocalPath())
             .OfType<string>()
             .ToArray();
-        if (paths.Length == 0 || ViewModel is not { } viewModel) return;
+        if (paths.Length == 0 || ViewModel is null) return;
         e.Handled = true;
-        _ = viewModel.TrackList.AddCommand.ExecuteAsync(paths);
+        _ = AddAsync(paths);
     }
 
     /// <summary>A drop outside the track list opens the first file with a supported extension; folders and other files are ignored.</summary>
@@ -166,6 +244,9 @@ public sealed partial class MainWindow : Window
         e.Handled = true;
         _ = OpenAsync(path);
     }
+
+    private Task AddAsync(IReadOnlyList<string> paths) =>
+        ViewModel is { } viewModel ? viewModel.TrackList.AddCommand.ExecuteAsync(paths) : Task.CompletedTask;
 
     private Task OpenAsync(string path) =>
         ViewModel is { } viewModel ? viewModel.OpenCommand.ExecuteAsync(path) : Task.CompletedTask;

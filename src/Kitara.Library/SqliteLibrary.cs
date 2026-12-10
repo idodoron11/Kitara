@@ -17,11 +17,18 @@ public sealed partial class SqliteLibrary : ILibrary
     /// <summary>The database file in the Library folder.</summary>
     public const string DatabaseFileName = "library.db";
 
+    /// <summary>
+    /// The media sub-folders a Library folder holds (LT-04): created on open when missing, never
+    /// emptied or moved. Nothing is written into them in milestone 02.
+    /// </summary>
+    public static readonly IReadOnlyList<string> MediaFolderNames = ["Music", "Audiobooks", "Video", "Podcasts", "Playlists", "Exported Playlists"];
+
     private const int ScanBatchSize = 100;
     private const int StatusOk = 0;
 
     private readonly string connectionString;
     private readonly WriterThread writer;
+    private readonly FileStream lockFile; // held open: the Library's lock (Storage/LibraryLock)
     private readonly ITagReader tags;
     private readonly ILogger<SqliteLibrary> logger;
     private readonly TimeProvider time;
@@ -30,9 +37,10 @@ public sealed partial class SqliteLibrary : ILibrary
     private int activeReads;
     private bool disposed;
 
-    private SqliteLibrary(string folder, string connectionString, SqliteConnection writeConnection, ITagReader tags, ILogger<SqliteLibrary> logger, TimeProvider time)
+    private SqliteLibrary(string folder, string connectionString, SqliteConnection writeConnection, FileStream lockFile, ITagReader tags, ILogger<SqliteLibrary> logger, TimeProvider time)
     {
         Folder = folder;
+        this.lockFile = lockFile;
         this.connectionString = connectionString;
         writer = new WriterThread(writeConnection);
         this.tags = tags;
@@ -45,47 +53,66 @@ public sealed partial class SqliteLibrary : ILibrary
     public event EventHandler<LibraryChange>? Changed;
 
     /// <inheritdoc />
+    public event EventHandler<ScanProgress>? ScanProgressed;
+
+    /// <inheritdoc />
     public string Folder { get; }
 
     /// <summary>
-    /// Opens the Library in <paramref name="folder"/>, creating the folder and its database (at the
-    /// newest schema version) when absent.
+    /// Opens the Library in <paramref name="folder"/>, creating the folder, its media sub-folders
+    /// and its database (at the newest schema version) when absent, and takes the Library's lock
+    /// until <see cref="Dispose"/>.
     /// </summary>
     /// <param name="time">The clock for date added; the system clock by default.</param>
+    /// <exception cref="LibraryOpenException">
+    /// <see cref="LibraryOpenFailure.InUse"/> when another process holds the lock;
+    /// <see cref="LibraryOpenFailure.Unavailable"/> when the folder cannot be created or the
+    /// database cannot be read.
+    /// </exception>
     public static SqliteLibrary Open(string folder, ITagReader tags, ILogger<SqliteLibrary> logger, TimeProvider? time = null)
     {
         ArgumentNullException.ThrowIfNull(folder);
         ArgumentNullException.ThrowIfNull(tags);
         ArgumentNullException.ThrowIfNull(logger);
-        Directory.CreateDirectory(folder);
-        var connectionString = new SqliteConnectionStringBuilder
-        {
-            DataSource = Path.Combine(folder, DatabaseFileName),
-            Mode = SqliteOpenMode.ReadWriteCreate,
-        }.ToString();
-        var connection = new SqliteConnection(connectionString);
+        FileStream? lockFile = null;
+        SqliteConnection? connection = null;
         try
         {
+            Directory.CreateDirectory(folder);
+            lockFile = LibraryLock.Acquire(folder);
+            foreach (var name in MediaFolderNames) Directory.CreateDirectory(Path.Combine(folder, name));
+            var connectionString = new SqliteConnectionStringBuilder
+            {
+                DataSource = Path.Combine(folder, DatabaseFileName),
+                Mode = SqliteOpenMode.ReadWriteCreate,
+            }.ToString();
+            connection = new SqliteConnection(connectionString);
             connection.Open();
             Execute(connection, "PRAGMA journal_mode = WAL;");
             Execute(connection, "PRAGMA foreign_keys = ON;");
             Upgrade(connection);
+            LogOpened(logger, folder);
+            return new SqliteLibrary(folder, connectionString, connection, lockFile, tags, logger, time ?? TimeProvider.System);
         }
-        catch
+        catch (Exception ex)
         {
-            connection.Dispose();
-            throw;
-        }
+            if (connection is not null)
+            {
+                connection.Dispose();
+                SqliteConnection.ClearPool(connection);
+            }
 
-        LogOpened(logger, folder);
-        return new SqliteLibrary(folder, connectionString, connection, tags, logger, time ?? TimeProvider.System);
+            lockFile?.Dispose();
+            if (ex is LibraryOpenException) throw;
+            throw new LibraryOpenException(LibraryOpenFailure.Unavailable, folder, $"The library in {folder} could not be opened: {ex.Message}", ex);
+        }
     }
 
     /// <inheritdoc />
     public Task<ScanSummary> ScanAsync(IReadOnlyList<string> paths, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(paths);
-        return Task.Run(() => ScanAsyncCore(paths, cancellationToken), cancellationToken);
+        return Task.Run(() => ScanAsyncCore(paths, cancellationToken), CancellationToken.None);
     }
 
     /// <inheritdoc />
@@ -108,7 +135,8 @@ public sealed partial class SqliteLibrary : ILibrary
             cancellationToken);
 
     /// <summary>
-    /// Finishes queued writes, waits for running reads, and closes the database. Calls made after
+    /// Finishes queued writes, waits for running reads, closes the database and releases the
+    /// Library's lock. Calls made after
     /// it throw <see cref="ObjectDisposedException"/>.
     /// </summary>
     public void Dispose()
@@ -121,8 +149,8 @@ public sealed partial class SqliteLibrary : ILibrary
         }
 
         writer.Dispose();
-        using var pooled = new SqliteConnection(connectionString);
-        SqliteConnection.ClearPool(pooled);
+        using (var pooled = new SqliteConnection(connectionString)) SqliteConnection.ClearPool(pooled);
+        lockFile.Dispose(); // last: the database is closed before another Kitara may open it
     }
 
     /// <summary>Runs <paramref name="read"/> on a pool thread with its own reader connection (WAL: never blocked by the writer).</summary>
@@ -174,74 +202,87 @@ public sealed partial class SqliteLibrary : ILibrary
     private async Task<ScanSummary> ScanAsyncCore(IReadOnlyList<string> paths, CancellationToken cancellationToken)
     {
         var files = ScanRules.Collect(paths);
-        var known = await writer.RunAsync(KnownPathKeys).ConfigureAwait(false);
-        int added = 0, skipped = 0, unreadable = 0;
-        var batch = new List<Dictionary<string, object>>(ScanBatchSize);
+        var known = await writer.RunAsync(KnownFiles).ConfigureAwait(false);
+        int scanned = 0, added = 0, updated = 0, skipped = 0, unreadable = 0;
+        var cancelled = false;
+        var batch = new ScanBatch();
+        ScanProgressed?.Invoke(this, new ScanProgress(0, files.Count, 0));
         foreach (var file in files)
         {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (!known.Add(PathKey.Of(file.FullName)))
+            if (cancellationToken.IsCancellationRequested)
+            {
+                cancelled = true; // stop reading; what was read is still written below
+                break;
+            }
+
+            var key = PathKey.Of(file.FullName);
+            known.TryGetValue(key, out var existing);
+            if (existing is not null && existing.Matches(file))
             {
                 skipped++;
-                continue;
             }
-
-            var result = tags.Read(file.FullName);
-            if (result.Outcome == TagReadOutcome.Unreadable)
+            else
             {
-                unreadable++;
-                LogUnreadable(logger, file.FullName, result.Error);
-                continue;
+                var result = tags.Read(file.FullName);
+                if (result.Outcome == TagReadOutcome.Unreadable)
+                {
+                    unreadable++;
+                    LogUnreadable(logger, file.FullName, result.Error);
+                }
+                else if (existing is null)
+                {
+                    batch.Added.Add(NewTrackRow(file, result));
+                }
+                else
+                {
+                    batch.Updated.Add((existing.Id, UpdatedTrackRow(file, result)));
+                }
             }
 
-            batch.Add(NewTrackRow(file, result));
             if (batch.Count == ScanBatchSize)
             {
-                added += await WriteBatchAsync(batch).ConfigureAwait(false);
-                batch = new List<Dictionary<string, object>>(ScanBatchSize);
+                (added, updated) = Sum((added, updated), await WriteBatchAsync(batch).ConfigureAwait(false));
+                batch = new ScanBatch();
             }
+
+            scanned++;
+            ScanProgressed?.Invoke(this, new ScanProgress(scanned, files.Count, added));
         }
 
-        if (batch.Count > 0) added += await WriteBatchAsync(batch).ConfigureAwait(false);
-        var summary = new ScanSummary(added, skipped, unreadable);
-        LogScanned(logger, summary.Added, summary.Skipped, summary.Unreadable);
+        if (batch.Count > 0) (added, updated) = Sum((added, updated), await WriteBatchAsync(batch).ConfigureAwait(false));
+        ScanProgressed?.Invoke(this, new ScanProgress(scanned, files.Count, added));
+        var summary = new ScanSummary(added, skipped, unreadable, updated, cancelled);
+        LogScanned(logger, summary.Added, summary.Updated, summary.Skipped, summary.Unreadable, summary.Cancelled);
         return summary;
     }
 
-    private static HashSet<string> KnownPathKeys(SqliteConnection connection)
+    private static (int Added, int Updated) Sum((int Added, int Updated) a, (int Added, int Updated) b) =>
+        (a.Added + b.Added, a.Updated + b.Updated);
+
+    /// <summary>Every Track's path key with what tells whether its file changed: size and modified time as stored.</summary>
+    private static Dictionary<string, KnownFile> KnownFiles(SqliteConnection connection)
     {
-        var keys = new HashSet<string>(StringComparer.Ordinal);
+        var known = new Dictionary<string, KnownFile>(StringComparer.Ordinal);
         using var command = connection.CreateCommand();
-        command.CommandText = "SELECT path_key FROM track";
+        command.CommandText = $"SELECT id, path_key, {Schema.Column(FieldCode.FileSize)}, {Schema.Column(FieldCode.FileDateModified)} FROM track";
         using var reader = command.ExecuteReader();
-        while (reader.Read()) keys.Add(reader.GetString(0));
-        return keys;
+        while (reader.Read())
+        {
+            known[reader.GetString(1)] = new KnownFile(
+                reader.GetInt64(0),
+                reader.IsDBNull(2) ? null : reader.GetDouble(2),
+                reader.IsDBNull(3) ? null : reader.GetString(3));
+        }
+
+        return known;
     }
 
-    /// <summary>A new Track's columns: its File fields from the tags, its Prop fields from the file, date added, Music, OK.</summary>
+    /// <summary>A new Track's columns: its File and Prop fields from the file, date added, Music, OK.</summary>
     private Dictionary<string, object> NewTrackRow(FileInfo file, TagReadResult result)
     {
-        var values = new FieldValues.Builder();
-        foreach (var code in result.Fields.Codes)
-        {
-            if (FieldRegistry.Get(code).StorageClass == StorageClass.File) values.SetList(code, result.Fields.GetList(code));
-        }
-
-        values.Set(FieldCode.FilePath, FieldValue.FromString(file.FullName))
-            .Set(FieldCode.FileName, FieldValue.FromString(file.Name))
-            .Set(FieldCode.FileSize, FieldValue.FromNumber(file.Length))
-            .Set(FieldCode.FileDateModified, FieldValue.FromDate(file.LastWriteTime, DatePrecision.Full))
-            .Set(FieldCode.FileDateAdded, FieldValue.FromDate(time.GetLocalNow().DateTime, DatePrecision.Full));
-        if (result.Properties is { } properties)
-        {
-            values.Set(FieldCode.FileDuration, FieldValue.FromTime(properties.Duration))
-                .Set(FieldCode.FileSampleRate, Positive(properties.SampleRate))
-                .Set(FieldCode.FileChannels, Positive(properties.Channels))
-                .Set(FieldCode.FileBitrate, Positive(properties.Bitrate))
-                .Set(FieldCode.BitDepth, Positive(properties.BitDepth));
-        }
-
-        var fields = values.Build();
+        var fields = FileFields(file, result)
+            .Set(FieldCode.FileDateAdded, FieldValue.FromDate(time.GetLocalNow().DateTime, DatePrecision.Full))
+            .Build();
         var row = new Dictionary<string, object>(StringComparer.Ordinal)
         {
             ["path_key"] = PathKey.Of(file.FullName),
@@ -257,16 +298,63 @@ public sealed partial class SqliteLibrary : ILibrary
         return row;
     }
 
+    /// <summary>
+    /// A changed file's columns: every File and Prop column, read afresh (null when the file no
+    /// longer has the value). DB-class and Status columns are not in it, so they stay as they were.
+    /// </summary>
+    private static Dictionary<string, object> UpdatedTrackRow(FileInfo file, TagReadResult result)
+    {
+        var fields = FileFields(file, result).Build();
+        var row = new Dictionary<string, object>(StringComparer.Ordinal);
+        foreach (var field in FieldRegistry.All)
+        {
+            if (field.Code != FieldCode.None && field.StorageClass is StorageClass.File or StorageClass.Prop)
+            {
+                row[Schema.Column(field.Code)] = ColumnValues.ToColumn(field, fields.GetList(field.Code));
+            }
+        }
+
+        return row;
+    }
+
+    /// <summary>A file's File fields from its tags and its Prop fields from the file system and the audio properties.</summary>
+    private static FieldValues.Builder FileFields(FileInfo file, TagReadResult result)
+    {
+        var values = new FieldValues.Builder();
+        foreach (var code in result.Fields.Codes)
+        {
+            if (FieldRegistry.Get(code).StorageClass == StorageClass.File) values.SetList(code, result.Fields.GetList(code));
+        }
+
+        values.Set(FieldCode.FilePath, FieldValue.FromString(file.FullName))
+            .Set(FieldCode.FileName, FieldValue.FromString(file.Name))
+            .Set(FieldCode.FileSize, FieldValue.FromNumber(file.Length))
+            .Set(FieldCode.FileDateModified, KnownFile.Modified(file));
+        if (result.Properties is { } properties)
+        {
+            values.Set(FieldCode.FileDuration, FieldValue.FromTime(properties.Duration))
+                .Set(FieldCode.FileSampleRate, Positive(properties.SampleRate))
+                .Set(FieldCode.FileChannels, Positive(properties.Channels))
+                .Set(FieldCode.FileBitrate, Positive(properties.Bitrate))
+                .Set(FieldCode.BitDepth, Positive(properties.BitDepth));
+        }
+
+        return values;
+    }
+
     private static FieldValue Positive(int value) => value > 0 ? FieldValue.FromNumber(value) : FieldValue.Empty;
 
-    /// <summary>Inserts the rows in one transaction on the writer thread and raises <see cref="Changed"/>.</summary>
-    private Task<int> WriteBatchAsync(List<Dictionary<string, object>> rows) =>
+    /// <summary>
+    /// Writes the batch in one transaction on the writer thread (inserts the new Tracks, updates the
+    /// changed ones) and raises <see cref="Changed"/>.
+    /// </summary>
+    private Task<(int Added, int Updated)> WriteBatchAsync(ScanBatch batch) =>
         writer.RunAsync(connection =>
         {
-            var inserted = 0;
+            int inserted = 0, updated = 0;
             using (var transaction = connection.BeginTransaction())
             {
-                foreach (var row in rows)
+                foreach (var row in batch.Added)
                 {
                     using var command = connection.CreateCommand();
                     command.Transaction = transaction;
@@ -277,12 +365,46 @@ public sealed partial class SqliteLibrary : ILibrary
                     inserted += command.ExecuteNonQuery();
                 }
 
+                foreach (var (id, row) in batch.Updated)
+                {
+                    using var command = connection.CreateCommand();
+                    command.Transaction = transaction;
+                    command.CommandText = $"UPDATE track SET {string.Join(", ", row.Keys.Select(k => $"{k} = ${k}"))} WHERE id = $id";
+                    foreach (var (column, value) in row) command.Parameters.AddWithValue("$" + column, value);
+                    command.Parameters.AddWithValue("$id", id);
+                    updated += command.ExecuteNonQuery();
+                }
+
                 transaction.Commit();
             }
 
-            if (inserted > 0) Changed?.Invoke(this, new LibraryChange(inserted));
-            return inserted;
+            if (inserted > 0 || updated > 0) Changed?.Invoke(this, new LibraryChange(inserted, updated));
+            return (inserted, updated);
         });
+
+    /// <summary>The rows a Scan writes in one transaction.</summary>
+    private sealed class ScanBatch
+    {
+        public List<Dictionary<string, object>> Added { get; } = new(ScanBatchSize);
+
+        public List<(long Id, Dictionary<string, object> Row)> Updated { get; } = [];
+
+        public int Count => Added.Count + Updated.Count;
+    }
+
+    /// <summary>A file the Library holds, with the size and modified time (as stored) a re-scan compares.</summary>
+    private sealed record KnownFile(long Id, double? Size, string? ModifiedColumn)
+    {
+        private static readonly FieldDefinition ModifiedField = FieldRegistry.Get(FieldCode.FileDateModified);
+
+        /// <summary>The file's modified time as the FileDateModified Field holds it (to the second).</summary>
+        public static FieldValue Modified(FileInfo file) => FieldValue.FromDate(file.LastWriteTime, DatePrecision.Full);
+
+        /// <summary>Whether the file on disk has the stored size and modified time.</summary>
+        public bool Matches(FileInfo file) =>
+            Size == file.Length &&
+            string.Equals(ModifiedColumn, (string)ColumnValues.ToColumn(ModifiedField, [Modified(file)]), StringComparison.Ordinal);
+    }
 
     private static void Execute(SqliteConnection connection, string sql, SqliteTransaction? transaction = null)
     {
@@ -305,6 +427,6 @@ public sealed partial class SqliteLibrary : ILibrary
     [LoggerMessage(Level = LogLevel.Warning, Message = "Scan skipped {Path}: it could not be read ({Reason})")]
     private static partial void LogUnreadable(ILogger logger, string path, string? reason);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Scan finished: {Added} added, {Skipped} already in the library, {Unreadable} unreadable")]
-    private static partial void LogScanned(ILogger logger, int added, int skipped, int unreadable);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Scan finished: {Added} added, {Updated} re-read, {Skipped} unchanged, {Unreadable} unreadable (cancelled: {Cancelled})")]
+    private static partial void LogScanned(ILogger logger, int added, int updated, int skipped, int unreadable, bool cancelled);
 }

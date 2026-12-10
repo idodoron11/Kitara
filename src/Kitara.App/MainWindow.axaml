@@ -31,12 +31,17 @@
                                    Rows="{Binding TrackList.Rows}"
                                    Columns="{Binding TrackList.Columns}"
                                    ActivateCommand="{Binding TrackList.PlayCommand}" />
+          <!-- The empty Library's links. Interim: milestone 03's menu commands replace them. -->
           <StackPanel x:Name="OpenHint" Spacing="{DynamicResource K.Gap}" IsVisible="{Binding TrackList.IsEmpty}"
                       HorizontalAlignment="Center" VerticalAlignment="Center">
+            <Button x:Name="AddFolderLink" Classes="link" Content="Add folder…"
+                    HorizontalAlignment="Center" Click="OnAddFolderLinkClick" />
+            <Button x:Name="AddFilesLink" Classes="link" Content="Add files…"
+                    HorizontalAlignment="Center" Click="OnAddFilesLinkClick" />
             <Button x:Name="OpenFileLink" Classes="link" Content="Open file…"
                     HorizontalAlignment="Center" Click="OnOpenFileLinkClick" />
             <TextBlock Foreground="{DynamicResource K.ContentFg2}" HorizontalAlignment="Center"
-                       Text="or drop a music folder here to add it" />
+                       Text="or drop music folders or files here to add them" />
           </StackPanel>
         </Panel>
       </Border>
