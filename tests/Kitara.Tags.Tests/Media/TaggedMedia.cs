@@ -43,7 +43,7 @@ public static class TaggedMedia
 
     /// <summary>
     /// An untagged 3 s tone of the type <paramref name="name"/>'s extension gives: encoded now with
-    /// Kitara's FFmpeg, or copied from the committed tones (MP3, APE, Musepack).
+    /// Kitara's FFmpeg, or copied from the committed tones (MP3, APE, Musepack, TAK).
     /// </summary>
     public static string Tone(string folder, string name)
     {
@@ -53,7 +53,8 @@ public static class TaggedMedia
 
         switch (Path.GetExtension(name).ToLowerInvariant())
         {
-            case ".mp3": File.Copy(Path.Combine(CommittedFolder, "tone.mp3"), path); break;
+            case ".mp3" or ".mp3pro": File.Copy(Path.Combine(CommittedFolder, "tone.mp3"), path); break; // MP3PRO plays as plain MP3
+            case ".tak": File.Copy(Path.Combine(CommittedFolder, "tone.tak"), path); break;
             case ".ape": File.Copy(Path.Combine(CommittedFolder, "tone.ape"), path); break;
             case ".mpc": File.Copy(Path.Combine(CommittedFolder, "tone.mpc"), path); break;
             case ".flac": Encoded("flac", "flac", 44100); break;
@@ -64,6 +65,8 @@ public static class TaggedMedia
             case ".wav": Encoded("wav", "pcm_s16le", 44100); break;
             case ".aiff": Encoded("aiff", "pcm_s16be", 44100); break;
             case ".wv": Encoded("wv", "wavpack", 44100); break;
+            case ".tta": Encoded("tta", "tta", 44100); break;
+            case ".ac3": Encoded("ac3", "ac3", 48000); break;
             default: throw new ArgumentOutOfRangeException(nameof(name), name, "no tone for this type");
         }
 

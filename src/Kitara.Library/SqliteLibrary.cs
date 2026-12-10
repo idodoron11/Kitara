@@ -30,6 +30,7 @@ public sealed partial class SqliteLibrary : ILibrary
     private readonly WriterThread writer;
     private readonly FileStream lockFile; // held open: the Library's lock (Storage/LibraryLock)
     private readonly ITagReader tags;
+    private readonly IAudioProbe? probe;
     private readonly ILogger<SqliteLibrary> logger;
     private readonly TimeProvider time;
     private readonly CultureInfo culture;
@@ -37,13 +38,14 @@ public sealed partial class SqliteLibrary : ILibrary
     private int activeReads;
     private bool disposed;
 
-    private SqliteLibrary(string folder, string connectionString, SqliteConnection writeConnection, FileStream lockFile, ITagReader tags, ILogger<SqliteLibrary> logger, TimeProvider time)
+    private SqliteLibrary(string folder, string connectionString, SqliteConnection writeConnection, FileStream lockFile, ITagReader tags, IAudioProbe? probe, ILogger<SqliteLibrary> logger, TimeProvider time)
     {
         Folder = folder;
         this.lockFile = lockFile;
         this.connectionString = connectionString;
         writer = new WriterThread(writeConnection);
         this.tags = tags;
+        this.probe = probe;
         this.logger = logger;
         this.time = time;
         culture = CultureInfo.CurrentCulture;
@@ -64,12 +66,16 @@ public sealed partial class SqliteLibrary : ILibrary
     /// until <see cref="Dispose"/>.
     /// </summary>
     /// <param name="time">The clock for date added; the system clock by default.</param>
+    /// <param name="probe">
+    /// Reads the audio properties of files whose tags come with none; without it such files have
+    /// no audio properties.
+    /// </param>
     /// <exception cref="LibraryOpenException">
     /// <see cref="LibraryOpenFailure.InUse"/> when another process holds the lock;
     /// <see cref="LibraryOpenFailure.Unavailable"/> when the folder cannot be created or the
     /// database cannot be read.
     /// </exception>
-    public static SqliteLibrary Open(string folder, ITagReader tags, ILogger<SqliteLibrary> logger, TimeProvider? time = null)
+    public static SqliteLibrary Open(string folder, ITagReader tags, ILogger<SqliteLibrary> logger, TimeProvider? time = null, IAudioProbe? probe = null)
     {
         ArgumentNullException.ThrowIfNull(folder);
         ArgumentNullException.ThrowIfNull(tags);
@@ -92,7 +98,7 @@ public sealed partial class SqliteLibrary : ILibrary
             Execute(connection, "PRAGMA foreign_keys = ON;");
             Upgrade(connection);
             LogOpened(logger, folder);
-            return new SqliteLibrary(folder, connectionString, connection, lockFile, tags, logger, time ?? TimeProvider.System);
+            return new SqliteLibrary(folder, connectionString, connection, lockFile, tags, probe, logger, time ?? TimeProvider.System);
         }
         catch (Exception ex)
         {
@@ -223,7 +229,7 @@ public sealed partial class SqliteLibrary : ILibrary
             }
             else
             {
-                var result = tags.Read(file.FullName);
+                var result = ReadFile(file.FullName);
                 if (result.Outcome == TagReadOutcome.Unreadable)
                 {
                     unreadable++;
@@ -256,6 +262,18 @@ public sealed partial class SqliteLibrary : ILibrary
         return summary;
     }
 
+    /// <summary>The file's tags, with the probe's audio properties when the tags reader gives none.</summary>
+    private TagReadResult ReadFile(string path)
+    {
+        var result = tags.Read(path);
+        if (result.Outcome != TagReadOutcome.Unreadable && result.Properties is null && probe?.Probe(path) is { } properties)
+        {
+            result = result with { Properties = properties };
+        }
+
+        return result;
+    }
+
     private static (int Added, int Updated) Sum((int Added, int Updated) a, (int Added, int Updated) b) =>
         (a.Added + b.Added, a.Updated + b.Updated);
 
@@ -278,7 +296,7 @@ public sealed partial class SqliteLibrary : ILibrary
     }
 
     /// <summary>A new Track's columns: its File and Prop fields from the file, date added, Music, OK.</summary>
-    private Dictionary<string, object> NewTrackRow(FileInfo file, TagReadResult result)
+    private TrackRow NewTrackRow(FileInfo file, TagReadResult result)
     {
         var fields = FileFields(file, result)
             .Set(FieldCode.FileDateAdded, FieldValue.FromDate(time.GetLocalNow().DateTime, DatePrecision.Full))
@@ -295,14 +313,14 @@ public sealed partial class SqliteLibrary : ILibrary
             row[Schema.Column(code)] = ColumnValues.ToColumn(FieldRegistry.Get(code), fields.GetList(code));
         }
 
-        return row;
+        return new TrackRow(row, fields);
     }
 
     /// <summary>
     /// A changed file's columns: every File and Prop column, read afresh (null when the file no
     /// longer has the value). DB-class and Status columns are not in it, so they stay as they were.
     /// </summary>
-    private static Dictionary<string, object> UpdatedTrackRow(FileInfo file, TagReadResult result)
+    private static TrackRow UpdatedTrackRow(FileInfo file, TagReadResult result)
     {
         var fields = FileFields(file, result).Build();
         var row = new Dictionary<string, object>(StringComparer.Ordinal);
@@ -314,16 +332,25 @@ public sealed partial class SqliteLibrary : ILibrary
             }
         }
 
-        return row;
+        return new TrackRow(row, fields);
     }
 
-    /// <summary>A file's File fields from its tags and its Prop fields from the file system and the audio properties.</summary>
+    /// <summary>
+    /// A file's File fields from its tags and its Prop fields from the file system and the audio
+    /// properties. A file with no tag block at all (an untagged type such as <c>.mka</c>, or a file
+    /// stripped of tags) takes its file name, without extension, as title.
+    /// </summary>
     private static FieldValues.Builder FileFields(FileInfo file, TagReadResult result)
     {
         var values = new FieldValues.Builder();
         foreach (var code in result.Fields.Codes)
         {
             if (FieldRegistry.Get(code).StorageClass == StorageClass.File) values.SetList(code, result.Fields.GetList(code));
+        }
+
+        if (result.Blocks == TagBlocks.None && result.Fields[FieldCode.Title].IsEmpty)
+        {
+            values.Set(FieldCode.Title, FieldValue.FromString(Path.GetFileNameWithoutExtension(file.Name)));
         }
 
         values.Set(FieldCode.FilePath, FieldValue.FromString(file.FullName))
@@ -346,33 +373,38 @@ public sealed partial class SqliteLibrary : ILibrary
 
     /// <summary>
     /// Writes the batch in one transaction on the writer thread (inserts the new Tracks, updates the
-    /// changed ones) and raises <see cref="Changed"/>.
+    /// changed ones, each with its <c>track_value</c> rows) and raises <see cref="Changed"/>.
     /// </summary>
     private Task<(int Added, int Updated)> WriteBatchAsync(ScanBatch batch) =>
         writer.RunAsync(connection =>
         {
             int inserted = 0, updated = 0;
             using (var transaction = connection.BeginTransaction())
+            using (var values = new TrackValueWriter(connection, transaction))
             {
-                foreach (var row in batch.Added)
+                foreach (var (row, fields) in batch.Added)
                 {
                     using var command = connection.CreateCommand();
                     command.Transaction = transaction;
                     command.CommandText =
                         $"INSERT INTO track ({string.Join(", ", row.Keys)}) VALUES ({string.Join(", ", row.Keys.Select(k => "$" + k))}) " +
-                        "ON CONFLICT (path_key, cue_track) DO NOTHING";
+                        "ON CONFLICT (path_key, cue_track) DO NOTHING RETURNING id";
                     foreach (var (column, value) in row) command.Parameters.AddWithValue("$" + column, value);
-                    inserted += command.ExecuteNonQuery();
+                    if (command.ExecuteScalar() is not long id) continue; // already in the Library
+                    values.Rewrite(id, fields, isNewTrack: true);
+                    inserted++;
                 }
 
-                foreach (var (id, row) in batch.Updated)
+                foreach (var (id, (row, fields)) in batch.Updated)
                 {
                     using var command = connection.CreateCommand();
                     command.Transaction = transaction;
                     command.CommandText = $"UPDATE track SET {string.Join(", ", row.Keys.Select(k => $"{k} = ${k}"))} WHERE id = $id";
                     foreach (var (column, value) in row) command.Parameters.AddWithValue("$" + column, value);
                     command.Parameters.AddWithValue("$id", id);
-                    updated += command.ExecuteNonQuery();
+                    if (command.ExecuteNonQuery() == 0) continue;
+                    values.Rewrite(id, fields, isNewTrack: false);
+                    updated++;
                 }
 
                 transaction.Commit();
@@ -382,12 +414,15 @@ public sealed partial class SqliteLibrary : ILibrary
             return (inserted, updated);
         });
 
+    /// <summary>A Track's <c>track</c> columns by name, and the field values they came from (for its <c>track_value</c> rows).</summary>
+    private sealed record TrackRow(Dictionary<string, object> Columns, FieldValues Fields);
+
     /// <summary>The rows a Scan writes in one transaction.</summary>
     private sealed class ScanBatch
     {
-        public List<Dictionary<string, object>> Added { get; } = new(ScanBatchSize);
+        public List<TrackRow> Added { get; } = new(ScanBatchSize);
 
-        public List<(long Id, Dictionary<string, object> Row)> Updated { get; } = [];
+        public List<(long Id, TrackRow Row)> Updated { get; } = [];
 
         public int Count => Added.Count + Updated.Count;
     }

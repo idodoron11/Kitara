@@ -64,7 +64,11 @@ public sealed record AudioProperties(TimeSpan Duration, int SampleRate, int Chan
 
 /// <summary>The result of <see cref="ITagReader.Read"/>.</summary>
 /// <param name="Fields">The tag fields read, keyed by <b>Field code</b>; empty unless <see cref="Outcome"/> is Read or Damaged.</param>
-/// <param name="Properties">The audio properties; null when the file could not be opened.</param>
+/// <param name="Properties">
+/// The audio properties; null when the file could not be opened, and for types TagLib# reads no
+/// properties for (the APEv2-only types TAK, OptimFROG, TTA, AC3) or that have no tag format
+/// (<c>.mka</c>, <c>.webm</c>, <c>.aac</c>, <c>.mp3pro</c>): the Library probes those with Audio.
+/// </param>
 /// <param name="Error">Why the file could not be read, or what was damaged; null otherwise.</param>
 public sealed record TagReadResult(
     TagReadOutcome Outcome,

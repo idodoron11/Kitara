@@ -10,5 +10,7 @@
   <ItemGroup>
     <ProjectReference Include="..\Kitara.Fields\Kitara.Fields.csproj" />
     <ProjectReference Include="..\Kitara.Tags\Kitara.Tags.csproj" />
+    <!-- The probe only (IAudioProbe / FFmpegAudioProbe). -->
+    <ProjectReference Include="..\Kitara.Audio\Kitara.Audio.csproj" />
   </ItemGroup>
 </Project>
