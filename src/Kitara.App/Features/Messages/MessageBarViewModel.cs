@@ -7,12 +7,15 @@ namespace Kitara.App.Features.Messages;
 
 /// <summary>
 /// The window's non-modal message: it names what went wrong when a file cannot be opened or
-/// played, until the owner dismisses it or another file starts playing. UI-thread-only (see
-/// <see cref="PlayerViewModel"/>).
+/// played, until the owner dismisses it or another file starts playing; and it shows how a
+/// <b>Scan</b> is going, with Cancel, and what it did. A playback error wins over the scan's text
+/// until it is dismissed. UI-thread-only (see <see cref="PlayerViewModel"/>).
 /// </summary>
 public sealed partial class MessageBarViewModel : PlayerViewModel
 {
     private PlayerError? _shown;
+    private bool _showingError;
+    private Action? _cancel;
 
     public MessageBarViewModel(IPlayer player) : base(player) => Apply(player.Current);
 
@@ -24,11 +27,54 @@ public sealed partial class MessageBarViewModel : PlayerViewModel
     [NotifyCanExecuteChangedFor(nameof(DismissCommand))]
     public partial bool IsVisible { get; private set; }
 
+    /// <summary>Whether the message is a running Scan's progress, which offers Cancel instead of Dismiss.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanDismiss))]
+    [NotifyCanExecuteChangedFor(nameof(CancelCommand))]
+    public partial bool CanCancel { get; private set; }
+
+    /// <summary>Whether the Dismiss button shows: for any message but a running Scan's progress.</summary>
+    public bool CanDismiss => !CanCancel;
+
+    /// <summary>
+    /// Shows a running Scan's progress with a Cancel button that calls <paramref name="cancel"/>
+    /// (no confirmation). Not shown while a playback error is.
+    /// </summary>
+    public void ShowProgress(string text, Action cancel)
+    {
+        _cancel = cancel;
+        if (_showingError) return;
+        Text = text;
+        CanCancel = true;
+        IsVisible = true;
+    }
+
+    /// <summary>Shows a note (a Scan's summary) until it is dismissed or replaced. Not shown while a playback error is.</summary>
+    public void ShowNote(string text)
+    {
+        _cancel = null;
+        if (_showingError) return;
+        Text = text;
+        CanCancel = false;
+        IsVisible = true;
+    }
+
     [RelayCommand(CanExecute = nameof(IsVisible))]
     private void Dismiss()
     {
         IsVisible = false;
         Text = "";
+        CanCancel = false;
+        _showingError = false;
+    }
+
+    [RelayCommand(CanExecute = nameof(CanCancel))]
+    private void Cancel()
+    {
+        var cancel = _cancel;
+        _cancel = null;
+        CanCancel = false;
+        cancel?.Invoke();
     }
 
     /// <summary>What the owner reads for <paramref name="error"/>.</summary>
@@ -53,10 +99,12 @@ public sealed partial class MessageBarViewModel : PlayerViewModel
         {
             if (ReferenceEquals(error, _shown)) return; // already shown (or dismissed)
             _shown = error;
+            _showingError = true;
             Text = Describe(error);
+            CanCancel = false;
             IsVisible = true;
         }
-        else if (snapshot.State == PlayerState.Playing && IsVisible)
+        else if (snapshot.State == PlayerState.Playing && _showingError)
         {
             Dismiss(); // another file plays: the old message no longer applies
         }
