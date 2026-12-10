@@ -61,4 +61,8 @@ public sealed class TrackListRows
     /// <summary>The text of the cell in <paramref name="row"/> and <paramref name="column"/>; "" for a column with no field.</summary>
     public string Text(int row, int column) =>
         pools[column] is { } pool ? texts[column][pool.RankAt(row)] : "";
+
+    /// <summary>The value of the cell in <paramref name="row"/> and <paramref name="column"/> (a rating draws as stars); empty for a column with no field.</summary>
+    public FieldValue Value(int row, int column) =>
+        pools[column] is { } pool ? pool.ValueAt(row) : FieldValue.Empty;
 }

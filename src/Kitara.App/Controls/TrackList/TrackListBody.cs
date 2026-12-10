@@ -92,10 +92,22 @@ internal sealed class TrackListBody : Control
         base.OnPointerPressed(e);
         var point = e.GetCurrentPoint(this);
         if (!point.Properties.IsLeftButtonPressed) return;
-        var row = (int)((point.Position.Y + owner.VerticalOffset) / owner.RowHeight);
+        var row = owner.RowAt(point.Position.Y);
         if (row < 0 || row >= (owner.Rows?.Count ?? 0)) return;
         e.Handled = true;
-        owner.OnRowPressed(row, e.ClickCount);
+        owner.OnRowPressed(row, point.Position.X, e.ClickCount, e.KeyModifiers);
+    }
+
+    protected override void OnPointerMoved(PointerEventArgs e)
+    {
+        base.OnPointerMoved(e);
+        owner.PointerAt(e.GetPosition(this).Y);
+    }
+
+    protected override void OnPointerExited(PointerEventArgs e)
+    {
+        base.OnPointerExited(e);
+        owner.PointerAt(null);
     }
 
     protected override void OnPointerWheelChanged(PointerWheelEventArgs e)

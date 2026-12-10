@@ -57,6 +57,10 @@ public static class KitaraLight
         Token("K.ListHeaderFg", "#000000", "Content[TrackDetail].Header", SkinColumn.Fg),
         Token("K.ListSelectionBg", "#F5ECAC", "Content[TrackDetail].Body.Highlight", SkinColumn.Bg),
         Token("K.ListSelectionFg", "#000000", "Content[TrackDetail].Body.Highlight", SkinColumn.Fg),
+        Token("K.ListHoverBg", "#E8E8E8", "Content[TrackDetail].Body.Lowlight", SkinColumn.Bg),
+        // The factory skin has no star row for the track list; the panel's star rating colours.
+        Token("K.ListStar", "#646464", "Panel.StarRating.Default", SkinColumn.Fg),
+        Token("K.ListStarEmpty", "#C8C8C8", "Panel.StarRating.Default", SkinColumn.Fg2),
 
         // The non-modal message bar: MusicBee's highlighted panel body.
         Token("K.MessageBg", "#F5ECAC", "Panel.Body.Highlight", SkinColumn.Bg),
