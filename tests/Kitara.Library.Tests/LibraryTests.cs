@@ -77,6 +77,28 @@ public sealed class LibraryTests : IDisposable
     }
 
     [Fact]
+    public async Task Files_added_one_by_one_follow_the_scan_rules()
+    {
+        var song = TaggedMedia.Mp3(_music, "song.mp3", new TestTags(Title: "Song"));
+        var other = TaggedMedia.Flac(_music, "other.flac", new TestTags(Title: "Other"));
+        TaggedMedia.Mp3(_music, "not-named.mp3", new TestTags(Title: "Not named"));
+        string[] skipped =
+        [
+            Junk("small.mp3", 10 * 1024),       // under 20 KB
+            Junk("cover.jpg", 40 * 1024),       // not audio
+            Junk("Track01.cda", 40 * 1024),     // CD tracks are never scanned
+            Junk("radio.asx", 40 * 1024),       // nor streams
+        ];
+
+        var summary = await Library.ScanAsync([song, other, .. skipped, song], TestContext.Current.CancellationToken);
+
+        // The track list shows the Music Section only, so a listed file was put in Music.
+        var list = await Library.ReadTrackListAsync(new TrackListQuery(ListFields), TestContext.Current.CancellationToken);
+        Assert.Equal(new[] { other, song }.Order(StringComparer.Ordinal), Paths(list).Order(StringComparer.Ordinal));
+        Assert.Equal(2, summary.Added);
+    }
+
+    [Fact]
     public async Task A_scanned_track_holds_its_tags_and_audio_properties()
     {
         var path = TaggedMedia.Flac(_music, "song.flac", new TestTags(Title: "Song", Artist: "Singer", Album: "Record", Year: 1999, Genre: "Pop"));
@@ -185,7 +207,12 @@ public sealed class LibraryTests : IDisposable
     private string Track(string name, string? artist, string album, uint disc, uint track) =>
         TaggedMedia.Mp3(_music, name, new TestTags(Title: name, Artist: artist, Album: album, DiscNo: disc, TrackNo: track));
 
-    private void Junk(string name, int bytes) => File.WriteAllBytes(Path.Combine(_music, name), new byte[bytes]);
+    private string Junk(string name, int bytes)
+    {
+        var path = Path.Combine(_music, name);
+        File.WriteAllBytes(path, new byte[bytes]);
+        return path;
+    }
 
     private static IEnumerable<string> Paths(TrackList list) =>
         Enumerable.Range(0, list.Count).Select(row => list.Value(row, FieldCode.FilePath).Text!);
