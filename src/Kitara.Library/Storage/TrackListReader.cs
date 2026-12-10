@@ -37,13 +37,17 @@ internal static class TrackListReader
 
     public static TrackList Read(SqliteConnection connection, TrackListQuery query, Section section, CultureInfo culture, CancellationToken cancellationToken)
     {
-        var fields = query.Fields.Concat(DefaultSort).Distinct().Select(FieldRegistry.Get).ToArray();
-        foreach (var field in fields)
+        var derived = query.Fields.Distinct().Select(FieldRegistry.Get).Where(f => f.StorageClass == StorageClass.Derived).ToArray();
+        var fields = query.Fields
+            .Concat(DefaultSort)
+            .Concat(derived.SelectMany(f => DerivedFields.Inputs(f.Code)))
+            .Distinct()
+            .Select(FieldRegistry.Get)
+            .Where(f => f.StorageClass != StorageClass.Derived)
+            .ToArray();
+        if (fields.Any(f => f.Code == FieldCode.None))
         {
-            if (field.StorageClass == StorageClass.Derived || field.Code == FieldCode.None)
-            {
-                throw new NotSupportedException($"The track list cannot read {field.Name} yet: it has no column.");
-            }
+            throw new NotSupportedException("The track list cannot read the None field: it has no column.");
         }
 
         var columns = fields.Select(Column.For).ToArray();
@@ -57,6 +61,14 @@ internal static class TrackListReader
             c => built[c] = columns[c].BuildPool(culture));
         var byCode = new Dictionary<FieldCode, Pool>();
         for (var c = 0; c < fields.Length; c++) byCode[fields[c].Code] = built[c];
+
+        var computed = new Pool[derived.Length];
+        Parallel.For(
+            0,
+            derived.Length,
+            new ParallelOptions { CancellationToken = cancellationToken },
+            d => computed[d] = DerivedColumn.Compute(derived[d], ids.Count, byCode).BuildPool(culture));
+        for (var d = 0; d < derived.Length; d++) byCode[derived[d].Code] = computed[d];
 
         var sort = DefaultSort.Select(code => byCode[code]).ToArray();
         var order = SortedRows(ids.Count, sort);
@@ -234,7 +246,10 @@ internal static class TrackListReader
         };
 
         public void Add(sqlite3_stmt statement, int ordinal) =>
-            rows.Add(raw.sqlite3_column_type(statement, ordinal) == raw.SQLITE_NULL ? -1 : IndexOf(statement, ordinal));
+            AddRow(raw.sqlite3_column_type(statement, ordinal) == raw.SQLITE_NULL ? -1 : IndexOf(statement, ordinal));
+
+        /// <summary>Adds a row holding the value at <paramref name="index"/> (-1 for none).</summary>
+        protected void AddRow(int index) => rows.Add(index);
 
         public Pool BuildPool(CultureInfo culture)
         {
@@ -329,6 +344,110 @@ internal static class TrackListReader
             foreach (var (bytes, index) in distinct) decoded[index] = ColumnValues.FromColumn(Field.DataType, Encoding.UTF8.GetString(bytes));
             return decoded;
         }
+    }
+
+    /// <summary>
+    /// A <b>Derived field</b>'s column, computed from its input fields' pools: each distinct
+    /// combination of input values is computed once (<see cref="DerivedFields"/>), and equal
+    /// results share one value.
+    /// </summary>
+    private sealed class DerivedColumn : Column
+    {
+        private readonly List<FieldValue> distinct = [];
+
+        private DerivedColumn(FieldDefinition field)
+            : base(field)
+        {
+        }
+
+        public static DerivedColumn Compute(FieldDefinition field, int rowCount, Dictionary<FieldCode, Pool> pools)
+        {
+            var column = new DerivedColumn(field);
+            var inputs = DerivedFields.Inputs(field.Code).Select(FieldRegistry.Get).ToArray();
+            if (inputs.Length == 0)
+            {
+                for (var row = 0; row < rowCount; row++) column.AddRow(-1);
+                return column;
+            }
+
+            // A dense id per distinct combination of input ranks, built one input at a time.
+            var combination = (int[])pools[inputs[0].Code].Ranks.Clone();
+            var combinations = pools[inputs[0].Code].Values.Length;
+            foreach (var input in inputs.Skip(1))
+            {
+                var ranks = pools[input.Code].Ranks;
+                var ids = new Dictionary<long, int>();
+                for (var row = 0; row < rowCount; row++)
+                {
+                    var key = ((long)combination[row] << 32) | (uint)ranks[row];
+                    if (!ids.TryGetValue(key, out var id))
+                    {
+                        id = ids.Count;
+                        ids.Add(key, id);
+                    }
+
+                    combination[row] = id;
+                }
+
+                combinations = ids.Count;
+            }
+
+            var indexOf = new int[combinations];
+            Array.Fill(indexOf, int.MinValue);
+            var valueIndex = new Dictionary<string, int>(StringComparer.Ordinal);
+            for (var row = 0; row < rowCount; row++)
+            {
+                ref var index = ref indexOf[combination[row]];
+                if (index == int.MinValue) index = column.IndexOfResult(field, inputs, pools, row, valueIndex);
+                column.AddRow(index);
+            }
+
+            return column;
+        }
+
+        protected override int IndexOf(sqlite3_stmt statement, int ordinal) =>
+            throw new NotSupportedException("A Derived field has no column to read.");
+
+        protected override FieldValue[] Decode() => [.. distinct];
+
+        /// <summary>Computes the field for <paramref name="row"/>'s input values; the index of the result, -1 when empty.</summary>
+        private int IndexOfResult(FieldDefinition field, FieldDefinition[] inputs, Dictionary<FieldCode, Pool> pools, int row, Dictionary<string, int> valueIndex)
+        {
+            var track = new FieldValues.Builder();
+            foreach (var input in inputs)
+            {
+                var pool = pools[input.Code];
+                var value = pool.Values[pool.Ranks[row]];
+                if (input.IsMultiValue && value.Text is { } text)
+                {
+                    track.SetList(input.Code, text.Split(ColumnValues.ListSeparator).Select(FieldValue.FromString));
+                }
+                else
+                {
+                    track.Set(input.Code, value);
+                }
+            }
+
+            var result = DerivedFields.Compute(field.Code, track.Build());
+            if (result.Count == 0) return -1;
+            var joined = result.Count == 1 ? result[0] : FieldValue.FromString(string.Join(ColumnValues.ListSeparator, result.Select(value => value.Text)));
+            var key = Key(joined);
+            if (!valueIndex.TryGetValue(key, out var index))
+            {
+                index = distinct.Count;
+                distinct.Add(joined);
+                valueIndex.Add(key, index);
+            }
+
+            return index;
+        }
+
+        /// <summary>A text that tells the values a Derived field computes apart (text, number or flag).</summary>
+        private static string Key(FieldValue value) =>
+            value.Text is { } text ? "t" + text
+            : value.Number is { } number ? "n" + number.ToString("R", CultureInfo.InvariantCulture)
+            : value.Boolean is { } flag ? (flag ? "b1" : "b0")
+            : throw new NotSupportedException("A Derived field computes text, a number or a flag.");
     }
 
     /// <summary>Compares UTF-8 byte strings by content, also against a span, so a lookup needs no array.</summary>
