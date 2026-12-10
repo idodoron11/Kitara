@@ -10,16 +10,13 @@ namespace Kitara.Tags;
 /// </summary>
 public sealed class TagReader : ITagReader
 {
-    // The fork's readers for Speex, Ogg FLAC, DSDIFF and .dsd are registered, not built in.
-    static TagReader() => TagLib.AdditionalFormats.Register();
-
     /// <inheritdoc />
     public TagReadResult Read(string path)
     {
         ArgumentNullException.ThrowIfNull(path);
         try
         {
-            using var file = TagLib.File.Create(path);
+            using var file = TagLibFiles.Open(path);
             var formats = TagFormats.For(Path.GetExtension(path));
             var blocks = TagFormats.ReadBlocks(file, formats);
             var damage = file.PossiblyCorrupt ? string.Join("; ", file.CorruptionReasons) : null;

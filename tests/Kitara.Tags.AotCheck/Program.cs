@@ -17,7 +17,8 @@ var failures = new List<string>();
 Check(Path.Combine(args[0], "sample_v2_only.mp3"), typeof(TagLib.Mpeg.AudioFile), "MP3 title", "MP3 artist");
 Check(Path.Combine(args[0], "sample.flac"), typeof(TagLib.Flac.File), "FLAC title", "FLAC artist");
 
-// The fork's additional formats: a codec provider, a mime type and two resolvers.
+// The fork's additional formats (codec providers, file types, resolvers), registered as Kitara.Tags'
+// TagLibFiles does. The APEv2-only types below are registered here too.
 TagLib.AdditionalFormats.Register();
 Check(Path.Combine(args[0], "sample.spx"), typeof(TagLib.Ogg.File), "Speex title", "Speex artist", 32000);
 Check(Path.Combine(args[0], "sample_flac.oga"), typeof(TagLib.Ogg.File), "Ogg FLAC title", "Ogg FLAC artist");
