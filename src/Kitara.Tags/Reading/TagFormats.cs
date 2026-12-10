@@ -58,6 +58,9 @@ internal static class TagFormats
     public static IReadOnlyList<TagTypes> For(string extension) =>
         ByExtension.TryGetValue(extension, out var types) ? types : [];
 
+    /// <summary>The DSDIFF DIIN chunk's tag, or null (TagLib# has no <see cref="TagTypes"/> value for it).</summary>
+    public static TagLib.Dsdiff.DiinTag? DiinOf(TagLib.File file) => (file as TagLib.Dsdiff.File)?.DiinTag;
+
     /// <summary>Reads the file's blocks of the given types (those present), most preferred first.</summary>
     public static List<BlockFields> ReadBlocks(TagLib.File file, IReadOnlyList<TagTypes> types)
     {
@@ -66,6 +69,9 @@ internal static class TagFormats
         {
             if (file.GetTag(type, create: false) is { } tag && Readers.TryGetValue(type, out var read)) blocks.Add(read(tag));
         }
+
+        // DSDIFF: the DIIN chunk's title and artist are read only when the file has no ID3v2 tag (LT-25).
+        if (DiinOf(file) is { } diin && file.GetTag(TagTypes.Id3v2, create: false) is null) blocks.Add(DiinReader.Read(diin));
 
         return blocks;
     }

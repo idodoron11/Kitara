@@ -19,6 +19,18 @@ internal static class Id3v1Reader
     }
 }
 
+/// <summary>Reads a DSDIFF DIIN chunk: DITI is the Title, DIAR the Artist (LT-26).</summary>
+internal static class DiinReader
+{
+    public static BlockFields Read(TagLib.Dsdiff.DiinTag tag)
+    {
+        var fields = new BlockFields();
+        fields.Map("DITI", [tag.Title], ValueKind.Text, FieldCode.Title);
+        fields.Map("DIAR", [tag.Artist], ValueKind.Text, FieldCode.Artist);
+        return fields;
+    }
+}
+
 /// <summary>Reads an APEv2 tag's text items by LT-26's APEv2 key list; binary and locator items are left out.</summary>
 internal static class ApeReader
 {

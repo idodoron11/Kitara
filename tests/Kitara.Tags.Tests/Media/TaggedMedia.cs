@@ -25,6 +25,9 @@ public static class TaggedMedia
 
     private static readonly string CommittedFolder = Path.Combine(AppContext.BaseDirectory, "Media", "Committed");
 
+    // The fork's Speex, Ogg FLAC, DSDIFF and .dsd readers are registered, not built in.
+    static TaggedMedia() => TagLib.AdditionalFormats.Register();
+
     /// <summary>The committed 3 s, 44.1 kHz, 128 kbit/s MP3 tone with an ID3v2 tag.</summary>
     public static string Mp3(string folder, string name, TestTags tags)
     {
@@ -43,7 +46,7 @@ public static class TaggedMedia
 
     /// <summary>
     /// An untagged 3 s tone of the type <paramref name="name"/>'s extension gives: encoded now with
-    /// Kitara's FFmpeg, or copied from the committed tones (MP3, APE, Musepack).
+    /// Kitara's FFmpeg, or copied from the committed tones (MP3, APE, Musepack, Speex).
     /// </summary>
     public static string Tone(string folder, string name)
     {
@@ -56,6 +59,8 @@ public static class TaggedMedia
             case ".mp3": File.Copy(Path.Combine(CommittedFolder, "tone.mp3"), path); break;
             case ".ape": File.Copy(Path.Combine(CommittedFolder, "tone.ape"), path); break;
             case ".mpc": File.Copy(Path.Combine(CommittedFolder, "tone.mpc"), path); break;
+            case ".spx": File.Copy(Path.Combine(CommittedFolder, "tone.spx"), path); break;
+            case ".oga": Encoded("ogg", "flac", 44100); break; // Ogg FLAC
             case ".flac": Encoded("flac", "flac", 44100); break;
             case ".ogg": Encoded("ogg", "vorbis", 44100, seconds: 6); break; // 3 s of the tone is under 20 KB
             case ".opus": Encoded("ogg", "opus", 48000); break;
