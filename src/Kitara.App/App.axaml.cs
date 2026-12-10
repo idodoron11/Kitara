@@ -15,6 +15,9 @@ namespace Kitara.App;
 
 public sealed partial class App : Application
 {
+    /// <summary>The environment variable that opens another <b>Library</b> folder than the default.</summary>
+    public const string LibraryFolderVariableName = "KITARA_LIBRARY_FOLDER";
+
     /// <summary>Where the composition root gets loggers for the modules it constructs.</summary>
     public ILoggerFactory LoggerFactory { get; init; } = NullLoggerFactory.Instance;
 
@@ -40,7 +43,7 @@ public sealed partial class App : Application
             var player = new Player(engine, LoggerFactory.CreateLogger<Player>());
             // Ticket 04 of milestone 02 adds the lock ("Kitara is already running") and the message
             // for a Library that cannot be opened.
-            var library = SqliteLibrary.Open(LibraryFolder.ForCurrentOs(), new TagReader(), LoggerFactory.CreateLogger<SqliteLibrary>());
+            var library = SqliteLibrary.Open(LibraryFolderToOpen(), new TagReader(), LoggerFactory.CreateLogger<SqliteLibrary>());
             var viewModel = new MainWindowViewModel(player, library);
             desktop.MainWindow = new MainWindow { DataContext = viewModel };
             desktop.Exit += (_, _) =>
@@ -55,6 +58,16 @@ public sealed partial class App : Application
 
         base.OnFrameworkInitializationCompleted();
     }
+
+    /// <summary>
+    /// The default <b>Library</b> folder, or the folder named by <see cref="LibraryFolderVariableName"/>
+    /// when it holds a full path: how developers and the owner's performance runs open a Library made
+    /// by the developer tool (tools/Kitara.LibraryGen) without touching their own.
+    /// </summary>
+    private static string LibraryFolderToOpen() =>
+        Environment.GetEnvironmentVariable(LibraryFolderVariableName) is { Length: > 0 } folder && Path.IsPathFullyQualified(folder)
+            ? folder
+            : LibraryFolder.ForCurrentOs();
 
     /// <summary>
     /// Loads Kitara's FFmpeg up front and logs what it offers, so a missing or broken FFmpeg shows

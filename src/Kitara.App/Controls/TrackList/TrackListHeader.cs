@@ -11,7 +11,7 @@ internal sealed class TrackListHeader(TrackListView owner) : Control
     {
         var size = Bounds.Size;
         context.FillRectangle(owner.Brush(TrackListView.HeaderBackgroundKey), new Rect(size));
-        owner.DrawCells(context, size, owner.Brush(TrackListView.HeaderForegroundKey), (column, _) => column.Header);
+        owner.DrawHeaderCells(context, size, owner.Brush(TrackListView.HeaderForegroundKey));
         context.FillRectangle(owner.Brush(TrackListView.HeaderBorderKey), new Rect(0, size.Height - 1, size.Width, 1));
     }
 }
