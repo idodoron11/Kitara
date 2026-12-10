@@ -29,7 +29,7 @@ public sealed class TagReader : ITagReader
                 // Untagged types (.mka, .webm, .aac): the Library probes them with Kitara's FFmpeg,
                 // which also plays them (TagLib#'s ADTS length, for one, is a rough guess).
                 formats.Count == 0 ? null : ReadProperties(file.Properties),
-                BlocksOf(file),
+                BlocksOf(file, formats),
                 damage);
         }
         catch (TagLib.UnsupportedFormatException ex)
@@ -64,9 +64,16 @@ public sealed class TagReader : ITagReader
                 properties.AudioBitrate,
                 properties.Description ?? "");
 
-    private static TagBlocks BlocksOf(TagLib.File file)
+    /// <summary>
+    /// The blocks of the tag formats Kitara reads for the type that the file holds (empty ones too),
+    /// so a block Kitara ignores (an ID3v2 tag in front of a FLAC, say) leaves the file untagged.
+    /// </summary>
+    private static TagBlocks BlocksOf(TagLib.File file, IReadOnlyList<TagLib.TagTypes> formats)
     {
         var types = file.TagTypesOnDisk;
+        var read = TagLib.TagTypes.None;
+        foreach (var format in formats) read |= format;
+        types &= read;
         var blocks = TagFormats.DiinOf(file) is null ? TagBlocks.None : TagBlocks.Diin;
         if (types.HasFlag(TagLib.TagTypes.Id3v1)) blocks |= TagBlocks.Id3v1;
         if (types.HasFlag(TagLib.TagTypes.Id3v2)) blocks |= TagBlocks.Id3v2;
