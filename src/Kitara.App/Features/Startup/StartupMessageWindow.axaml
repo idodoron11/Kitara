@@ -1,0 +1,22 @@
+<!-- The small window Kitara shows instead of the main window when it cannot start (its Library is
+     in use by another Kitara, or cannot be opened): the message and OK. Closing it exits Kitara.
+     Kitara Light content, as in the main window. -->
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        x:Class="Kitara.App.Features.Startup.StartupMessageWindow"
+        Title="Kitara"
+        FontSize="12"
+        SizeToContent="WidthAndHeight"
+        MinWidth="320" MaxWidth="560"
+        CanResize="False"
+        WindowStartupLocation="CenterScreen">
+  <ThemeVariantScope RequestedThemeVariant="Light">
+    <Border Background="{DynamicResource K.ContentBg}" Padding="16">
+      <StackPanel Spacing="16">
+        <TextBlock x:Name="StartupMessageText" Foreground="{DynamicResource K.ContentFg}" TextWrapping="Wrap" />
+        <Button x:Name="StartupOkButton" Content="OK" MinWidth="80" HorizontalAlignment="Right"
+                HorizontalContentAlignment="Center" IsDefault="True" IsCancel="True" Click="OnOkClick" />
+      </StackPanel>
+    </Border>
+  </ThemeVariantScope>
+</Window>

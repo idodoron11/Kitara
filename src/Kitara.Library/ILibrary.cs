@@ -7,13 +7,22 @@ public readonly record struct TrackId(long Value);
 
 /// <summary>What changed in the <b>Library</b>: raised after each batch of writes is committed.</summary>
 /// <param name="TracksAdded">How many <b>Tracks</b> the batch added.</param>
-public sealed record LibraryChange(int TracksAdded);
+/// <param name="TracksUpdated">How many existing <b>Tracks</b> the batch re-read from their changed files.</param>
+public sealed record LibraryChange(int TracksAdded, int TracksUpdated = 0);
 
 /// <summary>What a <b>Scan</b> did.</summary>
 /// <param name="Added">Files added as new <b>Tracks</b>.</param>
-/// <param name="Skipped">Qualifying files already in the <b>Library</b>.</param>
+/// <param name="Skipped">Qualifying files already in the <b>Library</b> and unchanged (not read).</param>
 /// <param name="Unreadable">Qualifying files that could not be read (logged, not added).</param>
-public sealed record ScanSummary(int Added, int Skipped, int Unreadable);
+/// <param name="Updated">Files already in the Library whose size or modified time changed: re-read, their File and Prop <b>Fields</b> updated.</param>
+/// <param name="Cancelled">Whether the Scan was cancelled; the counts say what it did before it stopped.</param>
+public sealed record ScanSummary(int Added, int Skipped, int Unreadable, int Updated = 0, bool Cancelled = false);
+
+/// <summary>How far a running <b>Scan</b> is.</summary>
+/// <param name="Scanned">Qualifying files dealt with so far (added, skipped, updated or unreadable).</param>
+/// <param name="Total">Qualifying files the Scan found.</param>
+/// <param name="Added">New <b>Tracks</b> written so far.</param>
+public sealed record ScanProgress(int Scanned, int Total, int Added);
 
 /// <summary>What the track list asks the <b>Library</b> for.</summary>
 /// <param name="Fields">The <b>Fields</b> the list shows; each comes back as a <see cref="ValuePool"/>.</param>
@@ -37,9 +46,18 @@ public interface ILibrary : IDisposable
     event EventHandler<LibraryChange>? Changed;
 
     /// <summary>
+    /// Raised on the scanning thread as a <b>Scan</b> runs: once with 0 scanned when it has found
+    /// its files, after each file, and once more when its last batch is written.
+    /// </summary>
+    event EventHandler<ScanProgress>? ScanProgressed;
+
+    /// <summary>
     /// <b>Scans</b> the folders (recursively) and files: every qualifying file not yet in the
-    /// Library is read and added to the Music <b>Section</b>, linked in place. Runs off the
-    /// caller's thread and writes in batches, raising <see cref="Changed"/> after each.
+    /// Library is read and added to the Music <b>Section</b>, linked in place; a file already in it
+    /// is re-read only when its size or modified time changed, and then only its File and Prop
+    /// <b>Fields</b> are updated. Runs off the caller's thread and writes in batches, raising
+    /// <see cref="Changed"/> after each. Cancelling stops reading files, writes what was read and
+    /// returns a summary marked <see cref="ScanSummary.Cancelled"/> (it does not throw).
     /// </summary>
     Task<ScanSummary> ScanAsync(IReadOnlyList<string> paths, CancellationToken cancellationToken = default);
 

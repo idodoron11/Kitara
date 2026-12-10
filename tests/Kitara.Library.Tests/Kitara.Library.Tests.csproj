@@ -17,6 +17,11 @@
     <Compile Include="..\Kitara.Audio.Tests\Media\TestMedia.cs" Link="Media\TestMedia.cs" />
     <Compile Include="..\Kitara.Audio.Tests\Media\EncodedMedia.cs" Link="Media\EncodedMedia.cs" />
     <Compile Include="..\Kitara.Tags.Tests\Media\TaggedMedia.cs" Link="Media\TaggedMedia.cs" />
+    <Compile Include="..\Kitara.Audio.Tests\ListLogger.cs" Link="ListLogger.cs" />
     <None Include="..\Kitara.Audio.Tests\Media\Committed\tone.mp3" Link="Media\Committed\tone.mp3" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Reference data the scan rules are checked against; see Data/ORIGIN.txt. -->
+    <None Include="Data/*.tsv" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>
