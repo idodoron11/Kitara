@@ -32,3 +32,9 @@ SHA-256:
 
 Not here yet: a file tagged by MusicBee itself (spec: Test media). It needs the owner to tag a
 copy of a tone with MusicBee 3.7 on Windows; it cannot be made honestly without it.
+
+Not here yet: tone.ofr, an OptimFROG file made with the official OptimFROG encoder from
+tone-44k1.wav (tests/Kitara.Audio.Tests/Media/Committed/ORIGIN.txt), untagged: the test writes its
+APEv2 tag. Kitara's tests do not download or run that encoder, so the owner commits it, with its
+encoder version, command line and SHA-256 here. Until then ApeEndTagTests skips the OptimFROG case
+(the fork's OptimFrogFormatTest covers the reader on a hand-built layout).

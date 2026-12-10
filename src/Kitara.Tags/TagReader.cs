@@ -16,12 +16,15 @@ public sealed class TagReader : ITagReader
         try
         {
             using var file = TagLib.File.Create(path);
-            var blocks = TagFormats.ReadBlocks(file, TagFormats.For(Path.GetExtension(path)));
+            var formats = TagFormats.For(Path.GetExtension(path));
+            var blocks = TagFormats.ReadBlocks(file, formats);
             var damage = file.PossiblyCorrupt ? string.Join("; ", file.CorruptionReasons) : null;
             return new TagReadResult(
                 damage is null ? TagReadOutcome.Read : TagReadOutcome.Damaged,
                 BlockMerge.Merge(blocks),
-                ReadProperties(file.Properties),
+                // Untagged types (.mka, .webm, .aac): the Library probes them with Kitara's FFmpeg,
+                // which also plays them (TagLib#'s ADTS length, for one, is a rough guess).
+                formats.Count == 0 ? null : ReadProperties(file.Properties),
                 BlocksOf(file.TagTypesOnDisk),
                 damage);
         }

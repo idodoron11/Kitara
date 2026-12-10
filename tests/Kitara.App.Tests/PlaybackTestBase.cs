@@ -26,7 +26,7 @@ public abstract class PlaybackTestBase : IDisposable
     {
         _engine = new AudioEngine(_capture, NullLogger<AudioEngine>.Instance);
         _player = new Player(_engine, NullLogger<Player>.Instance);
-        _library = SqliteLibrary.Open(Path.Combine(_folder, "library"), new TagReader(), NullLogger<SqliteLibrary>.Instance);
+        _library = SqliteLibrary.Open(Path.Combine(_folder, "library"), new TagReader(), NullLogger<SqliteLibrary>.Instance, probe: new FFmpegAudioProbe());
     }
 
     public virtual void Dispose()
