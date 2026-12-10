@@ -5,7 +5,8 @@ namespace Kitara.Tags;
 /// <summary>
 /// Reads tags with TagLib# (Kitara's fork). Every tag block the file type carries is read and
 /// merged per <b>Field</b> (ID3v2 > APEv2 > ID3v1), by LT-26's core mappings per format; tags with
-/// no field go to OtherTags. Thread-safe: every call opens its own file.
+/// no field go to OtherTags. Any exception reading a file, except cancellation and runtime failures,
+/// makes it Unreadable. Thread-safe: every call opens its own file.
 /// </summary>
 public sealed class TagReader : ITagReader
 {
@@ -39,7 +40,18 @@ public sealed class TagReader : ITagReader
         {
             return TagReadResult.Unreadable(ex.Message);
         }
+        catch (Exception ex) when (!IsFatal(ex))
+        {
+            // TagLib# throws plain runtime exceptions (ArgumentOutOfRange, Overflow, IndexOutOfRange,
+            // KeyNotFound, ...) on malformed data: the file is unreadable, the Scan goes on.
+            return TagReadResult.Unreadable($"{ex.GetType().Name}: {ex.Message}");
+        }
     }
+
+    /// <summary>Exceptions no file causes, which must reach the caller: cancellation and runtime failures.</summary>
+    private static bool IsFatal(Exception ex) =>
+        ex is OperationCanceledException or OutOfMemoryException or InsufficientExecutionStackException
+            or AccessViolationException or ThreadInterruptedException;
 
     private static AudioProperties? ReadProperties(TagLib.Properties? properties) =>
         properties is null

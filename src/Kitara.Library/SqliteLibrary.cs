@@ -229,19 +229,28 @@ public sealed partial class SqliteLibrary : ILibrary
             }
             else
             {
-                var result = ReadFile(file.FullName);
-                if (result.Outcome == TagReadOutcome.Unreadable)
+                try
                 {
+                    var result = ReadFile(file.FullName);
+                    if (result.Outcome == TagReadOutcome.Unreadable)
+                    {
+                        unreadable++;
+                        LogUnreadable(logger, file.FullName, result.Error);
+                    }
+                    else if (existing is null)
+                    {
+                        batch.Added.Add(NewTrackRow(file, result));
+                    }
+                    else
+                    {
+                        batch.Updated.Add((existing.Id, UpdatedTrackRow(file, result)));
+                    }
+                }
+                catch (Exception ex) when (ex is not (OperationCanceledException or OutOfMemoryException or InsufficientExecutionStackException))
+                {
+                    // Whatever reading one file throws (tags, probe, file gone meanwhile), the Scan goes on.
                     unreadable++;
-                    LogUnreadable(logger, file.FullName, result.Error);
-                }
-                else if (existing is null)
-                {
-                    batch.Added.Add(NewTrackRow(file, result));
-                }
-                else
-                {
-                    batch.Updated.Add((existing.Id, UpdatedTrackRow(file, result)));
+                    LogUnreadableThrew(logger, ex, file.FullName);
                 }
             }
 
@@ -461,6 +470,9 @@ public sealed partial class SqliteLibrary : ILibrary
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Scan skipped {Path}: it could not be read ({Reason})")]
     private static partial void LogUnreadable(ILogger logger, string path, string? reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Scan skipped {Path}: reading it threw")]
+    private static partial void LogUnreadableThrew(ILogger logger, Exception exception, string path);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Scan finished: {Added} added, {Updated} re-read, {Skipped} unchanged, {Unreadable} unreadable (cancelled: {Cancelled})")]
     private static partial void LogScanned(ILogger logger, int added, int updated, int skipped, int unreadable, bool cancelled);
