@@ -44,11 +44,13 @@ internal sealed class BlockFields
 
     /// <summary>
     /// Reads <paramref name="values"/> as <paramref name="kind"/> into <paramref name="code"/> (and
-    /// <paramref name="second"/> for a number pair such as "7/12"). Values that do not parse go to
+    /// <paramref name="second"/> for a number pair such as "7/12"). A <b>Multi-value field</b>'s text
+    /// is split into its values first (<see cref="ValueLists"/>). Values that do not parse go to
     /// OtherTags under <paramref name="key"/>.
     /// </summary>
     public void Map(string key, IReadOnlyList<string?> values, ValueKind kind, FieldCode code, FieldCode second = FieldCode.None, int rank = 0)
     {
+        values = ValueLists.Split(code, values);
         if (kind == ValueKind.Text)
         {
             Set(code, values.Select(value => FieldValue.FromString(TagText.Clean(value, TagText.IsMultiline(code)))), rank);
