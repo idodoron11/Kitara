@@ -30,6 +30,20 @@ internal sealed class TrackSelection
         if (!tracks.Add(track)) tracks.Remove(track);
     }
 
+    /// <summary>
+    /// Selects <paramref name="range"/> (a Shift-click or Shift+key range): in place of the
+    /// selection, or, with <paramref name="add"/>, as well as it.
+    /// </summary>
+    public void SelectRange(IEnumerable<TrackId> range, bool add)
+    {
+        if (!add) Clear();
+        foreach (var track in range)
+        {
+            if (all) tracks.Remove(track);
+            else tracks.Add(track);
+        }
+    }
+
     /// <summary>Selects every Track, whatever the list holds now or later.</summary>
     public void SelectAll()
     {

@@ -45,4 +45,28 @@ public sealed class TrackSelectionTests
         selection.Toggle(One);
         Assert.True(selection.Contains(One));
     }
+
+    [Fact]
+    public void Selecting_a_range_replaces_the_selection_and_adding_a_range_keeps_it()
+    {
+        var selection = new TrackSelection();
+        selection.SelectOnly(One);
+        selection.SelectRange([Two, Three], add: false);
+        Assert.Equal([false, true, true], [selection.Contains(One), selection.Contains(Two), selection.Contains(Three)]);
+
+        selection.SelectOnly(One);
+        selection.SelectRange([Three], add: true);
+        Assert.Equal([true, false, true], [selection.Contains(One), selection.Contains(Two), selection.Contains(Three)]);
+    }
+
+    [Fact]
+    public void Adding_a_range_after_select_all_takes_excluded_tracks_back_in()
+    {
+        var selection = new TrackSelection();
+        selection.SelectAll();
+        selection.Toggle(Two);
+        selection.SelectRange([Two], add: true);
+
+        Assert.True(selection.Contains(Two));
+    }
 }

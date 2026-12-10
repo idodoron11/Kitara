@@ -30,7 +30,8 @@
           <trackList:TrackListView x:Name="TrackList"
                                    Rows="{Binding TrackList.Rows}"
                                    Columns="{Binding TrackList.Columns}"
-                                   ActivateCommand="{Binding TrackList.PlayCommand}" />
+                                   ActivateCommand="{Binding TrackList.PlayCommand}"
+                                   PlayingTrack="{Binding TrackList.PlayingTrack}" />
           <!-- The empty Library's links. Interim: milestone 03's menu commands replace them. -->
           <StackPanel x:Name="OpenHint" Spacing="{DynamicResource K.Gap}" IsVisible="{Binding TrackList.IsEmpty}"
                       HorizontalAlignment="Center" VerticalAlignment="Center">

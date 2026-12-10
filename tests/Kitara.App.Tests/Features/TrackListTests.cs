@@ -110,7 +110,7 @@ public sealed class TrackListTests : PlaybackTestBase
     }
 
     [AvaloniaFact]
-    public void The_list_shows_the_factory_music_columns_at_their_factory_widths()
+    public void The_list_has_the_factory_music_columns_with_their_factory_widths()
     {
         var window = ShowWindow();
         var list = Part<TrackListView>(window, "TrackList");
@@ -150,15 +150,17 @@ public sealed class TrackListTests : PlaybackTestBase
         var window = ShowWindow();
         var list = await ShowWithTracksAsync(window, 3);
         var row = list.RowBounds(2);
-        // A point in the row's blank area: right of the text, inside the Genre column (no genre set).
-        var blank = list.TranslatePoint(new Point(row.Right - 4, row.Center.Y), window)!.Value;
+        // A point in the row's blank area: the middle of the Genre column (no genre set).
+        var genre = ColumnOf(list, "Genre");
+        var genreX = list.ColumnWidths.Take(genre).Sum() + (list.ColumnWidths[genre] / 2);
+        var blank = list.TranslatePoint(new Point(genreX, row.Center.Y), window)!.Value;
         Assert.NotEqual(Color.Parse("#F5ECAC"), PixelAt(window, blank));
 
         window.MouseDown(blank, MouseButton.Left);
         window.MouseUp(blank, MouseButton.Left);
 
         UiWaitUntil(() => Near(Color.Parse("#F5ECAC"), PixelAt(window, blank)), "the clicked row takes the selection colour");
-        Assert.False(Near(Color.Parse("#F5ECAC"), PixelAt(window, list.TranslatePoint(list.RowBounds(1).Center.WithX(row.Right - 4), window)!.Value)));
+        Assert.False(Near(Color.Parse("#F5ECAC"), PixelAt(window, list.TranslatePoint(list.RowBounds(1).Center.WithX(genreX), window)!.Value)));
         Assert.Equal(PlayerState.NoFile, _player.Current.State);
         window.Close();
     }
