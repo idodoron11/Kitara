@@ -90,6 +90,26 @@ public sealed class TrackListTests : PlaybackTestBase
     }
 
     [AvaloniaFact]
+    public async Task A_multi_value_artist_shows_its_values_joined_with_semicolons()
+    {
+        TaggedMedia.Edit(TaggedMedia.Tone(_music, "list.mp3"), file =>
+        {
+            var id3 = file.Tag<TagLib.Id3v2.Tag>(TagLib.TagTypes.Id3v2);
+            id3.Version = 3;
+            id3.SetTextFrame("TIT2", "Song");
+            id3.SetTextFrame("TPE1", "AC/DC", "Second Artist;Third Artist");
+        });
+        var window = ShowWindow();
+        var list = Part<TrackListView>(window, "TrackList");
+
+        await _viewModel.TrackList.AddCommand.ExecuteAsync(new[] { _music });
+
+        UiWaitUntil(() => list.Rows?.Count == 1, "the track is listed");
+        Assert.Equal("AC/DC; Second Artist; Third Artist", list.Rows!.Text(0, ColumnOf(list, "Artist")));
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public async Task Double_clicking_a_track_plays_it_and_the_player_bar_shows_artist_and_title()
     {
         var window = ShowWindow();
