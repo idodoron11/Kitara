@@ -1,0 +1,34 @@
+Committed Tags test media (Git LFS): the files the Tags tests need that TagLib# (the fork under
+test) should not make itself. Everything else is tagged during the run through the fork's API
+(Media/TaggedMedia.cs).
+
+All files are Kitara's own content, written byte by byte on 2026-12-10 by make-media.py in this
+folder (Python 3.13), which lays out every tag and container byte by hand from the ID3v2.2,
+ID3v2.3 and RIFF specifications. The audio is Kitara's test tone (440 Hz left, 660 Hz right,
+amplitude 0.4): MPEG frames 1-60 of tests/Kitara.Audio.Tests/Media/Committed/tone.mp3 (frame 0,
+LAME's Info frame, is left out so no stale frame count remains), or 16-bit PCM computed as
+make-tone.py does. No third-party audio and no file from another player is included.
+Licence: the same as Kitara (GPL-3.0-or-later).
+
+Re-create: python make-media.py ../../../Kitara.Audio.Tests/Media/Committed/tone.mp3 .
+(The output is deterministic; the hashes below must match.)
+
+File                Size    Contents
+id3v22.mp3          25368   ID3v2.2 tag (3-letter frames TT2 TP1 TAL TYE TRK TCO TCM TXT TOA COM,
+                            and a UTF-16 TXX "MOOD"), then 60 MPEG frames (1.57 s, 128 kbit/s).
+damaged-id3v2.mp3   25168   ID3v2.3 tag: good TIT2 "Survivor" and TPE1 "Damaged Tagger", then a TALB
+                            frame whose size field (0x7FFF) runs far past the end of the tag; then
+                            the same 60 MPEG frames.
+info-id3.wav        24354   RIFF WAVE: fmt (PCM, 8000 Hz, stereo, 16-bit), data (0.75 s of tone),
+                            LIST/INFO (INAM IART IPRD IGNR ICMT IMUS IWRI iaar itrk ICRD ISFT) and
+                            an "ID3 " chunk holding an ID3v2.3 tag (TIT2 TPE1 TCON) whose values
+                            differ from INFO's, to show which block wins.
+
+SHA-256:
+  tone.mp3 (source)  440432a836456d373ea5768042a4e71bd8b141513e82658a2647875ca239e42c
+  id3v22.mp3         7b55b5d7e1a410e6619524c66c659bf92010d141660a087df300b481f7c38fd0
+  damaged-id3v2.mp3  6155d5414094f2ab889fc3a466c9089dff4a621686dc503d717014f3dfec73ca
+  info-id3.wav       f191807c0802b17ca4ea05a7fb7f84c41439b9e42e385d2247a0508f8cf6b361
+
+Not here yet: a file tagged by MusicBee itself (spec: Test media). It needs the owner to tag a
+copy of a tone with MusicBee 3.7 on Windows; it cannot be made honestly without it.

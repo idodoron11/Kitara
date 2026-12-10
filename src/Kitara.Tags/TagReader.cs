@@ -1,11 +1,11 @@
-using Kitara.Fields;
+using Kitara.Tags.Reading;
 
 namespace Kitara.Tags;
 
 /// <summary>
-/// Reads tags with TagLib# (Kitara's fork). Milestone 02's first cut reads the basic fields
-/// (Title, Artist, Album, Album Artist, Year, Genre, disc and track numbers) through TagLib#'s
-/// combined tag, and the audio properties. Thread-safe: every call opens its own file.
+/// Reads tags with TagLib# (Kitara's fork). Every tag block the file type carries is read and
+/// merged per <b>Field</b> (ID3v2 > APEv2 > ID3v1), by LT-26's core mappings per format; tags with
+/// no field go to OtherTags. Thread-safe: every call opens its own file.
 /// </summary>
 public sealed class TagReader : ITagReader
 {
@@ -16,12 +16,14 @@ public sealed class TagReader : ITagReader
         try
         {
             using var file = TagLib.File.Create(path);
+            var blocks = TagFormats.ReadBlocks(file, TagFormats.For(Path.GetExtension(path)));
+            var damage = file.PossiblyCorrupt ? string.Join("; ", file.CorruptionReasons) : null;
             return new TagReadResult(
-                TagReadOutcome.Read,
-                ReadFields(file.Tag),
+                damage is null ? TagReadOutcome.Read : TagReadOutcome.Damaged,
+                BlockMerge.Merge(blocks),
                 ReadProperties(file.Properties),
                 BlocksOf(file.TagTypesOnDisk),
-                Error: null);
+                damage);
         }
         catch (TagLib.UnsupportedFormatException ex)
         {
@@ -32,34 +34,6 @@ public sealed class TagReader : ITagReader
             return TagReadResult.Unreadable(ex.Message);
         }
     }
-
-    private static FieldValues ReadFields(TagLib.Tag tag)
-    {
-        var fields = new FieldValues.Builder()
-            .Set(FieldCode.Title, Text(tag.Title))
-            .SetList(FieldCode.Artist, tag.Performers.Select(Text))
-            .Set(FieldCode.Album, Text(tag.Album))
-            .SetList(FieldCode.AlbumArtist, tag.AlbumArtists.Select(Text))
-            .SetList(FieldCode.Genre, tag.Genres.Select(Text));
-        if (tag.Year > 0)
-        {
-            fields.Set(FieldCode.Year, FieldValue.FromDate(new DateTime((int)tag.Year, 1, 1), DatePrecision.Year));
-        }
-
-        if (tag.Disc > 0)
-        {
-            fields.Set(FieldCode.DiscNo, FieldValue.FromNumber(tag.Disc));
-        }
-
-        if (tag.Track > 0)
-        {
-            fields.Set(FieldCode.TrackNo, FieldValue.FromNumber(tag.Track));
-        }
-
-        return fields.Build();
-    }
-
-    private static FieldValue Text(string? value) => FieldValue.FromString(value?.Trim());
 
     private static AudioProperties? ReadProperties(TagLib.Properties? properties) =>
         properties is null
@@ -79,6 +53,9 @@ public sealed class TagReader : ITagReader
         if (types.HasFlag(TagLib.TagTypes.Id3v2)) blocks |= TagBlocks.Id3v2;
         if (types.HasFlag(TagLib.TagTypes.Ape)) blocks |= TagBlocks.Ape;
         if (types.HasFlag(TagLib.TagTypes.Xiph)) blocks |= TagBlocks.Xiph;
+        if (types.HasFlag(TagLib.TagTypes.Apple)) blocks |= TagBlocks.Mp4;
+        if (types.HasFlag(TagLib.TagTypes.Asf)) blocks |= TagBlocks.Asf;
+        if (types.HasFlag(TagLib.TagTypes.RiffInfo)) blocks |= TagBlocks.RiffInfo;
         return blocks;
     }
 }
