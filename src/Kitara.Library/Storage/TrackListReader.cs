@@ -17,6 +17,9 @@ namespace Kitara.Library.Storage;
 /// Microsoft.Data.Sqlite's connection) instead of going through a data reader: a value is taken as
 /// its number or as its UTF-8 bytes, and text becomes a string only once per distinct value. At
 /// 500,000 Tracks that is several times faster than reading each cell as a string.
+/// Recorded exception, pending the owner's decision (milestone 02 review): the spec's SQLite access
+/// is plain Microsoft.Data.Sqlite; this class alone steps SQLitePCL's raw API on its handle.
+/// Every statement goes through <see cref="StepRows"/> and every cell through a <see cref="Column"/>.
 /// </remarks>
 internal static class TrackListReader
 {
@@ -123,56 +126,62 @@ internal static class TrackListReader
         foreach (var (start, length) in runs) Array.Sort(order, start, length, comparer);
     }
 
-    /// <summary>Reads the tie-break field of the given rows only, and compares rows by it.</summary>
+    /// <summary>
+    /// Reads the tie-break field of the given rows only (into a <see cref="Column"/>, decoded and
+    /// ordered as any column is), and compares rows by its sort keys.
+    /// </summary>
     private static Comparison<int> ReadTieBreak(SqliteConnection connection, List<long> ids, List<int> rows, CultureInfo culture, CancellationToken cancellationToken)
     {
         var rowOf = new Dictionary<long, int>(rows.Count);
         foreach (var row in rows) rowOf[ids[row]] = row;
-        var field = FieldRegistry.Get(TieBreak);
-        var values = new Dictionary<int, FieldValue>(rows.Count);
+        var column = Column.For(FieldRegistry.Get(TieBreak));
+        var positionOf = new Dictionary<int, int>(rows.Count); // tied row -> its position in the column
         foreach (var chunk in rows.Chunk(TieBreakChunk))
         {
-            cancellationToken.ThrowIfCancellationRequested();
             var sql = $"SELECT id, {Schema.Column(TieBreak)} FROM track WHERE id IN ({string.Join(",", chunk.Select(row => ids[row].ToString(CultureInfo.InvariantCulture)))})";
-            Check(connection, raw.sqlite3_prepare_v2(connection.Handle, sql, out var statement));
-            using (statement)
+            StepRows(connection, sql, cancellationToken, statement =>
             {
-                int result;
-                while ((result = raw.sqlite3_step(statement)) == raw.SQLITE_ROW)
-                {
-                    var text = raw.sqlite3_column_type(statement, 1) == raw.SQLITE_NULL ? null : raw.sqlite3_column_text(statement, 1).utf8_to_string();
-                    values[rowOf[raw.sqlite3_column_int64(statement, 0)]] = ColumnValues.FromColumn(field.DataType, text);
-                }
-
-                if (result != raw.SQLITE_DONE) Check(connection, result);
-            }
+                positionOf[rowOf[raw.sqlite3_column_int64(statement, 0)]] = positionOf.Count;
+                column.Add(statement, 1);
+            });
         }
 
-        var comparer = FieldValueComparer.For(field.DataType, culture);
-        return (x, y) => comparer.Compare(values.GetValueOrDefault(x), values.GetValueOrDefault(y));
+        var keys = column.BuildPool(culture).SortKeys;
+        int KeyOf(int row) => positionOf.TryGetValue(row, out var position) ? keys[position] : -1;
+        return (x, y) => KeyOf(x).CompareTo(KeyOf(y));
     }
 
     /// <summary>Steps the narrow select, handing each cell to its column; returns the Track ids in read order.</summary>
     private static List<long> ReadRows(SqliteConnection connection, FieldDefinition[] fields, Column[] columns, Section section, CancellationToken cancellationToken)
     {
         var sql = $"SELECT id, {string.Join(", ", fields.Select(f => Schema.Column(f.Code)))} FROM track WHERE section = {(int)section}";
+        var ids = new List<long>();
+        StepRows(connection, sql, cancellationToken, statement =>
+        {
+            ids.Add(raw.sqlite3_column_int64(statement, 0));
+            for (var c = 0; c < columns.Length; c++) columns[c].Add(statement, c + 1);
+        });
+        return ids;
+    }
+
+    /// <summary>
+    /// Prepares <paramref name="sql"/> on the connection's raw handle and hands each result row to
+    /// <paramref name="onRow"/>, checking for cancellation every 4096 rows; throws on any SQLite error.
+    /// </summary>
+    private static void StepRows(SqliteConnection connection, string sql, CancellationToken cancellationToken, Action<sqlite3_stmt> onRow)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
         Check(connection, raw.sqlite3_prepare_v2(connection.Handle, sql, out var statement));
         using (statement)
         {
-            var ids = new List<long>();
             int result;
-            while ((result = raw.sqlite3_step(statement)) == raw.SQLITE_ROW)
+            for (var row = 1; (result = raw.sqlite3_step(statement)) == raw.SQLITE_ROW; row++)
             {
-                if ((ids.Count & 0xFFF) == 0) cancellationToken.ThrowIfCancellationRequested();
-                ids.Add(raw.sqlite3_column_int64(statement, 0));
-                for (var c = 0; c < columns.Length; c++)
-                {
-                    columns[c].Add(statement, c + 1);
-                }
+                if ((row & 0xFFF) == 0) cancellationToken.ThrowIfCancellationRequested();
+                onRow(statement);
             }
 
             if (result != raw.SQLITE_DONE) Check(connection, result);
-            return ids;
         }
     }
 
