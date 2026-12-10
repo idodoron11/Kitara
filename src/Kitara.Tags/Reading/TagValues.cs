@@ -174,3 +174,29 @@ internal static class Ratings
         _ => 100,
     };
 }
+
+/// <summary>
+/// The splitting of <b>Multi-value field</b> text into values (storage model, decision 3): Keywords
+/// on <c>,</c> and <c>;</c>, every other Multi-value field on <c>;</c>; parts trimmed and empty parts
+/// dropped. <c>/</c> never splits ("AC/DC" is one artist).
+/// </summary>
+internal static class ValueLists
+{
+    private static readonly char[] Semicolon = [';'];
+    private static readonly char[] CommaOrSemicolon = [',', ';'];
+
+    /// <summary>The values split for <paramref name="code"/>; the values unchanged when it is not a Multi-value field.</summary>
+    public static IReadOnlyList<string?> Split(FieldCode code, IReadOnlyList<string?> values)
+    {
+        if (!FieldRegistry.Get(code).IsMultiValue) return values;
+        var separators = code == FieldCode.Keywords ? CommaOrSemicolon : Semicolon;
+        var parts = new List<string?>(values.Count);
+        foreach (var value in values)
+        {
+            if (value is null) continue;
+            parts.AddRange(value.Split(separators, StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries));
+        }
+
+        return parts;
+    }
+}
