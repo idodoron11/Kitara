@@ -34,6 +34,18 @@ internal sealed class TrackListBody : Control
         if (row >= 0 && pool.Count > 0 && pool[row % pool.Count] is { } control && control.Row == row) control.InvalidateVisual();
     }
 
+    /// <summary>The rows the row controls show now.</summary>
+    public IEnumerable<int> ShownRows() => pool.Where(control => control.Row >= 0).Select(control => control.Row);
+
+    /// <summary>Redraws the row controls whose row matches <paramref name="changed"/>.</summary>
+    public void InvalidateRows(Func<int, bool> changed)
+    {
+        foreach (var control in pool)
+        {
+            if (control.Row >= 0 && changed(control.Row)) control.InvalidateVisual();
+        }
+    }
+
     /// <summary>Redraws every row control (the rows or the columns changed).</summary>
     public void InvalidateRows()
     {

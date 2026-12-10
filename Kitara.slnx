@@ -21,4 +21,8 @@
     <Project Path="tests/Kitara.Tags.AotCheck/Kitara.Tags.AotCheck.csproj" />
     <Project Path="tests/Kitara.Tags.Tests/Kitara.Tags.Tests.csproj" />
   </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/Kitara.LibraryGen/Kitara.LibraryGen.csproj" />
+    <Project Path="tools/Kitara.TrackListBench/Kitara.TrackListBench.csproj" />
+  </Folder>
 </Solution>

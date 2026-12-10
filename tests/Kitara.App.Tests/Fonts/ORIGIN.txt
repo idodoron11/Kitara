@@ -1,0 +1,9 @@
+NotoSansHebrew-Regular.ttf
+  Noto Sans Hebrew 3.001, hinted TrueType, from the release archive
+  https://github.com/notofonts/hebrew/releases/download/NotoSansHebrew-v3.001/NotoSansHebrew-v3.001.zip
+  (path in the archive: NotoSansHebrew/hinted/ttf/NotoSansHebrew-Regular.ttf), unchanged.
+  SHA-256: cdefaf8efd47045f6820928eba84db5bed7557539328952b5f828315485e02ee
+  Licence: SIL Open Font License 1.1 (OFL.txt beside it, copied from the same archive).
+  Why: the headless tests draw with the bundled Inter, which has no Hebrew; this font is the
+  tests' only fallback, so Hebrew cell text draws through the same fallback in the word cache and
+  in a shaped text layout. Test-only; not shipped.
