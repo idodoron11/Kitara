@@ -418,9 +418,9 @@ internal static class TrackListReader
             {
                 var pool = pools[input.Code];
                 var value = pool.Values[pool.Ranks[row]];
-                if (input.IsMultiValue && value.Text is { } text)
+                if (input.IsMultiValue)
                 {
-                    track.SetList(input.Code, text.Split(ColumnValues.ListSeparator).Select(FieldValue.FromString));
+                    track.SetList(input.Code, ListValues.Split(value));
                 }
                 else
                 {
@@ -430,7 +430,7 @@ internal static class TrackListReader
 
             var result = DerivedFields.Compute(field.Code, track.Build());
             if (result.Count == 0) return -1;
-            var joined = result.Count == 1 ? result[0] : FieldValue.FromString(string.Join(ColumnValues.ListSeparator, result.Select(value => value.Text)));
+            var joined = ListValues.Join(result);
             var key = Key(joined);
             if (!valueIndex.TryGetValue(key, out var index))
             {

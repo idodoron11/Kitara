@@ -5,15 +5,12 @@ namespace Kitara.Library.Storage;
 
 /// <summary>
 /// Converts <b>Field</b> values to and from their <c>track</c> column. Text joins a
-/// <b>Multi-value field</b>'s list with U+001F (ADR 0002); a Date is ISO text as long as its
+/// <b>Multi-value field</b>'s list with <see cref="ListValues.Separator"/> (ADR 0002); a Date is ISO text as long as its
 /// precision (<c>2001</c>, <c>2001-05</c>, <c>2001-05-17</c>, <c>2001-05-17T10:30:00</c>); a Time is
 /// ticks; a Number is a real; a Rating or Boolean an integer.
 /// </summary>
 internal static class ColumnValues
 {
-    /// <summary>The separator between the values of a Multi-value field in its column.</summary>
-    public const char ListSeparator = '\u001F';
-
     private const string YearFormat = "yyyy";
     private const string MonthFormat = "yyyy-MM";
     private const string DayFormat = "yyyy-MM-dd";
@@ -31,7 +28,7 @@ internal static class ColumnValues
             FieldDataType.Boolean => first.Boolean is { } flag ? (flag ? 1L : 0L) : DBNull.Value,
             FieldDataType.Time => first.Time?.Ticks ?? (object)DBNull.Value,
             FieldDataType.Date => first.Date is { } date ? FormatDate(date, first.DatePrecision) : DBNull.Value,
-            _ => string.Join(ListSeparator, values.Select(value => value.Text)),
+            _ => ListValues.Join(values).Text ?? (object)DBNull.Value,
         };
     }
 

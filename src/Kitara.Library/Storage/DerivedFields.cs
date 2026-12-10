@@ -15,9 +15,6 @@ namespace Kitara.Library.Storage;
 /// </remarks>
 internal static class DerivedFields
 {
-    /// <summary>Joins a Multi-value field's values in composed text, as views show a list.</summary>
-    private const string ListJoin = "; ";
-
     /// <summary>The default of <c>TagFormatDiscNo</c>.</summary>
     private const string DiscFormat = "0";
 
@@ -119,11 +116,8 @@ internal static class DerivedFields
 
     private static int? YearOf(FieldValues track) => track[FieldCode.Year].Date?.Year;
 
-    private static string? Texts(FieldValues track, FieldCode code)
-    {
-        var list = track.GetList(code);
-        return list.Count == 0 ? null : string.Join(ListJoin, list.Select(value => value.Text));
-    }
+    /// <summary>A Multi-value field's values in composed text, as views show a list.</summary>
+    private static string? Texts(FieldValues track, FieldCode code) => ListValues.Display(track.GetList(code).Select(value => value.Text));
 
     private static string? Number(FieldValue value, string format) => value.Number?.ToString(format, CultureInfo.InvariantCulture);
 

@@ -111,7 +111,7 @@ public sealed class MultiValueStorageTests : IDisposable
         await Library.ScanAsync([_music], Token);
 
         var list = await Library.ReadTrackListAsync(new TrackListQuery([FieldCode.Artist]), Token);
-        Assert.Equal("AC/DC\u001FSecond", list.Value(0, FieldCode.Artist).Text);
+        Assert.Equal(["AC/DC", "Second"], list.Values(0, FieldCode.Artist).Select(value => value.Text!));
     }
 
     private string Flac(string name, string[] artists, string[] genres) =>

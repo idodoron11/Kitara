@@ -38,8 +38,14 @@ public sealed class TrackList
             ? pool
             : throw new KeyNotFoundException($"The track list was not read with the {field} field.");
 
-    /// <summary>The value of <paramref name="field"/> in <paramref name="row"/>.</summary>
+    /// <summary>
+    /// The value of <paramref name="field"/> in <paramref name="row"/>; a list is one text value
+    /// (see <see cref="ListValues"/>, or read it with <see cref="Values"/>).
+    /// </summary>
     public FieldValue Value(int row, FieldCode field) => Pool(field).ValueAt(row);
+
+    /// <summary>The values of <paramref name="field"/> in <paramref name="row"/>: a list split apart, one value, or none.</summary>
+    public IReadOnlyList<FieldValue> Values(int row, FieldCode field) => ListValues.Split(Value(row, field));
 }
 
 /// <summary>
