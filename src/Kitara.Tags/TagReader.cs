@@ -9,6 +9,9 @@ namespace Kitara.Tags;
 /// </summary>
 public sealed class TagReader : ITagReader
 {
+    // The fork's readers for Speex, Ogg FLAC, DSDIFF and .dsd are registered, not built in.
+    static TagReader() => TagLib.AdditionalFormats.Register();
+
     /// <inheritdoc />
     public TagReadResult Read(string path)
     {
@@ -16,13 +19,16 @@ public sealed class TagReader : ITagReader
         try
         {
             using var file = TagLib.File.Create(path);
-            var blocks = TagFormats.ReadBlocks(file, TagFormats.For(Path.GetExtension(path)));
+            var formats = TagFormats.For(Path.GetExtension(path));
+            var blocks = TagFormats.ReadBlocks(file, formats);
             var damage = file.PossiblyCorrupt ? string.Join("; ", file.CorruptionReasons) : null;
             return new TagReadResult(
                 damage is null ? TagReadOutcome.Read : TagReadOutcome.Damaged,
                 BlockMerge.Merge(blocks),
-                ReadProperties(file.Properties),
-                BlocksOf(file.TagTypesOnDisk),
+                // Untagged types (.mka, .webm, .aac): the Library probes them with Kitara's FFmpeg,
+                // which also plays them (TagLib#'s ADTS length, for one, is a rough guess).
+                formats.Count == 0 ? null : ReadProperties(file.Properties),
+                BlocksOf(file),
                 damage);
         }
         catch (TagLib.UnsupportedFormatException ex)
@@ -46,9 +52,10 @@ public sealed class TagReader : ITagReader
                 properties.AudioBitrate,
                 properties.Description ?? "");
 
-    private static TagBlocks BlocksOf(TagLib.TagTypes types)
+    private static TagBlocks BlocksOf(TagLib.File file)
     {
-        var blocks = TagBlocks.None;
+        var types = file.TagTypesOnDisk;
+        var blocks = TagFormats.DiinOf(file) is null ? TagBlocks.None : TagBlocks.Diin;
         if (types.HasFlag(TagLib.TagTypes.Id3v1)) blocks |= TagBlocks.Id3v1;
         if (types.HasFlag(TagLib.TagTypes.Id3v2)) blocks |= TagBlocks.Id3v2;
         if (types.HasFlag(TagLib.TagTypes.Ape)) blocks |= TagBlocks.Ape;

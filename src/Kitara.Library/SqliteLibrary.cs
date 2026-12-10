@@ -30,6 +30,7 @@ public sealed partial class SqliteLibrary : ILibrary
     private readonly WriterThread writer;
     private readonly FileStream lockFile; // held open: the Library's lock (Storage/LibraryLock)
     private readonly ITagReader tags;
+    private readonly IAudioProbe? probe;
     private readonly ILogger<SqliteLibrary> logger;
     private readonly TimeProvider time;
     private readonly CultureInfo culture;
@@ -37,13 +38,14 @@ public sealed partial class SqliteLibrary : ILibrary
     private int activeReads;
     private bool disposed;
 
-    private SqliteLibrary(string folder, string connectionString, SqliteConnection writeConnection, FileStream lockFile, ITagReader tags, ILogger<SqliteLibrary> logger, TimeProvider time)
+    private SqliteLibrary(string folder, string connectionString, SqliteConnection writeConnection, FileStream lockFile, ITagReader tags, IAudioProbe? probe, ILogger<SqliteLibrary> logger, TimeProvider time)
     {
         Folder = folder;
         this.lockFile = lockFile;
         this.connectionString = connectionString;
         writer = new WriterThread(writeConnection);
         this.tags = tags;
+        this.probe = probe;
         this.logger = logger;
         this.time = time;
         culture = CultureInfo.CurrentCulture;
@@ -64,12 +66,16 @@ public sealed partial class SqliteLibrary : ILibrary
     /// until <see cref="Dispose"/>.
     /// </summary>
     /// <param name="time">The clock for date added; the system clock by default.</param>
+    /// <param name="probe">
+    /// Reads the audio properties of files whose tags come with none; without it such files have
+    /// no audio properties.
+    /// </param>
     /// <exception cref="LibraryOpenException">
     /// <see cref="LibraryOpenFailure.InUse"/> when another process holds the lock;
     /// <see cref="LibraryOpenFailure.Unavailable"/> when the folder cannot be created or the
     /// database cannot be read.
     /// </exception>
-    public static SqliteLibrary Open(string folder, ITagReader tags, ILogger<SqliteLibrary> logger, TimeProvider? time = null)
+    public static SqliteLibrary Open(string folder, ITagReader tags, ILogger<SqliteLibrary> logger, TimeProvider? time = null, IAudioProbe? probe = null)
     {
         ArgumentNullException.ThrowIfNull(folder);
         ArgumentNullException.ThrowIfNull(tags);
@@ -92,7 +98,7 @@ public sealed partial class SqliteLibrary : ILibrary
             Execute(connection, "PRAGMA foreign_keys = ON;");
             Upgrade(connection);
             LogOpened(logger, folder);
-            return new SqliteLibrary(folder, connectionString, connection, lockFile, tags, logger, time ?? TimeProvider.System);
+            return new SqliteLibrary(folder, connectionString, connection, lockFile, tags, probe, logger, time ?? TimeProvider.System);
         }
         catch (Exception ex)
         {
@@ -223,7 +229,7 @@ public sealed partial class SqliteLibrary : ILibrary
             }
             else
             {
-                var result = tags.Read(file.FullName);
+                var result = ReadFile(file.FullName);
                 if (result.Outcome == TagReadOutcome.Unreadable)
                 {
                     unreadable++;
@@ -254,6 +260,18 @@ public sealed partial class SqliteLibrary : ILibrary
         var summary = new ScanSummary(added, skipped, unreadable, updated, cancelled);
         LogScanned(logger, summary.Added, summary.Updated, summary.Skipped, summary.Unreadable, summary.Cancelled);
         return summary;
+    }
+
+    /// <summary>The file's tags, with the probe's audio properties when the tags reader gives none.</summary>
+    private TagReadResult ReadFile(string path)
+    {
+        var result = tags.Read(path);
+        if (result.Outcome != TagReadOutcome.Unreadable && result.Properties is null && probe?.Probe(path) is { } properties)
+        {
+            result = result with { Properties = properties };
+        }
+
+        return result;
     }
 
     private static (int Added, int Updated) Sum((int Added, int Updated) a, (int Added, int Updated) b) =>
@@ -317,13 +335,22 @@ public sealed partial class SqliteLibrary : ILibrary
         return new TrackRow(row, fields);
     }
 
-    /// <summary>A file's File fields from its tags and its Prop fields from the file system and the audio properties.</summary>
+    /// <summary>
+    /// A file's File fields from its tags and its Prop fields from the file system and the audio
+    /// properties. A file with no tag block at all (an untagged type such as <c>.mka</c>, or a file
+    /// stripped of tags) takes its file name, without extension, as title.
+    /// </summary>
     private static FieldValues.Builder FileFields(FileInfo file, TagReadResult result)
     {
         var values = new FieldValues.Builder();
         foreach (var code in result.Fields.Codes)
         {
             if (FieldRegistry.Get(code).StorageClass == StorageClass.File) values.SetList(code, result.Fields.GetList(code));
+        }
+
+        if (result.Blocks == TagBlocks.None && result.Fields[FieldCode.Title].IsEmpty)
+        {
+            values.Set(FieldCode.Title, FieldValue.FromString(Path.GetFileNameWithoutExtension(file.Name)));
         }
 
         values.Set(FieldCode.FilePath, FieldValue.FromString(file.FullName))
