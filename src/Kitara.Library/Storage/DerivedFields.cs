@@ -10,8 +10,8 @@ namespace Kitara.Library.Storage;
 /// </summary>
 /// <remarks>
 /// Where LT-06 does not spell out the text, Kitara's choice is written on the rule. Milestone 02
-/// reads no artist roles, so every artist value has the Artist role and the Performer, Guest and
-/// Remixer splits are empty.
+/// reads no artist roles, so every artist value has the Artist role; the Performer, Guest and
+/// Remixer splits are not computed (empty) until milestone 10 reads roles (LT-10 basic roles).
 /// </remarks>
 internal static class DerivedFields
 {
