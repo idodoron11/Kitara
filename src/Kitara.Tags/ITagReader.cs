@@ -55,6 +55,9 @@ public enum TagBlocks
 
     /// <summary>A RIFF LIST/INFO chunk (WAV).</summary>
     RiffInfo = 64,
+
+    /// <summary>A DSDIFF DIIN chunk's title and artist (DITI, DIAR).</summary>
+    Diin = 128,
 }
 
 /// <summary>A file's audio properties, as its stream headers give them; 0 when unknown.</summary>

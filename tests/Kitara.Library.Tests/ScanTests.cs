@@ -207,6 +207,21 @@ public sealed class ScanTests : IDisposable
         Assert.Contains(_log.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains(broken, StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task Dsd_files_are_added_although_they_do_not_play_yet()
+    {
+        // Decision 2: a file is added when its tags or properties can be read; DSD plays from milestone 19.
+        TaggedMedia.Edit(DsdMedia.Dsf(_music, "a.dsf"), file => file.Tag<TagLib.Id3v2.Tag>(TagLib.TagTypes.Id3v2).Title = "DSF");
+        DsdMedia.Dsdiff(_music, "b.dff", new TestTags(Title: "DSDIFF"));
+        DsdMedia.Dsdiff(_music, "c.dsd", place: DsdMedia.Id3Place.None, diinTitle: "DSD by DIIN");
+
+        var summary = await Library.ScanAsync([_music], Token);
+
+        Assert.Equal(new ScanSummary(3, 0, 0), summary);
+        var list = await List();
+        Assert.Equal(["DSD by DIIN", "DSDIFF", "DSF"], Enumerable.Range(0, list.Count).Select(row => list.Value(row, FieldCode.Title).Text).Order());
+    }
+
     private Task<TrackList> List() => Library.ReadTrackListAsync(new TrackListQuery(ListFields), Token);
 
     private string Track(string name, string title) => TaggedMedia.Mp3(_music, name, new TestTags(Title: title));

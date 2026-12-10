@@ -9,6 +9,9 @@ namespace Kitara.Tags;
 /// </summary>
 public sealed class TagReader : ITagReader
 {
+    // The fork's readers for Speex, Ogg FLAC, DSDIFF and .dsd are registered, not built in.
+    static TagReader() => TagLib.AdditionalFormats.Register();
+
     /// <inheritdoc />
     public TagReadResult Read(string path)
     {
@@ -25,7 +28,7 @@ public sealed class TagReader : ITagReader
                 // Untagged types (.mka, .webm, .aac): the Library probes them with Kitara's FFmpeg,
                 // which also plays them (TagLib#'s ADTS length, for one, is a rough guess).
                 formats.Count == 0 ? null : ReadProperties(file.Properties),
-                BlocksOf(file.TagTypesOnDisk),
+                BlocksOf(file),
                 damage);
         }
         catch (TagLib.UnsupportedFormatException ex)
@@ -49,9 +52,10 @@ public sealed class TagReader : ITagReader
                 properties.AudioBitrate,
                 properties.Description ?? "");
 
-    private static TagBlocks BlocksOf(TagLib.TagTypes types)
+    private static TagBlocks BlocksOf(TagLib.File file)
     {
-        var blocks = TagBlocks.None;
+        var types = file.TagTypesOnDisk;
+        var blocks = TagFormats.DiinOf(file) is null ? TagBlocks.None : TagBlocks.Diin;
         if (types.HasFlag(TagLib.TagTypes.Id3v1)) blocks |= TagBlocks.Id3v1;
         if (types.HasFlag(TagLib.TagTypes.Id3v2)) blocks |= TagBlocks.Id3v2;
         if (types.HasFlag(TagLib.TagTypes.Ape)) blocks |= TagBlocks.Ape;

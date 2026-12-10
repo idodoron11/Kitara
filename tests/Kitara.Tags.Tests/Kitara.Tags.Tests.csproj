@@ -15,11 +15,12 @@
   <ItemGroup>
     <Compile Include="..\Kitara.Audio.Tests\Media\TestMedia.cs" Link="Media\TestMedia.cs" />
     <Compile Include="..\Kitara.Audio.Tests\Media\EncodedMedia.cs" Link="Media\EncodedMedia.cs" />
-    <!-- The committed Audio tones (MP3, APE, Musepack, TAK) are tagged into temp copies. -->
+    <!-- The committed Audio tones (MP3, APE, Musepack, TAK, Speex) are tagged into temp copies. -->
     <None Include="..\Kitara.Audio.Tests\Media\Committed\tone.mp3" Link="Media\Committed\tone.mp3" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\Kitara.Audio.Tests\Media\Committed\tone.ape" Link="Media\Committed\tone.ape" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\Kitara.Audio.Tests\Media\Committed\tone.mpc" Link="Media\Committed\tone.mpc" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\Kitara.Audio.Tests\Media\Committed\tone.tak" Link="Media\Committed\tone.tak" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\Kitara.Audio.Tests\Media\Committed\tone.spx" Link="Media\Committed\tone.spx" CopyToOutputDirectory="PreserveNewest" />
     <!-- Media the fork cannot make (Media/Committed/ORIGIN.txt). -->
     <None Include="Media\Committed\*.mp3;Media\Committed\*.wav;Media\Committed\*.ofr" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
