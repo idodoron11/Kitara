@@ -9,8 +9,6 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- No XML doc files of referenced projects (TagLib#) in the published app. -->
     <PublishReferencesDocumentationFiles>false</PublishReferencesDocumentationFiles>
-    <!-- Source-generated P/Invoke (LibraryImport) for the Windows wake-up timer passes a pointer. -->
-    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Avalonia" />

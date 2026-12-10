@@ -40,9 +40,9 @@ public sealed class TrackListInteractionTests : PlaybackTestBase
 
     private static Color Token(string key) => KitaraLight.Tokens.Single(t => t.Key == key).Color;
 
-    private MainWindow ShowWindow(double width = 1280, double height = 800)
+    private MainWindow ShowWindow(double width = 1280, double height = 800, IScrollWake? wake = null)
     {
-        var window = new MainWindow { DataContext = _viewModel, Width = width, Height = height };
+        var window = new MainWindow { DataContext = _viewModel, Width = width, Height = height, ScrollWake = wake ?? IScrollWake.None };
         window.Show();
         Dispatcher.UIThread.RunJobs();
         return window;
@@ -184,10 +184,9 @@ public sealed class TrackListInteractionTests : PlaybackTestBase
     [AvaloniaFact]
     public async Task Keys_move_the_focus_and_the_selection_at_once()
     {
-        var window = ShowWindow();
-        var list = await ShowMp3sAsync(window, 150);
         var wake = new CountingWake();
-        list.Wake = wake;
+        var window = ShowWindow(wake: wake);
+        var list = await ShowMp3sAsync(window, 150);
         var page = (int)((list.Bounds.Height - list.RowHeight) / list.RowHeight) - 1;
         Click(window, list, 0);
 
@@ -387,12 +386,10 @@ public sealed class TrackListInteractionTests : PlaybackTestBase
         window.Close();
     }
 
-    private sealed class CountingWake : ScrollWake
+    private sealed class CountingWake : IScrollWake
     {
         public int Pokes { get; private set; }
 
-        public override bool IsRunning => false;
-
-        public override void Poke() => Pokes++;
+        public void Poke() => Pokes++;
     }
 }

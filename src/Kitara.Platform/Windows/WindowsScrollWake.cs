@@ -1,8 +1,7 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 
-namespace Kitara.App.Controls.TrackList;
+namespace Kitara.Platform.Windows;
 
 /// <summary>
 /// Windows's <see cref="ScrollWake"/>: one background thread at the lowest priority that, while
@@ -12,9 +11,6 @@ namespace Kitara.App.Controls.TrackList;
 [SupportedOSPlatform("windows")]
 internal sealed partial class WindowsScrollWake : ScrollWake
 {
-    /// <summary>How long the timer keeps waking after the last scroll.</summary>
-    public const int ActiveMilliseconds = 300;
-
     private const long DueIn250Microseconds = -2_500; // relative, in 100 ns units
     private const uint CreateWaitableTimerHighResolution = 0x2;
     private const uint TimerAllAccess = 0x1F0003;
@@ -25,19 +21,8 @@ internal sealed partial class WindowsScrollWake : ScrollWake
     private Thread? thread;
     private long lastPoke;
     private volatile bool running;
-    private long wakes;
-    private long quickWakes;
 
     public override bool IsRunning => running;
-
-    /// <summary>How many times the timer has woken the thread, for tests and diagnostics.</summary>
-    public long Wakes => Interlocked.Read(ref wakes);
-
-    /// <summary>
-    /// How many wake-ups came less than 1 ms after the timer was set: only a high-resolution timer
-    /// manages those (the default timer's resolution is 1-15.6 ms). For tests and diagnostics.
-    /// </summary>
-    public long QuickWakes => Interlocked.Read(ref quickWakes);
 
     public override void Poke()
     {
@@ -51,7 +36,7 @@ internal sealed partial class WindowsScrollWake : ScrollWake
         go.Set();
     }
 
-    private static bool Active(long lastPoke) => Environment.TickCount64 - lastPoke < ActiveMilliseconds;
+    private static bool Active(long lastPoke) => Environment.TickCount64 - lastPoke < (long)ActiveTime.TotalMilliseconds;
 
     private Thread StartThread()
     {
@@ -71,11 +56,8 @@ internal sealed partial class WindowsScrollWake : ScrollWake
             while (Active(Volatile.Read(ref lastPoke)))
             {
                 var due = DueIn250Microseconds;
-                var set = Stopwatch.GetTimestamp();
                 if (!SetWaitableTimer(timer, ref due, 0, IntPtr.Zero, IntPtr.Zero, false)) break;
                 _ = WaitForSingleObject(timer, Infinite);
-                Interlocked.Increment(ref wakes);
-                if (Stopwatch.GetElapsedTime(set) < TimeSpan.FromMilliseconds(1)) Interlocked.Increment(ref quickWakes);
             }
 
             running = false;
