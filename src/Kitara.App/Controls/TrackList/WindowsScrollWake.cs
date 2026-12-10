@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.Versioning;
 
@@ -25,11 +26,18 @@ internal sealed partial class WindowsScrollWake : ScrollWake
     private long lastPoke;
     private volatile bool running;
     private long wakes;
+    private long quickWakes;
 
     public override bool IsRunning => running;
 
     /// <summary>How many times the timer has woken the thread, for tests and diagnostics.</summary>
     public long Wakes => Interlocked.Read(ref wakes);
+
+    /// <summary>
+    /// How many wake-ups came less than 1 ms after the timer was set: only a high-resolution timer
+    /// manages those (the default timer's resolution is 1-15.6 ms). For tests and diagnostics.
+    /// </summary>
+    public long QuickWakes => Interlocked.Read(ref quickWakes);
 
     public override void Poke()
     {
@@ -63,9 +71,11 @@ internal sealed partial class WindowsScrollWake : ScrollWake
             while (Active(Volatile.Read(ref lastPoke)))
             {
                 var due = DueIn250Microseconds;
+                var set = Stopwatch.GetTimestamp();
                 if (!SetWaitableTimer(timer, ref due, 0, IntPtr.Zero, IntPtr.Zero, false)) break;
                 _ = WaitForSingleObject(timer, Infinite);
                 Interlocked.Increment(ref wakes);
+                if (Stopwatch.GetElapsedTime(set) < TimeSpan.FromMilliseconds(1)) Interlocked.Increment(ref quickWakes);
             }
 
             running = false;
