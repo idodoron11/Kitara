@@ -33,10 +33,12 @@ for size in 100k 500k; do
     bench=$(cygpath -w "$out/bench/Kitara.TrackListBench.exe")
     library=$(cygpath -w "$out/libraries/$size")
     results=$(cygpath -w "$out/results.txt")
+    # Run the bench directly: `cmd //c start "title"` loses the title's quotes under Git Bash,
+    # so Windows takes the title for the program.
     if [ -n "$affinity" ]; then
-      cmd //c start "bench" //wait //affinity "$affinity" "$bench" "$library" "$results"
+      powershell -NoProfile -Command "\$p = Start-Process -FilePath '$bench' -ArgumentList '\"$library\"','\"$results\"' -PassThru; \$p.ProcessorAffinity = 0x$affinity; \$p.WaitForExit()"
     else
-      cmd //c start "bench" //wait "$bench" "$library" "$results"
+      "$bench" "$library" "$results"
     fi
     sleep 3
   done
