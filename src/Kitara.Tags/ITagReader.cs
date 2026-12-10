@@ -24,8 +24,15 @@ public enum TagReadOutcome
     /// <summary>The file type has no tag support; the result holds no fields and no properties.</summary>
     Unsupported,
 
-    /// <summary>The file could not be read (damaged, not audio, or not accessible); see <see cref="TagReadResult.Error"/>.</summary>
+    /// <summary>The file could not be read (not audio, damaged beyond reading, or not accessible); see <see cref="TagReadResult.Error"/>.</summary>
     Unreadable,
+
+    /// <summary>
+    /// The file was opened but a tag block in it is damaged: the result holds the fields that could
+    /// be read (possibly none) and the audio properties, and <see cref="TagReadResult.Error"/> says
+    /// what was wrong. The file is still added.
+    /// </summary>
+    Damaged,
 }
 
 /// <summary>The tag blocks found in a file.</summary>
@@ -39,6 +46,15 @@ public enum TagBlocks
 
     /// <summary>A Vorbis comment (FLAC, Ogg).</summary>
     Xiph = 8,
+
+    /// <summary>MP4 metadata atoms (iTunes style).</summary>
+    Mp4 = 16,
+
+    /// <summary>ASF (WMA) attributes.</summary>
+    Asf = 32,
+
+    /// <summary>A RIFF LIST/INFO chunk (WAV).</summary>
+    RiffInfo = 64,
 }
 
 /// <summary>A file's audio properties, as its stream headers give them; 0 when unknown.</summary>
@@ -47,9 +63,9 @@ public enum TagBlocks
 public sealed record AudioProperties(TimeSpan Duration, int SampleRate, int Channels, int BitDepth, int Bitrate, string Codec);
 
 /// <summary>The result of <see cref="ITagReader.Read"/>.</summary>
-/// <param name="Fields">The tag fields read, keyed by <b>Field code</b>; empty unless <see cref="Outcome"/> is Read.</param>
+/// <param name="Fields">The tag fields read, keyed by <b>Field code</b>; empty unless <see cref="Outcome"/> is Read or Damaged.</param>
 /// <param name="Properties">The audio properties; null when the file could not be opened.</param>
-/// <param name="Error">Why the file could not be read; null otherwise.</param>
+/// <param name="Error">Why the file could not be read, or what was damaged; null otherwise.</param>
 public sealed record TagReadResult(
     TagReadOutcome Outcome,
     FieldValues Fields,
