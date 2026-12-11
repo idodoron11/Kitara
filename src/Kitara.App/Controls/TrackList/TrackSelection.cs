@@ -4,8 +4,7 @@ namespace Kitara.App.Controls.TrackList;
 
 /// <summary>
 /// The selected <b>Tracks</b> of the track list: a set of Tracks plus a "select all" flag, so
-/// selecting everything is one step at any size (Track list prototype V2, how MusicBee draws its
-/// list). With the flag set, the set holds the Tracks taken out of the selection. Kept by Track, so
+/// selecting everything is one step at any size. With the flag set, the set holds the Tracks taken out of the selection. Kept by Track, so
 /// it survives a re-read or re-sort of the rows. UI-thread-only.
 /// </summary>
 internal sealed class TrackSelection

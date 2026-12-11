@@ -24,7 +24,7 @@ public readonly record struct SkinRow(string Element, SkinColumn Column);
 public sealed record ThemeToken(string Key, Color Color, SkinRow? Row, string? Reason = null);
 
 /// <summary>
-/// Kitara Light: MusicBee's factory skin (<c>MusicBee3</c>), the only theme in milestone 01
+/// Kitara Light: the light theme, the only theme in milestone 01
 /// (Look-and-feel fidelity bar; Kitara Dark and theme switching come with milestone 03). Tokens are
 /// brush resources (<c>K.*</c>) in the application's <see cref="ThemeVariant.Light"/> theme
 /// dictionary; the window content sits in a theme scope set to Light, while the window itself is
@@ -62,7 +62,7 @@ public static class KitaraLight
         Token("K.ListStar", "#646464", "Panel.StarRating.Default", SkinColumn.Fg),
         Token("K.ListStarEmpty", "#C8C8C8", "Panel.StarRating.Default", SkinColumn.Fg2),
 
-        // The non-modal message bar: MusicBee's highlighted panel body.
+        // The non-modal message bar: the highlighted panel body.
         Token("K.MessageBg", "#F5ECAC", "Panel.Body.Highlight", SkinColumn.Bg),
         Token("K.MessageFg", "#000000", "Panel.Body.Highlight", SkinColumn.Fg),
         Token("K.MessageBorder", "#E3D898", "Panel.Body.Highlight", SkinColumn.Bdr),

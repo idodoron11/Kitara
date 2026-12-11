@@ -1,6 +1,6 @@
-<!-- The player bar (UI-24, basic): MusicBee's flat light player bar (the PlayerFlat rows of the
-     factory skin, as Kitara Light tokens) with Fluent icons. Sizes come from the UI font's line
-     height (Frame/FrameMetrics.cs). The progress bar sits in MusicBee's factory middle position,
+<!-- The player bar (basic): a flat light player bar (the PlayerFlat rows of the factory skin,
+     as Kitara Light tokens) with Fluent icons. Sizes come from the UI font's line
+     height (Frame/FrameMetrics.cs). The progress bar sits in the middle position,
      under the file name inside the display panel. -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"

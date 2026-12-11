@@ -195,7 +195,7 @@ public sealed class FormatTagTests : IDisposable
             asf.SetDescriptorString("2/3", "WM/PartOfSet");
             asf.SetDescriptorString("Ambient", "WM/Genre");
             asf.SetDescriptorString("WMA Lyricist", "WM/Writer");
-            asf.SetDescriptorString("Rainy day", "musicbee/OCCASION");
+            asf.SetDescriptorString("Rainy day", "kitara/OCCASION");
         });
 
         var result = _reader.Read(path);
