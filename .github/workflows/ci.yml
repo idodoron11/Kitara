@@ -1,7 +1,10 @@
 name: CI
 
+# One run per change: on pushes to main and on pull requests (any base branch).
+# On any other branch, run CI by hand: gh workflow run CI --ref <branch>
 on:
   push:
+    branches: [main]
   pull_request:
   workflow_dispatch:
     inputs:
