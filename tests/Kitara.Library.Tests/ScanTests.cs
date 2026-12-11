@@ -247,7 +247,71 @@ public sealed class ScanTests : IDisposable
         Assert.Equal(["DSD by DIIN", "DSDIFF", "DSF"], Enumerable.Range(0, list.Count).Select(row => list.Value(row, FieldCode.Title).Text).Order());
     }
 
+    [Fact]
+    public async Task Each_track_gets_the_file_format_of_its_extension()
+    {
+        TaggedMedia.Tone(_music, "a.mp3");
+        TaggedMedia.Tone(_music, "b.flac");
+        DsdMedia.Dsf(_music, "c.dsf");
+
+        await Library.ScanAsync([_music], Token);
+
+        Assert.Equal(
+            [("a.mp3", "1"), ("b.flac", "3"), ("c.dsf", "17")],
+            await FileFormats());
+    }
+
+    [Fact]
+    public async Task Every_scanned_extension_gets_the_codec_number_of_the_supported_file_list()
+    {
+        using var library = SqliteLibrary.Open(_libraryFolder, new UnsupportedTagReader(), NullLogger<SqliteLibrary>.Instance);
+        var codecs = File.ReadAllLines(Path.Combine(AppContext.BaseDirectory, "Data", "supported-file-extensions.tsv"))
+            .Skip(1)
+            .Select(line => line.Split('\t'))
+            .Where(columns => columns[0] is not ".cda" and not ".asx")
+            .ToDictionary(columns => "file" + columns[0], columns => columns[2]);
+        foreach (var name in codecs.Keys) Junk(name, 20 * 1024);
+
+        await library.ScanAsync([_music], Token);
+
+        Assert.Equal(
+            codecs.OrderBy(c => c.Key, StringComparer.Ordinal).Select(c => (c.Key, (string?)c.Value)),
+            await FileFormats(library));
+    }
+
+    [Fact]
+    public async Task A_track_without_a_file_format_gets_one_when_its_file_is_read_again()
+    {
+        var path = Track("a.mp3", "A");
+        await Library.ScanAsync([_music], Token);
+        _library!.Dispose();
+        _library = null;
+        using (var connection = new Microsoft.Data.Sqlite.SqliteConnection($"Data Source={Path.Combine(_libraryFolder, SqliteLibrary.DatabaseFileName)};Pooling=False"))
+        {
+            connection.Open();
+            using var command = connection.CreateCommand();
+            command.CommandText = $"UPDATE track SET f{(int)FieldCode.FileFormat} = NULL"; // as a Track scanned before FileFormat was filled
+            command.ExecuteNonQuery();
+        }
+
+        Assert.Equal([("a.mp3", (string?)null)], await FileFormats());
+        File.SetLastWriteTime(path, File.GetLastWriteTime(path).AddMinutes(5));
+        await Library.ScanAsync([_music], Token);
+
+        Assert.Equal([("a.mp3", (string?)"1")], await FileFormats());
+    }
+
     private Task<TrackList> List() => Library.ReadTrackListAsync(new TrackListQuery(ListFields), Token);
+
+    /// <summary>(file name, FileFormat text) of every Track, by file name.</summary>
+    private async Task<List<(string, string?)>> FileFormats(ILibrary? library = null)
+    {
+        var list = await (library ?? Library).ReadTrackListAsync(new TrackListQuery([FieldCode.FileName, FieldCode.FileFormat]), Token);
+        return Enumerable.Range(0, list.Count)
+            .Select(row => (list.Value(row, FieldCode.FileName).Text!, list.Value(row, FieldCode.FileFormat).Text))
+            .OrderBy(entry => entry.Item1, StringComparer.Ordinal)
+            .ToList();
+    }
 
     private string Track(string name, string title) => TaggedMedia.Mp3(_music, name, new TestTags(Title: title));
 
