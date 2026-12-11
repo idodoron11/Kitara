@@ -26,13 +26,13 @@ public sealed record TrackListColumn(
 
     /// <summary>
     /// The factory Music columns of the Track details view (UI-07): Status, Artist, Title, Album,
-    /// Year, Genre, Rating, Time, with their factory widths (Status 15-16, Rating fixed, Time at
+    /// Year, Genre, Rating, Time, with their factory widths (Status fixed 16, Rating fixed, Time at
     /// least 37). Only Time is right-aligned. The track list fits them to the panel
     /// (<see cref="ColumnFit"/>).
     /// </summary>
     public static IReadOnlyList<TrackListColumn> MusicFactory { get; } =
     [
-        new("", null, 16, HorizontalAlignment.Left, MinWidth: 15, MaxWidth: 16),
+        new("", null, 16, HorizontalAlignment.Left, MinWidth: 16, MaxWidth: 16),
         new("Artist", FieldCode.Artist, 120, HorizontalAlignment.Left),
         new("Title", FieldCode.Title, 160, HorizontalAlignment.Left),
         new("Album", FieldCode.Album, 110, HorizontalAlignment.Left),

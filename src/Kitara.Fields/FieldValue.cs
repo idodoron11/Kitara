@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace Kitara.Fields;
 
 /// <summary>
@@ -111,6 +113,13 @@ public readonly struct FieldValue
         >= 0 and <= 100 when rating % 10 == 0 => new FieldValue(ValueKind.Rating, number: rating),
         _ => throw new ArgumentOutOfRangeException(nameof(rating), rating, "A rating is -1 or 0-100 in steps of 10."),
     };
+
+    /// <summary>
+    /// An Enum value from its number, held as the number's invariant text (0 gives "0", not
+    /// <see cref="Empty"/>).
+    /// </summary>
+    public static FieldValue FromEnum(int number) =>
+        new(ValueKind.Text, text: number.ToString(CultureInfo.InvariantCulture));
 
     /// <summary>A Boolean value.</summary>
     public static FieldValue FromBoolean(bool value) => new(ValueKind.Boolean, number: value ? 1 : 0);

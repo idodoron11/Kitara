@@ -111,9 +111,9 @@ public sealed class TrackListInteractionTests : PlaybackTestBase
 
     private static int[] Selected(TrackListView list) => [.. Enumerable.Range(0, list.Rows!.Count).Where(list.IsSelected)];
 
-    // UI-07 auto-fit over the factory total of 696: Status (15-16), Rating (fixed 75) and Time (at
-    // least 37) scale with the panel and are clamped; the free columns share the rest in their
-    // factory proportions.
+    // UI-07 auto-fit over the factory total: the columns with a minimum or maximum (Status and
+    // Rating fixed, Time with a minimum) scale with the panel and are clamped; the free columns
+    // share the rest in their factory proportions.
     [AvaloniaTheory]
     [InlineData(800, 1.0)]
     [InlineData(1000, 1.0)]
@@ -130,16 +130,25 @@ public sealed class TrackListInteractionTests : PlaybackTestBase
         var widths = list.ColumnWidths;
         var panel = list.RowBounds(0).Width;
         var pixel = 1 / scale;
-        var factor = panel / 696;
+        var factory = TrackListColumn.MusicFactory;
+        var factor = panel / factory.Sum(c => c.Width);
+        var freeTotal = factory.Where(c => !c.IsClamped).Sum(c => c.Width);
+        var artist = ColumnOf(list, "Artist");
+        var title = ColumnOf(list, "Title");
 
         Assert.Equal(panel, widths.Sum(), pixel);
-        Assert.Equal(Math.Clamp(16 * factor, 15, 16), widths[0], pixel);
-        Assert.Equal(75, widths[ColumnOf(list, "Rating")], pixel);
-        Assert.Equal(Math.Max(45 * factor, 37), widths[ColumnOf(list, "Time")], pixel);
-        // The free columns keep the factory proportions (Title 160 : Artist 120), to a device pixel each.
-        var clamped = widths[0] + widths[ColumnOf(list, "Rating")] + widths[ColumnOf(list, "Time")];
-        Assert.Equal(160.0 / 120, widths[ColumnOf(list, "Title")] / widths[ColumnOf(list, "Artist")], 2 * pixel / widths[ColumnOf(list, "Artist")]);
-        Assert.Equal(120 * (panel - clamped) / 560, widths[ColumnOf(list, "Artist")], pixel);
+        double clamped = 0;
+        for (var c = 0; c < factory.Count; c++)
+        {
+            if (!factory[c].IsClamped) continue;
+            var expected = Math.Clamp(factory[c].Width * factor, factory[c].MinWidth ?? 0, factory[c].MaxWidth ?? double.MaxValue);
+            Assert.Equal(expected, widths[c], pixel);
+            clamped += widths[c];
+        }
+
+        // The free columns keep the factory proportions (Title : Artist), to a device pixel each.
+        Assert.Equal(factory[title].Width / factory[artist].Width, widths[title] / widths[artist], 2 * pixel / widths[artist]);
+        Assert.Equal(factory[artist].Width * (panel - clamped) / freeTotal, widths[artist], pixel);
         Assert.All(widths, w => Assert.Equal(Math.Round(w * scale), w * scale, 6));
         window.Close();
     }
@@ -149,15 +158,17 @@ public sealed class TrackListInteractionTests : PlaybackTestBase
     {
         var window = ShowWindow(1400, 600);
         var list = ListOf(window);
-        Assert.True(list.ColumnWidths[ColumnOf(list, "Time")] > 80);
+        var time = ColumnOf(list, "Time");
+        var rating = ColumnOf(list, "Rating");
+        Assert.True(list.ColumnWidths[time] > TrackListColumn.MusicFactory[time].Width);
 
         // The main window is at least 640 wide, so narrow the list itself (a panel of 400 is a factor
         // of 0.57: Time would be 25.9 and Status 9.2).
         list.Width = 400;
         Dispatcher.UIThread.RunJobs();
-        Assert.Equal(37, list.ColumnWidths[ColumnOf(list, "Time")]);
-        Assert.Equal(15, list.ColumnWidths[0]);
-        Assert.Equal(75, list.ColumnWidths[ColumnOf(list, "Rating")]);
+        Assert.Equal(TrackListColumn.MusicFactory[time].MinWidth, list.ColumnWidths[time]);
+        Assert.Equal(TrackListColumn.MusicFactory[0].Width, list.ColumnWidths[0]);
+        Assert.Equal(TrackListColumn.MusicFactory[rating].Width, list.ColumnWidths[rating]);
         window.Close();
     }
 
