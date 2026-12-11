@@ -10,15 +10,27 @@ internal static class ScanRules
     /// <summary>Files smaller than this are skipped (MusicBee's <c>OrganisationIgnoreSmallFileSize</c>, 20 KB).</summary>
     public const long MinimumFileSize = 20 * 1024;
 
+    /// <summary>
+    /// The scanned extensions with their codec numbers, the FileFormat (5) of a file with that
+    /// extension: the supported file list (<c>supported-file-extensions.tsv</c>, extension and codec
+    /// columns) minus .cda and .asx.
+    /// </summary>
+    private static readonly Dictionary<string, int> Codecs = new(StringComparer.OrdinalIgnoreCase)
+    {
+        [".mp3"] = 1, [".mp2"] = 1, [".mp1"] = 1, [".mp3pro"] = 0, [".m4a"] = 2, [".m4b"] = 2, [".m4p"] = 2,
+        [".aac"] = 2, [".flac"] = 3, [".spx"] = 4, [".ogg"] = 4, [".oga"] = 4, [".opus"] = 15, [".webm"] = 0,
+        [".mka"] = 0, [".wv"] = 5, [".tak"] = 7, [".ofr"] = 0, [".ofs"] = 0, [".mpc"] = 8, [".mp+"] = 8,
+        [".mpp"] = 8, [".ape"] = 0, [".tta"] = 0, [".ac3"] = 0, [".adx"] = 0, [".wav"] = 9, [".bwf"] = 0,
+        [".m2a"] = 0, [".mpa"] = 0, [".mla"] = 0, [".aif"] = 12, [".aiff"] = 12, [".wma"] = 6, [".dsd"] = 17,
+        [".dsf"] = 17, [".dff"] = 17, [".mid"] = 0, [".kar"] = 0, [".mo3"] = 0, [".it"] = 0, [".xm"] = 0,
+        [".s3m"] = 0, [".mtm"] = 0, [".mod"] = 0, [".umx"] = 0,
+    };
+
     /// <summary>The scanned extensions: the supported file list (<c>supported-file-extensions.tsv</c>) minus .cda and .asx.</summary>
-    public static IReadOnlySet<string> Extensions { get; } = new HashSet<string>(
-        [
-            ".mp3", ".mp2", ".mp1", ".mp3pro", ".m4a", ".m4b", ".m4p", ".aac", ".flac", ".spx", ".ogg",
-            ".oga", ".opus", ".webm", ".mka", ".wv", ".tak", ".ofr", ".ofs", ".mpc", ".mp+", ".mpp", ".ape",
-            ".tta", ".ac3", ".adx", ".wav", ".bwf", ".m2a", ".mpa", ".mla", ".aif", ".aiff", ".wma", ".dsd",
-            ".dsf", ".dff", ".mid", ".kar", ".mo3", ".it", ".xm", ".s3m", ".mtm", ".mod", ".umx",
-        ],
-        StringComparer.OrdinalIgnoreCase);
+    public static IReadOnlySet<string> Extensions { get; } = new HashSet<string>(Codecs.Keys, StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>The codec number of the file's extension, its FileFormat (5); null for an extension not scanned.</summary>
+    public static int? Codec(string path) => Codecs.TryGetValue(Path.GetExtension(path), out var codec) ? codec : null;
 
     private static readonly EnumerationOptions Recursive = new()
     {
