@@ -1,6 +1,6 @@
 namespace Kitara.Fields;
 
-/// <summary>Where a <b>Field</b>'s value lives (LT-06).</summary>
+/// <summary>Where a <b>Field</b>'s value lives.</summary>
 public enum StorageClass
 {
     /// <summary>Read from (and later written to) the media file's <b>Tag</b>.</summary>

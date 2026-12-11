@@ -4,7 +4,7 @@ namespace Kitara.Tags.Reading;
 
 /// <summary>
 /// The ID3 relative volume frames (<c>RVA2</c> in v2.4, <c>RVAD</c> in v2.3) read as one gain in dB
-/// for the RelativeVolumeAdjustment field (LT-26).
+/// for the RelativeVolumeAdjustment field.
 /// </summary>
 internal static class RelativeVolume
 {

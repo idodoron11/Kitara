@@ -3,7 +3,7 @@ using Kitara.Platform.Windows;
 namespace Kitara.Platform;
 
 /// <summary>
-/// Keeps the CPU responsive while a list scrolls (Track list prototype V2): on Windows a
+/// Keeps the CPU responsive while a list scrolls: on Windows a
 /// background thread waits on a high-resolution timer every 250 µs for as long as scrolling goes
 /// on, so the cores stay out of deep sleep and frames are not late; it stops
 /// <see cref="ActiveTime"/> after the last <see cref="Poke"/> and does nothing while idle.

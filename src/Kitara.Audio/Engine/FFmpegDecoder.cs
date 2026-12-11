@@ -50,7 +50,7 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
         decoder = null;
         KitaraFFmpeg.EnsureLoaded();
         if (!File.Exists(path)) return AudioOpenResult.Failed(AudioError.UnreadableFile, "The file does not exist.");
-        // .m4p is FairPlay-protected AAC; without the keys it cannot be decoded (PB-01).
+        // .m4p is FairPlay-protected AAC; without the keys it cannot be decoded.
         if (string.Equals(Path.GetExtension(path), ".m4p", StringComparison.OrdinalIgnoreCase))
             return AudioOpenResult.Failed(AudioError.ProtectedFile, ProtectedMessage);
 

@@ -3,7 +3,7 @@ using System.Globalization;
 namespace Kitara.Fields;
 
 /// <summary>
-/// Orders <see cref="FieldValue"/>s by a field's data type (LT-07), so sorting and filtering share
+/// Orders <see cref="FieldValue"/>s by a field's data type, so sorting and filtering share
 /// one rule: String, Enum and Url as culture-aware text ignoring case, Number numerically, Date and
 /// Time chronologically, Rating by stars, Boolean false before true. <see cref="FieldValue.Empty"/>
 /// sorts first.

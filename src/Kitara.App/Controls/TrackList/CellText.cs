@@ -6,7 +6,7 @@ using Avalonia.Media.TextFormatting;
 namespace Kitara.App.Controls.TrackList;
 
 /// <summary>
-/// Draws cell text (Track list prototype V2): as glyph runs built from the per-word shape cache
+/// Draws cell text cheaply enough for smooth scrolling: as glyph runs built from the per-word shape cache
 /// (<see cref="GlyphTable"/>, kerning kept), trimmed with an ellipsis to the cell like
 /// <see cref="TextTrimming.CharacterEllipsis"/>. A run carries no brush or position, so one cached
 /// run serves every row, colour and place. Strings the word cache does not cover (other scripts,

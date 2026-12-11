@@ -19,7 +19,7 @@ internal static class Id3v1Reader
     }
 }
 
-/// <summary>Reads a DSDIFF DIIN chunk: DITI is the Title, DIAR the Artist (LT-26).</summary>
+/// <summary>Reads a DSDIFF DIIN chunk: DITI is the Title, DIAR the Artist.</summary>
 internal static class DiinReader
 {
     public static BlockFields Read(TagLib.Dsdiff.DiinTag tag)
@@ -31,7 +31,7 @@ internal static class DiinReader
     }
 }
 
-/// <summary>Reads an APEv2 tag's text items by LT-26's APEv2 key list; binary and locator items are left out.</summary>
+/// <summary>Reads an APEv2 tag's text items by the freeform key list; binary and locator items are left out.</summary>
 internal static class ApeReader
 {
     public static BlockFields Read(TagLib.Ape.Tag tag)
@@ -48,7 +48,7 @@ internal static class ApeReader
     }
 }
 
-/// <summary>Reads a Vorbis comment (Ogg Vorbis, Opus, FLAC) by LT-26's Vorbis key list and aliases.</summary>
+/// <summary>Reads a Vorbis comment (Ogg Vorbis, Opus, FLAC) by the freeform key list and its aliases.</summary>
 internal static class XiphReader
 {
     public static BlockFields Read(TagLib.Ogg.XiphComment comment)
@@ -59,7 +59,7 @@ internal static class XiphReader
             var values = comment.GetField(key);
             if (string.Equals(key, "DESCRIPTION", StringComparison.OrdinalIgnoreCase))
             {
-                // DESCRIPTION is a comment alias in Vorbis comments only (LT-26).
+                // DESCRIPTION is a comment alias in Vorbis comments only.
                 fields.Map(key, values, ValueKind.Text, FieldCode.Comment, rank: 1);
                 continue;
             }

@@ -6,7 +6,7 @@ using TagLib;
 namespace Kitara.Tags.Tests;
 
 /// <summary>
-/// TAK, OptimFROG, TTA and AC3 read only their APEv2 tag at the end of the file (LT-25): a
+/// TAK, OptimFROG, TTA and AC3 read only their APEv2 tag at the end of the file: a
 /// trailing ID3v1 tag and Lyrics3 v2 block are stepped over and ID3 tags are ignored. TagLib#
 /// gives no audio properties for these types (the Library probes them with Audio). Also
 /// <c>.mp3pro</c>, which reads no tags.

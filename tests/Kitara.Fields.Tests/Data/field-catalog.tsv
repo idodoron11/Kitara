@@ -1,5 +1,5 @@
 code	name	class	type	note
-0	None	Status	None	LT-06 class "-" (sentinel); held as Status: never stored or written
+0	None	Status	None	class given as "-" (sentinel); held as Status: never stored or written
 1	FileTempId	Status	Number	
 2	FileUrl	Prop	Url	
 3	FileName	Prop	String	
@@ -16,8 +16,8 @@ code	name	class	type	note
 14	FilePlayCount	DB	Number	
 15	FileSkipCount	DB	Number	
 16	FileDuration	Prop	Time	
-17	FileReplayGain	Derived	Number	type not given in LT-06 (gain in dB)
-18	FileCueSheet	File	String	LT-06 class "File/Prop": first class named
+17	FileReplayGain	Derived	Number	type not given (gain in dB)
+18	FileCueSheet	File	String	class given as "File/Prop": first class named
 19	FileDuplicateFlag	DB	Boolean	
 20	StatusAlert	Status	Enum	
 21	StatusDownloadProgress	Status	Number	
@@ -32,135 +32,135 @@ code	name	class	type	note
 30	Album	File	String	
 31	AlbumArtist	File	String	
 32	Artist	File	String	
-33	ArtistPeople	Derived	String	type not given in LT-06
+33	ArtistPeople	Derived	String	type not given
 34	AlbumArtistTagged	File	String	
 35	YearOnly	Derived	Number	
-38	TrackAndTitle	Derived	String	type not given in LT-06
-39	ArtistAndTitle	Derived	String	type not given in LT-06
-40	Artwork	File	String	LT-06 class "File/linked": first class named; type not given
+38	TrackAndTitle	Derived	String	type not given
+39	ArtistAndTitle	Derived	String	type not given
+40	Artwork	File	String	class given as "File/linked": first class named; type not given
 41	BeatsPerMin	File	Number	
 42	Category	File	String	
 43	Composer	File	String	
 44	Comment	File	String	
 45	Conductor	File	String	
-46	Custom1	File	String	LT-08: Custom1-20 are File fields; String until typed by the user
-47	Custom2	File	String	LT-08: Custom1-20 are File fields; String until typed by the user
-48	Custom3	File	String	LT-08: Custom1-20 are File fields; String until typed by the user
-49	Custom4	File	String	LT-08: Custom1-20 are File fields; String until typed by the user
-50	Custom5	File	String	LT-08: Custom1-20 are File fields; String until typed by the user
-51	DisableCrossfade	DB	Boolean	type not given in LT-06
+46	Custom1	File	String	Custom1-20 are File fields; String until typed by the user
+47	Custom2	File	String	Custom1-20 are File fields; String until typed by the user
+48	Custom3	File	String	Custom1-20 are File fields; String until typed by the user
+49	Custom4	File	String	Custom1-20 are File fields; String until typed by the user
+50	Custom5	File	String	Custom1-20 are File fields; String until typed by the user
+51	DisableCrossfade	DB	Boolean	type not given
 52	DiscNo	File	Number	
-53	DiscAndTrackNo	Derived	String	type not given in LT-06
+53	DiscAndTrackNo	Derived	String	type not given
 54	DiscCount	File	Number	
 55	Encoder	File	String	
-56	EpisodeDate	DB	Date	LT-06 class "DB/File": first class named
-57	EpisodeDescription	DB	String	LT-06 class "DB/File": first class named
-58	EqualiserName	DB	String	type not given in LT-06
+56	EpisodeDate	DB	Date	class given as "DB/File": first class named
+57	EpisodeDescription	DB	String	class given as "DB/File": first class named
+58	EqualiserName	DB	String	type not given
 59	Genre	File	String	
-60	GenreCategory	Derived	String	type not given in LT-06
+60	GenreCategory	Derived	String	type not given
 61	Grouping	File	String	
 62	Lyricist	File	String	
-63	HasLyrics	Derived	Boolean	type not given in LT-06
+63	HasLyrics	Derived	Boolean	type not given
 64	Mood	File	String	
 65	Title	File	String	
 66	Occasion	File	String	
 67	Origin	File	String	
-70	PlaybackStartTime	DB	Time	type not given in LT-06
-71	PlaybackEndTime	DB	Time	type not given in LT-06
+70	PlaybackStartTime	DB	Time	type not given
+71	PlaybackEndTime	DB	Time	type not given
 72	Playlists	Derived	String	
 73	Publisher	File	String	
 74	Quality	File	String	
-75	Rating	File	Rating	LT-06 class "File (optional) / DB": first class named; type not given
-76	RatingLoveBan	DB	Enum	LT-06 class "DB/File": first class named; type not given (L or B)
+75	Rating	File	Rating	class given as "File (optional) / DB": first class named; type not given
+76	RatingLoveBan	DB	Enum	class given as "DB/File": first class named; type not given (L or B)
 78	Rank	Derived	Number	
 79	Random	Derived	Number	
-80	RelativeVolumeAdjustment	File	Number	type not given in LT-06
-81	RememberPlaybackPosition	DB	Boolean	type not given in LT-06
-82	SkipWhenShuffling	DB	Boolean	type not given in LT-06
-83	GenreSplits	Derived	String	type not given in LT-06
+80	RelativeVolumeAdjustment	File	Number	type not given
+81	RememberPlaybackPosition	DB	Boolean	type not given
+82	SkipWhenShuffling	DB	Boolean	type not given
+83	GenreSplits	Derived	String	type not given
 84	Keywords	File	String	
 85	Tempo	File	String	
 86	TrackNo	File	Number	
 87	TrackCount	File	Number	
 88	Year	File	Date	
-89	ComposerPeople	Derived	String	type not given in LT-06
-91	LastFmScrobble	DB	Boolean	type not given in LT-06
+89	ComposerPeople	Derived	String	type not given
+91	LastFmScrobble	DB	Boolean	type not given
 92	CompilationFlag	File	Boolean	
-93	OtherTags	File	String	type not given in LT-06
-94	ReplayGainTrack	File	Number	type not given in LT-06 (gain in dB)
-95	ReplayGainAlbum	File	Number	type not given in LT-06 (gain in dB)
-96	Custom6	File	String	LT-08: Custom1-20 are File fields; String until typed by the user
-97	Custom7	File	String	LT-08: Custom1-20 are File fields; String until typed by the user
-98	Custom8	File	String	LT-08: Custom1-20 are File fields; String until typed by the user
-99	Custom9	File	String	LT-08: Custom1-20 are File fields; String until typed by the user
+93	OtherTags	File	String	type not given
+94	ReplayGainTrack	File	Number	type not given (gain in dB)
+95	ReplayGainAlbum	File	Number	type not given (gain in dB)
+96	Custom6	File	String	Custom1-20 are File fields; String until typed by the user
+97	Custom7	File	String	Custom1-20 are File fields; String until typed by the user
+98	Custom8	File	String	Custom1-20 are File fields; String until typed by the user
+99	Custom9	File	String	Custom1-20 are File fields; String until typed by the user
 100	FileExtension	Prop	String	
 101	PodcastFlag	DB	Boolean	
 102	PodcastSubscription	DB	String	
-103	SynchronisedLyrics	File	String	type not given in LT-06
-104	RatingAlbum	DB	Rating	LT-06 class "DB or Derived": first class named; type not given
+103	SynchronisedLyrics	File	String	type not given
+104	RatingAlbum	DB	Rating	class given as "DB or Derived": first class named; type not given
 105	Decade	Derived	String	
 106	FilePath	Prop	String	
-107	AlbumAndYear	Derived	String	type not given in LT-06
+107	AlbumAndYear	Derived	String	type not given
 108	AlbumUniqueId	Derived	String	
-109	Virtual1	Derived	String	LT-09: Virtual1-50 are Derived; type not given
-110	Virtual2	Derived	String	LT-09: Virtual1-50 are Derived; type not given
-111	Virtual3	Derived	String	LT-09: Virtual1-50 are Derived; type not given
-112	Virtual4	Derived	String	LT-09: Virtual1-50 are Derived; type not given
-113	Virtual5	Derived	String	LT-09: Virtual1-50 are Derived; type not given
-114	Lyrics	File	String	LT-06 class "File or sidecar": first class named; type not given
+109	Virtual1	Derived	String	Virtual1-50 are Derived; type not given
+110	Virtual2	Derived	String	Virtual1-50 are Derived; type not given
+111	Virtual3	Derived	String	Virtual1-50 are Derived; type not given
+112	Virtual4	Derived	String	Virtual1-50 are Derived; type not given
+113	Virtual5	Derived	String	Virtual1-50 are Derived; type not given
+114	Lyrics	File	String	class given as "File or sidecar": first class named; type not given
 115	ArtistTrackCount	Derived	Number	
-116	ArtworkLocation	Derived	String	type not given in LT-06
+116	ArtworkLocation	Derived	String	type not given
 117	AlbumTrackCount	Derived	Number	
-118	KeepTracksInSequence	DB	Boolean	type not given in LT-06
-119	VideoKind	File	Enum	class and type not given in LT-06 (video tags live in the file)
-120	VideoSeason	File	Number	class and type not given in LT-06
-121	VideoEpisode	File	Number	class and type not given in LT-06
-122	Virtual6	Derived	String	LT-09: Virtual1-50 are Derived; type not given
-123	Virtual7	Derived	String	LT-09: Virtual1-50 are Derived; type not given
-124	Virtual8	Derived	String	LT-09: Virtual1-50 are Derived; type not given
-125	Virtual9	Derived	String	LT-09: Virtual1-50 are Derived; type not given
+118	KeepTracksInSequence	DB	Boolean	type not given
+119	VideoKind	File	Enum	class and type not given (video tags live in the file)
+120	VideoSeason	File	Number	class and type not given
+121	VideoEpisode	File	Number	class and type not given
+122	Virtual6	Derived	String	Virtual1-50 are Derived; type not given
+123	Virtual7	Derived	String	Virtual1-50 are Derived; type not given
+124	Virtual8	Derived	String	Virtual1-50 are Derived; type not given
+125	Virtual9	Derived	String	Virtual1-50 are Derived; type not given
 126	AlbumDuration	Derived	Time	
 127	FileTickedFlag	DB	Boolean	
-128	Custom10	File	String	LT-08: Custom1-20 are File fields; String until typed by the user
-129	Custom11	File	String	LT-08: Custom1-20 are File fields; String until typed by the user
-130	Custom12	File	String	LT-08: Custom1-20 are File fields; String until typed by the user
-131	Custom13	File	String	LT-08: Custom1-20 are File fields; String until typed by the user
-132	Custom14	File	String	LT-08: Custom1-20 are File fields; String until typed by the user
-133	Custom15	File	String	LT-08: Custom1-20 are File fields; String until typed by the user
-134	Custom16	File	String	LT-08: Custom1-20 are File fields; String until typed by the user
-135	Virtual10	Derived	String	LT-09: Virtual1-50 are Derived; type not given
-136	Virtual11	Derived	String	LT-09: Virtual1-50 are Derived; type not given
-137	Virtual12	Derived	String	LT-09: Virtual1-50 are Derived; type not given
-138	Virtual13	Derived	String	LT-09: Virtual1-50 are Derived; type not given
-139	Virtual14	Derived	String	LT-09: Virtual1-50 are Derived; type not given
-140	Virtual15	Derived	String	LT-09: Virtual1-50 are Derived; type not given
-141	Virtual16	Derived	String	LT-09: Virtual1-50 are Derived; type not given
+128	Custom10	File	String	Custom1-20 are File fields; String until typed by the user
+129	Custom11	File	String	Custom1-20 are File fields; String until typed by the user
+130	Custom12	File	String	Custom1-20 are File fields; String until typed by the user
+131	Custom13	File	String	Custom1-20 are File fields; String until typed by the user
+132	Custom14	File	String	Custom1-20 are File fields; String until typed by the user
+133	Custom15	File	String	Custom1-20 are File fields; String until typed by the user
+134	Custom16	File	String	Custom1-20 are File fields; String until typed by the user
+135	Virtual10	Derived	String	Virtual1-50 are Derived; type not given
+136	Virtual11	Derived	String	Virtual1-50 are Derived; type not given
+137	Virtual12	Derived	String	Virtual1-50 are Derived; type not given
+138	Virtual13	Derived	String	Virtual1-50 are Derived; type not given
+139	Virtual14	Derived	String	Virtual1-50 are Derived; type not given
+140	Virtual15	Derived	String	Virtual1-50 are Derived; type not given
+141	Virtual16	Derived	String	Virtual1-50 are Derived; type not given
 142	AlbumComplete	Derived	Boolean	
-143	Genres	Derived	String	type not given in LT-06
-144	Artists	Derived	String	type not given in LT-06
-145	ArtistsWithArtistRole	Derived	String	type not given in LT-06
-146	ArtistsWithPerformerRole	Derived	String	type not given in LT-06
-147	ArtistsWithGuestRole	Derived	String	type not given in LT-06
-148	ArtistsWithRemixerRole	Derived	String	type not given in LT-06
-149	Virtual17	Derived	String	LT-09: Virtual1-50 are Derived; type not given
-150	Virtual18	Derived	String	LT-09: Virtual1-50 are Derived; type not given
-151	Virtual19	Derived	String	LT-09: Virtual1-50 are Derived; type not given
-152	Virtual20	Derived	String	LT-09: Virtual1-50 are Derived; type not given
-153	Virtual21	Derived	String	LT-09: Virtual1-50 are Derived; type not given
-154	Virtual22	Derived	String	LT-09: Virtual1-50 are Derived; type not given
-155	Virtual23	Derived	String	LT-09: Virtual1-50 are Derived; type not given
-156	Virtual24	Derived	String	LT-09: Virtual1-50 are Derived; type not given
-157	Virtual25	Derived	String	LT-09: Virtual1-50 are Derived; type not given
+143	Genres	Derived	String	type not given
+144	Artists	Derived	String	type not given
+145	ArtistsWithArtistRole	Derived	String	type not given
+146	ArtistsWithPerformerRole	Derived	String	type not given
+147	ArtistsWithGuestRole	Derived	String	type not given
+148	ArtistsWithRemixerRole	Derived	String	type not given
+149	Virtual17	Derived	String	Virtual1-50 are Derived; type not given
+150	Virtual18	Derived	String	Virtual1-50 are Derived; type not given
+151	Virtual19	Derived	String	Virtual1-50 are Derived; type not given
+152	Virtual20	Derived	String	Virtual1-50 are Derived; type not given
+153	Virtual21	Derived	String	Virtual1-50 are Derived; type not given
+154	Virtual22	Derived	String	Virtual1-50 are Derived; type not given
+155	Virtual23	Derived	String	Virtual1-50 are Derived; type not given
+156	Virtual24	Derived	String	Virtual1-50 are Derived; type not given
+157	Virtual25	Derived	String	Virtual1-50 are Derived; type not given
 158	AlbumPlayed	Derived	Boolean	
-159	PictureDimensions	Derived	String	type not given in LT-06
-160	PictureCount	Derived	Number	type not given in LT-06
-161	PictureLocation	Derived	String	type not given in LT-06
-162	PictureEncoding	Derived	String	type not given in LT-06
-163	SortTitle	File	String	type not given in LT-06
-164	SortAlbum	File	String	type not given in LT-06
-165	SortAlbumArtist	File	String	type not given in LT-06
-166	SortArtist	File	String	type not given in LT-06
-167	SortComposer	File	String	type not given in LT-06
+159	PictureDimensions	Derived	String	type not given
+160	PictureCount	Derived	Number	type not given
+161	PictureLocation	Derived	String	type not given
+162	PictureEncoding	Derived	String	type not given
+163	SortTitle	File	String	type not given
+164	SortAlbum	File	String	type not given
+165	SortAlbumArtist	File	String	type not given
+166	SortArtist	File	String	type not given
+167	SortComposer	File	String	type not given
 168	Work	File	String	
 169	MovementName	File	String	
 170	MovementNo	File	Number	
@@ -169,46 +169,46 @@ code	name	class	type	note
 173	Language	File	String	
 174	OriginalArtist	File	String	
 175	OriginalYear	File	Date	
-176	MusicianCredits	File	String	type not given in LT-06
+176	MusicianCredits	File	String	type not given
 177	OriginalAlbum	File	String	
-178	DisplayTitle	Derived	String	type not given in LT-06
+178	DisplayTitle	Derived	String	type not given
 179	FolderName	Prop	String	
 180	AlbumDateAdded	Derived	Date	
 181	AlbumLastPlayed	Derived	Date	
-182	InstrumentsPerformers	Derived	String	type not given in LT-06
+182	InstrumentsPerformers	Derived	String	type not given
 183	BitDepth	Prop	Number	
-184	SaveOtherTags	Status	Boolean	type not given in LT-06
-185	Virtual26	Derived	String	LT-09: Virtual1-50 are Derived; type not given
-186	Virtual27	Derived	String	LT-09: Virtual1-50 are Derived; type not given
-187	Virtual28	Derived	String	LT-09: Virtual1-50 are Derived; type not given
-188	Virtual29	Derived	String	LT-09: Virtual1-50 are Derived; type not given
-189	Virtual30	Derived	String	LT-09: Virtual1-50 are Derived; type not given
-190	Virtual31	Derived	String	LT-09: Virtual1-50 are Derived; type not given
-191	Virtual32	Derived	String	LT-09: Virtual1-50 are Derived; type not given
+184	SaveOtherTags	Status	Boolean	type not given
+185	Virtual26	Derived	String	Virtual1-50 are Derived; type not given
+186	Virtual27	Derived	String	Virtual1-50 are Derived; type not given
+187	Virtual28	Derived	String	Virtual1-50 are Derived; type not given
+188	Virtual29	Derived	String	Virtual1-50 are Derived; type not given
+189	Virtual30	Derived	String	Virtual1-50 are Derived; type not given
+190	Virtual31	Derived	String	Virtual1-50 are Derived; type not given
+191	Virtual32	Derived	String	Virtual1-50 are Derived; type not given
 192	PercentPlayed	DB	Number	
 193	HasPdf	Derived	Boolean	
-194	Virtual33	Derived	String	LT-09: Virtual1-50 are Derived; type not given
-195	Virtual34	Derived	String	LT-09: Virtual1-50 are Derived; type not given
-196	Virtual35	Derived	String	LT-09: Virtual1-50 are Derived; type not given
-197	Virtual36	Derived	String	LT-09: Virtual1-50 are Derived; type not given
-198	Virtual37	Derived	String	LT-09: Virtual1-50 are Derived; type not given
-199	Virtual38	Derived	String	LT-09: Virtual1-50 are Derived; type not given
-200	Virtual39	Derived	String	LT-09: Virtual1-50 are Derived; type not given
-201	Virtual40	Derived	String	LT-09: Virtual1-50 are Derived; type not given
-202	Virtual41	Derived	String	LT-09: Virtual1-50 are Derived; type not given
-203	Virtual42	Derived	String	LT-09: Virtual1-50 are Derived; type not given
-204	Virtual43	Derived	String	LT-09: Virtual1-50 are Derived; type not given
-205	Virtual44	Derived	String	LT-09: Virtual1-50 are Derived; type not given
-206	Virtual45	Derived	String	LT-09: Virtual1-50 are Derived; type not given
-207	Virtual46	Derived	String	LT-09: Virtual1-50 are Derived; type not given
-208	Virtual47	Derived	String	LT-09: Virtual1-50 are Derived; type not given
-209	Virtual48	Derived	String	LT-09: Virtual1-50 are Derived; type not given
-210	Virtual49	Derived	String	LT-09: Virtual1-50 are Derived; type not given
-211	Virtual50	Derived	String	LT-09: Virtual1-50 are Derived; type not given
-212	Composers	Derived	String	type not given in LT-06
-213	Custom17	File	String	LT-08: Custom1-20 are File fields; String until typed by the user
-214	Custom18	File	String	LT-08: Custom1-20 are File fields; String until typed by the user
-215	Custom19	File	String	LT-08: Custom1-20 are File fields; String until typed by the user
-216	Custom20	File	String	LT-08: Custom1-20 are File fields; String until typed by the user
-217	FileSizeInBytes	Prop	Number	not in LT-06's tables (new in 3.7): file size in bytes
-218	LibraryFilterName	Derived	String	not in LT-06's tables (new in 3.7): saved-filter pseudo-field (PL-17)
+194	Virtual33	Derived	String	Virtual1-50 are Derived; type not given
+195	Virtual34	Derived	String	Virtual1-50 are Derived; type not given
+196	Virtual35	Derived	String	Virtual1-50 are Derived; type not given
+197	Virtual36	Derived	String	Virtual1-50 are Derived; type not given
+198	Virtual37	Derived	String	Virtual1-50 are Derived; type not given
+199	Virtual38	Derived	String	Virtual1-50 are Derived; type not given
+200	Virtual39	Derived	String	Virtual1-50 are Derived; type not given
+201	Virtual40	Derived	String	Virtual1-50 are Derived; type not given
+202	Virtual41	Derived	String	Virtual1-50 are Derived; type not given
+203	Virtual42	Derived	String	Virtual1-50 are Derived; type not given
+204	Virtual43	Derived	String	Virtual1-50 are Derived; type not given
+205	Virtual44	Derived	String	Virtual1-50 are Derived; type not given
+206	Virtual45	Derived	String	Virtual1-50 are Derived; type not given
+207	Virtual46	Derived	String	Virtual1-50 are Derived; type not given
+208	Virtual47	Derived	String	Virtual1-50 are Derived; type not given
+209	Virtual48	Derived	String	Virtual1-50 are Derived; type not given
+210	Virtual49	Derived	String	Virtual1-50 are Derived; type not given
+211	Virtual50	Derived	String	Virtual1-50 are Derived; type not given
+212	Composers	Derived	String	type not given
+213	Custom17	File	String	Custom1-20 are File fields; String until typed by the user
+214	Custom18	File	String	Custom1-20 are File fields; String until typed by the user
+215	Custom19	File	String	Custom1-20 are File fields; String until typed by the user
+216	Custom20	File	String	Custom1-20 are File fields; String until typed by the user
+217	FileSizeInBytes	Prop	Number	new in 3.7: file size in bytes
+218	LibraryFilterName	Derived	String	new in 3.7: saved-filter pseudo-field

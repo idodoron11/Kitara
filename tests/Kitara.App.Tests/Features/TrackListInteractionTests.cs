@@ -15,7 +15,7 @@ using Kitara.Tags.Tests;
 namespace Kitara.App.Tests.Features;
 
 /// <summary>
-/// The track list's look and interaction (UI-07, milestone 02 ticket 13), headless over a real
+/// The track list's look and interaction, headless over a real
 /// <b>Library</b> and the real Player: auto-fit widths, alignment, click and key selection, Enter,
 /// focus moves, hover, theme colours, rating stars and the playing marker.
 /// </summary>
@@ -111,7 +111,7 @@ public sealed class TrackListInteractionTests : PlaybackTestBase
 
     private static int[] Selected(TrackListView list) => [.. Enumerable.Range(0, list.Rows!.Count).Where(list.IsSelected)];
 
-    // UI-07 auto-fit over the factory total: the columns with a minimum or maximum (Status and
+    // Auto-fit over the factory total: the columns with a minimum or maximum (Status and
     // Rating fixed, Time with a minimum) scale with the panel and are clamped; the free columns
     // share the rest in their factory proportions.
     [AvaloniaTheory]

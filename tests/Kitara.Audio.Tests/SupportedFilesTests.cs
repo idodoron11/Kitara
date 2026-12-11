@@ -2,7 +2,7 @@ using Kitara.Audio;
 
 namespace Kitara.Audio.Tests;
 
-/// <summary>Which files Kitara offers to open (dialog filter, drops): PB-01's extensions for milestone 01.</summary>
+/// <summary>Which files Kitara offers to open (dialog filter, drops): the extensions of milestone 01.</summary>
 public sealed class SupportedFilesTests
 {
     [Theory]
@@ -23,8 +23,8 @@ public sealed class SupportedFilesTests
     [InlineData("track01.cda")] // the CD milestone
     [InlineData("list.asx")] // the playlist milestones
     [InlineData("song.dsf")] // DSD, milestone 19
-    [InlineData("song.mid")] // PB-31, milestone 19
-    [InlineData("song.ofr")] // PB-01 open question
+    [InlineData("song.mid")] // MIDI, milestone 19
+    [InlineData("song.ofr")] // OptimFROG, not decided yet
     [InlineData("flac")]
     [InlineData("")]
     public void Other_files_are_not_supported(string name) =>

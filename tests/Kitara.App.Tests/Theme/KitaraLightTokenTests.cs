@@ -8,7 +8,7 @@ using Kitara.App.Theme;
 namespace Kitara.App.Tests.Theme;
 
 /// <summary>
-/// The token test (Look-and-feel fidelity bar, Q7): every Kitara Light token equals its row in the
+/// The token test: every Kitara Light token equals its row in the
 /// factory skin table, or carries a recorded reason.
 /// </summary>
 /// <remarks>
@@ -60,7 +60,7 @@ public sealed class KitaraLightTokenTests
     [Fact]
     public void The_factory_player_bar_rows_are_tokens()
     {
-        // Spot checks against the table, written out by hand (the spec names these values).
+        // Spot checks against the table, written out by hand, so a misread table fails too.
         Assert.Equal(Color.Parse("#3C3C3C"), KitaraLight.Tokens.Single(t => t.Key == "K.Caption").Color);
         Assert.Equal(Color.Parse("#C8C8C8"), KitaraLight.Tokens.Single(t => t.Key == "K.PlayerBg").Color);
         Assert.Equal(Color.Parse("#EBEBEB"), KitaraLight.Tokens.Single(t => t.Key == "K.PlayerDisplay").Color);

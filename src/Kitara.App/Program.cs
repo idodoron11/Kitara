@@ -42,7 +42,7 @@ internal static partial class Program
             foreach (var variable in KitaraPlatformOptions.X11DrawnDecorationVariables) Environment.SetEnvironmentVariable(variable, null);
         }
 
-        // No font is set: text uses each OS's UI font (Look-and-feel fidelity bar Q5).
+        // No font is set: text uses each OS's UI font, so Kitara reads like the OS around it.
         return AppBuilder.Configure(() => loggerFactory is null ? new App() : new App { LoggerFactory = loggerFactory })
             .UsePlatformDetect()
             .With(KitaraPlatformOptions.X11)

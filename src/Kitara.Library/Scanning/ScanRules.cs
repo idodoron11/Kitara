@@ -1,7 +1,7 @@
 namespace Kitara.Library.Scanning;
 
 /// <summary>
-/// Which files a <b>Scan</b> takes (LT-16, decision 2): every extension of the supported file list
+/// Which files a <b>Scan</b> takes: every extension of the supported file list
 /// except <c>.cda</c> (CD tracks) and <c>.asx</c> (streams), including types Kitara cannot play yet;
 /// never files under 20 KB. Folders are walked recursively.
 /// </summary>
@@ -11,9 +11,8 @@ internal static class ScanRules
     public const long MinimumFileSize = 20 * 1024;
 
     /// <summary>
-    /// The scanned extensions with the FileFormat (5) number of a file with that extension: the
-    /// supported file list (<c>supported-file-extensions.tsv</c>, extension and codec columns) minus
-    /// .cda and .asx.
+    /// The scanned extensions with the FileFormat (5) number of a file with that extension: every
+    /// supported file extension, whether Kitara plays it yet or not, minus .cda and .asx.
     /// </summary>
     private static readonly Dictionary<string, int> FileFormats = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -26,7 +25,7 @@ internal static class ScanRules
         [".s3m"] = 0, [".mtm"] = 0, [".mod"] = 0, [".umx"] = 0,
     };
 
-    /// <summary>The scanned extensions: the supported file list (<c>supported-file-extensions.tsv</c>) minus .cda and .asx.</summary>
+    /// <summary>The scanned extensions: every supported file extension minus .cda and .asx.</summary>
     public static IReadOnlySet<string> Extensions { get; } = new HashSet<string>(FileFormats.Keys, StringComparer.OrdinalIgnoreCase);
 
     /// <summary>The FileFormat (5) number of a file with this name, by its extension; null for an extension not scanned.</summary>

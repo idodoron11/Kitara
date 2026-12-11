@@ -46,7 +46,7 @@ public sealed partial class App : Application
             try
             {
                 // The Library's lock keeps a second Kitara out; it only says so and exits. Passing
-                // its files to the running Kitara (UI-35 single instance) is milestone 15's.
+                // its files to the running Kitara is milestone 15's.
                 library = SqliteLibrary.Open(LibraryFolderToOpen(), new TagReader(), LoggerFactory.CreateLogger<SqliteLibrary>(), probe: new FFmpegAudioProbe());
             }
             catch (LibraryOpenException ex)

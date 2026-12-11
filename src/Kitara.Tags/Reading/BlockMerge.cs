@@ -6,7 +6,7 @@ namespace Kitara.Tags.Reading;
 internal static class BlockMerge
 {
     /// <summary>
-    /// Each field comes from the most preferred block that holds it (ID3v2 > APEv2 > ID3v1, LT-25);
+    /// Each field comes from the most preferred block that holds it (ID3v2 > APEv2 > ID3v1);
     /// a field that is not a <b>Multi-value field</b> keeps only its first value. OtherTags holds
     /// every block's unmapped tags, one <c>KEY=value</c> line each (the first block's entry wins
     /// when two blocks hold the same key and value).

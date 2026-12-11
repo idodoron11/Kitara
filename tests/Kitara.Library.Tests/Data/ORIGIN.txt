@@ -1,7 +1,7 @@
 Reference data for the Library's scan tests.
 
 supported-file-extensions.tsv
-  Copied unchanged from the planning repository's docs/spec/data/supported-file-extensions.tsv:
-  the supported file list (decision 2). A Scan takes every extension in it except .cda (CD
+  Exported unchanged from MusicBee 3.7's supported file list: its 48 file extensions, each
+  with its tag-format and codec numbers. A Scan takes every extension in it except .cda (CD
   tracks) and .asx (streams); the scan rules in src/Kitara.Library/Scanning/ScanRules.cs are
   checked against it.

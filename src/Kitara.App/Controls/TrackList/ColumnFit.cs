@@ -1,7 +1,7 @@
 namespace Kitara.App.Controls.TrackList;
 
 /// <summary>
-/// Auto-fit ("keep columns fitted to panel width", on by factory; UI-07 and the milestone 02 spec):
+/// Auto-fit (the option "keep columns fitted to panel width", on by factory):
 /// the columns fill the panel width. A column with a minimum or maximum (the fixed Status and
 /// Rating, the clamped Time) is scaled by panel width ÷ total width and clamped, so Time grows and
 /// shrinks with the panel down to its minimum; the free columns share the rest in proportion to

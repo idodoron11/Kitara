@@ -4,7 +4,7 @@ namespace Kitara.Fields;
 
 /// <summary>
 /// One typed value of a <b>Field</b>, or <see cref="Empty"/>. Values sort and compare through
-/// <see cref="FieldValueComparer"/>, by the data type of their field (LT-07).
+/// <see cref="FieldValueComparer"/>, by the data type of their field.
 /// </summary>
 public readonly struct FieldValue
 {
@@ -103,7 +103,7 @@ public readonly struct FieldValue
     public static FieldValue FromTime(TimeSpan time) => new(ValueKind.Time, time: time);
 
     /// <summary>
-    /// A rating value: 0-100 in steps of 10, one step per half star (LT-06); -1 (no rating) gives
+    /// A rating value: 0-100 in steps of 10, one step per half star; -1 (no rating) gives
     /// <see cref="Empty"/>.
     /// </summary>
     /// <exception cref="ArgumentOutOfRangeException">The rating is not -1 or 0-100 in steps of 10.</exception>

@@ -5,9 +5,10 @@ using TagLib.Asf;
 namespace Kitara.Tags.Reading;
 
 /// <summary>
-/// Reads ASF (WMA) attributes by LT-26's WMA key list: the content description (title, author,
-/// description) and the extended content descriptors. Kitara's own keys (<see cref="OwnTagNames.WmaPrefix"/>,
-/// prefix removed) and the keys without a <c>WM/</c> prefix go through the freeform key list. Pictures and binary attributes are left out.
+/// Reads ASF (WMA) attributes by the WMA key list (<see cref="Attributes"/>): the content
+/// description (title, author, description) and the extended content descriptors. Kitara's own keys
+/// (<see cref="OwnTagNames.WmaPrefix"/>, prefix removed) and the keys without a <c>WM/</c> prefix go
+/// through the freeform key list. Pictures and binary attributes are left out.
 /// </summary>
 internal static class AsfReader
 {
@@ -75,9 +76,9 @@ internal static class AsfReader
 }
 
 /// <summary>
-/// Reads a WAV file's RIFF LIST/INFO chunk by LT-25's key list. The fields of <c>IMUS</c>,
-/// <c>ICMS</c>, <c>IWRI</c>, <c>ITCH</c>, <c>TORG</c> and <c>IRTD</c> are Inferred (LT-25); see
-/// <see cref="Keys"/>. Other standard INFO keys go to OtherTags.
+/// Reads a WAV file's RIFF LIST/INFO chunk by its key list. The fields of <c>IMUS</c>,
+/// <c>ICMS</c>, <c>IWRI</c>, <c>ITCH</c>, <c>TORG</c> and <c>IRTD</c> follow common usage rather than
+/// a standard; see <see cref="Keys"/>. Other standard INFO keys go to OtherTags.
 /// </summary>
 internal static class RiffInfoReader
 {
@@ -89,7 +90,7 @@ internal static class RiffInfoReader
         ("IGNR", new(ValueKind.Genre, FieldCode.Genre)),
         ("ICMT", new(ValueKind.Text, FieldCode.Comment)),
         ("IMUS", new(ValueKind.Text, FieldCode.Composer)), // "music by"
-        ("ICMS", new(ValueKind.Text, FieldCode.Composer, Rank: 1)), // "commissioned"; Inferred, below IMUS
+        ("ICMS", new(ValueKind.Text, FieldCode.Composer, Rank: 1)), // "commissioned"; a guess, so below IMUS
         ("IWRI", new(ValueKind.Text, FieldCode.Lyricist)), // "written by"
         ("ITCH", new(ValueKind.Text, FieldCode.Encoder)), // "technician"
         ("iaar", new(ValueKind.Text, FieldCode.AlbumArtist)),

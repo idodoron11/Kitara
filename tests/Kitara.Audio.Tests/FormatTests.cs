@@ -3,7 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Kitara.Audio.Tests;
 
-/// <summary>PB-01: every extension of milestone 01 plays through the engine to the capture output.</summary>
+/// <summary>Every extension of milestone 01 plays through the engine to the capture output.</summary>
 public sealed class FormatTests : IDisposable
 {
     private static readonly TimeSpan FirstFrameBudget = TimeSpan.FromMilliseconds(500);

@@ -25,7 +25,7 @@ public sealed record TrackListColumn(
     public bool IsClamped => MinWidth is not null || MaxWidth is not null;
 
     /// <summary>
-    /// The factory Music columns of the Track details view (UI-07): Status, Artist, Title, Album,
+    /// The factory Music columns of the Track details view: Status, Artist, Title, Album,
     /// Year, Genre, Rating, Time, with their factory widths (Status fixed 16, Rating fixed, Time at
     /// least 37). Only Time is right-aligned. The track list fits them to the panel
     /// (<see cref="ColumnFit"/>).

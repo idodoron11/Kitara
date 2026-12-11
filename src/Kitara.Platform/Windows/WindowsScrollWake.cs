@@ -6,7 +6,7 @@ namespace Kitara.Platform.Windows;
 /// <summary>
 /// Windows's <see cref="ScrollWake"/>: one background thread at the lowest priority that, while
 /// scrolling, waits on a high-resolution waitable timer (Windows 10 1803 and later) due every
-/// 250 µs. It does not raise any priority or spin (both measured worse in Track list prototype V2).
+/// 250 µs. It does not raise any priority or spin (both measured worse while scrolling).
 /// </summary>
 [SupportedOSPlatform("windows")]
 internal sealed partial class WindowsScrollWake : ScrollWake

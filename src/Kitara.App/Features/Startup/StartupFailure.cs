@@ -8,8 +8,8 @@ namespace Kitara.App.Features.Startup;
 /// reason, and an exit when it closes.
 /// </summary>
 /// <remarks>
-/// A second Kitara only says "Kitara is already running" and exits. UI-35's single instance
-/// (handing the files it was started with to the running Kitara) is milestone 15's.
+/// A second Kitara only says "Kitara is already running" and exits. Handing the
+/// files it was started with to the running Kitara is milestone 15's.
 /// </remarks>
 public static class StartupFailure
 {

@@ -36,7 +36,7 @@ public enum TagReadOutcome
 }
 
 /// <summary>
-/// The tag blocks found in a file, of the tag formats Kitara reads for its type (LT-25): a block
+/// The tag blocks found in a file, of the tag formats Kitara reads for its type: a block
 /// Kitara ignores for the type, such as an ID3v2 tag in front of a FLAC, is not reported.
 /// </summary>
 [Flags]

@@ -3,7 +3,7 @@ using Kitara.App.Controls.TrackList;
 namespace Kitara.App.Tests.Controls;
 
 /// <summary>
-/// Auto-fit of the factory Music columns to the panel width (UI-07, milestone 02 spec): a column
+/// Auto-fit of the factory Music columns to the panel width: a column
 /// with a minimum or maximum (Status fixed 16, Rating fixed 75, Time at least 37) is scaled by panel
 /// width ÷ factory total (696) and clamped; the free columns share the rest in proportion to their
 /// factory widths, and the last free column (Genre) takes the remainder. Widths land on whole

@@ -18,7 +18,7 @@ public sealed class FieldRegistryTests
     }
 
     [Fact]
-    public void Every_field_has_the_storage_class_and_data_type_of_the_LT06_catalog()
+    public void Every_field_has_the_storage_class_and_data_type_of_the_field_catalog()
     {
         var expected = ReferenceData.Rows("field-catalog.tsv")
             .Select(row => $"{row[0]} {row[1]}: {row[2]} {row[3]}")
@@ -155,7 +155,7 @@ public sealed class FieldRegistryTests
         return fields;
     }
 
-    // The catalog spells the database-only class as LT-06 does.
+    // The catalog spells the database-only class "DB".
     private static string ClassName(StorageClass storageClass) =>
         storageClass == StorageClass.Db ? "DB" : storageClass.ToString();
 }

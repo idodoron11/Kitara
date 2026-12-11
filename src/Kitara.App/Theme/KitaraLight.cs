@@ -4,7 +4,7 @@ using Avalonia.Styling;
 
 namespace Kitara.App.Theme;
 
-/// <summary>A column of the factory skin table (<c>default-skin-elements.tsv</c> in the spec).</summary>
+/// <summary>A colour column of the factory skin table (one row per skin element).</summary>
 public enum SkinColumn
 {
     Bg,
@@ -25,7 +25,7 @@ public sealed record ThemeToken(string Key, Color Color, SkinRow? Row, string? R
 
 /// <summary>
 /// Kitara Light: the light theme, the only theme in milestone 01
-/// (Look-and-feel fidelity bar; Kitara Dark and theme switching come with milestone 03). Tokens are
+/// (Kitara Dark and theme switching come with milestone 03). Tokens are
 /// brush resources (<c>K.*</c>) in the application's <see cref="ThemeVariant.Light"/> theme
 /// dictionary; the window content sits in a theme scope set to Light, while the window itself is
 /// always Dark so the OS-drawn caption buttons stay light on the dark caption bar.

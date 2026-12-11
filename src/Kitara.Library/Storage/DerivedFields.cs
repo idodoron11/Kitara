@@ -5,13 +5,13 @@ namespace Kitara.Library.Storage;
 
 /// <summary>
 /// The composition rules of the <b>Derived fields</b> that depend only on one <b>Track</b>'s own
-/// <b>Fields</b> (LT-06 tables b, e, f, j, k). Every other Derived field has no inputs and computes
+/// <b>Fields</b>. Every other Derived field has no inputs and computes
 /// to nothing, so it reads as empty until its owning milestone (<see cref="FieldDefinition.OwningMilestone"/>).
 /// </summary>
 /// <remarks>
-/// Where LT-06 does not spell out the text, Kitara's choice is written on the rule. Milestone 02
+/// Where the text is Kitara's own choice, the rule says so. Milestone 02
 /// reads no artist roles, so every artist value has the Artist role; the Performer, Guest and
-/// Remixer splits are not computed (empty) until milestone 10 reads roles (LT-10 basic roles).
+/// Remixer splits are not computed (empty) until milestone 10 reads roles.
 /// </remarks>
 internal static class DerivedFields
 {
@@ -88,7 +88,7 @@ internal static class DerivedFields
 
     /// <summary>
     /// Disc formatted <c>0</c>, <c>-</c>, track formatted <c>00</c>; the track alone without a disc;
-    /// <c>#</c> without a track (LT-06 says so for neither; Kitara also shows it for a disc alone).
+    /// <c>#</c> without a track (Kitara's choice, also for a disc alone).
     /// </summary>
     private static string DiscAndTrackNo(FieldValues track)
     {
@@ -100,7 +100,7 @@ internal static class DerivedFields
 
     /// <summary>
     /// The title; with ShowMovement on and a Work, <c>Work: II. Movement</c> (movement number in
-    /// Roman numerals, LT-12), leaving out the number or the name when it is missing.
+    /// Roman numerals), leaving out the number or the name when it is missing.
     /// </summary>
     private static string? DisplayTitle(FieldValues track)
     {

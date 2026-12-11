@@ -9,7 +9,7 @@ namespace Kitara.Library.Tests;
 
 /// <summary>
 /// <b>Derived fields</b>: computed from a stored <b>Track</b>'s own <b>Fields</b> when the track list
-/// reads them, never stored (LT-06 composition rules).
+/// reads them, never stored.
 /// </summary>
 public sealed class DerivedFieldTests : IDisposable
 {

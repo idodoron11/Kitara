@@ -77,7 +77,7 @@ public sealed partial class MainWindow : Window
         if (change.Property == FontSizeProperty || change.Property == FontFamilyProperty) ApplyMetrics();
     }
 
-    /// <summary>Sizes follow the UI font (Look-and-feel fidelity bar Q5).</summary>
+    /// <summary>Sizes follow the UI font, so each OS's font and a larger font size fit.</summary>
     private void ApplyMetrics()
     {
         var metrics = FrameMetrics.Measure(FontFamily, FontSize);

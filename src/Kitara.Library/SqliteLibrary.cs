@@ -18,7 +18,7 @@ public sealed partial class SqliteLibrary : ILibrary
     public const string DatabaseFileName = "library.db";
 
     /// <summary>
-    /// The media sub-folders a Library folder holds (LT-04): created on open when missing, never
+    /// The media sub-folders a Library folder holds: created on open when missing, never
     /// emptied or moved. Nothing is written into them in milestone 02.
     /// </summary>
     public static readonly IReadOnlyList<string> MediaFolderNames = ["Music", "Audiobooks", "Video", "Podcasts", "Playlists", "Exported Playlists"];

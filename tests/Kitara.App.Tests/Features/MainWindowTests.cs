@@ -40,7 +40,7 @@ public sealed class MainWindowTests : PlaybackTestBase
         UiWaitUntil(() => _player.Current.State == PlayerState.Paused, "paused by the click");
         window.Close();
     }
-    // The PlayerFlat progress bar rows of the factory skin table (ticket 09 turns them into tokens).
+    // The PlayerFlat progress bar rows of the factory skin table.
     private static readonly (byte R, byte G, byte B) Fill = (0x64, 0x64, 0x64);
     private static readonly (byte R, byte G, byte B) Track = (0xC1, 0xC1, 0xC1);
 

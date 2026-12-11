@@ -1,4 +1,4 @@
-<!-- The main window in Kitara Light (Main window layout; Look-and-feel fidelity bar). The window's
+<!-- The main window in Kitara Light. The window's
      theme variant is always Dark, so the OS-drawn caption buttons (Windows) and the native caption
      bar (macOS) are dark-appearance and draw light; the content sits in a theme scope set to Light,
      where Kitara Light's tokens live. The caption row is added in code on Windows only. -->

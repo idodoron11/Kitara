@@ -2,13 +2,13 @@ namespace Kitara.Audio;
 
 /// <summary>
 /// The files Kitara offers to open: the file dialog's filter and the files a drop accepts. One list,
-/// so widening the formats (PB-01) changes every way of opening at once.
+/// so widening the formats changes every way of opening at once.
 /// </summary>
 public static class SupportedFiles
 {
-    // PB-01's extensions placed in milestone 01. Left for their milestones: .cda (CD), .asx (playlists),
-    // MIDI/karaoke/tracker modules (PB-31), DSD, and .ofr/.ofs (PB-01 open questions). .m4p is listed
-    // for parity: opening one gives the protected-file error.
+    // The extensions Kitara plays since milestone 01. Left for their milestones: .cda (CD), .asx
+    // (playlists), MIDI/karaoke/tracker modules and DSD; .ofr/.ofs (OptimFROG) are not decided
+    // yet. .m4p is listed for parity: opening one gives the protected-file error.
     private static readonly string[] All =
     [
         ".mp3", ".mp2", ".mp1", ".mp3pro", ".mpa", ".m2a",

@@ -7,9 +7,9 @@ namespace Kitara.Tags.Reading;
 
 /// <summary>
 /// Reads an ID3v2 tag (v2.2, v2.3, v2.4; TagLib# names v2.2 and v2.3 frames by their v2.4 ids)
-/// into fields by LT-26's core mapping. Text frames with no field, user text frames with no known
-/// description, other comments and URL frames go to OtherTags; binary frames (pictures, private
-/// data, identifiers) are left out.
+/// into fields by its frame list (<see cref="TextFrames"/> and the frames read below). Text frames
+/// with no field, user text frames with no known description, other comments and URL frames go to
+/// OtherTags; binary frames (pictures, private data, identifiers) are left out.
 /// </summary>
 internal static class Id3v2Reader
 {

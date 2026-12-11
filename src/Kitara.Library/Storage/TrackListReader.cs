@@ -17,8 +17,8 @@ namespace Kitara.Library.Storage;
 /// Microsoft.Data.Sqlite's connection) instead of going through a data reader: a value is taken as
 /// its number or as its UTF-8 bytes, and text becomes a string only once per distinct value. At
 /// 500,000 Tracks that is several times faster than reading each cell as a string.
-/// Recorded exception, pending the owner's decision (milestone 02 review): the spec's SQLite access
-/// is plain Microsoft.Data.Sqlite; this class alone steps SQLitePCL's raw API on its handle.
+/// A deliberate exception: everywhere else Kitara reaches SQLite through plain
+/// Microsoft.Data.Sqlite; this class alone steps SQLitePCL's raw API on its handle.
 /// Every statement goes through <see cref="StepRows"/> and every cell through a <see cref="Column"/>.
 /// </remarks>
 internal static class TrackListReader

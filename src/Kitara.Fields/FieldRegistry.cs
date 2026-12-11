@@ -4,7 +4,7 @@ using T = Kitara.Fields.FieldDataType;
 namespace Kitara.Fields;
 
 /// <summary>
-/// Every <b>Field</b> Kitara knows (LT-06), with its storage class and data type (LT-07).
+/// Every <b>Field</b> Kitara knows, with its storage class and data type.
 /// A plain table in code: no file is read and no reflection is used. The test project checks
 /// it against the reference field list.
 /// </summary>

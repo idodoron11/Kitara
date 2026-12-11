@@ -1,7 +1,7 @@
 namespace Kitara.Library;
 
 /// <summary>
-/// How the Library compares file paths (Library storage model): full paths, ignoring case on Windows
+/// How the Library compares file paths: full paths, ignoring case on Windows
 /// and macOS, respecting it on Linux. The <c>path_key</c> column holds a path's key, so uniqueness
 /// and lookups follow the same rule.
 /// </summary>

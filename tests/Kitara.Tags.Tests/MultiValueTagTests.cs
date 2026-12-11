@@ -8,7 +8,7 @@ namespace Kitara.Tags.Tests;
 /// <summary>
 /// <b>Multi-value fields</b> read through <see cref="ITagReader"/>: a format's own lists (NUL-separated
 /// ID3v2 text, repeated Vorbis keys) and values split on <c>;</c> (Keywords on <c>,</c> and <c>;</c>),
-/// never on <c>/</c> (storage model, LT-10).
+/// never on <c>/</c>.
 /// </summary>
 public sealed class MultiValueTagTests : IDisposable
 {

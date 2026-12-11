@@ -6,11 +6,11 @@ using Avalonia.Media;
 namespace Kitara.App.Controls.TrackList;
 
 /// <summary>
-/// The rows of the track list (Track list prototype V2's moving strip). A pool of row controls, one
-/// per visible row plus one, sits still inside one strip; a vertical scroll moves only the strip, so
-/// a row control is re-arranged (and its drawing re-recorded) only when it takes a new row, or when
-/// the strip re-bases every <see cref="StripRows"/> rows. Row <c>r</c> always uses pool control
-/// <c>r % pool size</c>, so a row keeps its control while it stays in view.
+/// The rows of the track list, in a moving strip so that a scroll redraws few rows. A pool of row
+/// controls, one per visible row plus one, sits still inside one strip; a vertical scroll moves only
+/// the strip, so a row control is re-arranged (and its drawing re-recorded) only when it takes a new
+/// row, or when the strip re-bases every <see cref="StripRows"/> rows. Row <c>r</c> always uses pool
+/// control <c>r % pool size</c>, so a row keeps its control while it stays in view.
 /// </summary>
 internal sealed class TrackListBody : Control
 {

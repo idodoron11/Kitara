@@ -30,7 +30,7 @@ SHA-256:
   damaged-id3v2.mp3  6155d5414094f2ab889fc3a466c9089dff4a621686dc503d717014f3dfec73ca
   info-id3.wav       f191807c0802b17ca4ea05a7fb7f84c41439b9e42e385d2247a0508f8cf6b361
 
-Not here yet: a file tagged by MusicBee itself (spec: Test media). It needs the owner to tag a
+Not here yet: a file tagged by MusicBee itself. It needs the owner to tag a
 copy of a tone with MusicBee 3.7 on Windows; it cannot be made honestly without it.
 
 Not here yet: tone.ofr, an OptimFROG file made with the official OptimFROG encoder from

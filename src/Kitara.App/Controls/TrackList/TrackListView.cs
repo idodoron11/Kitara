@@ -14,9 +14,9 @@ using Kitara.Platform;
 namespace Kitara.App.Controls.TrackList;
 
 /// <summary>
-/// Kitara's track list: a custom-drawn, virtualised list of <b>Tracks</b> (Track list prototype V2's
-/// design, written fresh). It binds one immutable <see cref="TrackListRows"/> snapshot, never a view
-/// model per row; only the visible rows are drawn, each by a pooled row control in a moving strip
+/// Kitara's track list: a custom-drawn, virtualised list of <b>Tracks</b>, built to scroll hundreds
+/// of thousands of rows smoothly. It binds one immutable <see cref="TrackListRows"/> snapshot, never
+/// a view model per row; only the visible rows are drawn, each by a pooled row control in a moving strip
 /// (<see cref="TrackListBody"/>), with cell text drawn as glyph runs from the word shape cache
 /// (<see cref="CellText"/>). Only rows whose look changed are redrawn. The selection
 /// (<see cref="TrackSelection"/>) is kept by <b>Track</b>, so it survives a refresh of the rows.
@@ -601,10 +601,10 @@ public sealed class TrackListView : Control
         var fontSize = GetValue(TextElement.FontSizeProperty);
         text = new CellText(new Typeface(family), fontSize);
         var lineHeight = FrameMetrics.Measure(family, fontSize).LineHeight;
-        // A row is a line and five eighths (26 px at a 16 px line, as in the prototype).
+        // A row is a line and five eighths (26 px at a 16 px line, the factory row height).
         RowHeight = Math.Round(lineHeight * 13 / 8);
         cellPadding = Math.Max(1, Math.Round(lineHeight / 4));
-        // Stars three quarters of a line high (12 px at a 16 px line, as in the prototype), 1 px apart.
+        // Stars three quarters of a line high (12 px at a 16 px line), 1 px apart.
         starSize = Math.Max(5, Math.Round(lineHeight * 3 / 4));
         starGeometry = StarGeometry(starSize);
         playingGeometry = PlayingGeometry(Math.Max(5, Math.Round(lineHeight * 5 / 8)));

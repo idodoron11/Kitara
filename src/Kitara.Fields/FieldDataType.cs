@@ -1,7 +1,7 @@
 namespace Kitara.Fields;
 
 /// <summary>
-/// The data type of a <b>Field</b> (LT-07). It decides how values sort and compare
+/// The data type of a <b>Field</b>. It decides how values sort and compare
 /// (<see cref="FieldValueComparer"/>). The numbers match the reference type list.
 /// </summary>
 public enum FieldDataType

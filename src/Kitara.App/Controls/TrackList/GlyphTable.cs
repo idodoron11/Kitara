@@ -6,7 +6,7 @@ using Avalonia.Media.TextFormatting;
 namespace Kitara.App.Controls.TrackList;
 
 /// <summary>
-/// Glyph runs for cell text without a text layout (Track list prototype V2's word shape cache),
+/// Glyph runs for cell text without a text layout (the word shape cache, so scrolling seldom shapes text),
 /// one table per typeface. Each word (a run of characters between spaces) is shaped once by
 /// Avalonia's shaper at the font's design size, kerning included, and kept as glyph ids, advances
 /// and x offsets in design units, so one entry serves every size; a string is its cached words

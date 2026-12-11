@@ -4,7 +4,7 @@ using TagLib.Mpeg4;
 namespace Kitara.Tags.Reading;
 
 /// <summary>
-/// Reads MP4 metadata atoms (iTunes <c>ilst</c>) by LT-26's MP4 atom list; <c>----</c> freeform
+/// Reads MP4 metadata atoms (iTunes <c>ilst</c>) by the atom lists below; <c>----</c> freeform
 /// atoms go through the freeform key list by their name. Pictures are left out.
 /// </summary>
 internal static class Mp4Reader

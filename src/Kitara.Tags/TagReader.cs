@@ -4,7 +4,7 @@ namespace Kitara.Tags;
 
 /// <summary>
 /// Reads tags with TagLib# (Kitara's fork). Every tag block the file type carries is read and
-/// merged per <b>Field</b> (ID3v2 > APEv2 > ID3v1), by LT-26's core mappings per format; tags with
+/// merged per <b>Field</b> (ID3v2 > APEv2 > ID3v1), by each format's own field mapping; tags with
 /// no field go to OtherTags. Any exception reading a file, except cancellation and runtime failures,
 /// makes it Unreadable. Thread-safe: every call opens its own file.
 /// </summary>

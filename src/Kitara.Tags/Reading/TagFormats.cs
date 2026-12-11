@@ -3,8 +3,8 @@ using TagLib;
 namespace Kitara.Tags.Reading;
 
 /// <summary>
-/// Which tag blocks Kitara reads for each file type, in order of preference per <b>Field</b>
-/// (LT-25's tag-format column), and the reader for each block. A type reads only its own tag
+/// Which tag blocks Kitara reads for each file type, in order of preference per <b>Field</b>,
+/// and the reader for each block. A type reads only its own tag
 /// formats: APEv2 types ignore ID3, FLAC reads only its Vorbis comment, and types with no tag
 /// format (<c>.aac</c>, <c>.mka</c>, <c>.webm</c>…) get no tag fields.
 /// To add a file type: add its extension to a family here. To add a tag format: add a
@@ -12,10 +12,10 @@ namespace Kitara.Tags.Reading;
 /// </summary>
 internal static class TagFormats
 {
-    /// <summary>ID3v2 + APEv2 + ID3v1, preferred in that order (LT-25 design).</summary>
+    /// <summary>ID3v2 + APEv2 + ID3v1, preferred in that order.</summary>
     private static readonly TagTypes[] Id3AndApe = [TagTypes.Id3v2, TagTypes.Ape, TagTypes.Id3v1];
 
-    /// <summary>Only the APEv2 tag at the end of the file; ID3 tags are not read (LT-25).</summary>
+    /// <summary>Only the APEv2 tag at the end of the file; ID3 tags are not read.</summary>
     private static readonly TagTypes[] Ape = [TagTypes.Ape];
 
     private static readonly TagTypes[] Xiph = [TagTypes.Xiph];
@@ -78,7 +78,7 @@ internal static class TagFormats
             }
         }
 
-        // DSDIFF: the DIIN chunk's title and artist are read only when the file has no ID3v2 tag (LT-25).
+        // DSDIFF: the DIIN chunk's title and artist are read only when the file has no ID3v2 tag.
         if (DiinOf(file) is { } diin && file.GetTag(TagTypes.Id3v2, create: false) is null) blocks.Add(DiinReader.Read(diin));
 
         return blocks;

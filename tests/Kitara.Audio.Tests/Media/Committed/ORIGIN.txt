@@ -16,7 +16,7 @@ SHA-256 of the sources (make-tone.py output):
   tone-44k1.wav 4b482f4de5927676bd7a2f6b53a9af307b81d9a538ba5ac4c7d9cc534c51f02d
   tone-32k.wav  987a871f1f214bbd0b63930bc229d468a24331bebf26b2383a06e054d0463222
 
-TAK and APE (added 2026-12-08, ticket 06): no Ubuntu package has these encoders, so they were
+TAK and APE (added 2026-12-08): no Ubuntu package has these encoders, so they were
 made on Windows from the same tone-44k1.wav (hash above) with the official encoders shipped in
 the Monkey's Audio 13.51 x64 installer (https://monkeysaudio.com/files/MAC_1351_x64.exe,
 Authenticode-signed by Matthew Ashland), unpacked with 7-Zip rather than installed:

@@ -1,7 +1,7 @@
 namespace Kitara.Fields;
 
 /// <summary>
-/// The permanent number of every <b>Field</b> (LT-06). The numbers match the reference field
+/// The permanent number of every <b>Field</b>. The numbers match the reference field
 /// list so imported libraries keep their meaning; 36, 37, 68, 69, 77 and 90 are unused.
 /// </summary>
 public enum FieldCode

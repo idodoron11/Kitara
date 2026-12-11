@@ -5,7 +5,7 @@ using Kitara.Fields;
 
 namespace Kitara.Tags.Reading;
 
-/// <summary>Cleaning of tag text on read (storage model: control characters stripped).</summary>
+/// <summary>Cleaning of tag text on read: control characters are stripped.</summary>
 internal static class TagText
 {
     /// <summary>
@@ -161,7 +161,7 @@ internal static class Ratings
             : null;
 
     /// <summary>
-    /// A Windows Media rating: 1→20, 25→40, 50→60, 75→80, 99→100 (LT-26); values between go to the
+    /// A Windows Media rating: 1→20, 25→40, 50→60, 75→80, 99→100; values between go to the
     /// nearest of those; 0 and values over 99 are no rating.
     /// </summary>
     public static int? FromWmp(double value) => value switch
@@ -176,7 +176,7 @@ internal static class Ratings
 }
 
 /// <summary>
-/// The splitting of <b>Multi-value field</b> text into values (storage model, decision 3): Keywords
+/// The splitting of <b>Multi-value field</b> text into values: Keywords
 /// on <c>,</c> and <c>;</c>, every other Multi-value field on <c>;</c>; parts trimmed and empty parts
 /// dropped. <c>/</c> never splits ("AC/DC" is one artist).
 /// </summary>

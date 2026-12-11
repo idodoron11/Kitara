@@ -93,7 +93,7 @@ public sealed class FieldValueComparerTests
     [Fact]
     public void Ratings_sort_by_stars_with_no_rating_before_zero_stars()
     {
-        // LT-06: ratings are held as 0-100 in steps of 10 (half stars); -1 means no rating.
+        // Ratings are held as 0-100 in steps of 10 (half stars); -1 means no rating.
         FieldValue[] values =
         [
             FieldValue.FromRating(100),
