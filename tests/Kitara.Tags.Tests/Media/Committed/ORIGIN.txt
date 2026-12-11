@@ -2,7 +2,7 @@ Committed Tags test media (Git LFS): the files the Tags tests need that TagLib# 
 test) should not make itself. Everything else is tagged during the run through the fork's API
 (Media/TaggedMedia.cs).
 
-All files are Kitara's own content, written byte by byte on 2026-12-10 by make-media.py in this
+The first three files are Kitara's own content, written byte by byte on 2026-12-10 by make-media.py in this
 folder (Python 3.13), which lays out every tag and container byte by hand from the ID3v2.2,
 ID3v2.3 and RIFF specifications. The audio is Kitara's test tone (440 Hz left, 660 Hz right,
 amplitude 0.4): MPEG frames 1-60 of tests/Kitara.Audio.Tests/Media/Committed/tone.mp3 (frame 0,
@@ -10,7 +10,7 @@ LAME's Info frame, is left out so no stale frame count remains), or 16-bit PCM c
 make-tone.py does. No third-party audio and no file from another player is included.
 Licence: the same as Kitara (GPL-3.0-or-later).
 
-Re-create: python make-media.py ../../../Kitara.Audio.Tests/Media/Committed/tone.mp3 .
+Re-create the first three: python make-media.py ../../../Kitara.Audio.Tests/Media/Committed/tone.mp3 .
 (The output is deterministic; the hashes below must match.)
 
 File                Size    Contents
@@ -30,11 +30,35 @@ SHA-256:
   damaged-id3v2.mp3  6155d5414094f2ab889fc3a466c9089dff4a621686dc503d717014f3dfec73ca
   info-id3.wav       f191807c0802b17ca4ea05a7fb7f84c41439b9e42e385d2247a0508f8cf6b361
 
-Not here yet: a file tagged by MusicBee itself. It needs the owner to tag a
-copy of a tone with MusicBee 3.7 on Windows; it cannot be made honestly without it.
+Owner-made files (added 2026-12-11): two files Kitara's tests cannot make honestly, made by the
+owner on Windows from Kitara's own tones and committed unchanged. Still no third-party audio.
 
-Not here yet: tone.ofr, an OptimFROG file made with the official OptimFROG encoder from
-tone-44k1.wav (tests/Kitara.Audio.Tests/Media/Committed/ORIGIN.txt), untagged: the test writes its
-APEv2 tag. Kitara's tests do not download or run that encoder, so the owner commits it, with its
-encoder version, command line and SHA-256 here. Until then ApeEndTagTests skips the OptimFROG case
-(the fork's OptimFrogFormatTest covers the reader on a hand-built layout).
+player-tagged.mp3   51086 bytes, SHA-256 326c3bd48123bb3bab6660fb5610920bda6a38d2309176992f304114dca854bc
+  A copy of tests/Kitara.Audio.Tests/Media/Committed/tone.mp3 (SHA-256 above), tagged by MusicBee
+  3.7.9796 P (Windows) with these tag settings: save MP3 tags as ID3v2.3, also save ID3v1
+  tags, store ratings in the music file. Saved as musicbee-tagged.mp3 and renamed after tagging;
+  the rename does not change the bytes. The custom tag was defined in MusicBee (Define New Tags:
+  identifier MyMood, id3 name MYMOOD) and assigned to custom tag 1.
+  Frames MusicBee wrote (ID3v2.3), with the values the owner set:
+    TIT2  musicbee-tagged        not set by the owner: MusicBee filled it from the file name
+    TPE1  AC/DC, Björk           two values, NUL-separated, UTF-16
+    TPE2  AC/DC
+    TALB  AC/DC Album
+    TYER  2026
+    TCON  Rock, Electronic       two values, NUL-separated
+    TRCK  2/10
+    TPOS  1/2
+    COMM  My comment (eng, empty description)
+    POPM  owner MusicBee, byte 186 (3 1/2 stars)
+    TXXX  MYMOOD = My Custom Mood
+    TXXX  DISPLAY ARTIST = AC/DC; Björk, written by MusicBee itself
+  and an ID3v1 tag at the end.
+
+tone.ofr            143312 bytes, SHA-256 ebfac404b2d947ee20e3774d7d60820e907f77df1284e13831fda6f747da5d78
+  OptimFROG, made from tone-44k1.wav (tests/Kitara.Audio.Tests/Media/Committed/ORIGIN.txt; its
+  SHA-256 was checked first) with the official encoder ofr.exe, "OptimFROG Lossless Audio Codec
+  (Win/x64) v5.100 [2016-09-02]" (Florin Ghido; free for non-commercial and commercial use),
+  from http://losslessaudio.org/Downloads/A1C0/5100/Win/OptimFROG_Win_x64_5100.zip :
+    ofr.exe --encode tone-44k1.wav --output tone.ofr
+  Default mode, no tag: the test writes its APEv2 tag. ofr.exe --decode gives back a WAV with the
+  same SHA-256 as tone-44k1.wav.
