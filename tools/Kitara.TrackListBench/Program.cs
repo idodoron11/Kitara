@@ -17,6 +17,9 @@ namespace Kitara.TrackListBench;
 /// track list, then scrolls by script through the real scroll path, 5 s per phase, and reports
 /// frames, allocation, garbage collections and row draws per phase (Track list prototype V2's
 /// in-app bench: fling at 3,000 px/s, a random jump every frame, a page down every frame).
+/// A warm-up phase of random jumps runs first and is reported on its own: it takes the one-off
+/// costs (fallback fonts loaded for the first time, caches filling), so the phases after it show
+/// the cost per frame.
 /// </summary>
 /// <remarks>
 /// <c>Kitara.TrackListBench &lt;library folder&gt; &lt;result file&gt;</c>. Results are appended to the
@@ -72,6 +75,9 @@ internal static class Program
             var bar = window.GetVisualDescendants().OfType<ScrollBar>().Single(b => b.Name == "TrackListScrollBar");
             var random = new Random(1);
             var page = Math.Max(list.RowHeight, bar.ViewportSize - list.RowHeight);
+            var warmUp = new Random(2); // its own sequence, so the jump phase jumps to the same rows as before
+            await PhaseAsync(window, list, "warm-up (random jumps)", (bar, _) => bar.Value = warmUp.NextDouble() * bar.Maximum);
+            bar.Value = 0;
             await PhaseAsync(window, list, "fling", (bar, elapsed) => Wrap(bar, bar.Value + (FlingPixelsPerSecond * elapsed)));
             await PhaseAsync(window, list, "jump", (bar, _) => bar.Value = random.NextDouble() * bar.Maximum);
             bar.Value = 0;
