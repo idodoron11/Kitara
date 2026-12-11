@@ -13,8 +13,6 @@ namespace Kitara.Tags.Tests;
 /// </summary>
 public sealed class ApeEndTagTests : IDisposable
 {
-    private static readonly string CommittedFolder = Path.Combine(AppContext.BaseDirectory, "Media", "Committed");
-
     private readonly string _folder = TestMedia.TempFolder();
     private readonly ITagReader _reader = new TagReader();
 
@@ -34,12 +32,7 @@ public sealed class ApeEndTagTests : IDisposable
     [Fact]
     public void An_optimfrog_file_gives_its_apev2_tag()
     {
-        // The OptimFROG file must be made with the official encoder, which Kitara's tests do not
-        // run: the owner commits it (Media/Committed/ORIGIN.txt). The fork's own test covers the
-        // reader on a hand-built layout until then.
-        var committed = Path.Combine(CommittedFolder, "tone.ofr");
-        if (!System.IO.File.Exists(committed)) Assert.Skip("no committed OptimFROG file yet (tone.ofr, see Media/Committed/ORIGIN.txt)");
-
+        // Made with the official OptimFROG encoder, which Kitara's tests do not run (Media/Committed/ORIGIN.txt).
         var result = _reader.Read(WriteApeTag(TaggedMedia.Committed(_folder, "tone.ofr", "song.ofr")));
 
         AssertApeFields(result);

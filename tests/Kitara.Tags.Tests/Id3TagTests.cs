@@ -36,6 +36,33 @@ public sealed class Id3TagTests : IDisposable
     }
 
     [Fact]
+    public void A_file_tagged_by_another_player_gives_every_value_it_wrote()
+    {
+        // Tagged by another player, with its own choices of frames, encodings and
+        // separators (Media/Committed/ORIGIN.txt lists every value it was given).
+        var result = _reader.Read(TaggedMedia.Committed(_folder, "player-tagged.mp3"));
+
+        Assert.Equal(TagReadOutcome.Read, result.Outcome);
+        Assert.Equal(TagBlocks.Id3v2 | TagBlocks.Id3v1, result.Blocks);
+        var fields = result.Fields;
+        Assert.Equal(["AC/DC", "Björk"], fields.GetList(FieldCode.Artist).Select(value => value.Text));
+        Assert.Equal("AC/DC", fields[FieldCode.AlbumArtist].Text);
+        Assert.Equal("AC/DC Album", fields[FieldCode.Album].Text);
+        Assert.Equal(new DateTime(2026, 1, 1), fields[FieldCode.Year].Date);
+        Assert.Equal(["Rock", "Electronic"], fields.GetList(FieldCode.Genre).Select(value => value.Text));
+        Assert.Equal(2, fields[FieldCode.TrackNo].Number);
+        Assert.Equal(10, fields[FieldCode.TrackCount].Number);
+        Assert.Equal(1, fields[FieldCode.DiscNo].Number);
+        Assert.Equal(2, fields[FieldCode.DiscCount].Number);
+        Assert.Equal("My comment", fields[FieldCode.Comment].Text);
+        Assert.Equal(70, fields[FieldCode.Rating].Rating); // POPM byte 186: 3½ stars
+        var others = fields[FieldCode.OtherTags].Text?.Split('\n');
+        Assert.NotNull(others);
+        Assert.Contains("TXXX:MYMOOD=My Custom Mood", others); // a custom tag the user defined
+        Assert.Contains("TXXX:DISPLAY ARTIST=AC/DC; Björk", others); // the artists as the user typed them
+    }
+
+    [Fact]
     public void An_id3v23_tag_gives_the_core_fields_by_frame()
     {
         var path = Mp3(version: 3, id3 =>
