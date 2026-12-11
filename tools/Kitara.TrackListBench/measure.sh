@@ -5,7 +5,7 @@
 #
 #   tools/Kitara.TrackListBench/measure.sh <out dir> [affinity mask in hex, e.g. 55]
 #
-# Building takes a few minutes and may run with the PC in use. The runs (about 25 s each, six in
+# Building takes a few minutes and may run with the PC in use. The runs (about 30 s each, six in
 # all) start after "Runs start now": leave the PC alone and keep the screen awake until "Done".
 set -euo pipefail
 

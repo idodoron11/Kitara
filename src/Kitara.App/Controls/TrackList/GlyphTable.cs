@@ -15,9 +15,9 @@ namespace Kitara.App.Controls.TrackList;
 /// <remarks>
 /// Covered: characters below U+2100 the typeface has (Latin, Greek, Cyrillic, punctuation) left to
 /// right, and strings of only Hebrew letters and single inner spaces, right to left in the
-/// typeface's Hebrew fallback (the one the shaper would pick). Anything else (other scripts, marks,
-/// ligatures, mixed directions, characters the typeface lacks) gives no run and the caller shapes
-/// the whole string. UI-thread-only.
+/// typeface the shaper would pick for Hebrew (the list typeface itself, or its fallback). Anything
+/// else (other scripts, marks, ligatures, mixed directions, characters the typeface lacks) gives no
+/// run and the caller shapes the whole string. UI-thread-only.
 /// </remarks>
 internal sealed class GlyphTable
 {
@@ -71,8 +71,8 @@ internal sealed class GlyphTable
     public CellRun? Build(string text, double size, int maxWidth, double baseline)
     {
         if (text.Length == 0) return null;
-        if (!IsHebrewLetter(text[0])) return BuildRun(text, size, maxWidth, baseline, this);
-        return HebrewTable()?.BuildRun(text, size, maxWidth, baseline, this);
+        if (!IsHebrewLetter(text[0])) return BuildRun(text, size, maxWidth, baseline, this, rightToLeft: false);
+        return HebrewTable()?.BuildRun(text, size, maxWidth, baseline, this, rightToLeft: true);
     }
 
     private static bool IsHebrewLetter(char c) => c is >= '\u05D0' and <= '\u05EA';
@@ -91,20 +91,21 @@ internal sealed class GlyphTable
 
     /// <summary>
     /// Builds the run from this table's glyphs. <paramref name="primary"/> is the list typeface's
-    /// table: when it is another (this is its Hebrew fallback), the text is right to left, and its
-    /// spaces and ellipsis come from the primary typeface, as the shaper would draw them.
+    /// table, which gives the spaces and the ellipsis, as the shaper would draw them; for Hebrew
+    /// text (<paramref name="rightToLeft"/>) this table is the typeface the shaper picks for Hebrew,
+    /// which is the primary one itself when it has Hebrew letters.
     /// </summary>
-    private CellRun? BuildRun(string text, double size, int maxWidth, double baseline, GlyphTable primary)
+    private CellRun? BuildRun(string text, double size, int maxWidth, double baseline, GlyphTable primary, bool rightToLeft)
     {
-        var rightToLeft = primary != this;
         if (rightToLeft && text[^1] == ' ') return null;
-        if (!primary.Simple(' ', out _, out var space) || !primary.hasEllipsis) return null;
+        if (!primary.Simple(' ', out _, out var space)) return null;
         var scale = size / designEm;
         var primaryScale = size / primary.designEm;
         if (scratch.Length < text.Length + 1) scratch = new GlyphInfo[text.Length * 2];
         if (!Fill(text, rightToLeft, scale, space * primaryScale, out var width)) return null;
         var count = text.Length;
         var trimmed = width > maxWidth;
+        if (trimmed && !primary.hasEllipsis) return null;
         var ellipsis = primary.ellipsisAdvance * primaryScale;
         if (trimmed)
         {

@@ -51,6 +51,23 @@ public sealed class CellTextTests
         AssertMatchesShapedText(text, width, alignment);
 
     [AvaloniaFact]
+    public void Hebrew_text_is_drawn_from_the_word_cache_when_the_list_font_itself_has_Hebrew()
+    {
+        // The bundled Hebrew font as the list's own font, as Segoe UI is on Windows: no fallback is involved.
+        var hebrewListFont = new Typeface(TestAppBuilder.HebrewFallback);
+        AssertMatchesShapedText("עכשיו זה ברור", 300, HorizontalAlignment.Left, typeface: hebrewListFont);
+        AssertMatchesShapedText("איה כורם", 300, HorizontalAlignment.Right, typeface: hebrewListFont);
+    }
+
+    [AvaloniaFact]
+    public void Text_cut_in_a_font_without_an_ellipsis_is_still_drawn_as_shaped_text()
+    {
+        // The bundled Hebrew font has no ellipsis: a cut cell is laid out whole, which draws the fallback's.
+        var hebrewListFont = new Typeface(TestAppBuilder.HebrewFallback);
+        AssertMatchesShapedText("שמש ירושלים של זהב", 70, HorizontalAlignment.Left, fromWords: false, typeface: hebrewListFont);
+    }
+
+    [AvaloniaFact]
     public void Text_the_word_cache_does_not_cover_is_still_drawn_as_shaped_text()
     {
         // Mixed directions are laid out whole, and so is a dash standing alone: its form depends on its neighbours.
@@ -58,13 +75,13 @@ public sealed class CellTextTests
         AssertMatchesShapedText("Mötley Crüe – Live at the Fox", 300, HorizontalAlignment.Left, fromWords: false);
     }
 
-    private static void AssertMatchesShapedText(string text, int width, HorizontalAlignment alignment, bool fromWords = true)
+    private static void AssertMatchesShapedText(string text, int width, HorizontalAlignment alignment, bool fromWords = true, Typeface? typeface = null)
     {
-        var typeface = new Typeface(FontFamily.Default);
-        var cellText = new CellText(typeface, FontSize);
+        typeface ??= new Typeface(FontFamily.Default);
+        var cellText = new CellText(typeface.Value, FontSize);
         Assert.Equal(fromWords, cellText.DrawsFromWords(text, width));
 
-        var pair = new TextPair(cellText, typeface, text, width, alignment);
+        var pair = new TextPair(cellText, typeface.Value, text, width, alignment);
         var window = new Window { Width = 800, Height = 100, Content = pair, Background = Brushes.White };
         window.Show();
         Dispatcher.UIThread.RunJobs();
