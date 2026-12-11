@@ -52,7 +52,8 @@ Native AOT publish for your machine (needs the platform's C toolchain: Visual St
 dotnet publish src/Kitara.App -c Release -r <rid>   # win-x64, osx-arm64, linux-x64, ...
 ```
 
-CI tests every push and pull request on Windows x64, macOS arm64 and Linux x64, and all six
+CI tests every pull request on Windows x64, macOS arm64 and Linux x64 (any other branch: run it
+by hand with `gh workflow run CI --ref <branch>`), and all six
 targets (adding Windows arm64, macOS x64 and Linux arm64) on pushes to `main`. Each run uploads
 an unsigned Native AOT build per target as `kitara-<rid>-<short sha>`; the run's summary says
 how to open it (on macOS, clear the quarantine flag with `xattr -dr com.apple.quarantine Kitara.app`).
