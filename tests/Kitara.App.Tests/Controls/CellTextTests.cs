@@ -75,6 +75,25 @@ public sealed class CellTextTests
         AssertMatchesShapedText("Mötley Crüe – Live at the Fox", 300, HorizontalAlignment.Left, fromWords: false);
     }
 
+    [AvaloniaFact]
+    public void A_run_from_cached_words_costs_a_few_bytes_a_glyph()
+    {
+        // A random jump builds new runs for most cells: what a run costs is what a jump allocates.
+        const string text = "Quiet Machine Avenue and the Long Walk Home";
+        var cellText = new CellText(new Typeface(FontFamily.Default), FontSize);
+        Assert.True(cellText.DrawsFromWords(text, 1000));
+        Assert.True(cellText.DrawsFromWords(text, 999));
+
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        Assert.True(cellText.DrawsFromWords(text, 998));
+        var allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+
+        // Avalonia's GlyphInfo is 32 bytes a glyph; the run keeps 8. The fixed part is Avalonia's GlyphRun
+        // object (about 150 bytes) and the run's own small objects.
+        const int FixedPart = 300;
+        Assert.True(allocated <= FixedPart + (12 * text.Length), $"a {text.Length}-glyph run allocated {allocated} bytes");
+    }
+
     private static void AssertMatchesShapedText(string text, int width, HorizontalAlignment alignment, bool fromWords = true, Typeface? typeface = null)
     {
         typeface ??= new Typeface(FontFamily.Default);

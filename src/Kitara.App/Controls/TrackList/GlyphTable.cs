@@ -1,3 +1,4 @@
+using System.Collections;
 using System.Globalization;
 using Avalonia;
 using Avalonia.Media;
@@ -28,7 +29,7 @@ internal sealed class GlyphTable
 
     private static readonly Dictionary<GlyphTypeface, GlyphTable> Tables = [];
     private static readonly ushort[] NotSimple = [];
-    private static GlyphInfo[] scratch = new GlyphInfo[64];
+    private static CellGlyph[] scratch = new CellGlyph[64];
 
     private readonly Typeface typeface;
     private readonly GlyphTypeface glyphTypeface;
@@ -101,8 +102,8 @@ internal sealed class GlyphTable
         if (!primary.Simple(' ', out _, out var space)) return null;
         var scale = size / designEm;
         var primaryScale = size / primary.designEm;
-        if (scratch.Length < text.Length + 1) scratch = new GlyphInfo[text.Length * 2];
-        if (!Fill(text, rightToLeft, scale, space * primaryScale, out var width)) return null;
+        if (scratch.Length < text.Length + 1) scratch = new CellGlyph[text.Length * 2];
+        if (!Fill(text, rightToLeft, scale, space, primaryScale, out var width)) return null;
         var count = text.Length;
         var trimmed = width > maxWidth;
         if (trimmed && !primary.hasEllipsis) return null;
@@ -113,20 +114,22 @@ internal sealed class GlyphTable
             // cut stays before the ellipsis, as the shaped path draws it.
             double kept = 0;
             count = 0;
-            while (count < text.Length && kept + scratch[count].GlyphAdvance + ellipsis <= maxWidth) kept += scratch[count++].GlyphAdvance;
+            while (count < text.Length && kept + scratch[count].AdvanceIn(scale, primaryScale) + ellipsis <= maxWidth)
+            {
+                kept += scratch[count++].AdvanceIn(scale, primaryScale);
+            }
+
             width = kept + ellipsis;
-            if (!rightToLeft) scratch[count++] = new GlyphInfo(ellipsisGlyph, count, ellipsis);
+            if (!rightToLeft) scratch[count++] = new CellGlyph(ellipsisGlyph, ellipsisAdvance, 0, InListTypeface: true);
         }
 
-        var infos = new GlyphInfo[count]; // one array per cached run: the run keeps it
-        Array.Copy(scratch, infos, count);
-        if (!rightToLeft) return new CellRun(new GlyphRun(glyphTypeface, size, text.AsMemory(), infos, new Point(0, baseline)), null, width);
+        // One copy of the glyphs per cached run, 8 bytes a glyph (GlyphInfo takes 32).
+        var glyphs = new CellGlyphs(scratch.AsSpan(0, count).ToArray(), scale, primaryScale, rightToLeft);
+        var run = new GlyphRun(glyphTypeface, size, text.AsMemory(), glyphs, new Point(0, baseline));
+        if (!rightToLeft) return new CellRun(run, null, width);
 
-        // Right to left in a left-to-right list: the kept letters read from the right, and the
-        // ellipsis (a neutral at the end of a left-to-right paragraph) stays at the right end, in
-        // the list's typeface.
-        Array.Reverse(infos);
-        var run = new GlyphRun(glyphTypeface, size, text.AsMemory(), infos, new Point(0, baseline));
+        // Right to left in a left-to-right list, the ellipsis (a neutral at the end of a
+        // left-to-right paragraph) stays at the right end, in the list's typeface.
         var ellipsisRun = trimmed
             ? new GlyphRun(primary.glyphTypeface, size, "\u2026".AsMemory(), [new GlyphInfo(primary.ellipsisGlyph, 0, ellipsis)], new Point(width - ellipsis, baseline))
             : null;
@@ -135,9 +138,10 @@ internal sealed class GlyphTable
 
     /// <summary>
     /// Fills the scratch array with <paramref name="text"/>'s glyphs in logical order, spaces
-    /// <paramref name="spaceWidth"/> wide; false when it needs whole-string shaping.
+    /// <paramref name="space"/> design units of the list's typeface wide (scaled by
+    /// <paramref name="listScale"/>); false when it needs whole-string shaping.
     /// </summary>
-    private bool Fill(string text, bool rightToLeft, double scale, double spaceWidth, out double width)
+    private bool Fill(string text, bool rightToLeft, double scale, ushort space, double listScale, out double width)
     {
         width = 0;
         for (var i = 0; i < text.Length; i++)
@@ -146,8 +150,8 @@ internal sealed class GlyphTable
             if (!Allowed(text, i, rightToLeft) || !Simple(c, out var glyph, out _)) return false;
             if (c == ' ')
             {
-                scratch[i] = new GlyphInfo(glyph, i, spaceWidth);
-                width += spaceWidth;
+                scratch[i] = new CellGlyph(glyph, space, 0, InListTypeface: true);
+                width += space * listScale;
                 continue;
             }
 
@@ -168,12 +172,8 @@ internal sealed class GlyphTable
             for (var j = i; j < end; j++)
             {
                 var at = 3 * (j - i);
-                var wordAdvance = word[at + 1] * scale;
-                var offset = (short)word[at + 2];
-                scratch[j] = offset == 0
-                    ? new GlyphInfo(word[at], j, wordAdvance)
-                    : new GlyphInfo(word[at], j, wordAdvance, new Vector(offset * scale, 0));
-                width += wordAdvance;
+                scratch[j] = new CellGlyph(word[at], word[at + 1], (short)word[at + 2], InListTypeface: false);
+                width += word[at + 1] * scale;
             }
 
             i = end - 1;
@@ -276,6 +276,49 @@ internal sealed class GlyphTable
 
         return shape;
     }
+}
+
+/// <summary>
+/// One glyph of a cell run in design units: its id, advance and x offset. A space or ellipsis
+/// comes from the list's typeface (<see cref="InListTypeface"/>); right to left, the letters may
+/// come from another (the Hebrew fallback), so the two scale differently.
+/// </summary>
+internal readonly record struct CellGlyph(ushort Glyph, ushort Advance, short Offset, bool InListTypeface)
+{
+    /// <summary>The advance in pixels: design units times the scale of the typeface the glyph comes from.</summary>
+    public double AdvanceIn(double scale, double listScale) => Advance * (InListTypeface ? listScale : scale);
+}
+
+/// <summary>
+/// A cell run's glyphs as <see cref="GlyphInfo"/>s, made on demand from <see cref="CellGlyph"/>s (8
+/// bytes a glyph against <see cref="GlyphInfo"/>'s 32), so a new run allocates a quarter as much.
+/// The glyphs are in logical order, an ellipsis last; right to left, the run reads them from the
+/// last. A glyph's cluster is its index in logical order.
+/// </summary>
+internal sealed class CellGlyphs(CellGlyph[] glyphs, double scale, double listScale, bool rightToLeft) : IReadOnlyList<GlyphInfo>
+{
+    public int Count => glyphs.Length;
+
+    public GlyphInfo this[int index]
+    {
+        get
+        {
+            ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual((uint)index, (uint)glyphs.Length, nameof(index));
+            var i = rightToLeft ? glyphs.Length - 1 - index : index;
+            var glyph = glyphs[i];
+            var advance = glyph.AdvanceIn(scale, listScale);
+            return glyph.Offset == 0
+                ? new GlyphInfo(glyph.Glyph, i, advance)
+                : new GlyphInfo(glyph.Glyph, i, advance, new Vector(glyph.Offset * scale, 0));
+        }
+    }
+
+    public IEnumerator<GlyphInfo> GetEnumerator()
+    {
+        for (var k = 0; k < glyphs.Length; k++) yield return this[k];
+    }
+
+    IEnumerator IEnumerable.GetEnumerator() => GetEnumerator();
 }
 
 /// <summary>
