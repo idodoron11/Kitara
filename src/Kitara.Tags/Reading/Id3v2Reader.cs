@@ -75,8 +75,8 @@ internal static class Id3v2Reader
                     fields.Set(FieldCode.SynchronisedLyrics, FieldValue.FromString(TagText.Clean(Lrc(synced), multiline: true)));
                     break;
                 case PopularimeterFrame popm:
-                    // MusicBee's own frame wins over other players' (owner "MusicBee", LT-26).
-                    var rank = string.Equals(popm.User, "MusicBee", StringComparison.OrdinalIgnoreCase) ? 0 : 1;
+                    // Kitara's own frame wins over other players' frames.
+                    var rank = string.Equals(popm.User, OwnTagNames.PopmOwner, StringComparison.OrdinalIgnoreCase) ? 0 : 1;
                     fields.Set(FieldCode.Rating, FieldValue.FromRating(Ratings.FromPopm(popm.Rating)), rank);
                     break;
                 case RelativeVolumeFrame rva2:
@@ -110,7 +110,7 @@ internal static class Id3v2Reader
                 fields.Map("COMM", [comment.Text], ValueKind.Text, FieldCode.Comment);
                 break;
             case "ID3v1 Comment":
-                // MusicBee mirrors the ID3v1 comment here; the comment without a description is the field.
+                // Some taggers copy the ID3v1 comment here; the comment without a description is the field.
                 fields.Map("COMM", [comment.Text], ValueKind.Text, FieldCode.Comment, rank: 2);
                 break;
             case "MusicMatch_Mood":

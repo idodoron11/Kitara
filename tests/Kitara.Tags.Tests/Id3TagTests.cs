@@ -207,18 +207,18 @@ public sealed class Id3TagTests : IDisposable
     [InlineData(196, 80)]
     [InlineData(242, 90)]
     [InlineData(255, 100)]
-    public void A_popm_rating_byte_maps_to_musicbees_half_stars(byte popm, int rating)
+    public void A_popm_rating_byte_maps_to_its_half_star(byte popm, int rating)
     {
-        var path = Mp3(version: 3, id3 => PopularimeterFrame.Get(id3, "MusicBee", create: true).Rating = popm);
+        var path = Mp3(version: 3, id3 => PopularimeterFrame.Get(id3, "Kitara", create: true).Rating = popm);
 
         Assert.Equal(rating, _reader.Read(path).Fields[FieldCode.Rating].Rating);
     }
 
     [Theory]
-    [InlineData(20, 20)] // between MusicBee's bytes: the whole-star band (1-31)
+    [InlineData(20, 20)] // between the half-star bytes: the whole-star band (1-31)
     [InlineData(100, 60)] // 96-159
     [InlineData(230, 100)] // 224-255
-    public void A_popm_byte_musicbee_does_not_write_maps_to_its_whole_star_band(byte popm, int rating)
+    public void A_popm_byte_that_is_not_a_half_star_byte_maps_to_its_whole_star_band(byte popm, int rating)
     {
         var path = Mp3(version: 3, id3 => PopularimeterFrame.Get(id3, "Windows Media Player 9 Series", create: true).Rating = popm);
 
@@ -226,12 +226,12 @@ public sealed class Id3TagTests : IDisposable
     }
 
     [Fact]
-    public void The_musicbee_popm_frame_wins_over_another_players()
+    public void The_kitara_popm_frame_wins_over_another_players()
     {
         var path = Mp3(version: 3, id3 =>
         {
             PopularimeterFrame.Get(id3, "Windows Media Player 9 Series", create: true).Rating = 255;
-            PopularimeterFrame.Get(id3, "MusicBee", create: true).Rating = 64;
+            PopularimeterFrame.Get(id3, "Kitara", create: true).Rating = 64;
         });
 
         Assert.Equal(40, _reader.Read(path).Fields[FieldCode.Rating].Rating);

@@ -132,7 +132,7 @@ internal static partial class TagValues
 /// <summary>The four rating scales a file can carry, read into the Rating field's 0-100 (steps of 10).</summary>
 internal static class Ratings
 {
-    /// <summary>The POPM bytes MusicBee writes per half star (obs:tags, LT-26).</summary>
+    /// <summary>The POPM byte for each half star, from no rating (0) to five stars (255).</summary>
     private static readonly Dictionary<byte, int> PopmBytes = new()
     {
         [0] = 0, [13] = 10, [1] = 20, [54] = 30, [64] = 40, [118] = 50,
@@ -140,7 +140,7 @@ internal static class Ratings
     };
 
     /// <summary>
-    /// A POPM rating byte: MusicBee's bytes map exactly; any other byte falls in the whole-star
+    /// A POPM rating byte: the half-star bytes map exactly; any other byte falls in the whole-star
     /// band other players use (1-31 one star, 32-95 two, 96-159 three, 160-223 four, 224-255 five).
     /// </summary>
     public static int FromPopm(byte value) =>

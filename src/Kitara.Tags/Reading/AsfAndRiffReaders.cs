@@ -6,8 +6,8 @@ namespace Kitara.Tags.Reading;
 
 /// <summary>
 /// Reads ASF (WMA) attributes by LT-26's WMA key list: the content description (title, author,
-/// description) and the extended content descriptors. <c>musicbee/</c> keys and the unprefixed
-/// classical keys go through the freeform key list. Pictures and binary attributes are left out.
+/// description) and the extended content descriptors. Kitara's own keys (<see cref="OwnTagNames.WmaPrefix"/>,
+/// prefix removed) and the keys without a <c>WM/</c> prefix go through the freeform key list. Pictures and binary attributes are left out.
 /// </summary>
 internal static class AsfReader
 {
@@ -55,7 +55,7 @@ internal static class AsfReader
             }
             else
             {
-                var key = name.StartsWith("musicbee/", StringComparison.OrdinalIgnoreCase) ? name["musicbee/".Length..] : name;
+                var key = name.StartsWith(OwnTagNames.WmaPrefix, StringComparison.OrdinalIgnoreCase) ? name[OwnTagNames.WmaPrefix.Length..] : name;
                 FreeformKeys.Read(fields, key, values, name);
             }
         }

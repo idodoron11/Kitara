@@ -7,9 +7,8 @@ namespace Kitara.App.Frame;
 
 /// <summary>
 /// The frame's sizes, derived from the UI font's line height rather than fixed pixels (Look-and-feel
-/// fidelity bar Q5), so they follow each OS's UI font and a larger font size. The ratios reproduce
-/// MusicBee's factory frame at a 16 px line (Segoe UI at 12 px, 96 DPI), as measured on the
-/// reference screenshots at 1280x800: a 29 px caption bar, a 36 px player bar and 20 px player
+/// fidelity bar Q5), so they follow each OS's UI font and a larger font size. At a 16 px line (Segoe UI
+/// at 12 px, 96 DPI) the frame has a 29 px caption bar, a 36 px player bar and 20 px player
 /// icons. Kitara's font size is 12 px (9 pt), the Windows UI font size.
 /// </summary>
 public sealed record FrameMetrics(double LineHeight)

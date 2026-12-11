@@ -8,7 +8,7 @@ internal readonly record struct KeyMapping(ValueKind Kind, FieldCode Code, Field
 /// <summary>
 /// The built-in key names of the freeform tag formats (LT-26 "Key names read and written per format"
 /// and the aliases accepted when reading any freeform format): APEv2 items, Vorbis comments, ID3
-/// <c>TXXX</c> descriptions, MP4 <c>----</c> names and the WMA attributes MusicBee names without a
+/// <c>TXXX</c> descriptions, MP4 <c>----</c> names and the WMA attributes written without a
 /// <c>WM/</c> prefix. Keys compare ignoring case. Configured extra-tag mappings are milestone 10's.
 /// </summary>
 internal static class FreeformKeys
