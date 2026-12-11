@@ -366,6 +366,11 @@ public sealed partial class SqliteLibrary : ILibrary
             .Set(FieldCode.FileName, FieldValue.FromString(file.Name))
             .Set(FieldCode.FileSize, FieldValue.FromNumber(file.Length))
             .Set(FieldCode.FileDateModified, KnownFile.Modified(file));
+        if (ScanRules.Codec(file.Name) is { } codec)
+        {
+            values.Set(FieldCode.FileFormat, FieldValue.FromString(codec.ToString(CultureInfo.InvariantCulture)));
+        }
+
         if (result.Properties is { } properties)
         {
             values.Set(FieldCode.FileDuration, FieldValue.FromTime(properties.Duration))
