@@ -7,15 +7,15 @@ namespace Kitara.Library.Scanning;
 /// </summary>
 internal static class ScanRules
 {
-    /// <summary>Files smaller than this are skipped (MusicBee's <c>OrganisationIgnoreSmallFileSize</c>, 20 KB).</summary>
+    /// <summary>A Scan skips files smaller than this, 20 KB, whatever their extension.</summary>
     public const long MinimumFileSize = 20 * 1024;
 
     /// <summary>
-    /// The scanned extensions with their codec numbers, the FileFormat (5) of a file with that
-    /// extension: the supported file list (<c>supported-file-extensions.tsv</c>, extension and codec
-    /// columns) minus .cda and .asx.
+    /// The scanned extensions with the FileFormat (5) number of a file with that extension: the
+    /// supported file list (<c>supported-file-extensions.tsv</c>, extension and codec columns) minus
+    /// .cda and .asx.
     /// </summary>
-    private static readonly Dictionary<string, int> Codecs = new(StringComparer.OrdinalIgnoreCase)
+    private static readonly Dictionary<string, int> FileFormats = new(StringComparer.OrdinalIgnoreCase)
     {
         [".mp3"] = 1, [".mp2"] = 1, [".mp1"] = 1, [".mp3pro"] = 0, [".m4a"] = 2, [".m4b"] = 2, [".m4p"] = 2,
         [".aac"] = 2, [".flac"] = 3, [".spx"] = 4, [".ogg"] = 4, [".oga"] = 4, [".opus"] = 15, [".webm"] = 0,
@@ -27,10 +27,11 @@ internal static class ScanRules
     };
 
     /// <summary>The scanned extensions: the supported file list (<c>supported-file-extensions.tsv</c>) minus .cda and .asx.</summary>
-    public static IReadOnlySet<string> Extensions { get; } = new HashSet<string>(Codecs.Keys, StringComparer.OrdinalIgnoreCase);
+    public static IReadOnlySet<string> Extensions { get; } = new HashSet<string>(FileFormats.Keys, StringComparer.OrdinalIgnoreCase);
 
-    /// <summary>The codec number of the file's extension, its FileFormat (5); null for an extension not scanned.</summary>
-    public static int? Codec(string path) => Codecs.TryGetValue(Path.GetExtension(path), out var codec) ? codec : null;
+    /// <summary>The FileFormat (5) number of a file with this name, by its extension; null for an extension not scanned.</summary>
+    public static int? FileFormatOf(string fileName) =>
+        FileFormats.TryGetValue(Path.GetExtension(fileName), out var format) ? format : null;
 
     private static readonly EnumerationOptions Recursive = new()
     {
