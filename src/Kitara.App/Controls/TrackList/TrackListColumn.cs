@@ -19,8 +19,8 @@ public sealed record TrackListColumn(
     double? MaxWidth = null)
 {
     /// <summary>
-    /// Whether the column has a minimum or a maximum. Auto-fit keeps such a column at its width
-    /// (clamped); the other columns share the rest of the panel (<see cref="ColumnFit"/>).
+    /// Whether the column has a minimum or a maximum. Auto-fit scales such a column with the panel
+    /// and clamps it; the other columns share the rest of the panel (<see cref="ColumnFit"/>).
     /// </summary>
     public bool IsClamped => MinWidth is not null || MaxWidth is not null;
 

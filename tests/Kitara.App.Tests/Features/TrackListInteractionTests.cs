@@ -111,6 +111,9 @@ public sealed class TrackListInteractionTests : PlaybackTestBase
 
     private static int[] Selected(TrackListView list) => [.. Enumerable.Range(0, list.Rows!.Count).Where(list.IsSelected)];
 
+    // UI-07 auto-fit over the factory total of 696: Status (15-16), Rating (fixed 75) and Time (at
+    // least 37) scale with the panel and are clamped; the free columns share the rest in their
+    // factory proportions.
     [AvaloniaTheory]
     [InlineData(800, 1.0)]
     [InlineData(1000, 1.0)]
@@ -118,7 +121,7 @@ public sealed class TrackListInteractionTests : PlaybackTestBase
     [InlineData(800, 1.5)]
     [InlineData(1000, 1.5)]
     [InlineData(1400, 1.5)]
-    public void Columns_fit_the_panel_with_status_rating_and_time_kept_at_their_size(double windowWidth, double scale)
+    public void Columns_fit_the_panel_with_time_scaled_with_it_and_rating_fixed(double windowWidth, double scale)
     {
         var window = ShowWindow(windowWidth, 600);
         window.SetRenderScaling(scale);
@@ -127,15 +130,34 @@ public sealed class TrackListInteractionTests : PlaybackTestBase
         var widths = list.ColumnWidths;
         var panel = list.RowBounds(0).Width;
         var pixel = 1 / scale;
+        var factor = panel / 696;
 
         Assert.Equal(panel, widths.Sum(), pixel);
-        Assert.Equal(16, widths[0], pixel);
+        Assert.Equal(Math.Clamp(16 * factor, 15, 16), widths[0], pixel);
         Assert.Equal(75, widths[ColumnOf(list, "Rating")], pixel);
-        Assert.Equal(45, widths[ColumnOf(list, "Time")], pixel);
+        Assert.Equal(Math.Max(45 * factor, 37), widths[ColumnOf(list, "Time")], pixel);
         // The free columns keep the factory proportions (Title 160 : Artist 120), to a device pixel each.
+        var clamped = widths[0] + widths[ColumnOf(list, "Rating")] + widths[ColumnOf(list, "Time")];
         Assert.Equal(160.0 / 120, widths[ColumnOf(list, "Title")] / widths[ColumnOf(list, "Artist")], 2 * pixel / widths[ColumnOf(list, "Artist")]);
-        Assert.True(widths[ColumnOf(list, "Artist")] > 120 * (panel - 136) / 560 - pixel);
+        Assert.Equal(120 * (panel - clamped) / 560, widths[ColumnOf(list, "Artist")], pixel);
         Assert.All(widths, w => Assert.Equal(Math.Round(w * scale), w * scale, 6));
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void Time_grows_on_a_wide_panel_and_stops_at_its_minimum_on_a_narrow_one()
+    {
+        var window = ShowWindow(1400, 600);
+        var list = ListOf(window);
+        Assert.True(list.ColumnWidths[ColumnOf(list, "Time")] > 80);
+
+        // The main window is at least 640 wide, so narrow the list itself (a panel of 400 is a factor
+        // of 0.57: Time would be 25.9 and Status 9.2).
+        list.Width = 400;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(37, list.ColumnWidths[ColumnOf(list, "Time")]);
+        Assert.Equal(15, list.ColumnWidths[0]);
+        Assert.Equal(75, list.ColumnWidths[ColumnOf(list, "Rating")]);
         window.Close();
     }
 
