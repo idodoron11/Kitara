@@ -4,6 +4,9 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
+using Kitara.App.Controls.TrackList;
+using Kitara.Tags.Tests;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
@@ -31,7 +34,7 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
 
     public MainWindowSnapshotTests()
     {
-        _viewModel = new MainWindowViewModel(_player);
+        _viewModel = new MainWindowViewModel(_player, _library);
     }
 
     public override void Dispose()
@@ -78,6 +81,79 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
 
         AssertMatchesBaseline(window, "main-window-playing");
         window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task The_filled_track_list_matches_its_baseline()
+    {
+        var window = ShowWindow();
+        await FillAsync(window);
+        AssertMatchesBaseline(window, "track-list-filled");
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task The_track_list_with_a_selection_matches_its_baseline()
+    {
+        var window = ShowWindow();
+        var list = await FillAsync(window);
+        foreach (var (row, modifiers) in new[] { (1, RawInputModifiers.None), (3, Command) })
+        {
+            // Near the right edge of the Album column.
+            var bounds = list.RowBounds(row);
+            var point = list.TranslatePoint(new Point(list.ColumnWidths.Take(4).Sum() - 6, bounds.Center.Y), window)!.Value;
+            window.MouseDown(point, MouseButton.Left, modifiers);
+            window.MouseUp(point, MouseButton.Left, modifiers);
+        }
+
+        AssertMatchesBaseline(window, "track-list-selection");
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task The_track_list_with_a_track_playing_matches_its_baseline()
+    {
+        var window = ShowWindow();
+        var list = await FillAsync(window);
+        await _viewModel.TrackList.PlayCommand.ExecuteAsync(2);
+        UiWaitUntil(() => _viewModel.PlayerBar.IsPlaying && list.PlayingTrack == list.Rows!.TrackAt(2), "row 2 plays");
+        _viewModel.PlayerBar.SeekCommand.Execute(0.4);
+        var time = window.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "TimeText");
+        UiWaitUntil(() => time.Text == "0:01 / 0:03", "the time shows 0:01");
+
+        AssertMatchesBaseline(window, "track-list-playing");
+        window.Close();
+    }
+
+    private static RawInputModifiers Command => Host.Os == HostOs.MacOS ? RawInputModifiers.Meta : RawInputModifiers.Control;
+
+    /// <summary>Nine FLAC tracks with every factory column's field set (one unrated, one rated 0).</summary>
+    private async Task<TrackListView> FillAsync(Window window)
+    {
+        var music = Directory.CreateDirectory(Path.Combine(_folder, "music")).FullName;
+        var tracks = new (string Artist, string Album, string Title, uint Year, string Genre, uint TrackNo, string? Rating)[]
+        {
+            ("Air", "Moon Safari", "La Femme d'Argent", 1998, "Electronic", 1, "100"),
+            ("Air", "Moon Safari", "Sexy Boy", 1998, "Electronic", 2, "90"),
+            ("Beach House", "Teen Dream", "Zebra", 2010, "Dream Pop", 1, "80"),
+            ("Björk", "Homogenic", "Jóga", 1997, "Art Pop", 3, "60"),
+            ("Cocteau Twins", "Heaven or Las Vegas", "Cherry-coloured Funk", 1990, "Dream Pop", 1, "70"),
+            ("Daft Punk", "Discovery", "One More Time", 2001, "House", 1, "50"),
+            ("Massive Attack", "Mezzanine", "Teardrop", 1998, "Trip Hop", 3, "30"),
+            ("Portishead", "Dummy", "Roads", 1994, "Trip Hop", 9, null),
+            ("Radiohead", "OK Computer", "Paranoid Android", 1997, "Alternative", 2, "0"),
+        };
+        for (var i = 0; i < tracks.Length; i++)
+        {
+            var t = tracks[i];
+            var path = TaggedMedia.Flac(music, $"{i}.flac", new TestTags(Title: t.Title, Artist: t.Artist, Album: t.Album, Year: t.Year, Genre: t.Genre, TrackNo: t.TrackNo));
+            if (t.Rating is { } rating) TaggedMedia.Edit(path, file => file.Tag<TagLib.Ogg.XiphComment>(TagLib.TagTypes.Xiph).SetField("RATING", rating));
+        }
+
+        await _viewModel.TrackList.AddCommand.ExecuteAsync(new[] { music });
+        var list = window.GetVisualDescendants().OfType<TrackListView>().Single();
+        UiWaitUntil(() => list.Rows?.Count == tracks.Length, "the list shows every track");
+        return list;
     }
 
     private static void AssertMatchesBaseline(Window window, string name)

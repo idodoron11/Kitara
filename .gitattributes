@@ -2,3 +2,7 @@
 *.sh text eol=lf
 # Committed test media (Git LFS); see tests/Kitara.Audio.Tests/Media/Committed/ORIGIN.txt
 tests/Kitara.Audio.Tests/Media/Committed/tone.* filter=lfs diff=lfs merge=lfs -text
+# Committed Tags test media (Git LFS); see tests/Kitara.Tags.Tests/Media/Committed/ORIGIN.txt
+tests/Kitara.Tags.Tests/Media/Committed/*.mp3 filter=lfs diff=lfs merge=lfs -text
+tests/Kitara.Tags.Tests/Media/Committed/*.wav filter=lfs diff=lfs merge=lfs -text
+tests/Kitara.Tags.Tests/Media/Committed/*.ofr filter=lfs diff=lfs merge=lfs -text

@@ -11,7 +11,7 @@ using Kitara.Platform;
 
 namespace Kitara.App.Tests.Features;
 
-/// <summary>The window frame per OS (Main window layout; Look-and-feel fidelity bar Q6), headless.</summary>
+/// <summary>The window frame per OS, headless.</summary>
 public sealed class WindowFrameTests
 {
     private static T? Part<T>(Window window, string name) where T : Control =>

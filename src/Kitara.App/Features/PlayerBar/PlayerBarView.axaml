@@ -1,6 +1,6 @@
-<!-- The player bar (UI-24, basic): MusicBee's flat light player bar (the PlayerFlat rows of the
-     factory skin, as Kitara Light tokens) with Fluent icons. Sizes come from the UI font's line
-     height (Frame/FrameMetrics.cs). The progress bar sits in MusicBee's factory middle position,
+<!-- The player bar (basic): a flat light player bar (the PlayerFlat rows of the factory skin,
+     as Kitara Light tokens) with Fluent icons. Sizes come from the UI font's line
+     height (Frame/FrameMetrics.cs). The progress bar sits in the middle position,
      under the file name inside the display panel. -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -26,7 +26,7 @@
       <Border Grid.Column="2" x:Name="DisplayPanel" Background="{DynamicResource K.PlayerDisplay}"
               Margin="{DynamicResource K.DisplayPanelMargin}">
         <Grid RowDefinitions="*,Auto" ColumnDefinitions="*,Auto" Margin="{DynamicResource K.DisplayPanelPadding}">
-          <TextBlock Grid.Column="0" x:Name="FileNameText" Text="{Binding FileName}"
+          <TextBlock Grid.Column="0" x:Name="DisplayNameText" Text="{Binding DisplayName}"
                      Foreground="{DynamicResource K.PlayerDisplayFg}"
                      HorizontalAlignment="Center" VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
           <TextBlock Grid.Column="1" x:Name="TimeText" Foreground="{DynamicResource K.PlayerDisplayFg}"

@@ -1,2 +1,17 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <ProjectReference Include="..\Kitara.Fields\Kitara.Fields.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- TagLib#, built from Kitara's fork (submodule external/taglib-sharp, kitara branch). Only
+         Kitara.Tags may reference it (checked in src/Directory.Build.targets). -->
+    <ProjectReference Include="..\..\external\taglib-sharp\src\TaglibSharp\TaglibSharp.csproj" />
+  </ItemGroup>
+
+  <!-- TagLib#'s licence (LGPL-2.1) goes to licenses/ next to the app; third-party/TagLibSharp-NOTICE.md
+       names the fork as the source. -->
+  <ItemGroup>
+    <None Include="..\..\external\taglib-sharp\COPYING" Link="licenses/TagLibSharp-LGPL-2.1.txt"
+          CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" Visible="false" />
+  </ItemGroup>
 </Project>

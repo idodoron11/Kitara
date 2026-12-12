@@ -1,11 +1,11 @@
 namespace Kitara.Audio.Tests;
 
-/// <summary>A sample of one PB-01 extension and the length of the tone it holds.</summary>
+/// <summary>A sample of one supported extension and the length of the tone it holds.</summary>
 /// <param name="Aperiodic">Whether it holds the sweep (else the tone, periodic every 1/220 s).</param>
 public sealed record FormatSample(string Path, TimeSpan Reference, string Origin, bool Aperiodic = false);
 
 /// <summary>
-/// One sample file per extension that PB-01 places in milestone 01: encoded during the run with
+/// One sample file per extension Kitara plays since milestone 01: encoded during the run with
 /// Kitara's own FFmpeg where it can, written directly for MP1, and copied from the committed
 /// Git LFS set (Media/Committed, see ORIGIN.txt) for the rest. Every sample is 3 s of the tone.
 /// </summary>
@@ -62,7 +62,7 @@ public static class FormatMedia
             ".mp2" => Encoded("mp2", "mp2", 44100),
             ".mpa" => Encoded("mp2", "mp2", 48000),
             ".m2a" => Encoded("mp2", "mp2", 32000),
-            // .mla is an open question in PB-01 (playback.md Q12); taken as MPEG audio, like .mpa.
+            // What .mla holds is not known; taken as MPEG audio, like .mpa.
             ".mla" => Encoded("mp2", "mp2", 44100),
             ".mp1" => new FormatSample(Mpeg1Layer1.Write(path, Seconds * Mpeg1Layer1.SampleRate / Mpeg1Layer1.FramesPerMpegFrame),
                                        TimeSpan.FromSeconds(Seconds), "written now: MPEG-1 Layer I"),

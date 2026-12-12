@@ -22,14 +22,14 @@ public sealed class MainWindowTests : PlaybackTestBase
     public async Task The_player_bar_shows_the_open_files_name_and_its_button_pauses_on_click()
     {
         var path = TestMedia.WriteToneWav(_folder, "Some Song.wav", 48000, 96_000);
-        using var viewModel = new MainWindowViewModel(_player);
+        using var viewModel = new MainWindowViewModel(_player, _library);
         var window = new MainWindow { DataContext = viewModel };
         window.Show();
 
         await viewModel.OpenCommand.ExecuteAsync(path);
         UiWaitUntil(() => _player.Current.State == PlayerState.Playing && viewModel.PlayerBar.IsPlaying, "playing");
 
-        var name = window.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "FileNameText");
+        var name = window.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "DisplayNameText");
         Assert.Equal("Some Song.wav", name.Text);
 
         var button = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "PlayPauseButton");
@@ -40,13 +40,13 @@ public sealed class MainWindowTests : PlaybackTestBase
         UiWaitUntil(() => _player.Current.State == PlayerState.Paused, "paused by the click");
         window.Close();
     }
-    // The PlayerFlat progress bar rows of the factory skin table (ticket 09 turns them into tokens).
+    // The PlayerFlat progress bar rows of the factory skin table.
     private static readonly (byte R, byte G, byte B) Fill = (0x64, 0x64, 0x64);
     private static readonly (byte R, byte G, byte B) Track = (0xC1, 0xC1, 0xC1);
 
     private (MainWindow Window, MainWindowViewModel ViewModel) ShowWindow()
     {
-        var viewModel = new MainWindowViewModel(_player);
+        var viewModel = new MainWindowViewModel(_player, _library);
         var window = new MainWindow { DataContext = viewModel };
         window.Show();
         return (window, viewModel);

@@ -3,8 +3,8 @@ using System.Buffers.Binary;
 namespace Kitara.Audio.Tests;
 
 /// <summary>
-/// Test media generated during the run. Until Kitara's FFmpeg carries encoders (ticket 06,
-/// release k2), the files are 16-bit PCM WAV written here byte by byte: a known number of
+/// Test media generated during the run. Until Kitara's FFmpeg carries encoders (release
+/// k2), the files are 16-bit PCM WAV written here byte by byte: a known number of
 /// frames of a stereo tone (440 Hz left, 660 Hz right), so lengths and rates are exact.
 /// </summary>
 public static class TestMedia

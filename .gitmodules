@@ -1,0 +1,4 @@
+[submodule "external/taglib-sharp"]
+	path = external/taglib-sharp
+	url = https://github.com/idodoron11/Kitara-taglib.git
+	branch = kitara

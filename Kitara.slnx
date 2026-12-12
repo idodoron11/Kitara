@@ -13,8 +13,16 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Kitara.App.Tests/Kitara.App.Tests.csproj" />
+    <Project Path="tests/Kitara.Fields.Tests/Kitara.Fields.Tests.csproj" />
     <Project Path="tests/Kitara.Audio.Tests/Kitara.Audio.Tests.csproj" />
+    <Project Path="tests/Kitara.Library.Tests/Kitara.Library.Tests.csproj" />
     <Project Path="tests/Kitara.Platform.Tests/Kitara.Platform.Tests.csproj" />
     <Project Path="tests/Kitara.Playback.Tests/Kitara.Playback.Tests.csproj" />
+    <Project Path="tests/Kitara.Tags.AotCheck/Kitara.Tags.AotCheck.csproj" />
+    <Project Path="tests/Kitara.Tags.Tests/Kitara.Tags.Tests.csproj" />
+  </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/Kitara.LibraryGen/Kitara.LibraryGen.csproj" />
+    <Project Path="tools/Kitara.TrackListBench/Kitara.TrackListBench.csproj" />
   </Folder>
 </Solution>

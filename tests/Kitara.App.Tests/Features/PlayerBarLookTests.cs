@@ -21,7 +21,7 @@ public sealed class PlayerBarLookTests : PlaybackTestBase
 
     public PlayerBarLookTests()
     {
-        _viewModel = new MainWindowViewModel(_player);
+        _viewModel = new MainWindowViewModel(_player, _library);
     }
 
     public override void Dispose()
@@ -130,7 +130,7 @@ public sealed class PlayerBarLookTests : PlaybackTestBase
         var window = ShowWindow();
 
         Assert.Equal(FontFamily.Default, window.FontFamily);
-        Assert.Equal(FontFamily.Default, Part<TextBlock>(window, "FileNameText").FontFamily);
+        Assert.Equal(FontFamily.Default, Part<TextBlock>(window, "DisplayNameText").FontFamily);
         window.Close();
     }
 }

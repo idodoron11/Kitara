@@ -7,8 +7,8 @@ public static class KitaraPlatformOptions
 {
     /// <summary>
     /// Linux keeps the window manager's decorations: Avalonia's experimental X11 drawn decorations
-    /// stay off (Main window layout). Avalonia 12.2 has no Wayland backend in Avalonia.Desktop, so
-    /// Kitara runs on X11 or XWayland.
+    /// stay off, so the window buttons follow the window manager. Avalonia 12.2 has no Wayland
+    /// backend in Avalonia.Desktop, so Kitara runs on X11 or XWayland.
     /// </summary>
     // Both properties are Avalonia's experimental API (diagnostics AVALONIA_X11_CSD and
     // AVALONIA_X11_FORCE_CSD); they are named here only to state that they stay off.

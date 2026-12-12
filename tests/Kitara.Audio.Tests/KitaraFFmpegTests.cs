@@ -6,7 +6,7 @@ namespace Kitara.Audio.Tests;
 
 public sealed unsafe class KitaraFFmpegTests
 {
-    // Milestone 01's PB-01 formats (external/ffmpeg/build.sh, release k2) and libsoxr.
+    // Milestone 01's formats (external/ffmpeg/build.sh, release k2) and libsoxr.
     public static TheoryData<string> ListedDecoders => new()
     {
         "flac", "vorbis", "opus", "aac", "alac", "mp1float", "mp2float", "mp3float", "speex",

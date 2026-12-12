@@ -1,4 +1,4 @@
-<!-- The main window in Kitara Light (Main window layout; Look-and-feel fidelity bar). The window's
+<!-- The main window in Kitara Light. The window's
      theme variant is always Dark, so the OS-drawn caption buttons (Windows) and the native caption
      bar (macOS) are dark-appearance and draw light; the content sits in a theme scope set to Light,
      where Kitara Light's tokens live. The caption row is added in code on Windows only. -->
@@ -8,6 +8,7 @@
         xmlns:app="using:Kitara.App"
         xmlns:playerBar="using:Kitara.App.Features.PlayerBar"
         xmlns:messages="using:Kitara.App.Features.Messages"
+        xmlns:trackList="using:Kitara.App.Controls.TrackList"
         x:Class="Kitara.App.MainWindow"
         x:DataType="app:MainWindowViewModel"
         chrome:WindowDrawnDecorations.TitleBarDecorations="MinimizeButton, MaximizeButton, CloseButton"
@@ -22,18 +23,27 @@
     <DockPanel x:Name="Frame">
       <playerBar:PlayerBarView DockPanel.Dock="Bottom" DataContext="{Binding PlayerBar}" />
       <messages:MessageBarView DockPanel.Dock="Top" DataContext="{Binding Message}" />
-      <!-- The content area: empty in milestone 01. While no file is open it shows how to open one;
-           then the open file's name. -->
+      <!-- The content area: the track list over the Library. A drop here adds to the Library (folders
+           are scanned); while the Library is empty it also shows how to add music or open a file. -->
       <Border x:Name="ContentArea" Background="{DynamicResource K.ContentBg}">
-        <Panel HorizontalAlignment="Center" VerticalAlignment="Center">
-          <StackPanel x:Name="OpenHint" Spacing="{DynamicResource K.Gap}" IsVisible="{Binding !PlayerBar.HasFile}">
+        <Panel>
+          <trackList:TrackListView x:Name="TrackList"
+                                   Rows="{Binding TrackList.Rows}"
+                                   Columns="{Binding TrackList.Columns}"
+                                   ActivateCommand="{Binding TrackList.PlayCommand}"
+                                   PlayingTrack="{Binding TrackList.PlayingTrack}" />
+          <!-- The empty Library's links. Interim: milestone 03's menu commands replace them. -->
+          <StackPanel x:Name="OpenHint" Spacing="{DynamicResource K.Gap}" IsVisible="{Binding TrackList.IsEmpty}"
+                      HorizontalAlignment="Center" VerticalAlignment="Center">
+            <Button x:Name="AddFolderLink" Classes="link" Content="Add folder…"
+                    HorizontalAlignment="Center" Click="OnAddFolderLinkClick" />
+            <Button x:Name="AddFilesLink" Classes="link" Content="Add files…"
+                    HorizontalAlignment="Center" Click="OnAddFilesLinkClick" />
             <Button x:Name="OpenFileLink" Classes="link" Content="Open file…"
                     HorizontalAlignment="Center" Click="OnOpenFileLinkClick" />
             <TextBlock Foreground="{DynamicResource K.ContentFg2}" HorizontalAlignment="Center"
-                       Text="or drop an audio file on this window" />
+                       Text="or drop music folders or files here to add them" />
           </StackPanel>
-          <TextBlock x:Name="OpenFileNameText" Foreground="{DynamicResource K.ContentFg}"
-                     Text="{Binding PlayerBar.FileName}" IsVisible="{Binding PlayerBar.HasFile}" />
         </Panel>
       </Border>
     </DockPanel>

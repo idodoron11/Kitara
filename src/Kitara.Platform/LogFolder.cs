@@ -35,21 +35,8 @@ public static class LogFolder
         };
     }
 
-    // The XDG Base Directory spec: an unset, empty or relative XDG_STATE_HOME is ignored.
     private static string LinuxStateHome(LogFolderInputs inputs) =>
-        inputs.XdgStateHome is { Length: > 0 } xdg && xdg.StartsWith('/')
-            ? xdg
-            : Join('/', inputs.Home, ".local", "state");
+        OsPath.XdgValue(inputs.XdgStateHome) ?? Join('/', inputs.Home, ".local", "state");
 
-    // Joins with the target OS's separator, so every OS's folder resolves the same on every runner.
-    private static string Join(char separator, string first, params string[] rest)
-    {
-        string path = first.TrimEnd('/', '\\');
-        foreach (string part in rest)
-        {
-            path += separator + part;
-        }
-
-        return path;
-    }
+    private static string Join(char separator, string first, params string[] rest) => OsPath.Join(separator, first, rest);
 }

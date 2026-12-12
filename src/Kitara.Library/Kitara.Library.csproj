@@ -1,2 +1,16 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- The developer tool (not shipped) writes generated Tracks with the Library's own column mapping. -->
+    <InternalsVisibleTo Include="Kitara.LibraryGen" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\Kitara.Fields\Kitara.Fields.csproj" />
+    <ProjectReference Include="..\Kitara.Tags\Kitara.Tags.csproj" />
+    <!-- The probe only (IAudioProbe / FFmpegAudioProbe). -->
+    <ProjectReference Include="..\Kitara.Audio\Kitara.Audio.csproj" />
+  </ItemGroup>
 </Project>

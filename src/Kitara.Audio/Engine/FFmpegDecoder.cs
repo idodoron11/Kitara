@@ -50,7 +50,7 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
         decoder = null;
         KitaraFFmpeg.EnsureLoaded();
         if (!File.Exists(path)) return AudioOpenResult.Failed(AudioError.UnreadableFile, "The file does not exist.");
-        // .m4p is FairPlay-protected AAC; without the keys it cannot be decoded (PB-01).
+        // .m4p is FairPlay-protected AAC; without the keys it cannot be decoded.
         if (string.Equals(Path.GetExtension(path), ".m4p", StringComparison.OrdinalIgnoreCase))
             return AudioOpenResult.Failed(AudioError.ProtectedFile, ProtectedMessage);
 
@@ -177,6 +177,22 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
 
     /// <summary>The audio stream's index in the file (for <see cref="PacketDuration"/>).</summary>
     public int StreamIndex => _stream;
+
+    /// <summary>
+    /// The stream's bits per sample (lossless codecs only, else 0) and bit rate in kbit/s (the
+    /// stream's, else the whole file's; 0 when neither is known), from the headers (for <see cref="AudioProbe"/>).
+    /// </summary>
+    public (int BitDepth, int Bitrate) StreamDetails()
+    {
+        var parameters = _format->streams[_stream]->codecpar;
+        var descriptor = ffmpeg.avcodec_descriptor_get(parameters->codec_id);
+        var lossless = descriptor != null && (descriptor->props & ffmpeg.AV_CODEC_PROP_LOSSLESS) != 0;
+        var bitDepth = !lossless ? 0
+            : parameters->bits_per_raw_sample > 0 ? parameters->bits_per_raw_sample
+            : parameters->bits_per_coded_sample;
+        var bitRate = parameters->bit_rate > 0 ? parameters->bit_rate : _format->bit_rate;
+        return (bitDepth, bitRate > 0 ? (int)Math.Round(bitRate / 1000.0) : 0);
+    }
 
     private (TimeSpan Duration, bool Estimated) Duration(string path, AVStream* stream)
     {

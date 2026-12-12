@@ -1,10 +1,15 @@
 using Avalonia;
+using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Styling;
+using Kitara.App.Features.Startup;
 using Kitara.App.Theme;
 using Kitara.Audio;
+using Kitara.Library;
+using Kitara.Platform;
 using Kitara.Playback;
+using Kitara.Tags;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -12,6 +17,9 @@ namespace Kitara.App;
 
 public sealed partial class App : Application
 {
+    /// <summary>The environment variable that opens another <b>Library</b> folder than the default.</summary>
+    public const string LibraryFolderVariableName = "KITARA_LIBRARY_FOLDER";
+
     /// <summary>Where the composition root gets loggers for the modules it constructs.</summary>
     public ILoggerFactory LoggerFactory { get; init; } = NullLoggerFactory.Instance;
 
@@ -24,21 +32,41 @@ public sealed partial class App : Application
 
     /// <summary>
     /// The composition root: hand-written, no container. It builds Audio (shared output on the
-    /// default device), Playback and the view models, and disposes them in reverse order at exit.
+    /// default device), Playback, the <b>Library</b> in the default folder (created on first start)
+    /// and the view models, and disposes them in reverse order at exit. When the Library cannot be
+    /// opened (another Kitara holds it, or it is unreadable) it shows only the reason and exits.
     /// </summary>
     public override void OnFrameworkInitializationCompleted()
     {
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop)
         {
-            LoadFFmpeg(LoggerFactory.CreateLogger<App>());
+            var logger = LoggerFactory.CreateLogger<App>();
+            LoadFFmpeg(logger);
+            SqliteLibrary library;
+            try
+            {
+                // The Library's lock keeps a second Kitara out; it only says so and exits. Passing
+                // its files to the running Kitara is milestone 15's.
+                library = SqliteLibrary.Open(LibraryFolderToOpen(), new TagReader(), LoggerFactory.CreateLogger<SqliteLibrary>(), probe: new FFmpegAudioProbe());
+            }
+            catch (LibraryOpenException ex)
+            {
+                LogLibraryNotOpened(logger, ex.Failure, ex);
+                desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown; // the window's exit request sets the exit code
+                desktop.MainWindow = StartupFailure.CreateWindow(ex, desktop.Shutdown);
+                base.OnFrameworkInitializationCompleted();
+                return;
+            }
+
             var output = new DeviceAudioOutput();
             var engine = new AudioEngine(output, LoggerFactory.CreateLogger<AudioEngine>());
             var player = new Player(engine, LoggerFactory.CreateLogger<Player>());
-            var viewModel = new MainWindowViewModel(player);
-            desktop.MainWindow = new MainWindow { DataContext = viewModel };
+            var viewModel = new MainWindowViewModel(player, library);
+            desktop.MainWindow = new MainWindow { DataContext = viewModel, ScrollWake = new PlatformScrollWake(Platform.ScrollWake.ForCurrentOs()) };
             desktop.Exit += (_, _) =>
             {
                 viewModel.Dispose();
+                library.Dispose();
                 player.Dispose();
                 engine.Dispose();
                 output.Dispose();
@@ -47,6 +75,16 @@ public sealed partial class App : Application
 
         base.OnFrameworkInitializationCompleted();
     }
+
+    /// <summary>
+    /// The default <b>Library</b> folder, or the folder named by <see cref="LibraryFolderVariableName"/>
+    /// when it holds a full path: how developers and the owner's performance runs open a Library made
+    /// by the developer tool (tools/Kitara.LibraryGen) without touching their own.
+    /// </summary>
+    private static string LibraryFolderToOpen() =>
+        Environment.GetEnvironmentVariable(LibraryFolderVariableName) is { Length: > 0 } folder && Path.IsPathFullyQualified(folder)
+            ? folder
+            : LibraryFolder.ForCurrentOs();
 
     /// <summary>
     /// Loads Kitara's FFmpeg up front and logs what it offers, so a missing or broken FFmpeg shows
@@ -67,6 +105,9 @@ public sealed partial class App : Application
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Kitara FFmpeg {Version} loaded: {Decoders} audio decoders, soxr {HasSoxr}")]
     private static partial void LogFFmpegLoaded(ILogger logger, string version, int decoders, bool hasSoxr);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The library could not be opened ({Failure}); Kitara exits")]
+    private static partial void LogLibraryNotOpened(ILogger logger, LibraryOpenFailure failure, Exception exception);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Kitara's FFmpeg could not be loaded; files will not play")]
     private static partial void LogFFmpegFailed(ILogger logger, Exception exception);

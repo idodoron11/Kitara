@@ -1,0 +1,11 @@
+value	name
+0	None
+1	String
+2	Date
+3	Time
+4	Enum
+5	Number
+6	Rating
+7	Boolean
+8	Url
+16	Constant

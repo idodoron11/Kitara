@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <!-- The linked EncodedMedia writes test media through FFmpeg.AutoGen's pointer API. -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Microsoft.Data.Sqlite" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\Kitara.Library\Kitara.Library.csproj" />
+    <!-- Test setup only: Audio's FFmpeg encodes the media, TagLib# (the fork) writes the tags. -->
+    <ProjectReference Include="..\..\src\Kitara.Audio\Kitara.Audio.csproj" />
+    <ProjectReference Include="..\..\external\taglib-sharp\src\TaglibSharp\TaglibSharp.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Compile Include="..\Kitara.Audio.Tests\Media\TestMedia.cs" Link="Media\TestMedia.cs" />
+    <Compile Include="..\Kitara.Audio.Tests\Media\EncodedMedia.cs" Link="Media\EncodedMedia.cs" />
+    <Compile Include="..\Kitara.Tags.Tests\Media\TaggedMedia.cs" Link="Media\TaggedMedia.cs" />
+    <Compile Include="..\Kitara.Tags.Tests\Media\DsdMedia.cs" Link="Media\DsdMedia.cs" />
+    <Compile Include="..\Kitara.Audio.Tests\ListLogger.cs" Link="ListLogger.cs" />
+    <None Include="..\Kitara.Audio.Tests\Media\Committed\tone.mp3" Link="Media\Committed\tone.mp3" CopyToOutputDirectory="PreserveNewest" />
+    <!-- Committed Tags test media (Kitara.Tags.Tests/Media/Committed/ORIGIN.txt). -->
+    <None Include="..\Kitara.Tags.Tests\Media\Committed\*.mp3;..\Kitara.Tags.Tests\Media\Committed\*.wav" LinkBase="Media\Committed" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Reference data the scan rules are checked against; see Data/ORIGIN.txt. -->
+    <None Include="Data/*.tsv" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>

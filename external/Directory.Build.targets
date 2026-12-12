@@ -1,0 +1,4 @@
+<Project>
+  <!-- Boundary for third-party source under external/: Kitara's build rules (src/Directory.Build.targets)
+       do not apply here. See Directory.Build.props beside this file. -->
+</Project>

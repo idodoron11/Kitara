@@ -1,0 +1,27 @@
+Reference data for the field registry tests. The registry (src/Kitara.Fields/FieldRegistry.cs)
+is plain code; these tables are what it is checked against.
+
+tag-fields.tsv
+  Exported unchanged from MusicBee 3.6's tag field enum (readable in its assembly metadata), plus
+  the two codes 3.7 adds (217, 218): every Field code (0-218, gaps 36, 37, 68, 69, 77, 90) and
+  its name.
+
+field-data-types.tsv
+  Exported unchanged from MusicBee's field data type enum (readable in its assembly metadata,
+  the same in 3.6 and 3.7): the data types and their numbers.
+
+field-catalog.tsv
+  Transcribed by hand from a written field catalog of MusicBee 3.7: each code's storage class
+  (File, Prop, DB, Derived, Status) and data type, mostly inferred from the field's meaning and
+  observed where a source was found. Where the catalog names no single one of those five classes
+  or gives no type, the note
+  column records the choice:
+  - a class named as two options ("File/Prop", "DB/File", "File or sidecar", "DB or Derived",
+    "File (optional) / DB", "File/linked") takes the first one named;
+  - code 0 (None, class "-") is held as Status, so it is never stored or written;
+  - a missing type is taken from the field's meaning: lists, names and composites String,
+    counts, numbers and gains Number, flags Boolean, offsets Time, ratings Rating;
+  - Custom1-20 are File String, Virtual1-50 Derived String;
+  - the video fields (119-121), with no class given, are File;
+  - codes 217 (FileSizeInBytes, Prop Number) and 218 (LibraryFilterName, Derived String) are
+    new in MusicBee 3.7 and classed by their meaning.

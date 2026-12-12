@@ -7,8 +7,9 @@
              x:Class="Kitara.App.App"
              Name="Kitara">
   <Application.Resources>
-    <!-- Each OS's UI font (Look-and-feel fidelity bar Q5): Fluent's default asks for Inter first;
-         Kitara bundles no font, so this names the platform default directly. -->
+    <!-- Each OS's own UI font (Segoe UI, the macOS system font, the fontconfig default sans):
+         Fluent's default asks for Inter first; Kitara bundles no font, so this names the platform
+         default directly. -->
     <FontFamily x:Key="ContentControlThemeFontFamily">$Default</FontFamily>
     <!-- Fluent UI System Icons, regular weight, 20 px grid (MIT, Copyright (c) 2020 Microsoft
          Corporation; github.com/microsoft/fluentui-system-icons at 01621fd,

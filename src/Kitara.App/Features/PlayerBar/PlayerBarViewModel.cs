@@ -1,23 +1,28 @@
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Kitara.App.Features.TrackList;
 using Kitara.Playback;
 
 namespace Kitara.App.Features.PlayerBar;
 
 /// <summary>
-/// The player bar (UI-24, basic): the open file's name, elapsed and total time, the progress bar
+/// The player bar in its basic form: the open file's name, elapsed and total time, the progress bar
 /// and the play/pause, stop and seek commands. UI-thread-only (see <see cref="PlayerViewModel"/>).
 /// </summary>
-public sealed partial class PlayerBarViewModel : PlayerViewModel
+public sealed partial class PlayerBarViewModel : PlayerViewModel, IPlayingTrackDisplay
 {
     private TimeSpan _duration;
+    private (string Path, string Label)? _track;
 
     public PlayerBarViewModel(IPlayer player) : base(player) => Apply(player.Current);
 
-    /// <summary>The open file's name (no folder); empty with no file.</summary>
+    /// <summary>
+    /// What is open: "Artist - Title" for a <b>Library</b> <b>Track</b> (see <see cref="ShowTrack"/>),
+    /// otherwise the file's name (no folder); empty with no file.
+    /// </summary>
     [ObservableProperty]
-    public partial string FileName { get; private set; } = "";
+    public partial string DisplayName { get; private set; } = "";
 
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(PlayPauseCommand), nameof(StopCommand), nameof(SeekCommand))]
@@ -60,11 +65,27 @@ public sealed partial class PlayerBarViewModel : PlayerViewModel
             : string.Create(CultureInfo.InvariantCulture, $"{time.Minutes}:{time.Seconds:00}");
     }
 
+    /// <summary>
+    /// Names the <b>Library</b> <b>Track</b> about to open at <paramref name="path"/>: while that file
+    /// is open, the bar shows "Artist - Title" (Title alone without an Artist; the file name without
+    /// a Title). Another file opened later shows its file name.
+    /// </summary>
+    public void ShowTrack(string path, string artist, string title)
+    {
+        _track = (path, title.Length == 0 ? Path.GetFileName(path) : artist.Length == 0 ? title : $"{artist} - {title}");
+        Apply(Player.Current);
+    }
+
+    /// <summary>Forgets the Track named by <see cref="ShowTrack"/>: a file opened by path shows its file name.</summary>
+    public void ForgetTrack() => _track = null;
+
     protected override void Apply(PlayerSnapshot snapshot)
     {
         var hasFile = snapshot.HasPlayableFile;
         _duration = hasFile ? snapshot.Duration : TimeSpan.Zero;
-        FileName = hasFile ? Path.GetFileName(snapshot.Path!) : "";
+        DisplayName = !hasFile ? ""
+            : _track is { } track && track.Path == snapshot.Path ? track.Label
+            : Path.GetFileName(snapshot.Path!);
         HasFile = hasFile;
         IsPlaying = snapshot.State == PlayerState.Playing;
         ElapsedText = hasFile ? FormatTime(snapshot.Position) : "";
