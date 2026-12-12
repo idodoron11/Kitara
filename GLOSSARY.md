@@ -117,3 +117,17 @@ _Avoid_: layout, docking, panel layout
 **Tab override**:
 A tab's choice to show or hide a **Region** regardless of the **Panel arrangement**.
 _Avoid_: per-tab layout, tab setting
+
+## Commands and appearance
+
+**Command**:
+An action Kitara performs that can be run by name from a menu, a **Hotkey**, a header-bar button or a plugin.
+_Avoid_: action, ApplicationCommand, menu command
+
+**Hotkey**:
+A key gesture bound to a **Command**; it works only while Kitara has focus unless it is marked global.
+_Avoid_: shortcut, keyboard shortcut, key binding
+
+**Theme**:
+A named set of colours and metrics that decides how Kitara looks; Kitara Light and Kitara Dark are built in.
+_Avoid_: skin, colour scheme
