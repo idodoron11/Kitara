@@ -29,5 +29,6 @@
     <ProjectReference Include="..\Kitara.Library\Kitara.Library.csproj" />
     <ProjectReference Include="..\Kitara.Playback\Kitara.Playback.csproj" />
     <ProjectReference Include="..\Kitara.Platform\Kitara.Platform.csproj" />
+    <ProjectReference Include="..\Kitara.Settings\Kitara.Settings.csproj" />
   </ItemGroup>
 </Project>
