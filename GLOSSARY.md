@@ -131,3 +131,7 @@ _Avoid_: shortcut, keyboard shortcut, key binding
 **Theme**:
 A named set of colours and metrics that decides how Kitara looks; Kitara Light and Kitara Dark are built in.
 _Avoid_: skin, colour scheme
+
+**Theme mode**:
+The rule that picks the active **Theme**: one fixed Theme, Follow system, or Schedule.
+_Avoid_: appearance mode, colour mode
