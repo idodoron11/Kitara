@@ -74,6 +74,4 @@ public sealed class SettingsStoreTests : SettingsTestBase
         Assert.True(uiState.ContainsKey(TestSettings.SplitterWidth.Id));
         Assert.False(uiState.ContainsKey(TestSettings.Volume.Id));
     }
-
-    private static JsonObject ReadJson(string path) => JsonNode.Parse(File.ReadAllText(path))!.AsObject();
 }

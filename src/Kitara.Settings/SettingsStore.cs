@@ -28,7 +28,7 @@ public sealed partial class SettingsStore : ISettingsStore
     {
         _preferences = preferences;
         _uiState = uiState;
-        Recoveries = recoveries;
+        Recoveries = [.. recoveries];
         _logger = logger;
         _saveTimer = time.CreateTimer(_ => SaveQuietly(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
     }
@@ -98,14 +98,14 @@ public sealed partial class SettingsStore : ISettingsStore
 
     private static SettingsFile LoadFile(string path, SettingScope scope, SettingsFileSchema schema, TimeProvider time, ILogger<SettingsStore> logger, List<SettingsRecovery> recoveries)
     {
-        var file = SettingsFile.Load(path, schema, time, out var fallback, out var damage);
-        if (fallback is { } usedInstead)
+        var load = SettingsFile.Load(path, schema, time);
+        if (load.Fallback is { } usedInstead)
         {
-            LogFileDamaged(logger, path, usedInstead, damage);
+            LogFileDamaged(logger, path, usedInstead, load.Damage);
             recoveries.Add(new SettingsRecovery(scope, usedInstead));
         }
 
-        return file;
+        return load.File;
     }
 
     private SettingsFile FileOf(Setting setting) => setting.Scope == SettingScope.Preferences ? _preferences : _uiState;
@@ -152,7 +152,7 @@ public sealed partial class SettingsStore : ISettingsStore
             _saveTimer.Change(SaveDelay, Timeout.InfiniteTimeSpan);
         }
 
-        Changed?.Invoke(this, new SettingsChange(changedIds, requiresRestart));
+        Changed?.Invoke(this, new SettingsChange([.. changedIds], requiresRestart));
     }
 
     /// <summary>Saves without throwing: a save that fails is logged, and the values stay unsaved for the next try.</summary>

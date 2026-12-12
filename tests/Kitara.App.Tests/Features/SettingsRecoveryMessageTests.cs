@@ -48,7 +48,7 @@ public sealed class SettingsRecoveryMessageTests : PlaybackTestBase
 
         Assert.Equal(
             "Your preferences could not be read, so Kitara is using its default settings. "
-            + "Kitara's window sizes could not be read, so they are back to their defaults.",
+            + "Kitara's remembered window layout could not be read, so the windows are back to their defaults.",
             viewModel.Message.Text);
     }
 

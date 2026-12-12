@@ -76,8 +76,8 @@ public sealed partial class MessageBarViewModel : PlayerViewModel, IScanMessages
     {
         (SettingScope.Preferences, SettingsFallback.Backup) => "Your preferences could not be read, so Kitara restored them from their backup.",
         (SettingScope.Preferences, _) => "Your preferences could not be read, so Kitara is using its default settings.",
-        (_, SettingsFallback.Backup) => "Kitara's window sizes could not be read, so Kitara restored them from their backup.",
-        _ => "Kitara's window sizes could not be read, so they are back to their defaults.",
+        (_, SettingsFallback.Backup) => "Kitara's remembered window layout could not be read, so Kitara restored it from its backup.",
+        _ => "Kitara's remembered window layout could not be read, so the windows are back to their defaults.",
     };
 
     [RelayCommand(CanExecute = nameof(IsVisible))]

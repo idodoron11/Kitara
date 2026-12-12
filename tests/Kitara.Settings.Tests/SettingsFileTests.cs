@@ -105,6 +105,4 @@ public sealed class SettingsFileTests : SettingsTestBase
         Assert.Equal("loud", (string?)ReadJson(PreferencesFile)[TestSettings.Volume.Id]);
         Assert.Contains(_log.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains("player.volume"));
     }
-
-    private static JsonObject ReadJson(string path) => JsonNode.Parse(File.ReadAllText(path))!.AsObject();
 }

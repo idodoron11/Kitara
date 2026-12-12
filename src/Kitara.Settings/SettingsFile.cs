@@ -1,7 +1,14 @@
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
 namespace Kitara.Settings;
+
+/// <summary>A loaded settings file, and what was used instead of it when it could not be read.</summary>
+/// <param name="File">The file's values.</param>
+/// <param name="Fallback">What was used instead; null when the file read cleanly or was not there.</param>
+/// <param name="Damage">Why the file could not be read, when that is known.</param>
+internal sealed record SettingsFileLoad(SettingsFile File, SettingsFallback? Fallback, Exception? Damage);
 
 /// <summary>
 /// One settings file: its values as raw JSON by setting ID, beside every key this build does not
@@ -20,6 +27,7 @@ internal sealed class SettingsFile
     private readonly string _path;
     private readonly JsonObject _root;
     private bool _dirty;
+    private bool _damagedInPlace;
 
     private SettingsFile(string path, JsonObject root)
     {
@@ -31,37 +39,36 @@ internal sealed class SettingsFile
 
     private string BackupPath => BackupPathOf(_path);
 
-    public bool IsDirty => _dirty;
-
     /// <summary>
-    /// Reads the file at <paramref name="path"/>. A missing file reads as empty, or as its backup
-    /// when a save was cut off between swapping the files. A file that cannot be read is moved aside
-    /// (renamed <c>â€¦.corrupted-&lt;time&gt;.json</c>) and its backup is read instead, or nothing:
-    /// <paramref name="fallback"/> says which.
+    /// Reads the file at <paramref name="path"/>. A missing file reads as empty (a first start, or
+    /// the user deleted it), unless a save was cut off while swapping the files: then the new file,
+    /// still under its temporary name, is read, or else the backup. A file that cannot be read is
+    /// moved aside (renamed <c>….corrupted-&lt;time&gt;.json</c>) and its backup is read instead, or
+    /// nothing: the result's fallback says which.
     /// </summary>
-    public static SettingsFile Load(string path, SettingsFileSchema schema, TimeProvider time, out SettingsFallback? fallback, out Exception? damage)
+    public static SettingsFileLoad Load(string path, SettingsFileSchema schema, TimeProvider time)
     {
-        fallback = null;
-        damage = null;
         string backup = BackupPathOf(path);
         if (!File.Exists(path))
         {
-            // A save swaps the files by renaming; cut off between the renames, only the backup is left.
-            JsonObject? previous = File.Exists(backup) ? TryRead(backup, schema, out _) : null;
-            return new SettingsFile(path, previous ?? NewRoot(schema));
+            string temporary = TemporaryPathOf(path);
+            if (!File.Exists(temporary)) return new(new SettingsFile(path, NewRoot(schema)), null, null);
+            if (TryRead(temporary, schema, out _) is { } swapped) return new(new SettingsFile(path, swapped) { _dirty = true }, null, null);
+            if (File.Exists(backup) && TryRead(backup, schema, out _) is { } previous) return new(new SettingsFile(path, previous), null, null);
+            return new(new SettingsFile(path, NewRoot(schema)), SettingsFallback.Defaults, null);
         }
 
-        if (TryRead(path, schema, out damage) is { } root) return new SettingsFile(path, root);
+        if (TryRead(path, schema, out var damage) is { } root) return new(new SettingsFile(path, root), null, null);
 
-        MoveAside(path, time);
+        // A damaged file left in place must not become the backup at the next save.
+        bool movedAside = MoveAside(path, time);
         if (File.Exists(backup) && TryRead(backup, schema, out _) is { } fromBackup)
         {
-            fallback = SettingsFallback.Backup;
-            return new SettingsFile(path, fromBackup);
+            // Dirty, so the restored values are written back in place at the next save.
+            return new(new SettingsFile(path, fromBackup) { _dirty = true, _damagedInPlace = !movedAside }, SettingsFallback.Backup, damage);
         }
 
-        fallback = SettingsFallback.Defaults;
-        return new SettingsFile(path, NewRoot(schema));
+        return new(new SettingsFile(path, NewRoot(schema)) { _damagedInPlace = !movedAside }, SettingsFallback.Defaults, damage);
     }
 
     /// <summary>The setting's stored JSON, or null when it has its <b>Default</b>.</summary>
@@ -85,38 +92,42 @@ internal sealed class SettingsFile
     {
         if (!_dirty) return;
         Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-        string temporary = _path + ".tmp";
+        string temporary = TemporaryPathOf(_path);
         using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
         {
             using (var writer = new Utf8JsonWriter(stream, WriteOptions)) _root.WriteTo(writer);
             stream.Flush(flushToDisk: true);
         }
 
-        if (File.Exists(_path)) File.Replace(temporary, _path, BackupPath, ignoreMetadataErrors: true);
-        else File.Move(temporary, _path);
+        if (File.Exists(_path) && !_damagedInPlace) File.Replace(temporary, _path, BackupPath, ignoreMetadataErrors: true);
+        else File.Move(temporary, _path, overwrite: true);
+        _damagedInPlace = false;
         _dirty = false;
     }
 
     /// <summary>
     /// Renames the damaged file so it can be looked at later and is not read again. If the OS refuses,
-    /// the file stays: the next save replaces it.
+    /// the file stays, and the next save overwrites it without making it the backup.
     /// </summary>
-    private static void MoveAside(string path, TimeProvider time)
+    private static bool MoveAside(string path, TimeProvider time)
     {
         try
         {
             File.Move(path, CorruptedPathOf(path, time), overwrite: true);
+            return true;
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            // Kept in place; the store has logged why the file could not be read.
+            return false; // the store has logged why the file could not be read
         }
     }
 
     private static string BackupPathOf(string path) => path + ".bak";
 
+    private static string TemporaryPathOf(string path) => path + ".tmp";
+
     private static string CorruptedPathOf(string path, TimeProvider time) =>
-        Path.Combine(Path.GetDirectoryName(path)!, $"{Path.GetFileNameWithoutExtension(path)}.corrupted-{time.GetUtcNow():yyyyMMdd-HHmmss-fff}.json");
+        Path.Combine(Path.GetDirectoryName(path)!, $"{Path.GetFileNameWithoutExtension(path)}.corrupted-{time.GetUtcNow().ToString("yyyyMMdd-HHmmss-fff", CultureInfo.InvariantCulture)}.json");
 
     private static JsonObject NewRoot(SettingsFileSchema schema) => new() { [VersionKey] = schema.Version };
 

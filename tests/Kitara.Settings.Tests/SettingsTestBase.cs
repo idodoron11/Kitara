@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using Kitara.Audio.Tests;
 
 namespace Kitara.Settings.Tests;
@@ -15,6 +16,8 @@ public abstract class SettingsTestBase : IDisposable
     protected string PreferencesFile => Path.Combine(_folder, SettingsStore.PreferencesFileName);
 
     protected string UiStateFile => Path.Combine(_folder, SettingsStore.UiStateFileName);
+
+    protected static JsonObject ReadJson(string path) => JsonNode.Parse(File.ReadAllText(path))!.AsObject();
 
     public void Dispose()
     {

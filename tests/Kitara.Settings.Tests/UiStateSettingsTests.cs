@@ -17,7 +17,7 @@ public sealed class UiStateSettingsTests : SettingsTestBase
     {
         using (var store = Open()) store.Set(UiStateSettings.MainWindowSize, new WindowSize(1000.5, 700));
 
-        var file = JsonNode.Parse(File.ReadAllText(UiStateFile))!;
+        var file = ReadJson(UiStateFile);
         Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{ "width": 1000.5, "height": 700 }"""), file["window.main.size"]));
         Assert.False(File.Exists(PreferencesFile));
         using var reopened = Open();

@@ -37,16 +37,64 @@ public sealed class SettingsRecoveryTests : SettingsTestBase
     }
 
     [Fact]
-    public void A_save_cut_off_while_swapping_the_files_leaves_the_backup_readable()
+    public void A_save_cut_off_while_swapping_the_files_keeps_the_new_values()
     {
         SaveVolume(40);
         SaveVolume(50);
-        File.Delete(PreferencesFile); // the old file was moved to the backup, the new one not yet in place
+        // Cut off mid-swap: the old file is already the backup, the new one still under its temporary name.
+        File.Copy(PreferencesFile, PreferencesFile + ".tmp");
+        File.Move(PreferencesFile, PreferencesFile + ".bak", overwrite: true);
+        File.WriteAllText(PreferencesFile + ".tmp", """{ "schemaVersion": 1, "player.volume": 60 }""");
+
+        using (var store = Open())
+        {
+            Assert.Equal(60, store.Get(TestSettings.Volume));
+            Assert.Empty(store.Recoveries);
+        }
+
+        using var reopened = Open();
+        Assert.Equal(60, reopened.Get(TestSettings.Volume));
+    }
+
+    [Fact]
+    public void A_save_cut_off_while_swapping_with_a_half_written_new_file_keeps_the_backup()
+    {
+        SaveVolume(40);
+        SaveVolume(50);
+        File.Move(PreferencesFile, PreferencesFile + ".bak", overwrite: true);
+        File.WriteAllText(PreferencesFile + ".tmp", """{ "schemaVersion": 1, "player.vol""");
 
         using var store = Open();
 
-        Assert.Equal(40, store.Get(TestSettings.Volume));
+        Assert.Equal(50, store.Get(TestSettings.Volume));
         Assert.Empty(store.Recoveries);
+    }
+
+    [Fact]
+    public void A_save_cut_off_with_nothing_readable_left_falls_back_to_the_defaults_and_is_reported()
+    {
+        Directory.CreateDirectory(_folder);
+        File.WriteAllText(PreferencesFile + ".tmp", """{ "schemaVersion": 1, "player.vol""");
+        File.WriteAllText(PreferencesFile + ".bak", "damaged");
+
+        using var store = Open();
+
+        Assert.Equal(100, store.Get(TestSettings.Volume));
+        Assert.Equal([new SettingsRecovery(SettingScope.Preferences, SettingsFallback.Defaults)], store.Recoveries);
+        Assert.Contains(_log.Entries, e => e.Level == LogLevel.Warning && e.Message.Contains(SettingsStore.PreferencesFileName));
+    }
+
+    [Fact]
+    public void A_ui_state_file_the_user_deleted_starts_again_from_the_defaults()
+    {
+        using (var store = Open()) store.Set(TestSettings.SplitterWidth, 300);
+        using (var store = Open()) store.Set(TestSettings.SplitterWidth, 310); // leaves a backup
+        File.Delete(UiStateFile);
+
+        using var reopened = Open();
+
+        Assert.Equal(240, reopened.Get(TestSettings.SplitterWidth));
+        Assert.Empty(reopened.Recoveries);
     }
 
     [Fact]
