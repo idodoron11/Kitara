@@ -4,11 +4,13 @@ using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Styling;
 using Kitara.App.Features.Startup;
+using Kitara.App.Frame;
 using Kitara.App.Theme;
 using Kitara.Audio;
 using Kitara.Library;
 using Kitara.Platform;
 using Kitara.Playback;
+using Kitara.Settings;
 using Kitara.Tags;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -31,9 +33,10 @@ public sealed partial class App : Application
     }
 
     /// <summary>
-    /// The composition root: hand-written, no container. It builds Audio (shared output on the
-    /// default device), Playback, the <b>Library</b> in the default folder (created on first start)
-    /// and the view models, and disposes them in reverse order at exit. When the Library cannot be
+    /// The composition root: hand-written, no container. It opens the settings, which it saves at exit
+    /// once every window has closed. It builds Audio (shared output on the default device), Playback,
+    /// the <b>Library</b> in the default folder (created on first start) and the view models, and
+    /// disposes them in reverse order at exit. When the Library cannot be
     /// opened (another Kitara holds it, or it is unreadable) it shows only the reason and exits.
     /// </summary>
     public override void OnFrameworkInitializationCompleted()
@@ -42,6 +45,8 @@ public sealed partial class App : Application
         {
             var logger = LoggerFactory.CreateLogger<App>();
             LoadFFmpeg(logger);
+            var settings = SettingsStore.Open(Platform.SettingsFolder.ForCurrentOs(), LoggerFactory.CreateLogger<SettingsStore>());
+            desktop.Exit += (_, _) => settings.Dispose(); // after every window has closed and stored its UI state
             SqliteLibrary library;
             try
             {
@@ -62,7 +67,10 @@ public sealed partial class App : Application
             var engine = new AudioEngine(output, LoggerFactory.CreateLogger<AudioEngine>());
             var player = new Player(engine, LoggerFactory.CreateLogger<Player>());
             var viewModel = new MainWindowViewModel(player, library);
-            desktop.MainWindow = new MainWindow { DataContext = viewModel, ScrollWake = new PlatformScrollWake(Platform.ScrollWake.ForCurrentOs()) };
+            viewModel.Message.ShowSettingsRecoveries(settings.Recoveries);
+            var mainWindow = new MainWindow { DataContext = viewModel, ScrollWake = new PlatformScrollWake(Platform.ScrollWake.ForCurrentOs()) };
+            RememberedWindowSize.Attach(mainWindow, settings, UiStateSettings.MainWindowSize);
+            desktop.MainWindow = mainWindow;
             desktop.Exit += (_, _) =>
             {
                 viewModel.Dispose();

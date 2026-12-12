@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.Input;
 using Kitara.App.Features.Scanning;
 using Kitara.Audio;
 using Kitara.Playback;
+using Kitara.Settings;
 
 namespace Kitara.App.Features.Messages;
 
@@ -59,6 +60,25 @@ public sealed partial class MessageBarViewModel : PlayerViewModel, IScanMessages
         CanCancel = false;
         IsVisible = true;
     }
+
+    /// <summary>
+    /// Tells the owner, as a note, which settings files could not be read at start-up and what Kitara
+    /// used instead; shows nothing when <paramref name="recoveries"/> is empty.
+    /// </summary>
+    public void ShowSettingsRecoveries(IReadOnlyList<SettingsRecovery> recoveries)
+    {
+        ArgumentNullException.ThrowIfNull(recoveries);
+        if (recoveries.Count > 0) ShowNote(string.Join(" ", recoveries.Select(Describe)));
+    }
+
+    /// <summary>What the owner reads for a settings file that could not be read.</summary>
+    public static string Describe(SettingsRecovery recovery) => (recovery.Scope, recovery.UsedInstead) switch
+    {
+        (SettingScope.Preferences, SettingsFallback.Backup) => "Your preferences could not be read, so Kitara restored them from their backup.",
+        (SettingScope.Preferences, _) => "Your preferences could not be read, so Kitara is using its default settings.",
+        (_, SettingsFallback.Backup) => "Kitara's window sizes could not be read, so Kitara restored them from their backup.",
+        _ => "Kitara's window sizes could not be read, so they are back to their defaults.",
+    };
 
     [RelayCommand(CanExecute = nameof(IsVisible))]
     private void Dismiss()
