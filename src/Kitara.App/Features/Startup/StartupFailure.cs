@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Kitara.App.Localisation;
 using Kitara.Library;
 
 namespace Kitara.App.Features.Startup;
@@ -16,11 +17,16 @@ public static class StartupFailure
     /// <summary>The process exit code after a failed start.</summary>
     public const int ExitCode = 1;
 
-    /// <summary>The message for <paramref name="error"/>: "Kitara is already running" for a Library in use, else the error's own message.</summary>
+    /// <summary>
+    /// The message for <paramref name="error"/>: "Kitara is already running" for a Library in use,
+    /// else the Library's folder and the reason the OS gave.
+    /// </summary>
     public static string Describe(LibraryOpenException error)
     {
         ArgumentNullException.ThrowIfNull(error);
-        return error.Failure == LibraryOpenFailure.InUse ? "Kitara is already running" : error.Message;
+        return error.Failure == LibraryOpenFailure.InUse
+            ? Strings.AlreadyRunning
+            : Message.Format(Strings.LibraryNotOpened, ("folder", error.Folder), ("reason", error.InnerException?.Message ?? error.Message));
     }
 
     /// <summary>

@@ -6,6 +6,7 @@ using Kitara.App.Commands;
 using IconControl = Kitara.App.Controls.Icon;
 using Kitara.App.Controls.TrackList;
 using Kitara.App.Frame;
+using Kitara.App.Localisation;
 using Kitara.Audio;
 using Kitara.Library;
 using Kitara.Platform;
@@ -31,7 +32,7 @@ public sealed partial class MainWindow : Window
             Content = new IconControl { [!IconControl.DataProperty] = this.GetResourceObservable("Icon.Menu").ToBinding() },
             Flyout = _menu,
         };
-        ToolTip.SetTip(_menuButton, "Menu");
+        ToolTip.SetTip(_menuButton, Strings.MenuButtonTip);
         _menu.Opening += (_, _) => FillMenu();
         RegisterCommands();
         ApplyMetrics();
@@ -183,15 +184,15 @@ public sealed partial class MainWindow : Window
     /// <summary>The open-file dialog's options: supported audio files by default, "All files" offered.</summary>
     public static FilePickerOpenOptions OpenFileDialogOptions() => new()
     {
-        Title = "Open Stream",
+        Title = Strings.OpenStreamDialogTitle,
         AllowMultiple = false,
         FileTypeFilter =
         [
-            new FilePickerFileType("Audio files")
+            new FilePickerFileType(Strings.AudioFilesFilter)
             {
                 Patterns = [.. SupportedFiles.Extensions.Select(extension => "*" + extension)],
             },
-            new FilePickerFileType("All files") { Patterns = ["*.*"] },
+            new FilePickerFileType(Strings.AllFilesFilter) { Patterns = ["*.*"] },
         ],
     };
 
@@ -210,7 +211,7 @@ public sealed partial class MainWindow : Window
     /// <summary>The scan picker's options: one folder.</summary>
     public static FolderPickerOpenOptions ScanFolderDialogOptions() => new()
     {
-        Title = "Scan Folders for New Files",
+        Title = Strings.ScanFolderDialogTitle,
         AllowMultiple = false,
     };
 
@@ -220,11 +221,11 @@ public sealed partial class MainWindow : Window
     /// </summary>
     public static FilePickerOpenOptions AddFilesDialogOptions() => new()
     {
-        Title = "Add Files to Library",
+        Title = Strings.AddFilesDialogTitle,
         AllowMultiple = true,
         FileTypeFilter =
         [
-            new FilePickerFileType("Audio files")
+            new FilePickerFileType(Strings.AudioFilesFilter)
             {
                 Patterns = [.. ScannedFiles.Extensions.Order(StringComparer.Ordinal).Select(extension => "*" + extension)],
             },

@@ -2,6 +2,7 @@
      (Panel.Body.Highlight) with Fluent's Dismiss icon; sizes follow the UI font. -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:l="using:Kitara.App.Localisation"
              xmlns:local="using:Kitara.App.Features.Messages"
              xmlns:controls="using:Kitara.App.Controls"
              x:Class="Kitara.App.Features.Messages.MessageBarView"
@@ -12,10 +13,10 @@
     <Grid ColumnDefinitions="*,Auto,Auto">
       <TextBlock x:Name="MessageText" Grid.Column="0" Text="{Binding Text}" Foreground="{DynamicResource K.MessageFg}"
                  VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
-      <Button x:Name="CancelScanButton" Grid.Column="1" Classes="messageLink" Content="Cancel"
+      <Button x:Name="CancelScanButton" Grid.Column="1" Classes="messageLink" Content="{x:Static l:Strings.CancelScan}"
               IsVisible="{Binding CanCancel}" Command="{Binding CancelCommand}" VerticalAlignment="Center" />
       <Button x:Name="DismissMessageButton" Grid.Column="2" Classes="messageIcon"
-              IsVisible="{Binding CanDismiss}" Command="{Binding DismissCommand}" ToolTip.Tip="Dismiss">
+              IsVisible="{Binding CanDismiss}" Command="{Binding DismissCommand}" ToolTip.Tip="{x:Static l:Strings.DismissTip}">
         <controls:Icon x:Name="DismissIcon" Data="{StaticResource Icon.Dismiss}" />
       </Button>
     </Grid>

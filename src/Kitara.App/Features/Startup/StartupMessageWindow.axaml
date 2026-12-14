@@ -3,8 +3,9 @@
      Kitara Light content, as in the main window. -->
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:l="using:Kitara.App.Localisation"
         x:Class="Kitara.App.Features.Startup.StartupMessageWindow"
-        Title="Kitara"
+        Title="{x:Static l:Strings.AppName}"
         FontSize="12"
         SizeToContent="WidthAndHeight"
         MinWidth="320" MaxWidth="560"
@@ -14,7 +15,7 @@
     <Border Background="{DynamicResource K.ContentBg}" Padding="16">
       <StackPanel Spacing="16">
         <TextBlock x:Name="StartupMessageText" Foreground="{DynamicResource K.ContentFg}" TextWrapping="Wrap" />
-        <Button x:Name="StartupOkButton" Content="OK" MinWidth="80" HorizontalAlignment="Right"
+        <Button x:Name="StartupOkButton" Content="{x:Static l:Strings.Ok}" MinWidth="80" HorizontalAlignment="Right"
                 HorizontalContentAlignment="Center" IsDefault="True" IsCancel="True" Click="OnOkClick" />
       </StackPanel>
     </Border>

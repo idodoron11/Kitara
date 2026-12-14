@@ -1,6 +1,7 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Kitara.App.Features.Scanning;
+using Kitara.App.Localisation;
 using Kitara.Audio;
 using Kitara.Playback;
 using Kitara.Settings;
@@ -74,10 +75,10 @@ public sealed partial class MessageBarViewModel : PlayerViewModel, IScanMessages
     /// <summary>What the owner reads for a settings file that could not be read.</summary>
     public static string Describe(SettingsRecovery recovery) => (recovery.Scope, recovery.UsedInstead) switch
     {
-        (SettingScope.Preferences, SettingsFallback.Backup) => "Your preferences could not be read, so Kitara restored them from their backup.",
-        (SettingScope.Preferences, _) => "Your preferences could not be read, so Kitara is using its default settings.",
-        (_, SettingsFallback.Backup) => "Kitara's remembered window layout could not be read, so Kitara restored it from its backup.",
-        _ => "Kitara's remembered window layout could not be read, so the windows are back to their defaults.",
+        (SettingScope.Preferences, SettingsFallback.Backup) => Strings.PreferencesRestoredFromBackup,
+        (SettingScope.Preferences, _) => Strings.PreferencesReset,
+        (_, SettingsFallback.Backup) => Strings.WindowLayoutRestoredFromBackup,
+        _ => Strings.WindowLayoutReset,
     };
 
     [RelayCommand(CanExecute = nameof(IsVisible))]
@@ -104,13 +105,13 @@ public sealed partial class MessageBarViewModel : PlayerViewModel, IScanMessages
         var name = Path.GetFileName(error.Path);
         return error.Error switch
         {
-            AudioError.UnsupportedFormat => $"Can't play \u201c{name}\u201d: its format is not supported.",
-            AudioError.CorruptFile => $"Can't play \u201c{name}\u201d: the file is damaged.",
-            AudioError.UnreadableFile => $"Can't play \u201c{name}\u201d: the file could not be read.",
-            AudioError.ProtectedFile => $"Can't play \u201c{name}\u201d: the file is copy-protected (DRM).",
-            AudioError.NoOutputDevice => "No output device could be opened. Check your output device.",
-            AudioError.DeviceLost => "The output device was lost. Check your output device.",
-            _ => "The output device failed. Check your output device.",
+            AudioError.UnsupportedFormat => Message.Format(Strings.CannotPlayUnsupportedFormat, ("file", name)),
+            AudioError.CorruptFile => Message.Format(Strings.CannotPlayDamaged, ("file", name)),
+            AudioError.UnreadableFile => Message.Format(Strings.CannotPlayUnreadable, ("file", name)),
+            AudioError.ProtectedFile => Message.Format(Strings.CannotPlayProtected, ("file", name)),
+            AudioError.NoOutputDevice => Strings.NoOutputDevice,
+            AudioError.DeviceLost => Strings.OutputDeviceLost,
+            _ => Strings.OutputDeviceFailed,
         };
     }
 
