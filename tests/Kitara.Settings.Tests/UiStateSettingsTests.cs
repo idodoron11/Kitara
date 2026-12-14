@@ -23,4 +23,20 @@ public sealed class UiStateSettingsTests : SettingsTestBase
         using var reopened = Open();
         Assert.Equal(new WindowSize(1000.5, 700), reopened.Get(UiStateSettings.MainWindowSize));
     }
+
+    [Fact]
+    public void The_preferences_dialog_has_no_position_until_it_is_moved_and_then_keeps_it_as_ui_state()
+    {
+        using (var store = Open())
+        {
+            Assert.Null(store.Get(UiStateSettings.PreferencesWindowPosition));
+            store.Set(UiStateSettings.PreferencesWindowPosition, new WindowPosition(120, -40));
+        }
+
+        var file = ReadJson(UiStateFile);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{ "x": 120, "y": -40 }"""), file["window.preferences.position"]));
+        Assert.False(File.Exists(PreferencesFile));
+        using var reopened = Open();
+        Assert.Equal(new WindowPosition(120, -40), reopened.Get(UiStateSettings.PreferencesWindowPosition));
+    }
 }

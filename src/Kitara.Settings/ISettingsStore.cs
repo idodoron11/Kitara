@@ -45,6 +45,9 @@ public interface ISettingsEdit
     /// <summary>Whether any value in this copy differs from the store's.</summary>
     bool HasChanges { get; }
 
+    /// <summary>Whether any value in this copy that differs from the store's takes effect only after a restart.</summary>
+    bool RequiresRestart { get; }
+
     /// <summary>
     /// Puts this copy's changes into the store in one step and raises one <see cref="ISettingsStore.Changed"/>
     /// listing them. The copy stays usable: its values now match the store.
