@@ -18,13 +18,14 @@ public sealed partial class MainWindow : Window
     private HostOs _hostOs;
     private CaptionRow? _captionRow;
     private readonly Button _menuButton;
-    private readonly MenuFlyout _menu = new();
+    private readonly MenuFlyout _menu;
     private readonly Dictionary<string, Func<Task>> _menuActions = new(StringComparer.Ordinal);
     private WindowState _stateBeforeMinimise = WindowState.Normal;
 
     public MainWindow()
     {
         InitializeComponent();
+        _menu = new MainMenuFlyout(FillMenu);
         _menuButton = new Button
         {
             Name = "MenuButton",
@@ -33,7 +34,6 @@ public sealed partial class MainWindow : Window
             Flyout = _menu,
         };
         ToolTip.SetTip(_menuButton, Strings.MenuButtonTip);
-        _menu.Opening += (_, _) => FillMenu();
         RegisterCommands();
         ApplyMetrics();
         HostOs = Host.Os;
@@ -150,6 +150,19 @@ public sealed partial class MainWindow : Window
     /// <summary>The main menu as it shows now, with the window's OS's <b>Hotkeys</b>.</summary>
     private IReadOnlyList<MenuEntry> BuildMenu() =>
         MainMenu.Build(Commands.IsVisible, _menuActions.ContainsKey, FactoryHotkeys.For(HostOs));
+
+    /// <summary>
+    /// The menu button's menu, filled afresh each time just before it opens, so it shows what works
+    /// now. Items added in the flyout's Opening event are not shown, so the filling comes first.
+    /// </summary>
+    private sealed class MainMenuFlyout(Action fill) : MenuFlyout
+    {
+        protected override bool ShowAtCore(Control placementTarget, bool showAtPointer = false)
+        {
+            fill();
+            return base.ShowAtCore(placementTarget, showAtPointer);
+        }
+    }
 
     private void FillMenu()
     {
