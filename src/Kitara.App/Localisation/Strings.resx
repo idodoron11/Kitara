@@ -177,4 +177,112 @@
     <value>OK</value>
     <comment>Button that closes a message window.</comment>
   </data>
+
+  <!-- Preferences dialog -->
+  <data name="PreferencesTitle" xml:space="preserve">
+    <value>Preferences</value>
+    <comment>Title of the Preferences dialog (main menu Edit > Edit Preferences).</comment>
+  </data>
+  <data name="PreferencesTabGeneral" xml:space="preserve">
+    <value>General</value>
+    <comment>Name of a tab in the Preferences dialog's list of tabs.</comment>
+  </data>
+  <data name="PreferencesTabLayout1" xml:space="preserve">
+    <value>Layout (1)</value>
+    <comment>Name of a tab in the Preferences dialog's list of tabs. The number tells the two Layout (or Tags) tabs apart.</comment>
+  </data>
+  <data name="PreferencesTabLayout2" xml:space="preserve">
+    <value>Layout (2)</value>
+    <comment>Name of a tab in the Preferences dialog's list of tabs. The number tells the two Layout (or Tags) tabs apart.</comment>
+  </data>
+  <data name="PreferencesTabHotkeys" xml:space="preserve">
+    <value>Hotkeys</value>
+    <comment>Name of a tab in the Preferences dialog's list of tabs.</comment>
+  </data>
+  <data name="PreferencesTabPlayer" xml:space="preserve">
+    <value>Player</value>
+    <comment>Name of a tab in the Preferences dialog's list of tabs.</comment>
+  </data>
+  <data name="PreferencesTabNowPlaying" xml:space="preserve">
+    <value>Now Playing</value>
+    <comment>Name of a tab in the Preferences dialog's list of tabs.</comment>
+  </data>
+  <data name="PreferencesTabLibrary" xml:space="preserve">
+    <value>Library</value>
+    <comment>Name of a tab in the Preferences dialog's list of tabs.</comment>
+  </data>
+  <data name="PreferencesTabTags1" xml:space="preserve">
+    <value>Tags (1)</value>
+    <comment>Name of a tab in the Preferences dialog's list of tabs. The number tells the two Layout (or Tags) tabs apart.</comment>
+  </data>
+  <data name="PreferencesTabTags2" xml:space="preserve">
+    <value>Tags (2)</value>
+    <comment>Name of a tab in the Preferences dialog's list of tabs. The number tells the two Layout (or Tags) tabs apart.</comment>
+  </data>
+  <data name="PreferencesTabSortingGrouping" xml:space="preserve">
+    <value>Sorting/Grouping</value>
+    <comment>Name of a tab in the Preferences dialog's list of tabs.</comment>
+  </data>
+  <data name="PreferencesTabInternet" xml:space="preserve">
+    <value>Internet</value>
+    <comment>Name of a tab in the Preferences dialog's list of tabs.</comment>
+  </data>
+  <data name="PreferencesTabCdRipping" xml:space="preserve">
+    <value>CD Ripping</value>
+    <comment>Name of a tab in the Preferences dialog's list of tabs.</comment>
+  </data>
+  <data name="PreferencesTabTools" xml:space="preserve">
+    <value>Tools</value>
+    <comment>Name of a tab in the Preferences dialog's list of tabs.</comment>
+  </data>
+  <data name="PreferencesTabFileConverters" xml:space="preserve">
+    <value>File Converters</value>
+    <comment>Name of a tab in the Preferences dialog's list of tabs.</comment>
+  </data>
+  <data name="PreferencesTabDevices" xml:space="preserve">
+    <value>Devices</value>
+    <comment>Name of a tab in the Preferences dialog's list of tabs.</comment>
+  </data>
+  <data name="PreferencesTabPlugins" xml:space="preserve">
+    <value>Plugins</value>
+    <comment>Name of a tab in the Preferences dialog's list of tabs.</comment>
+  </data>
+  <data name="PreferencesApply" xml:space="preserve">
+    <value>Apply</value>
+    <comment>Preferences dialog button: puts the changes in place and keeps the dialog open.</comment>
+  </data>
+  <data name="PreferencesRestart" xml:space="preserve">
+    <value>Restart</value>
+    <comment>Preferences dialog button, in place of Apply while a change takes effect only after Kitara restarts: saves the changes and restarts Kitara.</comment>
+  </data>
+  <data name="PreferencesSave" xml:space="preserve">
+    <value>Save</value>
+    <comment>Preferences dialog button (the default, Enter): puts the changes in place and closes the dialog.</comment>
+  </data>
+  <data name="PreferencesClose" xml:space="preserve">
+    <value>Close</value>
+    <comment>Preferences dialog button (Escape): closes the dialog, asking first when there are unsaved changes.</comment>
+  </data>
+  <data name="PreferencesAmended" xml:space="preserve">
+    <value>One or more values have been amended - do you want to save the changes?</value>
+    <comment>Asked when the Preferences dialog is closed with unsaved changes. Answered with Yes, No or Cancel.</comment>
+  </data>
+  <data name="LanguageLabel" xml:space="preserve">
+    <value>Language:</value>
+    <comment>Preferences dialog, General tab: label of the list that picks the language Kitara is shown in.</comment>
+  </data>
+
+  <!-- Message box buttons -->
+  <data name="Yes" xml:space="preserve">
+    <value>Yes</value>
+    <comment>Button of a question box: answers yes.</comment>
+  </data>
+  <data name="No" xml:space="preserve">
+    <value>No</value>
+    <comment>Button of a question box: answers no.</comment>
+  </data>
+  <data name="Cancel" xml:space="preserve">
+    <value>Cancel</value>
+    <comment>Button of a question box: answers neither, and goes back to what was being done.</comment>
+  </data>
 </root>
