@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Styling;
+using Kitara.App.Commands;
 using Kitara.App.Features.Startup;
 using Kitara.App.Frame;
 using Kitara.App.Theme;
@@ -68,8 +69,17 @@ public sealed partial class App : Application
             var player = new Player(engine, LoggerFactory.CreateLogger<Player>());
             var viewModel = new MainWindowViewModel(player, library);
             viewModel.Message.ShowSettingsRecoveries(settings.Recoveries);
-            var mainWindow = new MainWindow { DataContext = viewModel, ScrollWake = new PlatformScrollWake(Platform.ScrollWake.ForCurrentOs()) };
+            var exit = new DesktopApplicationExit(desktop);
+            var mainWindow = new MainWindow
+            {
+                DataContext = viewModel,
+                ScrollWake = new PlatformScrollWake(Platform.ScrollWake.ForCurrentOs()),
+                ApplicationExit = exit,
+            };
             RememberedWindowSize.Attach(mainWindow, settings, UiStateSettings.MainWindowSize);
+            // macOS: Kitara's items in the application menu (macOS adds Hide and Quit); setting it
+            // also keeps Avalonia's own About item out.
+            if (Host.Os == HostOs.MacOS) NativeMenu.SetMenu(this, MacApplicationMenu.Build(mainWindow.Commands));
             desktop.MainWindow = mainWindow;
             desktop.Exit += (_, _) =>
             {
@@ -78,6 +88,7 @@ public sealed partial class App : Application
                 player.Dispose();
                 engine.Dispose();
                 output.Dispose();
+                exit.StartAgainIfRestarting(); // last: the new Kitara needs the Library free
             };
         }
 

@@ -45,8 +45,8 @@ public static class KitaraLight
         Token("K.ContentFg", "#000000", "Content[TrackDetail].Body.Default", SkinColumn.Fg),
         // A hash-named row: the secondary text colour in the reference screenshots (the hint's second line).
         Token("K.ContentFg2", "#A0A0A0", "57201746", SkinColumn.Fg),
-        new("K.LinkFg", Color.Parse("#1A5FB4"), null,
-            "The factory skin has no hyperlink colour. Kitara's own, for the interim \"Open file…\" link (milestone 01 only; milestone 03's menus replace it)."),
+        // The main menu button's glyph, drawn on the dark caption row.
+        Token("K.MenuButton", "#E1E1E1", "MenuButton.Default", SkinColumn.Fg),
 
         // The track list: the Track details content rows.
         Token("K.ListBg", "#FFFFFF", "Content[TrackDetail].Body.Default", SkinColumn.Bg),

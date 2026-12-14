@@ -307,6 +307,12 @@ public sealed class TrackListView : Control
         ScrollIntoView(row);
     }
 
+    /// <summary>Selects every row.</summary>
+    public void SelectAll()
+    {
+        if (Rows is { } rows) ChangeSelection(rows, selection.SelectAll);
+    }
+
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
@@ -335,7 +341,7 @@ public sealed class TrackListView : Control
         }
         else if (e.Key == Key.A && command)
         {
-            ChangeSelection(rows, selection.SelectAll);
+            SelectAll();
             e.Handled = true;
         }
     }

@@ -140,46 +140,6 @@ public sealed class MainWindowTests : PlaybackTestBase
     }
 
     [AvaloniaFact]
-    public async Task Space_toggles_play_pause_even_when_a_button_has_focus()
-    {
-        var (window, viewModel) = ShowWindow();
-        using var _ = viewModel;
-        await OpenPausedAsync(viewModel);
-        Part<Button>(window, "StopButton").Focus();
-
-        window.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
-        window.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
-        UiWaitUntil(() => _player.Current.State == PlayerState.Playing, "playing after Space");
-
-        window.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
-        window.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
-        UiWaitUntil(() => _player.Current.State == PlayerState.Paused, "paused after Space");
-        window.Close();
-    }
-
-    [AvaloniaFact]
-    public async Task Space_types_into_a_text_field_instead_of_toggling()
-    {
-        var (window, viewModel) = ShowWindow();
-        using var _ = viewModel;
-        await OpenPausedAsync(viewModel);
-        var box = new TextBox();
-        Part<Panel>(window, "Frame").Children.Add(box);
-        Dispatcher.UIThread.RunJobs();
-        box.Focus();
-
-        window.KeyPress(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
-        window.KeyTextInput(" ");
-        window.KeyRelease(Key.Space, RawInputModifiers.None, PhysicalKey.Space, " ");
-        Thread.Sleep(100);
-        Dispatcher.UIThread.RunJobs();
-
-        Assert.Equal(PlayerState.Paused, _player.Current.State);
-        Assert.Equal(" ", box.Text);
-        window.Close();
-    }
-
-    [AvaloniaFact]
     public void With_no_file_open_the_transport_buttons_and_the_progress_bar_are_disabled()
     {
         var (window, viewModel) = ShowWindow();

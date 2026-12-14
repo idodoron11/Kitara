@@ -17,8 +17,9 @@ namespace Kitara.App.Tests.Features;
 
 /// <summary>
 /// Opening a file from the main window, headless, with real Playback and Audio over capture output:
-/// the empty content area's hint and link, drops, and the file dialog. The OS file dialog is the one
-/// thing stood in for (<see cref="MainWindow.ShowOpenFileDialog"/>).
+/// the empty content area's hint, drops, and File ▸ Open Stream… with its file dialog. The OS file
+/// dialog is the one thing stood in for (<see cref="MainWindow.ShowOpenFileDialog"/>). The menu is
+/// driven through the menu button, so the window draws the Windows frame.
 /// </summary>
 public sealed class OpeningTests : PlaybackTestBase
 {
@@ -41,6 +42,7 @@ public sealed class OpeningTests : PlaybackTestBase
     {
         var window = new MainWindow
         {
+            HostOs = HostOs.Windows,
             DataContext = _viewModel,
             ShowOpenFileDialog = options =>
             {
@@ -56,20 +58,14 @@ public sealed class OpeningTests : PlaybackTestBase
     private static T Part<T>(Window window, string name) where T : Control =>
         window.GetVisualDescendants().OfType<T>().Single(c => c.Name == name);
 
-    private static void Click(Window window, Control control)
-    {
-        var centre = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
-        window.MouseDown(centre, MouseButton.Left);
-        window.MouseUp(centre, MouseButton.Left);
-    }
-
     [AvaloniaFact]
     public async Task The_hint_shows_while_the_library_is_empty_even_with_a_file_open()
     {
         var window = ShowWindow();
-        var hint = Part<Control>(window, "OpenHint");
+        var hint = Part<TextBlock>(window, "OpenHint");
         Assert.True(hint.IsEffectivelyVisible);
-        Assert.Contains("Open file", Part<Button>(window, "OpenFileLink").Content?.ToString());
+        Assert.Contains("drop music", hint.Text, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("File menu", hint.Text, StringComparison.Ordinal);
 
         // Opening a file plays it without adding it, so the Library stays empty.
         await _viewModel.OpenCommand.ExecuteAsync(TestMedia.WriteToneWav(_folder, "Some Song.wav", 48000, 96_000));
@@ -86,40 +82,37 @@ public sealed class OpeningTests : PlaybackTestBase
     }
 
     [AvaloniaFact]
-    public void The_link_opens_the_file_dialog_and_plays_the_picked_file()
+    public async Task Open_stream_from_the_file_menu_plays_the_picked_file_without_adding_it()
     {
         var window = ShowWindow();
         _dialogPick = TestMedia.WriteToneWav(_folder, "picked.wav", 48000, 96_000);
 
-        Click(window, Part<Button>(window, "OpenFileLink"));
+        MainMenuDriver.Click(window, "File", "Open Stream…");
 
         UiWaitUntil(() => _player.Current.State == PlayerState.Playing, "the picked file plays");
         Assert.Equal(_dialogPick, _player.Current.Path);
         Assert.Single(_dialogs);
+        var list = await _library.ReadTrackListAsync(new Kitara.Library.TrackListQuery([Kitara.Fields.FieldCode.Title]), TestContext.Current.CancellationToken);
+        Assert.Equal(0, list.Count);
+        Assert.True(_viewModel.TrackList.IsEmpty);
         window.Close();
     }
 
     [AvaloniaFact]
-    public void The_link_and_ctrl_or_cmd_o_open_the_same_dialog_filtered_to_supported_files_with_all_files_offered()
+    public async Task Open_streams_dialog_is_filtered_to_supported_files_with_all_files_offered()
     {
         var window = ShowWindow();
 
-        Click(window, Part<Button>(window, "OpenFileLink"));
-        window.KeyPress(Key.O, Host.Os == HostOs.MacOS ? RawInputModifiers.Meta : RawInputModifiers.Control, PhysicalKey.O, "o");
-        Dispatcher.UIThread.RunJobs();
+        await window.Commands.RunAsync("FileOpenUrl");
 
-        Assert.Equal(2, _dialogs.Count);
-        foreach (var options in _dialogs)
-        {
-            Assert.False(options.AllowMultiple);
-            var filters = options.FileTypeFilter!;
-            Assert.True(filters.Count >= 2);
-            // The first filter is the default: every supported extension, nothing else.
-            Assert.Equal(SupportedFiles.Extensions.Select(e => "*" + e).Order(), filters[0].Patterns!.Order());
-            Assert.Contains("*.flac", filters[0].Patterns!);
-            Assert.Contains(filters, f => f.Patterns is { } p && p.Contains("*.*"));
-        }
-        Assert.Equal(_dialogs[0].FileTypeFilter![0].Name, _dialogs[1].FileTypeFilter![0].Name);
+        var options = Assert.Single(_dialogs);
+        Assert.False(options.AllowMultiple);
+        var filters = options.FileTypeFilter!;
+        Assert.True(filters.Count >= 2);
+        // The first filter is the default: every supported extension, nothing else.
+        Assert.Equal(SupportedFiles.Extensions.Select(e => "*" + e).Order(), filters[0].Patterns!.Order());
+        Assert.Contains("*.flac", filters[0].Patterns!);
+        Assert.Contains(filters, f => f.Patterns is { } p && p.Contains("*.*"));
         window.Close();
     }
 

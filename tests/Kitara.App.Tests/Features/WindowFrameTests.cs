@@ -41,7 +41,7 @@ public sealed class WindowFrameTests
     }
 
     [AvaloniaFact]
-    public void On_Windows_the_client_area_is_extended_and_Kitara_draws_the_caption_row()
+    public void On_Windows_the_client_area_is_extended_and_Kitara_draws_the_caption_row_with_the_menu_button_at_its_left()
     {
         var window = Show(HostOs.Windows);
 
@@ -54,15 +54,27 @@ public sealed class WindowFrameTests
         window.Close();
     }
 
-    [AvaloniaTheory]
-    [InlineData(HostOs.MacOS)]
-    [InlineData(HostOs.Linux)]
-    public void On_macOS_and_Linux_the_native_decorations_stay_and_there_is_no_caption_row(HostOs os)
+    [AvaloniaFact]
+    public void On_macOS_the_native_decorations_stay_and_there_is_no_caption_row()
     {
-        var window = Show(os);
+        var window = Show(HostOs.MacOS);
 
         Assert.False(window.ExtendClientAreaToDecorationsHint);
         Assert.Null(Part<CaptionRow>(window, "CaptionRow"));
+        Assert.Equal("Kitara", window.Title);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void On_Linux_the_window_managers_decorations_stay_and_the_caption_row_with_the_menu_button_sits_under_them()
+    {
+        var window = Show(HostOs.Linux);
+
+        Assert.False(window.ExtendClientAreaToDecorationsHint);
+        var caption = Part<CaptionRow>(window, "CaptionRow");
+        Assert.NotNull(caption);
+        Assert.Equal(0, caption.TranslatePoint(default, window)!.Value.Y);
+        Assert.True(Part<Button>(window, "MenuButton")!.IsEffectivelyVisible);
         Assert.Equal("Kitara", window.Title);
         window.Close();
     }
