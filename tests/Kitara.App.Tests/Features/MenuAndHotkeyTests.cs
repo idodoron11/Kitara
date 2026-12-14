@@ -246,11 +246,17 @@ public sealed class MenuAndHotkeyTests : PlaybackTestBase
         Part<Panel>(window, "Frame").Children.Add(box);
         Dispatcher.UIThread.RunJobs();
         box.Focus();
+        // Tunnels after the window's hotkey handler, so it sees the key only if no hotkey took it.
+        var boxGotKey = false;
+        box.AddHandler(InputElement.KeyDownEvent, (_, e) => boxGotKey |= e.Key == Key.A, RoutingStrategies.Tunnel);
 
         Press(window, Key.A, Command);
 
-        Assert.Equal("abc", box.SelectedText);
+        Assert.True(boxGotKey);
         Assert.False(list.IsSelected(0));
+        // The headless platform gives text boxes Ctrl gestures on every OS, so on macOS Cmd+A
+        // reaches the box but does not select there; a real Mac binds select-all to Cmd+A.
+        if (Host.Os != HostOs.MacOS) Assert.Equal("abc", box.SelectedText);
 
         // A key the text box does not consume still runs its command.
         await OpenPausedAsync();
