@@ -8,6 +8,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Kitara.App.Controls.TrackList;
 using Kitara.App.Localisation;
+using Kitara.Platform;
 using Kitara.Tags.Tests;
 
 namespace Kitara.App.Tests.Localisation;
@@ -45,7 +46,9 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
     public void The_main_menu_and_every_submenu_fit()
     {
         using var viewModel = new MainWindowViewModel(_player, _library);
-        var window = Show(viewModel);
+        // The menu button's menu, as on Windows and Linux. On macOS the main menu is the global menu
+        // bar, which the OS draws, so there is no Kitara layout of it to check.
+        var window = Show(viewModel, HostOs.Windows);
         var button = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MenuButton");
         var menu = (MenuFlyout)button.Flyout!;
 
@@ -88,9 +91,9 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
         window.Close();
     }
 
-    private static MainWindow Show(MainWindowViewModel viewModel)
+    private static MainWindow Show(MainWindowViewModel viewModel, HostOs? os = null)
     {
-        var window = new MainWindow { DataContext = viewModel };
+        var window = new MainWindow { HostOs = os ?? Host.Os, DataContext = viewModel };
         window.Show();
         Dispatcher.UIThread.RunJobs();
         return window;
