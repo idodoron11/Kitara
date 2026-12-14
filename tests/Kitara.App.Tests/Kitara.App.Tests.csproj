@@ -2,6 +2,9 @@
   <PropertyGroup>
     <!-- The linked EncodedMedia writes test media through FFmpeg.AutoGen's pointer API. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Copy the App's pseudo-locale satellite (en-XA) too: the build skips satellite folders whose
+         name is not a culture it knows, and en-XA is not one. -->
+    <EnableCustomCulture>true</EnableCustomCulture>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="xunit.v3" />

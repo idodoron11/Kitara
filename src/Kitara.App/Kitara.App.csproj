@@ -21,7 +21,9 @@
       <StronglyTypedClassName>%(Filename)</StronglyTypedClassName>
       <PublicClass>true</PublicClass>
     </EmbeddedResource>
+    <KitaraPseudoLocaleSource Include="Localisation\Strings.resx;Localisation\CommandLabels.resx;Localisation\MenuLabels.resx" />
   </ItemGroup>
+  <Import Project="..\..\build\pseudo-locale\PseudoLocale.targets" />
   <ItemGroup>
     <PackageReference Include="Avalonia" />
     <PackageReference Include="Avalonia.Desktop" />
