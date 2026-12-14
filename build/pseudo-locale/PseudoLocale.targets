@@ -1,0 +1,44 @@
+<Project>
+  <!-- The pseudo-locale (en-XA): generated at build from the English .resx files listed as
+       @(KitaraPseudoLocaleSource), and built into its satellite assembly like any translation.
+       Every string is accented, at least 40 % longer and bracketed, so a window shown in it
+       proves that longer translations fit. Kitara shows it only through a developer switch
+       (KITARA_PSEUDO_LOCALE=1). -->
+  <PropertyGroup>
+    <KitaraPseudoLocaleCulture>en-XA</KitaraPseudoLocaleCulture>
+  </PropertyGroup>
+
+  <UsingTask TaskName="PseudoLocalise" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)\Microsoft.Build.Tasks.Core.dll">
+    <Task>
+      <Using Namespace="System" />
+      <Code Type="Class" Language="cs" Source="$(MSBuildThisFileDirectory)PseudoLocalise.cs" />
+    </Task>
+  </UsingTask>
+
+  <!-- Set in a target: the intermediate output path is only known once the SDK's targets are read. -->
+  <Target Name="KitaraPseudoLocaleFolder">
+    <PropertyGroup>
+      <KitaraPseudoLocaleFolder>$(IntermediateOutputPath)pseudo-locale\</KitaraPseudoLocaleFolder>
+    </PropertyGroup>
+  </Target>
+
+  <Target Name="KitaraWritePseudoLocale" DependsOnTargets="KitaraPseudoLocaleFolder"
+          Inputs="@(KitaraPseudoLocaleSource);$(MSBuildThisFileDirectory)PseudoLocalise.cs"
+          Outputs="@(KitaraPseudoLocaleSource->'$(KitaraPseudoLocaleFolder)%(Filename).$(KitaraPseudoLocaleCulture).resx')">
+    <PseudoLocalise Sources="@(KitaraPseudoLocaleSource)" Culture="$(KitaraPseudoLocaleCulture)" OutputFolder="$(KitaraPseudoLocaleFolder)" />
+  </Target>
+
+  <!-- Before the resources are split by culture. The culture is set, because en-XA is not one of
+       the cultures the build recognises by name, and so is the resource name, because the files
+       sit in the intermediate folder rather than beside their English sources. -->
+  <Target Name="KitaraAddPseudoLocale" DependsOnTargets="KitaraWritePseudoLocale" BeforeTargets="SplitResourcesByCulture">
+    <ItemGroup>
+      <EmbeddedResource Include="@(KitaraPseudoLocaleSource->'$(KitaraPseudoLocaleFolder)%(Filename).$(KitaraPseudoLocaleCulture).resx')">
+        <LogicalName>$(RootNamespace).$([System.String]::Copy('%(KitaraPseudoLocaleSource.RelativeDir)').Replace('\', '.').Replace('/', '.'))%(KitaraPseudoLocaleSource.Filename).$(KitaraPseudoLocaleCulture).resources</LogicalName>
+        <Culture>$(KitaraPseudoLocaleCulture)</Culture>
+        <WithCulture>true</WithCulture>
+      </EmbeddedResource>
+      <FileWrites Include="@(KitaraPseudoLocaleSource->'$(KitaraPseudoLocaleFolder)%(Filename).$(KitaraPseudoLocaleCulture).resx')" />
+    </ItemGroup>
+  </Target>
+</Project>

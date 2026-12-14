@@ -1,0 +1,180 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Kitara's interface strings in British English, the source language. Every value is an ICU
+     message: a value with {arguments} is formatted with them, and a count or a choice is written as
+     {name, plural, ...} or {name, select, ...} so each language can give the forms it needs. An
+     apostrophe needs no doubling unless it comes before a brace. -->
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+
+  <!-- Main window -->
+  <data name="AppName" xml:space="preserve">
+    <value>Kitara</value>
+    <comment>The application's name, shown as the title of its windows. A brand name: usually kept as it is.</comment>
+  </data>
+  <data name="EmptyLibraryHint" xml:space="preserve">
+    <value>Drop music folders or files here to add them, or use the File menu.</value>
+    <comment>Shown in the middle of the main window while the library has no tracks. "File menu" is the main menu's File menu: use the same name as its label.</comment>
+  </data>
+  <data name="MenuButtonTip" xml:space="preserve">
+    <value>Menu</value>
+    <comment>Tooltip of the button at the top left of the main window that opens the main menu.</comment>
+  </data>
+  <data name="OpenStreamDialogTitle" xml:space="preserve">
+    <value>Open Stream</value>
+    <comment>Title of the file dialog that opens a file to play it without adding it to the library (main menu File > Open Stream…).</comment>
+  </data>
+  <data name="ScanFolderDialogTitle" xml:space="preserve">
+    <value>Scan Folders for New Files</value>
+    <comment>Title of the folder picker whose folder is scanned for music to add to the library (main menu File > Scan Folders for New Files…).</comment>
+  </data>
+  <data name="AddFilesDialogTitle" xml:space="preserve">
+    <value>Add Files to Library</value>
+    <comment>Title of the file picker whose files are added to the library (main menu File > Add Files to Library…).</comment>
+  </data>
+  <data name="AudioFilesFilter" xml:space="preserve">
+    <value>Audio files</value>
+    <comment>File type choice in the file dialogs: show only the audio files Kitara can play.</comment>
+  </data>
+  <data name="AllFilesFilter" xml:space="preserve">
+    <value>All files</value>
+    <comment>File type choice in the open file dialog: show every file.</comment>
+  </data>
+
+  <!-- Track list column headers -->
+  <data name="ColumnArtist" xml:space="preserve">
+    <value>Artist</value>
+    <comment>Track list column header: the track's artist.</comment>
+  </data>
+  <data name="ColumnTitle" xml:space="preserve">
+    <value>Title</value>
+    <comment>Track list column header: the track's title.</comment>
+  </data>
+  <data name="ColumnAlbum" xml:space="preserve">
+    <value>Album</value>
+    <comment>Track list column header: the album the track is on.</comment>
+  </data>
+  <data name="ColumnYear" xml:space="preserve">
+    <value>Year</value>
+    <comment>Track list column header: the year the track was released. A narrow column: keep it short.</comment>
+  </data>
+  <data name="ColumnGenre" xml:space="preserve">
+    <value>Genre</value>
+    <comment>Track list column header: the track's musical genre.</comment>
+  </data>
+  <data name="ColumnRating" xml:space="preserve">
+    <value>Rating</value>
+    <comment>Track list column header: the track's rating, shown as stars. A narrow column: keep it short.</comment>
+  </data>
+  <data name="ColumnTime" xml:space="preserve">
+    <value>Time</value>
+    <comment>Track list column header: the track's duration. A narrow column: keep it short.</comment>
+  </data>
+
+  <!-- Player bar -->
+  <data name="PlayPauseTip" xml:space="preserve">
+    <value>Play/Pause</value>
+    <comment>Tooltip of the player bar's button that plays or pauses the open file.</comment>
+  </data>
+  <data name="StopTip" xml:space="preserve">
+    <value>Stop</value>
+    <comment>Tooltip of the player bar's button that stops playback.</comment>
+  </data>
+
+  <data name="PlayingArtistAndTitle" xml:space="preserve">
+    <value>{artist} - {title}</value>
+    <comment>Player bar: the playing track as "Artist - Title". {artist} and {title} are the track's tags, shown as they are.</comment>
+  </data>
+  <data name="ElapsedOfTotal" xml:space="preserve">
+    <value>{0} / {1}</value>
+    <comment>Player bar: how far the playing track is, as "elapsed / total". {0} and {1} are times such as 3:05.</comment>
+  </data>
+
+  <!-- Message bar -->
+  <data name="CancelScan" xml:space="preserve">
+    <value>Cancel</value>
+    <comment>Button in the message bar while a scan runs: stops the scan.</comment>
+  </data>
+  <data name="DismissTip" xml:space="preserve">
+    <value>Dismiss</value>
+    <comment>Tooltip of the message bar's close button: hides the message.</comment>
+  </data>
+  <data name="CannotPlayUnsupportedFormat" xml:space="preserve">
+    <value>Can't play “{file}”: its format is not supported.</value>
+    <comment>Message bar. {file} is the file's name, without its folder.</comment>
+  </data>
+  <data name="CannotPlayDamaged" xml:space="preserve">
+    <value>Can't play “{file}”: the file is damaged.</value>
+    <comment>Message bar. {file} is the file's name, without its folder.</comment>
+  </data>
+  <data name="CannotPlayUnreadable" xml:space="preserve">
+    <value>Can't play “{file}”: the file could not be read.</value>
+    <comment>Message bar. {file} is the file's name, without its folder; it is missing, locked or not allowed.</comment>
+  </data>
+  <data name="CannotPlayProtected" xml:space="preserve">
+    <value>Can't play “{file}”: the file is copy-protected (DRM).</value>
+    <comment>Message bar. {file} is the file's name, without its folder. DRM: digital rights management.</comment>
+  </data>
+  <data name="NoOutputDevice" xml:space="preserve">
+    <value>No output device could be opened. Check your output device.</value>
+    <comment>Message bar: no sound device (speakers, headphones) could be opened for playback.</comment>
+  </data>
+  <data name="OutputDeviceLost" xml:space="preserve">
+    <value>The output device was lost. Check your output device.</value>
+    <comment>Message bar: the sound device went away during playback (unplugged, for example).</comment>
+  </data>
+  <data name="OutputDeviceFailed" xml:space="preserve">
+    <value>The output device failed. Check your output device.</value>
+    <comment>Message bar: the sound device stopped working for another reason.</comment>
+  </data>
+  <data name="PreferencesRestoredFromBackup" xml:space="preserve">
+    <value>Your preferences could not be read, so Kitara restored them from their backup.</value>
+    <comment>Message bar at start-up: the preferences file was damaged and its backup copy was used.</comment>
+  </data>
+  <data name="PreferencesReset" xml:space="preserve">
+    <value>Your preferences could not be read, so Kitara is using its default settings.</value>
+    <comment>Message bar at start-up: the preferences file and its backup were damaged, so every preference is back to its default.</comment>
+  </data>
+  <data name="WindowLayoutRestoredFromBackup" xml:space="preserve">
+    <value>Kitara's remembered window layout could not be read, so Kitara restored it from its backup.</value>
+    <comment>Message bar at start-up: the file that remembers window sizes and positions was damaged and its backup copy was used.</comment>
+  </data>
+  <data name="WindowLayoutReset" xml:space="preserve">
+    <value>Kitara's remembered window layout could not be read, so the windows are back to their defaults.</value>
+    <comment>Message bar at start-up: the file that remembers window sizes and positions and its backup were damaged.</comment>
+  </data>
+
+  <!-- Scans -->
+  <data name="ScanProgress" xml:space="preserve">
+    <value>Scanning {scanned, number} of {total, number}</value>
+    <comment>Message bar while a scan adds music to the library: {scanned} files looked at so far, of {total} files found.</comment>
+  </data>
+  <data name="ScanSummary" xml:space="preserve">
+    <value>{added, plural, one {{added, number} track added} other {{added, number} tracks added}}</value>
+    <comment>Message bar when a scan ends: how many tracks it added to the library.</comment>
+  </data>
+  <data name="ScanSummaryWithUnreadable" xml:space="preserve">
+    <value>{added, plural, one {{added, number} track added} other {{added, number} tracks added}}, {unreadable, plural, one {{unreadable, number} file could not be read} other {{unreadable, number} files could not be read}}</value>
+    <comment>Message bar when a scan ends: how many tracks it added to the library, and how many music files it could not read (damaged or locked).</comment>
+  </data>
+  <data name="ScanCancelled" xml:space="preserve">
+    <value>Scan cancelled: {summary}</value>
+    <comment>Message bar when a scan was cancelled. {summary} is the scan's summary ("3 tracks added", for example).</comment>
+  </data>
+
+  <!-- Start-up failure -->
+  <data name="AlreadyRunning" xml:space="preserve">
+    <value>Kitara is already running</value>
+    <comment>Shown instead of the main window when Kitara is started while another Kitara has the library open. Kitara then exits.</comment>
+  </data>
+  <data name="LibraryNotOpened" xml:space="preserve">
+    <value>The library in {folder} could not be opened: {reason}</value>
+    <comment>Shown instead of the main window when the library cannot be opened. {folder} is the library's folder; {reason} is the operating system's explanation, in its own language. Kitara then exits.</comment>
+  </data>
+  <data name="Ok" xml:space="preserve">
+    <value>OK</value>
+    <comment>Button that closes a message window.</comment>
+  </data>
+</root>

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Test-only strings: a few count messages, with a Polish translation beside them, to check that
+     ICU plural forms come out right in a language with more forms than English. -->
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="Files" xml:space="preserve">
+    <value>{count, plural, one {# file} other {# files}}</value>
+    <comment>A number of files.</comment>
+  </data>
+  <data name="FilesCouldNotBeRead" xml:space="preserve">
+    <value>{count, plural, one {# file could not be read} other {# files could not be read}}</value>
+    <comment>How many files a scan could not read.</comment>
+  </data>
+</root>

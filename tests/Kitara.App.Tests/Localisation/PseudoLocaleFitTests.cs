@@ -1,0 +1,174 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Controls.Documents;
+using Avalonia.Media;
+using Avalonia.Media.TextFormatting;
+using Avalonia.Headless.XUnit;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
+using Kitara.App.Controls.TrackList;
+using Kitara.App.Localisation;
+using Kitara.Platform;
+using Kitara.Tags.Tests;
+
+namespace Kitara.App.Tests.Localisation;
+
+/// <summary>
+/// Kitara in the pseudo-locale, headless: every string is at least 40 % longer, and none is cut off
+/// or runs out of its place. Each window part shown here is checked: the main window, the main
+/// menu with every submenu, and the track list empty and filled. Later windows add themselves here.
+/// </summary>
+public sealed class PseudoLocaleFitTests : PlaybackTestBase
+{
+    private readonly UiCulture _culture = UiCulture.Use(PseudoLocale.Culture.Name);
+
+    public override void Dispose()
+    {
+        _culture.Dispose();
+        base.Dispose();
+    }
+
+    [AvaloniaFact]
+    public void The_main_window_with_an_empty_library_fits()
+    {
+        using var viewModel = new MainWindowViewModel(_player, _library);
+        var window = Show(viewModel);
+
+        var texts = ShownTexts(window);
+
+        Assert.Contains(texts, t => t.Text == Strings.EmptyLibraryHint);
+        AssertFit(texts);
+        AssertTranslated(texts);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void The_main_menu_and_every_submenu_fit()
+    {
+        using var viewModel = new MainWindowViewModel(_player, _library);
+        // The menu button's menu, as on Windows and Linux. On macOS the main menu is the global menu
+        // bar, which the OS draws, so there is no Kitara layout of it to check.
+        var window = Show(viewModel, HostOs.Windows);
+        var button = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MenuButton");
+        var menu = (MenuFlyout)button.Flyout!;
+
+        menu.ShowAt(button);
+        Dispatcher.UIThread.RunJobs();
+        var items = menu.Items.OfType<MenuItem>().ToList();
+        var checkedMenus = CheckOpenMenu(items);
+
+        Assert.True(checkedMenus >= 4, $"only {checkedMenus} menus were checked"); // the main menu, File, Edit, Controls
+        menu.Hide();
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task The_track_list_with_tracks_fits()
+    {
+        var music = Directory.CreateDirectory(Path.Combine(_folder, "music")).FullName;
+        TaggedMedia.Mp3(music, "a.mp3", new TestTags(Title: "A title", Artist: "An artist"));
+        using var viewModel = new MainWindowViewModel(_player, _library);
+        var window = Show(viewModel);
+        var list = window.GetVisualDescendants().OfType<TrackListView>().Single();
+
+        await viewModel.TrackList.AddCommand.ExecuteAsync(new[] { music });
+        UiWaitUntil(() => list.Rows?.Count == 1, "the track is listed");
+
+        AssertHeadersFit(list);
+        var texts = ShownTexts(window);
+        Assert.DoesNotContain(texts, t => t.Text == Strings.EmptyLibraryHint);
+        AssertFit(texts);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void The_empty_track_list_headers_fit()
+    {
+        using var viewModel = new MainWindowViewModel(_player, _library);
+        var window = Show(viewModel);
+
+        AssertHeadersFit(window.GetVisualDescendants().OfType<TrackListView>().Single());
+        window.Close();
+    }
+
+    private static MainWindow Show(MainWindowViewModel viewModel, HostOs? os = null)
+    {
+        var window = new MainWindow { HostOs = os ?? Host.Os, DataContext = viewModel };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        return window;
+    }
+
+    // Checks the open menu showing these items, then opens each submenu in turn and checks it.
+    private static int CheckOpenMenu(IReadOnlyList<MenuItem> items)
+    {
+        var texts = ShownTexts(items[0].GetVisualAncestors().Last());
+        AssertFit(texts);
+        AssertTranslated(texts);
+        var checkedMenus = 1;
+        foreach (var item in items.Where(i => i.ItemCount > 0))
+        {
+            item.IsSubMenuOpen = true;
+            Dispatcher.UIThread.RunJobs();
+            checkedMenus += CheckOpenMenu([.. item.Items.OfType<MenuItem>()]);
+            item.IsSubMenuOpen = false;
+            Dispatcher.UIThread.RunJobs();
+        }
+        return checkedMenus;
+    }
+
+    private sealed record ShownText(TextBlock Block, string Text);
+
+    /// <summary>The text shown under <paramref name="root"/>: every visible text block with text.</summary>
+    private static IReadOnlyList<ShownText> ShownTexts(Visual root) =>
+        [.. root.GetVisualDescendants().OfType<TextBlock>()
+            .Where(t => t.IsEffectivelyVisible && !string.IsNullOrEmpty(t.Text))
+            .Select(t => new ShownText(t, t.Text!))];
+
+    /// <summary>
+    /// No text is cut: no line ends in an ellipsis, the text needs no more room than its block has,
+    /// and the block lies inside every ancestor that clips and inside its window or popup.
+    /// </summary>
+    private static void AssertFit(IReadOnlyList<ShownText> texts)
+    {
+        Assert.NotEmpty(texts);
+        Assert.All(texts, shown =>
+        {
+            var block = shown.Block;
+            var layout = block.TextLayout;
+            Assert.False(layout.TextLines.Any(line => line.HasCollapsed), $"\"{shown.Text}\" is cut off with an ellipsis");
+            Assert.True(layout.WidthIncludingTrailingWhitespace <= block.Bounds.Width + 0.5,
+                $"\"{shown.Text}\" needs {layout.WidthIncludingTrailingWhitespace:0.#} px but has {block.Bounds.Width:0.#}");
+            Assert.True(layout.Height <= block.Bounds.Height + 0.5,
+                $"\"{shown.Text}\" needs {layout.Height:0.#} px of height but has {block.Bounds.Height:0.#}");
+            foreach (var ancestor in block.GetVisualAncestors().OfType<Visual>().Where(a => a.ClipToBounds || a.GetVisualParent() is null))
+            {
+                var box = block.TransformToVisual(ancestor) is { } transform ? new Rect(block.Bounds.Size).TransformToAABB(transform) : default;
+                Assert.True(new Rect(ancestor.Bounds.Size).Inflate(0.5).Contains(box),
+                    $"\"{shown.Text}\" at {box} runs out of {ancestor.GetType().Name} ({ancestor.Bounds.Size})");
+            }
+        });
+    }
+
+    /// <summary>
+    /// Every text but a <b>Hotkey</b>'s (the OS names its keys) is in the pseudo-locale, so none is
+    /// hard-coded in English.
+    /// </summary>
+    private static void AssertTranslated(IReadOnlyList<ShownText> texts) =>
+        Assert.All(texts.Where(t => t.Block.Name != "PART_InputGestureText"), shown =>
+            Assert.True(shown.Text.StartsWith('[') && shown.Text.EndsWith(']'), $"\"{shown.Text}\" is not in the pseudo-locale"));
+
+    /// <summary>Every column header's text fits its cell, between the cell's paddings.</summary>
+    private static void AssertHeadersFit(TrackListView list)
+    {
+        var columns = list.Columns!;
+        var typeface = new Typeface(list.GetValue(TextElement.FontFamilyProperty));
+        var size = list.GetValue(TextElement.FontSizeProperty);
+        Assert.Equal(columns.Count, list.ColumnWidths.Count);
+        Assert.All(columns.Select((column, c) => (column.Header, Available: list.ColumnWidths[c] - (2 * list.CellPadding))), header =>
+        {
+            var needed = new TextLayout(header.Header, typeface, size, Brushes.Black).WidthIncludingTrailingWhitespace;
+            Assert.True(needed <= header.Available + 0.5, $"header \"{header.Header}\" needs {needed:0.#} px but its cell has {header.Available:0.#}");
+        });
+    }
+}

@@ -6,6 +6,7 @@ using Kitara.App.Commands;
 using IconControl = Kitara.App.Controls.Icon;
 using Kitara.App.Controls.TrackList;
 using Kitara.App.Frame;
+using Kitara.App.Localisation;
 using Kitara.Audio;
 using Kitara.Library;
 using Kitara.Platform;
@@ -17,13 +18,14 @@ public sealed partial class MainWindow : Window
     private HostOs _hostOs;
     private CaptionRow? _captionRow;
     private readonly Button _menuButton;
-    private readonly MenuFlyout _menu = new();
+    private readonly MenuFlyout _menu;
     private readonly Dictionary<string, Func<Task>> _menuActions = new(StringComparer.Ordinal);
     private WindowState _stateBeforeMinimise = WindowState.Normal;
 
     public MainWindow()
     {
         InitializeComponent();
+        _menu = new MainMenuFlyout(FillMenu);
         _menuButton = new Button
         {
             Name = "MenuButton",
@@ -31,8 +33,7 @@ public sealed partial class MainWindow : Window
             Content = new IconControl { [!IconControl.DataProperty] = this.GetResourceObservable("Icon.Menu").ToBinding() },
             Flyout = _menu,
         };
-        ToolTip.SetTip(_menuButton, "Menu");
-        _menu.Opening += (_, _) => FillMenu();
+        ToolTip.SetTip(_menuButton, Strings.MenuButtonTip);
         RegisterCommands();
         ApplyMetrics();
         HostOs = Host.Os;
@@ -150,6 +151,19 @@ public sealed partial class MainWindow : Window
     private IReadOnlyList<MenuEntry> BuildMenu() =>
         MainMenu.Build(Commands.IsVisible, _menuActions.ContainsKey, FactoryHotkeys.For(HostOs));
 
+    /// <summary>
+    /// The menu button's menu, filled afresh each time just before it opens, so it shows what works
+    /// now. Items added in the flyout's Opening event are not shown, so the filling comes first.
+    /// </summary>
+    private sealed class MainMenuFlyout(Action fill) : MenuFlyout
+    {
+        protected override bool ShowAtCore(Control placementTarget, bool showAtPointer = false)
+        {
+            fill();
+            return base.ShowAtCore(placementTarget, showAtPointer);
+        }
+    }
+
     private void FillMenu()
     {
         _menu.Items.Clear();
@@ -183,15 +197,15 @@ public sealed partial class MainWindow : Window
     /// <summary>The open-file dialog's options: supported audio files by default, "All files" offered.</summary>
     public static FilePickerOpenOptions OpenFileDialogOptions() => new()
     {
-        Title = "Open Stream",
+        Title = Strings.OpenStreamDialogTitle,
         AllowMultiple = false,
         FileTypeFilter =
         [
-            new FilePickerFileType("Audio files")
+            new FilePickerFileType(Strings.AudioFilesFilter)
             {
                 Patterns = [.. SupportedFiles.Extensions.Select(extension => "*" + extension)],
             },
-            new FilePickerFileType("All files") { Patterns = ["*.*"] },
+            new FilePickerFileType(Strings.AllFilesFilter) { Patterns = ["*.*"] },
         ],
     };
 
@@ -210,7 +224,7 @@ public sealed partial class MainWindow : Window
     /// <summary>The scan picker's options: one folder.</summary>
     public static FolderPickerOpenOptions ScanFolderDialogOptions() => new()
     {
-        Title = "Scan Folders for New Files",
+        Title = Strings.ScanFolderDialogTitle,
         AllowMultiple = false,
     };
 
@@ -220,11 +234,11 @@ public sealed partial class MainWindow : Window
     /// </summary>
     public static FilePickerOpenOptions AddFilesDialogOptions() => new()
     {
-        Title = "Add Files to Library",
+        Title = Strings.AddFilesDialogTitle,
         AllowMultiple = true,
         FileTypeFilter =
         [
-            new FilePickerFileType("Audio files")
+            new FilePickerFileType(Strings.AudioFilesFilter)
             {
                 Patterns = [.. ScannedFiles.Extensions.Order(StringComparer.Ordinal).Select(extension => "*" + extension)],
             },

@@ -109,12 +109,14 @@ public sealed class MenuAndHotkeyTests : PlaybackTestBase
     {
         var window = ShowWindow(os);
         var button = Part<Button>(window, "MenuButton");
-        var flyout = Assert.IsType<MenuFlyout>(button.Flyout);
+        var flyout = Assert.IsAssignableFrom<MenuFlyout>(button.Flyout);
 
         Click(window, button);
 
         Assert.True(flyout.IsOpen);
         Assert.Equal(["File", "Edit", "Controls"], flyout.Items.OfType<MenuItem>().Select(i => i.Header));
+        // Shown, not only built: the headless popup sits in the window's overlay layer.
+        Assert.Equal(["File", "Edit", "Controls"], window.GetVisualDescendants().OfType<MenuItem>().Select(i => i.Header));
         var file = flyout.Items.OfType<MenuItem>().First();
         Assert.Equal(["Open Stream…", "Add Files to Library…", "Scan Folders for New Files…", "Exit"],
             file.Items.OfType<MenuItem>().Select(i => i.Header));

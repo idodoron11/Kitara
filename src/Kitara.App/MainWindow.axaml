@@ -5,6 +5,7 @@
      Windows and Linux. -->
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:l="using:Kitara.App.Localisation"
         xmlns:chrome="using:Avalonia.Controls.Chrome"
         xmlns:app="using:Kitara.App"
         xmlns:playerBar="using:Kitara.App.Features.PlayerBar"
@@ -13,7 +14,7 @@
         x:Class="Kitara.App.MainWindow"
         x:DataType="app:MainWindowViewModel"
         chrome:WindowDrawnDecorations.TitleBarDecorations="MinimizeButton, MaximizeButton, CloseButton"
-        Title="Kitara"
+        Title="{x:Static l:Strings.AppName}"
         RequestedThemeVariant="Dark"
         FontSize="12"
         Width="1280" Height="800"
@@ -37,7 +38,7 @@
           <TextBlock x:Name="OpenHint" IsVisible="{Binding TrackList.IsEmpty}"
                      Foreground="{DynamicResource K.ContentFg2}" HorizontalAlignment="Center" VerticalAlignment="Center"
                      TextAlignment="Center" TextWrapping="Wrap"
-                     Text="Drop music folders or files here to add them, or use the File menu." />
+                     Text="{x:Static l:Strings.EmptyLibraryHint}" />
         </Panel>
       </Border>
     </DockPanel>

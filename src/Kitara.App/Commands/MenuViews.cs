@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Input;
+using Kitara.App.Localisation;
 
 namespace Kitara.App.Commands;
 
@@ -67,7 +68,7 @@ public static class MacApplicationMenu
         var menu = new NativeMenu();
         if (commands.IsVisible("EditPreferences"))
         {
-            var preferences = new NativeMenuItem("Preferences…") { Gesture = new KeyGesture(Key.OemComma, KeyModifiers.Meta) };
+            var preferences = new NativeMenuItem(MenuLabels.MacApp_Preferences) { Gesture = new KeyGesture(Key.OemComma, KeyModifiers.Meta) };
             preferences.Click += (_, _) => _ = commands.RunAsync("EditPreferences");
             menu.Items.Add(preferences);
         }

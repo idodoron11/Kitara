@@ -1,4 +1,5 @@
 using Avalonia.Layout;
+using Kitara.App.Localisation;
 using Kitara.Fields;
 
 namespace Kitara.App.Controls.TrackList;
@@ -28,17 +29,17 @@ public sealed record TrackListColumn(
     /// The factory Music columns of the Track details view: Status, Artist, Title, Album,
     /// Year, Genre, Rating, Time, with their factory widths (Status fixed 16, Rating fixed, Time at
     /// least 37). Only Time is right-aligned. The track list fits them to the panel
-    /// (<see cref="ColumnFit"/>).
+    /// (<see cref="ColumnFit"/>). The headers are in the current UI language.
     /// </summary>
-    public static IReadOnlyList<TrackListColumn> MusicFactory { get; } =
+    public static IReadOnlyList<TrackListColumn> MusicFactory =>
     [
         new("", null, 16, HorizontalAlignment.Left, MinWidth: 16, MaxWidth: 16),
-        new("Artist", FieldCode.Artist, 120, HorizontalAlignment.Left),
-        new("Title", FieldCode.Title, 160, HorizontalAlignment.Left),
-        new("Album", FieldCode.Album, 110, HorizontalAlignment.Left),
-        new("Year", FieldCode.Year, 40, HorizontalAlignment.Left),
-        new("Genre", FieldCode.Genre, 130, HorizontalAlignment.Left),
-        new("Rating", FieldCode.Rating, 75, HorizontalAlignment.Left, MinWidth: 75, MaxWidth: 75),
-        new("Time", FieldCode.FileDuration, 45, HorizontalAlignment.Right, MinWidth: 37),
+        new(Strings.ColumnArtist, FieldCode.Artist, 120, HorizontalAlignment.Left),
+        new(Strings.ColumnTitle, FieldCode.Title, 160, HorizontalAlignment.Left),
+        new(Strings.ColumnAlbum, FieldCode.Album, 110, HorizontalAlignment.Left),
+        new(Strings.ColumnYear, FieldCode.Year, 40, HorizontalAlignment.Left),
+        new(Strings.ColumnGenre, FieldCode.Genre, 130, HorizontalAlignment.Left),
+        new(Strings.ColumnRating, FieldCode.Rating, 75, HorizontalAlignment.Left, MinWidth: 75, MaxWidth: 75),
+        new(Strings.ColumnTime, FieldCode.FileDuration, 45, HorizontalAlignment.Right, MinWidth: 37),
     ];
 }

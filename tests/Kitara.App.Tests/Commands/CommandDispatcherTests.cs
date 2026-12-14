@@ -66,7 +66,7 @@ public sealed class CommandDispatcherTests
     [Fact]
     public void A_command_for_a_dropped_feature_never_gets_a_handler()
     {
-        var dropped = new CommandInfo("ViewDroppedThing", "View: Dropped Thing", CommandGroup.View, IsAssignable: true, MayBeGlobal: false, IsToggle: false, IsDropped: true);
+        var dropped = new CommandInfo("ViewDroppedThing", CommandGroup.View, IsAssignable: true, MayBeGlobal: false, IsToggle: false, IsDropped: true);
         var dispatcher = new CommandDispatcher([.. CommandCatalogue.All, dropped]);
 
         Assert.Throws<InvalidOperationException>(() => dispatcher.Register("ViewDroppedThing", () => { }));
