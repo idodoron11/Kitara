@@ -2,6 +2,7 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Kitara.App.Features.TrackList;
+using Kitara.App.Localisation;
 using Kitara.Playback;
 
 namespace Kitara.App.Features.PlayerBar;
@@ -83,7 +84,7 @@ public sealed partial class PlayerBarViewModel : PlayerViewModel, IPlayingTrackD
     /// </summary>
     public void ShowTrack(string path, string artist, string title)
     {
-        _track = (path, title.Length == 0 ? Path.GetFileName(path) : artist.Length == 0 ? title : $"{artist} - {title}");
+        _track = (path, title.Length == 0 ? Path.GetFileName(path) : artist.Length == 0 ? title : Message.Format(Strings.PlayingArtistAndTitle, ("artist", artist), ("title", title)));
         Apply(Player.Current);
     }
 

@@ -33,7 +33,7 @@
           <TextBlock Grid.Column="1" x:Name="TimeText" Foreground="{DynamicResource K.PlayerDisplayFg}"
                      VerticalAlignment="Center" Margin="{DynamicResource K.TimeTextMargin}" IsVisible="{Binding HasFile}">
             <TextBlock.Text>
-              <MultiBinding StringFormat="{}{0} / {1}">
+              <MultiBinding StringFormat="{x:Static l:Strings.ElapsedOfTotal}">
                 <Binding Path="ElapsedText" />
                 <Binding Path="TotalText" />
               </MultiBinding>

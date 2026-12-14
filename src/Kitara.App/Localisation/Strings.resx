@@ -83,6 +83,15 @@
     <comment>Tooltip of the player bar's button that stops playback.</comment>
   </data>
 
+  <data name="PlayingArtistAndTitle" xml:space="preserve">
+    <value>{artist} - {title}</value>
+    <comment>Player bar: the playing track as "Artist - Title". {artist} and {title} are the track's tags, shown as they are.</comment>
+  </data>
+  <data name="ElapsedOfTotal" xml:space="preserve">
+    <value>{0} / {1}</value>
+    <comment>Player bar: how far the playing track is, as "elapsed / total". {0} and {1} are times such as 3:05.</comment>
+  </data>
+
   <!-- Message bar -->
   <data name="CancelScan" xml:space="preserve">
     <value>Cancel</value>
