@@ -1,7 +1,8 @@
 <!-- The main window in Kitara Light. The window's
      theme variant is always Dark, so the OS-drawn caption buttons (Windows) and the native caption
      bar (macOS) are dark-appearance and draw light; the content sits in a theme scope set to Light,
-     where Kitara Light's tokens live. The caption row is added in code on Windows only. -->
+     where Kitara Light's tokens live. The caption row with the menu button is added in code on
+     Windows and Linux. -->
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:chrome="using:Avalonia.Controls.Chrome"
@@ -32,18 +33,11 @@
                                    Columns="{Binding TrackList.Columns}"
                                    ActivateCommand="{Binding TrackList.PlayCommand}"
                                    PlayingTrack="{Binding TrackList.PlayingTrack}" />
-          <!-- The empty Library's links. Interim: milestone 03's menu commands replace them. -->
-          <StackPanel x:Name="OpenHint" Spacing="{DynamicResource K.Gap}" IsVisible="{Binding TrackList.IsEmpty}"
-                      HorizontalAlignment="Center" VerticalAlignment="Center">
-            <Button x:Name="AddFolderLink" Classes="link" Content="Add folder…"
-                    HorizontalAlignment="Center" Click="OnAddFolderLinkClick" />
-            <Button x:Name="AddFilesLink" Classes="link" Content="Add files…"
-                    HorizontalAlignment="Center" Click="OnAddFilesLinkClick" />
-            <Button x:Name="OpenFileLink" Classes="link" Content="Open file…"
-                    HorizontalAlignment="Center" Click="OnOpenFileLinkClick" />
-            <TextBlock Foreground="{DynamicResource K.ContentFg2}" HorizontalAlignment="Center"
-                       Text="or drop music folders or files here to add them" />
-          </StackPanel>
+          <!-- While the Library is empty: how to add music. -->
+          <TextBlock x:Name="OpenHint" IsVisible="{Binding TrackList.IsEmpty}"
+                     Foreground="{DynamicResource K.ContentFg2}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                     TextAlignment="Center" TextWrapping="Wrap"
+                     Text="Drop music folders or files here to add them, or use the File menu." />
         </Panel>
       </Border>
     </DockPanel>

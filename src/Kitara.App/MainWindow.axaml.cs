@@ -1,8 +1,9 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
-using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
+using Kitara.App.Commands;
+using IconControl = Kitara.App.Controls.Icon;
 using Kitara.App.Controls.TrackList;
 using Kitara.App.Frame;
 using Kitara.Audio;
@@ -15,14 +16,27 @@ public sealed partial class MainWindow : Window
 {
     private HostOs _hostOs;
     private CaptionRow? _captionRow;
+    private readonly Button _menuButton;
+    private readonly MenuFlyout _menu = new();
+    private readonly Dictionary<string, Func<Task>> _menuActions = new(StringComparer.Ordinal);
+    private WindowState _stateBeforeMinimise = WindowState.Normal;
 
     public MainWindow()
     {
         InitializeComponent();
+        _menuButton = new Button
+        {
+            Name = "MenuButton",
+            Classes = { "menuButton" },
+            Content = new IconControl { [!IconControl.DataProperty] = this.GetResourceObservable("Icon.Menu").ToBinding() },
+            Flyout = _menu,
+        };
+        ToolTip.SetTip(_menuButton, "Menu");
+        _menu.Opening += (_, _) => FillMenu();
+        RegisterCommands();
         ApplyMetrics();
         HostOs = Host.Os;
-        // Tunnel, so Space toggles even when a button has focus (a focused button would click).
-        AddHandler(KeyDownEvent, OnPreviewKeyDown, RoutingStrategies.Tunnel);
+        LocalHotkeys.Attach(this, Commands, () => FactoryHotkeys.For(HostOs), () => HostOs);
         ShowOpenFileDialog = ShowStorageProviderDialogAsync;
         ShowFolderDialog = ShowStorageProviderFolderDialogAsync;
         ShowAddFilesDialog = ShowStorageProviderFilesDialogAsync;
@@ -41,11 +55,12 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>
-    /// The OS whose window frame is drawn (defaults to the running OS; tests pick one). Windows:
-    /// the client area is extended, Avalonia draws only minimise, maximise and close, and Kitara
-    /// draws its caption row. macOS: the native caption bar with traffic lights (dark, because the
-    /// window is Dark); the bundle supplies the name in the menu bar. Linux: the window manager's
-    /// decorations.
+    /// The OS whose window frame, menu and <b>Hotkeys</b> are used (defaults to the running OS;
+    /// tests pick one). Windows: the client area is extended, Avalonia draws only minimise, maximise
+    /// and close, and Kitara draws its caption row with the menu button. macOS: the native caption
+    /// bar with traffic lights (dark, because the window is Dark); the main menu is the global menu
+    /// bar and the bundle supplies the name in it. Linux: the window manager's decorations, with
+    /// Kitara's caption row and menu button under them.
     /// </summary>
     public HostOs HostOs
     {
@@ -56,20 +71,94 @@ public sealed partial class MainWindow : Window
     private void ApplyChrome(HostOs os)
     {
         _hostOs = os;
-        var drawsCaptionRow = os == HostOs.Windows;
-        ExtendClientAreaToDecorationsHint = drawsCaptionRow;
+        ExtendClientAreaToDecorationsHint = os == HostOs.Windows;
+        var drawsCaptionRow = os != HostOs.MacOS;
         if (drawsCaptionRow && _captionRow is null)
         {
-            _captionRow = new CaptionRow();
+            _captionRow = new CaptionRow(_menuButton);
             DockPanel.SetDock(_captionRow, Dock.Top);
             Frame.Children.Insert(0, _captionRow);
         }
         else if (!drawsCaptionRow && _captionRow is not null)
         {
             Frame.Children.Remove(_captionRow);
+            _captionRow.Child = null;
             _captionRow = null;
         }
+        NativeMenu.SetMenu(this, os == HostOs.MacOS ? MacMainMenu.Build(BuildMenu(), RunAsync) : null);
     }
+
+    /// <summary>
+    /// Runs the <b>Commands</b> from this window's menu, its <b>Hotkeys</b> and tests; the window
+    /// registers its handlers here. The composition root builds the macOS application menu from it.
+    /// </summary>
+    public CommandDispatcher Commands { get; } = new();
+
+    /// <summary>How the exit and restart <b>Commands</b> end Kitara (the composition root gives the desktop's).</summary>
+    public IApplicationExit ApplicationExit { get; init; } = new CloseWindowExit();
+
+    /// <summary>Until the composition root gives one: exiting or restarting shuts the application down, with no new start.</summary>
+    private sealed class CloseWindowExit : IApplicationExit
+    {
+        public void Exit() => (Avalonia.Application.Current?.ApplicationLifetime as Avalonia.Controls.ApplicationLifetimes.IClassicDesktopStyleApplicationLifetime)?.TryShutdown();
+
+        public void Restart() => Exit();
+    }
+
+    /// <summary>The window's <b>Command</b> handlers and menu-only actions; a <b>Command</b> without one stays hidden.</summary>
+    private void RegisterCommands()
+    {
+        Commands.Register("FileOpenUrl", OpenFileAsync);
+        Commands.Register("FileScanNewMedia", ScanFolderAsync);
+        Commands.Register("GeneralExitApplication", () => ApplicationExit.Exit());
+        Commands.Register("GeneralRestart", () => ApplicationExit.Restart());
+        Commands.Register("EditSelectAll", TrackList.SelectAll);
+        Commands.Register("PlaybackPlayPause", () => Run(ViewModel?.PlayerBar.PlayPauseCommand));
+        Commands.Register("PlaybackStop", () => Run(ViewModel?.PlayerBar.StopCommand));
+        foreach (var (name, seconds) in new[]
+        {
+            ("PlaybackSkipBack", -5), ("PlaybackSkipForward", 5),
+            ("PlaybackMediumSkipBack", -20), ("PlaybackMediumSkipForward", 20),
+            ("PlaybackLargeSkipBack", -60), ("PlaybackLargeSkipForward", 60),
+        })
+        {
+            Commands.Register(name, () => ViewModel?.PlayerBar.Skip(TimeSpan.FromSeconds(seconds)));
+        }
+        Commands.Register("ViewApplicationMinimise", ToggleMinimised);
+        _menuActions[MainMenu.AddFilesToLibrary] = AddFilesAsync;
+
+        static void Run(System.Windows.Input.ICommand? command)
+        {
+            if (command is not null && command.CanExecute(null)) command.Execute(null);
+        }
+    }
+
+    private void ToggleMinimised()
+    {
+        if (WindowState == WindowState.Minimized)
+        {
+            WindowState = _stateBeforeMinimise;
+        }
+        else
+        {
+            _stateBeforeMinimise = WindowState;
+            WindowState = WindowState.Minimized;
+        }
+    }
+
+    /// <summary>The main menu as it shows now, with the window's OS's <b>Hotkeys</b>.</summary>
+    private IReadOnlyList<MenuEntry> BuildMenu() =>
+        MainMenu.Build(Commands.IsVisible, _menuActions.ContainsKey, FactoryHotkeys.For(HostOs));
+
+    private void FillMenu()
+    {
+        _menu.Items.Clear();
+        foreach (var item in MenuItems.Build(BuildMenu(), RunAsync)) _menu.Items.Add(item);
+    }
+
+    private Task RunAsync(MenuEntry entry) => entry.Kind == MenuEntryKind.Action
+        ? _menuActions[entry.Target!]()
+        : Commands.RunAsync(entry.Target!);
 
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
@@ -86,18 +175,6 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>
-    /// Space toggles play/pause unless focus is in a text field. An interim binding: milestone 03's
-    /// command catalogue and configurable hotkeys replace it.
-    /// </summary>
-    private void OnPreviewKeyDown(object? sender, KeyEventArgs e)
-    {
-        if (e.Key != Key.Space || e.KeyModifiers != KeyModifiers.None) return;
-        if (FocusManager?.GetFocusedElement() is TextBox) return;
-        if (ViewModel?.PlayerBar.PlayPauseCommand is { } command && command.CanExecute(null)) command.Execute(null);
-        e.Handled = true;
-    }
-
-    /// <summary>
     /// Shows the OS file dialog with the given options and returns the picked file's local path, or
     /// null. Defaults to Avalonia's storage provider; tests stand in for the OS dialog here.
     /// </summary>
@@ -106,7 +183,7 @@ public sealed partial class MainWindow : Window
     /// <summary>The open-file dialog's options: supported audio files by default, "All files" offered.</summary>
     public static FilePickerOpenOptions OpenFileDialogOptions() => new()
     {
-        Title = "Open file",
+        Title = "Open Stream",
         AllowMultiple = false,
         FileTypeFilter =
         [
@@ -130,10 +207,10 @@ public sealed partial class MainWindow : Window
     /// </summary>
     public Func<FilePickerOpenOptions, Task<IReadOnlyList<string>>> ShowAddFilesDialog { get; init; }
 
-    /// <summary>The add-folder picker's options: one folder.</summary>
-    public static FolderPickerOpenOptions AddFolderDialogOptions() => new()
+    /// <summary>The scan picker's options: one folder.</summary>
+    public static FolderPickerOpenOptions ScanFolderDialogOptions() => new()
     {
-        Title = "Add folder",
+        Title = "Scan Folders for New Files",
         AllowMultiple = false,
     };
 
@@ -143,7 +220,7 @@ public sealed partial class MainWindow : Window
     /// </summary>
     public static FilePickerOpenOptions AddFilesDialogOptions() => new()
     {
-        Title = "Add files",
+        Title = "Add Files to Library",
         AllowMultiple = true,
         FileTypeFilter =
         [
@@ -154,31 +231,10 @@ public sealed partial class MainWindow : Window
         ],
     };
 
-    /// <summary>
-    /// Ctrl+O (Cmd+O on macOS) opens a file without adding it; Ctrl+Shift+O (Cmd+Shift+O) adds a
-    /// folder. Interim bindings: milestone 03's command catalogue and menus replace them.
-    /// </summary>
-    protected override void OnKeyDown(KeyEventArgs e)
-    {
-        base.OnKeyDown(e);
-        if (e.Handled || e.Key != Key.O) return;
-        var command = Host.Os == HostOs.MacOS ? KeyModifiers.Meta : KeyModifiers.Control;
-        if (e.KeyModifiers == command)
-        {
-            e.Handled = true;
-            _ = OpenFileAsync();
-        }
-        else if (e.KeyModifiers == (command | KeyModifiers.Shift))
-        {
-            e.Handled = true;
-            _ = AddFolderAsync();
-        }
-    }
-
     /// <summary>Asks the OS folder picker for a folder and adds it to the Library (a <b>Scan</b>).</summary>
-    public async Task AddFolderAsync()
+    public async Task ScanFolderAsync()
     {
-        var path = await ShowFolderDialog(AddFolderDialogOptions());
+        var path = await ShowFolderDialog(ScanFolderDialogOptions());
         if (path is not null) await AddAsync([path]);
     }
 
@@ -189,20 +245,12 @@ public sealed partial class MainWindow : Window
         if (paths.Count > 0) await AddAsync(paths);
     }
 
-    /// <summary>Interim: milestone 03's Add folder command replaces this link.</summary>
-    private void OnAddFolderLinkClick(object? sender, RoutedEventArgs e) => _ = AddFolderAsync();
-
-    /// <summary>Interim: milestone 03's Add files command replaces this link.</summary>
-    private void OnAddFilesLinkClick(object? sender, RoutedEventArgs e) => _ = AddFilesAsync();
-
     /// <summary>Asks the OS file dialog for one file and hands its path to the view model.</summary>
     public async Task OpenFileAsync()
     {
         var path = await ShowOpenFileDialog(OpenFileDialogOptions());
         if (path is not null) await OpenAsync(path);
     }
-
-    private void OnOpenFileLinkClick(object? sender, RoutedEventArgs e) => _ = OpenFileAsync();
 
     private async Task<string?> ShowStorageProviderDialogAsync(FilePickerOpenOptions options)
     {
