@@ -33,6 +33,16 @@ public sealed class PluralFormsTests
         Assert.Equal(expected, Message.Format(PluralSamples.Files, ("count", count)));
     }
 
+    [Theory]
+    [InlineData(1, "1 file")]
+    [InlineData(2, "2 files")]
+    public void An_invariant_UI_culture_takes_the_English_forms(int count, string expected)
+    {
+        using var _ = UiCulture.Use(""); // Linux with LANG=C.UTF-8
+
+        Assert.Equal(expected, Message.Format(PluralSamples.Files, ("count", count)));
+    }
+
     [Fact]
     public void A_language_without_a_translation_falls_back_to_English_with_its_own_plural_rules()
     {
