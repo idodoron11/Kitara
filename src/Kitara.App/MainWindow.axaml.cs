@@ -19,6 +19,7 @@ namespace Kitara.App;
 public sealed partial class MainWindow : Window
 {
     private HostOs _hostOs;
+    private NativeMenu? _macMenu;
     private CaptionRow? _captionRow;
     private readonly Button _menuButton;
     private readonly MenuFlyout _menu;
@@ -92,9 +93,21 @@ public sealed partial class MainWindow : Window
         ShowMacMenu();
     }
 
-    /// <summary>macOS: puts the main menu, as it is now, in the global menu bar; elsewhere none.</summary>
-    private void ShowMacMenu() =>
-        NativeMenu.SetMenu(this, _hostOs == HostOs.MacOS ? MacMainMenu.Build(BuildMenu(), RunAsync) : null);
+    /// <summary>
+    /// macOS: puts the main menu, as it is now, in the global menu bar; elsewhere none. The window
+    /// keeps one menu and refills it: the native menu bar throws if it is given a different one.
+    /// </summary>
+    private void ShowMacMenu()
+    {
+        if (_hostOs != HostOs.MacOS)
+        {
+            NativeMenu.SetMenu(this, null);
+            return;
+        }
+        _macMenu ??= new NativeMenu();
+        MacMainMenu.Fill(_macMenu, BuildMenu(), RunAsync);
+        if (!ReferenceEquals(NativeMenu.GetMenu(this), _macMenu)) NativeMenu.SetMenu(this, _macMenu);
+    }
 
     /// <summary>
     /// Runs the <b>Commands</b> from this window's menu, its <b>Hotkeys</b> and tests; the window

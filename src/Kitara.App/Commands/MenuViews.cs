@@ -33,10 +33,21 @@ public static class MenuItems
 /// </summary>
 public static class MacMainMenu
 {
-    public static NativeMenu Build(IReadOnlyList<MenuEntry> entries, Func<MenuEntry, Task> run)
+    /// <summary>
+    /// Replaces the items of <paramref name="menu"/> with <paramref name="entries"/>. The native menu
+    /// bar can update only the menu it was first given, so a window's menu is refilled, never replaced.
+    /// </summary>
+    public static void Fill(NativeMenu menu, IReadOnlyList<MenuEntry> entries, Func<MenuEntry, Task> run)
+    {
+        ArgumentNullException.ThrowIfNull(menu);
+        menu.Items.Clear();
+        foreach (var entry in entries) menu.Items.Add(Build(entry, run));
+    }
+
+    private static NativeMenu Build(IReadOnlyList<MenuEntry> entries, Func<MenuEntry, Task> run)
     {
         var menu = new NativeMenu();
-        foreach (var entry in entries) menu.Items.Add(Build(entry, run));
+        Fill(menu, entries, run);
         return menu;
     }
 

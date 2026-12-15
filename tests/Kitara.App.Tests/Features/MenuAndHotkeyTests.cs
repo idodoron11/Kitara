@@ -148,6 +148,33 @@ public sealed class MenuAndHotkeyTests : PlaybackTestBase
     }
 
     [AvaloniaFact]
+    public void On_macOS_a_changed_hotkey_updates_the_global_menu_in_place()
+    {
+        // The native menu bar can update only the menu it was first given: setting a new one
+        // throws and ends Kitara, so the window keeps one menu and replaces its items.
+        var window = new MainWindow
+        {
+            HostOs = HostOs.MacOS,
+            DataContext = _viewModel,
+            ApplicationExit = _exit,
+            Settings = _settings,
+            Preferences = new PreferencesDialog(_settings, () => [], _exit),
+        };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        var menu = NativeMenu.GetMenu(window)!;
+
+        _settings.Set(HotkeySettings.Keys, [new StoredHotkey("PlaybackStop", "Cmd+Shift+S", false)]);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Same(menu, NativeMenu.GetMenu(window));
+        var controls = menu.Items.OfType<NativeMenuItem>().Single(i => i.Header == "Controls");
+        var stop = controls.Menu!.Items.OfType<NativeMenuItem>().Single(i => i.Header == "Stop");
+        Assert.Equal(new KeyGesture(Key.S, KeyModifiers.Meta | KeyModifiers.Shift), stop.Gesture);
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public void The_macOS_application_menu_holds_preferences_once_it_has_a_handler_and_never_about()
     {
         var commands = new CommandDispatcher();
