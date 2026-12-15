@@ -7,6 +7,7 @@ using Kitara.App.Commands;
 using IconControl = Kitara.App.Controls.Icon;
 using Kitara.App.Controls.TrackList;
 using Kitara.App.Features.Preferences;
+using Kitara.App.Features.Toolbar;
 using Kitara.App.Frame;
 using Kitara.App.Localisation;
 using Kitara.Audio;
@@ -86,6 +87,7 @@ public sealed partial class MainWindow : Window
             if (_headerBar.Child is DockPanel dock) dock.Children.Remove(_menuButton);
         }
         _headerBar = new HeaderBar(Commands, os == HostOs.MacOS ? null : _menuButton) { Buttons = _headerButtons };
+        _headerBar.ConfigureRequested += (_, _) => _ = ConfigureToolbarAsync();
         DockPanel.SetDock(_headerBar, Dock.Top);
         Frame.Children.Insert(0, _headerBar);
         ShowHeaderBar(_headerBarShown);
@@ -201,6 +203,19 @@ public sealed partial class MainWindow : Window
         // Windows: the header bar is the caption row; without it the OS draws its own title bar, so
         // the window can still be moved.
         ExtendClientAreaToDecorationsHint = _hostOs == HostOs.Windows && shown;
+    }
+
+    /// <summary>
+    /// Opens the header bar's button editor over this window; Save stores the buttons (a
+    /// <b>Preference</b>), or keeps them for the session when the window has no settings.
+    /// </summary>
+    public async Task ConfigureToolbarAsync()
+    {
+        var editor = new ToolbarEditorWindow(Commands, _headerButtons);
+        await editor.ShowDialog(this);
+        if (editor.Result is not { } buttons) return;
+        if (_settings is not null) _settings.Set(HeaderBarSettings.Buttons, buttons);
+        else ShowHeaderButtons(buttons);
     }
 
     private void ShowHeaderButtons(IReadOnlyList<HeaderButton> buttons)
