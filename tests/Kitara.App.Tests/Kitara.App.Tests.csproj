@@ -43,6 +43,7 @@
   </ItemGroup>
   <ItemGroup>
     <None Include="Theme\default-skin-elements.tsv" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Theme\darkcyan-skin-elements.tsv" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Commands\commands.tsv" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Commands\default-hotkeys.tsv" CopyToOutputDirectory="PreserveNewest" />
     <!-- The tests' only font fallback: Hebrew, which the bundled Inter lacks (Fonts/ORIGIN.txt). -->

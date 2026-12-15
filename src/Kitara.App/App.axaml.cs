@@ -32,8 +32,9 @@ public sealed partial class App : Application
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);
-        // Kitara Light is the only theme in milestone 01; its tokens live in the Light dictionary.
+        // Each Theme's tokens live in its variant's dictionary; the windows' content scopes pick one.
         Resources.ThemeDictionaries[ThemeVariant.Light] = KitaraLight.CreateDictionary();
+        Resources.ThemeDictionaries[ThemeVariant.Dark] = KitaraDark.CreateDictionary();
     }
 
     /// <summary>
