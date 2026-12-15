@@ -8,6 +8,7 @@ using Avalonia.Input;
 using Kitara.App.Controls.TrackList;
 using Kitara.App.Features.Preferences;
 using Kitara.App.Localisation;
+using Kitara.App.Theme;
 using Kitara.Settings;
 using Kitara.Tags.Tests;
 using Avalonia.Media.Imaging;
@@ -23,8 +24,9 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Kitara.App.Tests.Snapshots;
 
 /// <summary>
-/// Headless snapshots of the main window at 1280x800 and of the Preferences dialog (bundled Inter font), against Kitara's own
-/// committed baselines, one set per OS (the caption row is Windows-only). A mismatch or a missing
+/// Headless snapshots of the main window at 1280x800, its open menu and the Preferences dialog
+/// (bundled Inter font), in Kitara Light and, for the main window, the menu and Preferences, in
+/// Kitara Dark, against Kitara's own committed baselines, one set per OS (the caption row is not on macOS). A mismatch or a missing
 /// baseline writes the rendered image to <c>snapshots-actual/</c> in the test output folder, which CI
 /// uploads when the tests fail; to accept it, copy it over the baseline in this folder.
 /// </summary>
@@ -68,6 +70,7 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
     {
         var window = ShowWindow();
         AssertMatchesBaseline(window, "main-window-empty");
+        AssertMatchesBaselineInKitaraDark(window, "main-window-empty-dark");
         window.Close();
     }
 
@@ -83,6 +86,7 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
         UiWaitUntil(() => time.Text == "0:04 / 0:10", "the time shows 0:04");
 
         AssertMatchesBaseline(window, "main-window-playing");
+        AssertMatchesBaselineInKitaraDark(window, "main-window-playing-dark");
         window.Close();
     }
 
@@ -129,7 +133,26 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
     }
 
     [AvaloniaFact]
-    public void The_preferences_dialog_on_the_general_tab_matches_its_baseline()
+    public void The_open_main_menu_matches_its_baseline()
+    {
+        // The menu button's menu, with Windows's Hotkeys on every OS (macOS has no menu button).
+        var window = new MainWindow { HostOs = HostOs.Windows, DataContext = _viewModel, Width = 1280, Height = 800 };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        var button = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MenuButton");
+        var centre = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
+        window.MouseDown(centre, MouseButton.Left);
+        window.MouseUp(centre, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        var menu = TopLevel.GetTopLevel(((MenuFlyout)button.Flyout!).Items.OfType<MenuItem>().First())!;
+
+        AssertMatchesBaseline(menu, "main-menu");
+        AssertMatchesBaselineInKitaraDark(menu, "main-menu-dark");
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void The_preferences_dialog_on_each_tab_matches_its_baseline()
     {
         using var settings = SettingsStore.Open(Path.Combine(_folder, "settings"), NullLogger<SettingsStore>.Instance);
         var languages = Languages.For(System.Globalization.CultureInfo.GetCultureInfo("en-GB"), pseudoLocaleListed: false);
@@ -138,15 +161,21 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
             DataContext = _viewModel,
             Width = 1280,
             Height = 800,
-            Preferences = new PreferencesDialog(settings, () => [new LanguageSection(languages)], new NoExit()),
+            Preferences = new PreferencesDialog(settings, () => [new LanguageSection(languages), new ThemeModeSection()], new NoExit()),
         };
         window.Show();
         Dispatcher.UIThread.RunJobs();
         _ = window.Commands.RunAsync("EditPreferences");
         Dispatcher.UIThread.RunJobs();
         var preferences = window.OwnedWindows.OfType<PreferencesWindow>().Single();
+        var tabs = preferences.GetVisualDescendants().OfType<TabControl>().Single(t => t.Name == "Tabs");
 
         AssertMatchesBaseline(preferences, "preferences-general");
+        AssertMatchesBaselineInKitaraDark(preferences, "preferences-general-dark");
+        tabs.SelectedIndex = 1;
+        Dispatcher.UIThread.RunJobs();
+        AssertMatchesBaseline(preferences, "preferences-layout1");
+        AssertMatchesBaselineInKitaraDark(preferences, "preferences-layout1-dark");
         preferences.Close();
         window.Close();
     }
@@ -193,7 +222,25 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
         return list;
     }
 
-    private static void AssertMatchesBaseline(Window window, string name)
+    /// <summary>
+    /// Switches every window to Kitara Dark, checks <paramref name="topLevel"/> against its baseline
+    /// and switches back, with no awaiting in between: the theme is application-wide.
+    /// </summary>
+    private static void AssertMatchesBaselineInKitaraDark(TopLevel topLevel, string name)
+    {
+        ActiveTheme.Show(Application.Current!.Resources, BuiltInTheme.KitaraDark);
+        try
+        {
+            AssertMatchesBaseline(topLevel, name);
+        }
+        finally
+        {
+            ActiveTheme.Show(Application.Current!.Resources, BuiltInTheme.KitaraLight);
+            Dispatcher.UIThread.RunJobs();
+        }
+    }
+
+    private static void AssertMatchesBaseline(TopLevel window, string name)
     {
         Dispatcher.UIThread.RunJobs();
         AvaloniaHeadlessPlatform.ForceRenderTimerTick();
