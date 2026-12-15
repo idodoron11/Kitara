@@ -6,7 +6,7 @@
         xmlns:l="using:Kitara.App.Localisation"
         x:Class="Kitara.App.Features.Startup.StartupMessageWindow"
         Title="{x:Static l:Strings.AppName}"
-        FontSize="12"
+        FontSize="{DynamicResource K.FontSize}"
         SizeToContent="WidthAndHeight"
         MinWidth="320" MaxWidth="560"
         CanResize="False"

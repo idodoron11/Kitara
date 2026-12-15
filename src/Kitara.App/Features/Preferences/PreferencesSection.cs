@@ -1,4 +1,6 @@
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Layout;
 using Kitara.Settings;
 
 namespace Kitara.App.Features.Preferences;
@@ -34,4 +36,26 @@ public abstract class PreferencesSection
     /// section is built. A section with an invalid value shows the reason itself.
     /// </summary>
     public virtual bool Validate() => true;
+
+    /// <summary>
+    /// A row of controls after a label. The labels of every row on a page share one column, so
+    /// the controls of stacked sections line up.
+    /// </summary>
+    protected static Control LabelledRow(string label, params Control[] controls)
+    {
+        ArgumentNullException.ThrowIfNull(controls);
+        var text = new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
+        row.Children.AddRange(controls);
+        Grid.SetColumn(row, 1);
+        return new Grid
+        {
+            ColumnDefinitions =
+            {
+                new ColumnDefinition(GridLength.Auto) { SharedSizeGroup = "PreferencesLabel" },
+                new ColumnDefinition(GridLength.Star),
+            },
+            Children = { text, row },
+        };
+    }
 }

@@ -1,6 +1,5 @@
 using Avalonia.Controls;
 using Avalonia.Controls.Templates;
-using Avalonia.Layout;
 using Kitara.App.Localisation;
 using Kitara.Settings;
 
@@ -24,7 +23,6 @@ public sealed class LanguageSection(Languages languages) : PreferencesSection(Pr
         {
             if (picker.SelectedItem is Language language) edit.Set(languages.Setting, language.Tag);
         };
-        var label = new TextBlock { Text = Strings.LanguageLabel, VerticalAlignment = VerticalAlignment.Center };
-        return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { label, picker } };
+        return LabelledRow(Strings.LanguageLabel, picker);
     }
 }

@@ -104,11 +104,15 @@ public sealed partial class PreferencesWindow : Window
         TabChanged?.Invoke(this, SelectedTab);
     }
 
-    /// <summary>Builds the tab's page on its first visit: its visible sections, one under another.</summary>
+    /// <summary>
+    /// Builds the tab's page on its first visit: its visible sections, one under another, with
+    /// their labels in one shared column (<see cref="PreferencesSection.LabelledRow"/>).
+    /// </summary>
     private void Build(TabItem item)
     {
         if (!_built.Add(item)) return;
         var page = new StackPanel { Spacing = 16 };
+        Grid.SetIsSharedSizeScope(page, true);
         foreach (var section in _sections[item].Where(s => s.IsVisible)) page.Children.Add(section.Build(_edit));
         item.Content = new ScrollViewer { Content = page, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
     }

@@ -16,7 +16,7 @@
         chrome:WindowDrawnDecorations.TitleBarDecorations="MinimizeButton, MaximizeButton, CloseButton"
         Title="{x:Static l:Strings.AppName}"
         RequestedThemeVariant="Dark"
-        FontSize="12"
+        FontSize="{DynamicResource K.FontSize}"
         Width="1280" Height="800"
         MinWidth="640" MinHeight="400"
         WindowStartupLocation="CenterScreen"

@@ -106,7 +106,7 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
         var window = new MainWindow
         {
             DataContext = viewModel,
-            Preferences = new PreferencesDialog(settings, () => [new LanguageSection(languages), new ThemeModeSection()], exit),
+            Preferences = new PreferencesDialog(settings, () => [new LanguageSection(languages), new ThemeModeSection(), new FontSection()], exit),
         };
         window.Show();
         Dispatcher.UIThread.RunJobs();
@@ -120,14 +120,16 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
         var picker = preferences.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "LanguagePicker");
         AssertTranslated([.. texts.Where(t => !t.Block.GetVisualAncestors().Contains(picker))]);
 
-        // Layout (1): the theme mode.
+        // Layout (1): the theme mode and the base font.
         var tabs = preferences.GetVisualDescendants().OfType<TabControl>().Single(t => t.Name == "Tabs");
         tabs.SelectedIndex = 1;
         Dispatcher.UIThread.RunJobs();
         var layoutTexts = ShownTexts(preferences);
         Assert.Contains(layoutTexts, t => t.Block.GetVisualAncestors().OfType<ComboBox>().Any(c => c.Name == "ThemeModePicker"));
+        Assert.Contains(layoutTexts, t => t.Block.GetVisualAncestors().OfType<ComboBox>().Any(c => c.Name == "FontFamilyPicker"));
         AssertFit(layoutTexts);
-        AssertTranslated(layoutTexts);
+        // Font sizes are numbers, so they have nothing to translate.
+        AssertTranslated([.. layoutTexts.Where(t => !t.Block.GetVisualAncestors().OfType<ComboBox>().Any(c => c.Name == "FontSizePicker"))]);
         tabs.SelectedIndex = 0;
         Dispatcher.UIThread.RunJobs();
 

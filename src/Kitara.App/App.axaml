@@ -1,17 +1,13 @@
 <!-- Application-level styles and icons, so every Kitara window gets them. The Themes' colour
      tokens are added in code, Kitara Light's to the Light theme dictionary and Kitara Dark's to the
      Dark one (Theme/KitaraLight.cs, Theme/KitaraDark.cs), together with the skin table row each one
-     comes from. -->
+     comes from. The base font (family and size) is set in code too (Theme/BaseFont.cs). -->
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="using:Kitara.App.Controls"
              x:Class="Kitara.App.App"
              Name="Kitara">
   <Application.Resources>
-    <!-- Each OS's own UI font (Segoe UI, the macOS system font, the fontconfig default sans):
-         Fluent's default asks for Inter first; Kitara bundles no font, so this names the platform
-         default directly. -->
-    <FontFamily x:Key="ContentControlThemeFontFamily">$Default</FontFamily>
     <!-- Fluent UI System Icons, regular weight, 20 px grid (MIT, Copyright (c) 2020 Microsoft
          Corporation; github.com/microsoft/fluentui-system-icons at 01621fd,
          assets/<Name>/SVG/ic_fluent_<name>_20_regular.svg). Path data copied verbatim. -->

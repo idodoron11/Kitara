@@ -7,7 +7,7 @@
         x:Class="Kitara.App.Features.Preferences.PreferencesWindow"
         Title="{x:Static l:Strings.PreferencesTitle}"
         RequestedThemeVariant="Dark"
-        FontSize="12"
+        FontSize="{DynamicResource K.FontSize}"
         Width="760" Height="540"
         CanResize="False"
         ShowInTaskbar="False"
@@ -15,7 +15,7 @@
   <Window.Styles>
     <!-- Compact tab headers at the dialog's font size, left-aligned in the strip. -->
     <Style Selector="TabControl#Tabs TabItem">
-      <Setter Property="FontSize" Value="12" />
+      <Setter Property="FontSize" Value="{DynamicResource K.FontSize}" />
       <Setter Property="MinHeight" Value="0" />
       <Setter Property="Padding" Value="10,5" />
       <Setter Property="HorizontalContentAlignment" Value="Left" />

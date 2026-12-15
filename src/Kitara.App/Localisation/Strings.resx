@@ -301,4 +301,16 @@
     <value>Follow system</value>
     <comment>Preferences dialog, theme list: the choice that uses Kitara Dark while the operating system is in dark mode and Kitara Light otherwise, switching when the system does.</comment>
   </data>
+  <data name="FontLabel" xml:space="preserve">
+    <value>Font:</value>
+    <comment>Preferences dialog, Layout (1) tab: label of the list that picks the font family most of Kitara's text is drawn in.</comment>
+  </data>
+  <data name="FontDefault" xml:space="preserve">
+    <value>Default</value>
+    <comment>Preferences dialog, font list: the first choice, the operating system's own interface font (for example Segoe UI on Windows). The other choices are font names, which are not translated.</comment>
+  </data>
+  <data name="FontSizeLabel" xml:space="preserve">
+    <value>Size:</value>
+    <comment>Preferences dialog, Layout (1) tab: label of the list that picks the font size in points, shown after the font list.</comment>
+  </data>
 </root>
