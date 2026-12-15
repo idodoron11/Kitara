@@ -6,6 +6,9 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Kitara.App.Controls.TrackList;
+using Kitara.App.Features.Preferences;
+using Kitara.App.Localisation;
+using Kitara.Settings;
 using Kitara.Tags.Tests;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
@@ -20,7 +23,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Kitara.App.Tests.Snapshots;
 
 /// <summary>
-/// Headless snapshots of the main window at 1280x800 (bundled Inter font), against Kitara's own
+/// Headless snapshots of the main window at 1280x800 and of the Preferences dialog (bundled Inter font), against Kitara's own
 /// committed baselines, one set per OS (the caption row is Windows-only). A mismatch or a missing
 /// baseline writes the rendered image to <c>snapshots-actual/</c> in the test output folder, which CI
 /// uploads when the tests fail; to accept it, copy it over the baseline in this folder.
@@ -123,6 +126,40 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
 
         AssertMatchesBaseline(window, "track-list-playing");
         window.Close();
+    }
+
+    [AvaloniaFact]
+    public void The_preferences_dialog_on_the_general_tab_matches_its_baseline()
+    {
+        using var settings = SettingsStore.Open(Path.Combine(_folder, "settings"), NullLogger<SettingsStore>.Instance);
+        var languages = Languages.For(System.Globalization.CultureInfo.GetCultureInfo("en-GB"), pseudoLocaleListed: false);
+        var window = new MainWindow
+        {
+            DataContext = _viewModel,
+            Width = 1280,
+            Height = 800,
+            Preferences = new PreferencesDialog(settings, () => [new LanguageSection(languages)], new NoExit()),
+        };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        _ = window.Commands.RunAsync("EditPreferences");
+        Dispatcher.UIThread.RunJobs();
+        var preferences = window.OwnedWindows.OfType<PreferencesWindow>().Single();
+
+        AssertMatchesBaseline(preferences, "preferences-general");
+        preferences.Close();
+        window.Close();
+    }
+
+    private sealed class NoExit : IApplicationExit
+    {
+        public void Exit()
+        {
+        }
+
+        public void Restart()
+        {
+        }
     }
 
     private static RawInputModifiers Command => Host.Os == HostOs.MacOS ? RawInputModifiers.Meta : RawInputModifiers.Control;
