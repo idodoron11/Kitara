@@ -1,0 +1,120 @@
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Threading;
+using Kitara.App.Commands;
+using Kitara.App.Localisation;
+
+namespace Kitara.App.Frame;
+
+/// <summary>
+/// The header bar: the dark bar at the top of the main window holding the main menu button at its
+/// left (Windows and Linux) and then the user's command buttons. On Windows it is the caption row,
+/// under Avalonia's drawn minimise, maximise and close buttons; on Linux it sits under the window
+/// manager's title bar; on macOS it sits under the native title bar, with no menu button (the main
+/// menu is the global menu bar). A button whose <b>Command</b> has no handler is not shown; a toggle
+/// <b>Command</b>'s button shows its "on" caption while the toggle is on. Its context menu opens the
+/// button editor. Dragging its empty part moves the window; double-clicking it maximises or restores.
+/// </summary>
+public sealed class HeaderBar : Border
+{
+    private readonly CommandDispatcher _commands;
+    private readonly StackPanel _buttons = new() { Name = "HeaderButtons", Orientation = Orientation.Horizontal };
+    private IReadOnlyList<HeaderButton> _list = [];
+
+    /// <param name="commands">The <b>Commands</b> the buttons run and whose handlers decide which buttons show.</param>
+    /// <param name="menuButton">The main menu button at the bar's left, or null (macOS).</param>
+    public HeaderBar(CommandDispatcher commands, Control? menuButton = null)
+    {
+        ArgumentNullException.ThrowIfNull(commands);
+        _commands = commands;
+        Name = "HeaderBar";
+        var dock = new DockPanel { LastChildFill = false };
+        if (menuButton is not null) dock.Children.Add(menuButton);
+        dock.Children.Add(_buttons);
+        Child = dock;
+        Bind(BackgroundProperty, this.GetResourceObservable("K.Caption"));
+        Bind(HeightProperty, this.GetResourceObservable(FrameMetrics.CaptionHeightKey));
+
+        var configure = new MenuItem { Name = "ConfigureToolbarItem", Header = Strings.ConfigureToolbar };
+        configure.Click += (_, _) => ConfigureRequested?.Invoke(this, EventArgs.Empty);
+        ContextMenu = new ContextMenu { Items = { configure } };
+    }
+
+    /// <summary>Raised when the user asks to configure the buttons (the context menu's "Configure Toolbar…").</summary>
+    public event EventHandler? ConfigureRequested;
+
+    /// <summary>The buttons, in order, as stored; those whose <b>Command</b> has no handler are kept but not shown.</summary>
+    public IReadOnlyList<HeaderButton> Buttons
+    {
+        get => _list;
+        set
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            _list = value;
+            Rebuild();
+        }
+    }
+
+    /// <summary>Shows the buttons again, for when <b>Commands</b> have gained handlers since.</summary>
+    public void Rebuild()
+    {
+        _buttons.Children.Clear();
+        foreach (var entry in _list.Where(b => _commands.IsVisible(b.Command)))
+        {
+            _buttons.Children.Add(entry.IsSeparator ? new Border { Classes = { "headerSeparator" } } : MakeButton(entry));
+        }
+    }
+
+    private Button MakeButton(HeaderButton entry)
+    {
+        var button = new Button { Classes = { "headerButton" }, Tag = entry, Content = entry.CaptionFor(_commands.IsOn(entry.Command) == true) };
+        button.Click += (_, _) => _ = _commands.RunAsync(entry.Command);
+        return button;
+    }
+
+    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        base.OnAttachedToVisualTree(e);
+        _commands.StateChanged += OnStateChanged;
+        Rebuild();
+    }
+
+    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
+    {
+        _commands.StateChanged -= OnStateChanged;
+        base.OnDetachedFromVisualTree(e);
+    }
+
+    private void OnStateChanged(object? sender, string command)
+    {
+        if (!Dispatcher.UIThread.CheckAccess())
+        {
+            Dispatcher.UIThread.Post(() => OnStateChanged(sender, command));
+            return;
+        }
+        var on = _commands.IsOn(command) == true;
+        foreach (var button in _buttons.Children.OfType<Button>())
+        {
+            if (button.Tag is HeaderButton entry && entry.Command == command) button.Content = entry.CaptionFor(on);
+        }
+    }
+
+    protected override void OnPointerPressed(PointerPressedEventArgs e)
+    {
+        base.OnPointerPressed(e);
+        if (e.Handled) return; // a button's press
+        if (TopLevel.GetTopLevel(this) is not Window window) return;
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) return;
+        e.Handled = true;
+        if (e.ClickCount == 2)
+        {
+            window.WindowState = window.WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+        }
+        else
+        {
+            window.BeginMoveDrag(e);
+        }
+    }
+}

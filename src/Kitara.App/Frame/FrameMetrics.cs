@@ -26,6 +26,9 @@ public sealed record FrameMetrics(double LineHeight)
     public const string SeekBarHeightKey = "K.SeekBarHeight";
     public const string SmallIconSizeKey = "K.SmallIconSize";
     public const string MessagePaddingKey = "K.MessagePadding";
+    public const string HeaderButtonMarginKey = "K.HeaderButtonMargin";
+    public const string HeaderButtonPaddingKey = "K.HeaderButtonPadding";
+    public const string HeaderSeparatorMarginKey = "K.HeaderSeparatorMargin";
 
     /// <summary>The reference caption bar's 29 px at a 16 px line.</summary>
     public double CaptionHeight => Math.Round(LineHeight * 29 / 16);
@@ -66,5 +69,10 @@ public sealed record FrameMetrics(double LineHeight)
         resources[TimeTextMarginKey] = new Thickness(Gap * 2, 0, 0, 0);
         // The slim progress bar's hit area: a gap above and below its 2 px track, plus one.
         resources[SeekBarHeightKey] = Gap * 2 + 1;
+        // Header-bar buttons sit a gap in from the bar's top and bottom, half a gap apart, with two
+        // gaps either side of their caption; a separator is a line a gap and a half shorter at each end.
+        resources[HeaderButtonMarginKey] = new Thickness(Gap / 2, Gap);
+        resources[HeaderButtonPaddingKey] = new Thickness(Gap * 2, 0);
+        resources[HeaderSeparatorMarginKey] = new Thickness(Gap, Gap * 3 / 2);
     }
 }

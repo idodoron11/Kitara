@@ -28,6 +28,12 @@ public static class KitaraLight
         Token("K.ContentFg2", "#A0A0A0", "57201746", SkinColumn.Fg),
         // The main menu button's glyph, drawn on the dark caption row.
         Token("K.MenuButton", "#E1E1E1", "MenuButton.Default", SkinColumn.Fg),
+        // The header bar's command buttons: the skin's buttons on the caption bar. The dim header
+        // control colour draws the separators and a button under the pointer.
+        Token("K.HeaderButtonBg", "#555555", "CaptionBar.CommandButtonOverride", SkinColumn.Bg),
+        Token("K.HeaderButtonFg", "#D2D2D2", "CaptionBar.CommandButtonOverride", SkinColumn.Fg),
+        Token("K.HeaderButtonHoverBg", "#696969", "CaptionBar.HeaderControl.Disabled", SkinColumn.Fg),
+        Token("K.HeaderSeparator", "#696969", "CaptionBar.HeaderControl.Disabled", SkinColumn.Fg),
 
         // The track list: the Track details content rows.
         Token("K.ListBg", "#FFFFFF", "Content[TrackDetail].Body.Default", SkinColumn.Bg),
