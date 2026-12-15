@@ -11,6 +11,7 @@ public sealed class CommandDispatcher
     private readonly IReadOnlyList<CommandInfo> catalogue;
     private readonly Dictionary<string, CommandInfo> byName;
     private readonly Dictionary<string, Func<Task>> handlers = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, Func<bool>> states = new(StringComparer.Ordinal);
 
     /// <summary>A dispatcher over the full <see cref="CommandCatalogue"/>.</summary>
     public CommandDispatcher() : this(CommandCatalogue.All)
@@ -26,6 +27,12 @@ public sealed class CommandDispatcher
 
     /// <summary>Raised after a <b>Command</b> with a handler has been started, with its name.</summary>
     public event EventHandler<string>? Ran;
+
+    /// <summary>
+    /// Raised with a toggle <b>Command</b>'s name when its state may have changed: after it runs, and
+    /// when its owner calls <see cref="NotifyStateChanged"/>.
+    /// </summary>
+    public event EventHandler<string>? StateChanged;
 
     /// <summary>The <b>Commands</b> that have a handler, in catalogue order.</summary>
     public IEnumerable<CommandInfo> Visible => catalogue.Where(c => handlers.ContainsKey(c.Name));
@@ -52,6 +59,25 @@ public sealed class CommandDispatcher
     }
 
     /// <summary>
+    /// Registers what the named toggle <b>Command</b> does and how to read whether it is on now.
+    /// Throws as <see cref="Register(string, Func{Task})"/> does, and for a <b>Command</b> that is not a toggle.
+    /// </summary>
+    public void RegisterToggle(string name, Action run, Func<bool> isOn)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+        ArgumentNullException.ThrowIfNull(isOn);
+        if (byName.TryGetValue(name, out var command) && !command.IsToggle) throw new InvalidOperationException($"{name} is not a toggle, so it has no state.");
+        Register(name, run);
+        states[name] = isOn;
+    }
+
+    /// <summary>Whether the named toggle <b>Command</b> is on now; null for a <b>Command</b> that has no state (or no handler).</summary>
+    public bool? IsOn(string name) => states.TryGetValue(name, out var isOn) ? isOn() : null;
+
+    /// <summary>Tells the buttons that show the named toggle's state that it may have changed.</summary>
+    public void NotifyStateChanged(string name) => StateChanged?.Invoke(this, name);
+
+    /// <summary>
     /// Runs the named <b>Command</b> and completes when its handler does. Returns false, doing
     /// nothing, when it has no handler.
     /// </summary>
@@ -61,6 +87,7 @@ public sealed class CommandDispatcher
         var running = run();
         Ran?.Invoke(this, name);
         await running;
+        if (states.ContainsKey(name)) NotifyStateChanged(name);
         return true;
     }
 }

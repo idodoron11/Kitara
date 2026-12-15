@@ -23,8 +23,8 @@ namespace Kitara.App.Tests.Localisation;
 /// <summary>
 /// Kitara in the pseudo-locale, headless: every string is at least 40 % longer, and none is cut off
 /// or runs out of its place. Each window part shown here is checked: the main window, the main
-/// menu with every submenu, the track list empty and filled, and the Preferences dialog with its
-/// question on closing. Later windows add themselves here.
+/// menu with every submenu, the track list empty and filled, the Preferences dialog with its
+/// question on closing, and the header bar's context menus and button editor. Later windows add themselves here.
 /// </summary>
 public sealed class PseudoLocaleFitTests : PlaybackTestBase
 {
@@ -171,6 +171,59 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
 
         question.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "NoButton").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         Dispatcher.UIThread.RunJobs();
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void The_header_bars_menus_and_its_button_editor_fit()
+    {
+        using var viewModel = new MainWindowViewModel(_player, _library);
+        var window = Show(viewModel);
+        window.Commands.Register("ToolsRipCd", () => { }); // a longer label among the commands
+
+        // The window's context menu, and the header bar's.
+        window.ContextMenu!.Open(window);
+        Dispatcher.UIThread.RunJobs();
+        var windowMenuTexts = ShownTexts(TopLevel.GetTopLevel(window.ContextMenu.Items.OfType<MenuItem>().First())!);
+        AssertFit(windowMenuTexts);
+        AssertTranslated(windowMenuTexts);
+        window.ContextMenu.Close();
+        var bar = window.GetVisualDescendants().OfType<Kitara.App.Frame.HeaderBar>().Single();
+        bar.ContextMenu!.Open(bar);
+        Dispatcher.UIThread.RunJobs();
+        var barMenuTexts = ShownTexts(TopLevel.GetTopLevel(bar.ContextMenu.Items.OfType<MenuItem>().First())!);
+        AssertFit(barMenuTexts);
+        AssertTranslated(barMenuTexts);
+        bar.ContextMenu.Close();
+        Dispatcher.UIThread.RunJobs();
+
+        // The editor, with a button and a separator added and the button selected.
+        _ = window.ConfigureToolbarAsync();
+        Dispatcher.UIThread.RunJobs();
+        var editor = window.OwnedWindows.OfType<Kitara.App.Features.Toolbar.ToolbarEditorWindow>().Single();
+        var picker = editor.GetVisualDescendants().OfType<ListBox>().Single(l => l.Name == "CommandPicker");
+        var add = editor.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "AddButton");
+        picker.SelectedIndex = 0;
+        add.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        picker.SelectedItem = picker.Items.OfType<Kitara.App.Features.Toolbar.ToolbarEditorWindow.Choice>().Single(c => c.Command == "ToolsRipCd");
+        add.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+        var list = editor.GetVisualDescendants().OfType<ListBox>().Single(l => l.Name == "ButtonList");
+        Assert.Equal(2, list.ItemCount);
+
+        // A row a list has scrolled half out of view is not cut text, so only whole rows are checked.
+        var texts = ShownTexts(editor)
+            .Where(t => t.Block.GetVisualAncestors().OfType<ListBox>().FirstOrDefault() is not { } inList || !IsScrolledPartlyOutOf(inList, t.Block))
+            .ToList();
+        Assert.Contains(texts, t => t.Block.GetVisualAncestors().Contains(list));
+        AssertFit(texts);
+        // Captions are the user's own text (here a start made from the action's label), in the
+        // buttons list and the caption box; only the separator's line there is Kitara's.
+        var caption = editor.GetVisualDescendants().OfType<TextBox>().Single(b => b.Name == "CaptionBox");
+        AssertTranslated([.. texts.Where(t => !t.Block.GetVisualAncestors().Contains(caption)
+            && (!t.Block.GetVisualAncestors().Contains(list) || t.Text == Strings.ToolbarSeparator))]);
+        Assert.Contains(texts, t => t.Text == Strings.ToolbarSeparator && t.Block.GetVisualAncestors().Contains(list));
+        editor.Close();
         window.Close();
     }
 

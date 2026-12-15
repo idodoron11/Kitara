@@ -1,8 +1,8 @@
 <!-- The main window. The window's theme variant is always Dark, so the OS-drawn caption buttons
      (Windows) and the native caption bar (macOS) are dark-appearance and draw light; the content
      sits in a theme scope set to the active Theme's variant (Light for Kitara Light, Dark for
-     Kitara Dark), where that Theme's tokens live. The caption row with the menu button is added in code on
-     Windows and Linux. -->
+     Kitara Dark), where that Theme's tokens live. The header bar (the menu button on Windows and
+     Linux, then the command buttons) is added in code at the top. -->
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:l="using:Kitara.App.Localisation"

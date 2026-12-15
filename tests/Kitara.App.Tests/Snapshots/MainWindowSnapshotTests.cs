@@ -7,6 +7,7 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Kitara.App.Controls.TrackList;
 using Kitara.App.Features.Preferences;
+using Kitara.App.Frame;
 using Kitara.App.Localisation;
 using Kitara.App.Theme;
 using Kitara.Settings;
@@ -24,9 +25,10 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Kitara.App.Tests.Snapshots;
 
 /// <summary>
-/// Headless snapshots of the main window at 1280x800, its open menu and the Preferences dialog
-/// (bundled Inter font), in Kitara Light and, for the main window, the menu and Preferences, in
-/// Kitara Dark, against Kitara's own committed baselines, one set per OS (the caption row is not on macOS). A mismatch or a missing
+/// Headless snapshots of the main window at 1280x800, its open menu, the header bar with command
+/// buttons, the button editor and the Preferences dialog (bundled Inter font), in Kitara Light and,
+/// for the main window, the menu, the header bar and Preferences, in Kitara Dark, against Kitara's own
+/// committed baselines, one set per OS (macOS's header bar has no menu button). A mismatch or a missing
 /// baseline writes the rendered image to <c>snapshots-actual/</c> in the test output folder, which CI
 /// uploads when the tests fail; to accept it, copy it over the baseline in this folder.
 /// </summary>
@@ -184,6 +186,28 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
         AssertMatchesBaseline(preferences, "preferences-hotkeys");
         AssertMatchesBaselineInKitaraDark(preferences, "preferences-hotkeys-dark");
         preferences.Close();
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void The_header_bar_with_command_buttons_and_its_editor_match_their_baselines()
+    {
+        using var settings = SettingsStore.Open(Path.Combine(_folder, "settings"), NullLogger<SettingsStore>.Instance);
+        settings.Set(HeaderBarSettings.Buttons,
+            [new HeaderButton("PlaybackPlayPause", "Play/Pause"), new HeaderButton(HeaderButton.Separator, ""), new HeaderButton("PlaybackStop", "Stop")]);
+        var window = new MainWindow { DataContext = _viewModel, Width = 1280, Height = 800, Settings = settings };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+
+        AssertMatchesBaseline(window, "header-bar-buttons");
+        AssertMatchesBaselineInKitaraDark(window, "header-bar-buttons-dark");
+
+        _ = window.ConfigureToolbarAsync();
+        Dispatcher.UIThread.RunJobs();
+        var editor = window.OwnedWindows.OfType<Kitara.App.Features.Toolbar.ToolbarEditorWindow>().Single();
+        editor.GetVisualDescendants().OfType<ListBox>().Single(l => l.Name == "ButtonList").SelectedIndex = 2;
+        AssertMatchesBaseline(editor, "toolbar-editor");
+        editor.Close();
         window.Close();
     }
 

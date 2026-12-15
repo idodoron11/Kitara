@@ -30,6 +30,12 @@ public static class KitaraDark
         // The skin's one hash-named row: secondary text, as its panels' second lines show it.
         Token("K.ContentFg2", "#787878", "1025668738", SkinColumn.Fg),
         Token("K.MenuButton", "#DCDCDC", "MenuButton.Default", SkinColumn.Fg),
+        // The header bar's command buttons: the skin's buttons on the caption bar, which share its
+        // colour. The dim header control colour draws the separators and a button under the pointer.
+        Token("K.HeaderButtonBg", "#141414", "CaptionBar.CommandButtonOverride", SkinColumn.Bg),
+        Token("K.HeaderButtonFg", "#EBEBEB", "CaptionBar.CommandButtonOverride", SkinColumn.Fg),
+        Token("K.HeaderButtonHoverBg", "#373737", "CaptionBar.HeaderControl.Disabled", SkinColumn.Fg),
+        Token("K.HeaderSeparator", "#373737", "CaptionBar.HeaderControl.Disabled", SkinColumn.Fg),
 
         // The track list: the Track details content rows.
         Token("K.ListBg", "#292929", "Content[TrackDetail].Body.Default", SkinColumn.Bg),

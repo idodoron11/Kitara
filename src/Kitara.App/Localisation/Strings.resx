@@ -373,4 +373,58 @@
     <value>(none)</value>
     <comment>Preferences dialog, Hotkeys tab: the first choice in a mouse side button's list, for a button that does nothing.</comment>
   </data>
+
+  <!-- Header bar -->
+  <data name="ConfigureToolbar" xml:space="preserve">
+    <value>Configure Toolbar…</value>
+    <comment>Context menu of the header bar (the dark bar at the top of the main window): opens the editor of its command buttons. The "…" says it opens a window.</comment>
+  </data>
+  <data name="ShowHeaderBar" xml:space="preserve">
+    <value>Show Header Bar</value>
+    <comment>Context menu of the main window: a check item that shows or hides the header bar (the dark bar at the top of the window holding the menu button and the command buttons).</comment>
+  </data>
+  <data name="ToolbarEditorTitle" xml:space="preserve">
+    <value>Configure Toolbar</value>
+    <comment>Title of the window that edits the header bar's command buttons.</comment>
+  </data>
+  <data name="ToolbarCommands" xml:space="preserve">
+    <value>Commands:</value>
+    <comment>Configure Toolbar window: label of the list of actions a button can run.</comment>
+  </data>
+  <data name="ToolbarButtons" xml:space="preserve">
+    <value>Buttons:</value>
+    <comment>Configure Toolbar window: label of the list of the header bar's buttons, in their order.</comment>
+  </data>
+  <data name="ToolbarAdd" xml:space="preserve">
+    <value>Add</value>
+    <comment>Configure Toolbar window: button that adds the action picked in the Commands list as a new button.</comment>
+  </data>
+  <data name="ToolbarRemove" xml:space="preserve">
+    <value>Remove</value>
+    <comment>Configure Toolbar window: button that removes the selected button.</comment>
+  </data>
+  <data name="ToolbarMoveUp" xml:space="preserve">
+    <value>Move Up</value>
+    <comment>Configure Toolbar window: button that moves the selected button one place earlier (to the left on the bar).</comment>
+  </data>
+  <data name="ToolbarMoveDown" xml:space="preserve">
+    <value>Move Down</value>
+    <comment>Configure Toolbar window: button that moves the selected button one place later (to the right on the bar).</comment>
+  </data>
+  <data name="ToolbarCaption" xml:space="preserve">
+    <value>Caption:</value>
+    <comment>Configure Toolbar window: label of the box holding the selected button's text (for an on/off action, its text while off).</comment>
+  </data>
+  <data name="ToolbarOnCaption" xml:space="preserve">
+    <value>Caption when on:</value>
+    <comment>Configure Toolbar window: label of the box holding the text an on/off button (such as shuffle) shows while it is on.</comment>
+  </data>
+  <data name="ToolbarSeparator" xml:space="preserve">
+    <value>Separator</value>
+    <comment>Configure Toolbar window: the entry that adds a separating line between buttons, in both lists.</comment>
+  </data>
+  <data name="ToolbarSave" xml:space="preserve">
+    <value>Save</value>
+    <comment>Configure Toolbar window: button that keeps the changes and closes the window.</comment>
+  </data>
 </root>

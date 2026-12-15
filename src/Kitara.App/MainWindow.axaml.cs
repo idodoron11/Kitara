@@ -7,6 +7,7 @@ using Kitara.App.Commands;
 using IconControl = Kitara.App.Controls.Icon;
 using Kitara.App.Controls.TrackList;
 using Kitara.App.Features.Preferences;
+using Kitara.App.Features.Toolbar;
 using Kitara.App.Frame;
 using Kitara.App.Localisation;
 using Kitara.Audio;
@@ -20,11 +21,13 @@ public sealed partial class MainWindow : Window
 {
     private HostOs _hostOs;
     private NativeMenu? _macMenu;
-    private CaptionRow? _captionRow;
+    private HeaderBar? _headerBar;
     private readonly Button _menuButton;
     private readonly MenuFlyout _menu;
     private readonly Dictionary<string, Func<Task>> _menuActions = new(StringComparer.Ordinal);
     private WindowState _stateBeforeMinimise = WindowState.Normal;
+    private IReadOnlyList<HeaderButton> _headerButtons = HeaderBarSettings.Buttons.Default;
+    private bool _headerBarShown = HeaderBarSettings.Visible.Default;
 
     public MainWindow()
     {
@@ -39,6 +42,7 @@ public sealed partial class MainWindow : Window
         };
         ToolTip.SetTip(_menuButton, Strings.MenuButtonTip);
         RegisterCommands();
+        ContextMenu = WindowContextMenu();
         ApplyMetrics();
         HostOs = Host.Os;
         LocalHotkeys.Attach(this, Commands, Hotkeys, () => HostOs);
@@ -62,10 +66,11 @@ public sealed partial class MainWindow : Window
     /// <summary>
     /// The OS whose window frame, menu and <b>Hotkeys</b> are used (defaults to the running OS;
     /// tests pick one). Windows: the client area is extended, Avalonia draws only minimise, maximise
-    /// and close, and Kitara draws its caption row with the menu button. macOS: the native caption
-    /// bar with traffic lights (dark, because the window is Dark); the main menu is the global menu
-    /// bar and the bundle supplies the name in it. Linux: the window manager's decorations, with
-    /// Kitara's caption row and menu button under them.
+    /// and close, and the header bar with the menu button is the caption row; while the header bar
+    /// is hidden, the OS draws its own title bar. macOS: the native caption bar with traffic lights
+    /// (dark, because the window is Dark) and the header bar under it, with no menu button; the main
+    /// menu is the global menu bar and the bundle supplies the name in it. Linux: the window
+    /// manager's decorations, with the header bar and its menu button under them.
     /// </summary>
     public HostOs HostOs
     {
@@ -76,20 +81,16 @@ public sealed partial class MainWindow : Window
     private void ApplyChrome(HostOs os)
     {
         _hostOs = os;
-        ExtendClientAreaToDecorationsHint = os == HostOs.Windows;
-        var drawsCaptionRow = os != HostOs.MacOS;
-        if (drawsCaptionRow && _captionRow is null)
+        if (_headerBar is not null)
         {
-            _captionRow = new CaptionRow(_menuButton);
-            DockPanel.SetDock(_captionRow, Dock.Top);
-            Frame.Children.Insert(0, _captionRow);
+            Frame.Children.Remove(_headerBar);
+            if (_headerBar.Child is DockPanel dock) dock.Children.Remove(_menuButton);
         }
-        else if (!drawsCaptionRow && _captionRow is not null)
-        {
-            Frame.Children.Remove(_captionRow);
-            _captionRow.Child = null;
-            _captionRow = null;
-        }
+        _headerBar = new HeaderBar(Commands, os == HostOs.MacOS ? null : _menuButton) { Buttons = _headerButtons };
+        _headerBar.ConfigureRequested += (_, _) => _ = ConfigureToolbarAsync();
+        DockPanel.SetDock(_headerBar, Dock.Top);
+        Frame.Children.Insert(0, _headerBar);
+        ShowHeaderBar(_headerBarShown);
         ShowMacMenu();
     }
 
@@ -164,12 +165,63 @@ public sealed partial class MainWindow : Window
             Commands.Register(name, () => ViewModel?.PlayerBar.Skip(TimeSpan.FromSeconds(seconds)));
         }
         Commands.Register("ViewApplicationMinimise", ToggleMinimised);
+        Commands.Register("ViewToggleShowHeaderBar", () => SetHeaderBarShown(!_headerBarShown));
+        // A separator between header-bar buttons: offered in the button editor, it runs nothing.
+        Commands.Register(HeaderButton.Separator, () => { });
         _menuActions[MainMenu.AddFilesToLibrary] = AddFilesAsync;
 
         static void Run(System.Windows.Input.ICommand? command)
         {
             if (command is not null && command.CanExecute(null)) command.Execute(null);
         }
+    }
+
+    /// <summary>The window's context menu: "Show Header Bar", the way back to a hidden header bar besides its <b>Hotkey</b>.</summary>
+    private ContextMenu WindowContextMenu()
+    {
+        var show = new MenuItem { Name = "ShowHeaderBarItem", Header = Strings.ShowHeaderBar, ToggleType = MenuItemToggleType.CheckBox };
+        show.Click += (_, _) => _ = Commands.RunAsync("ViewToggleShowHeaderBar");
+        var menu = new ContextMenu { Items = { show } };
+        menu.Opening += (_, _) => show.IsChecked = _headerBarShown;
+        return menu;
+    }
+
+    /// <summary>Whether the header bar shows now.</summary>
+    public bool IsHeaderBarShown => _headerBarShown;
+
+    /// <summary>Shows or hides the header bar and remembers it as <b>UI state</b>.</summary>
+    private void SetHeaderBarShown(bool shown)
+    {
+        ShowHeaderBar(shown);
+        _settings?.Set(HeaderBarSettings.Visible, shown);
+    }
+
+    private void ShowHeaderBar(bool shown)
+    {
+        _headerBarShown = shown;
+        if (_headerBar is not null) _headerBar.IsVisible = shown;
+        // Windows: the header bar is the caption row; without it the OS draws its own title bar, so
+        // the window can still be moved.
+        ExtendClientAreaToDecorationsHint = _hostOs == HostOs.Windows && shown;
+    }
+
+    /// <summary>
+    /// Opens the header bar's button editor over this window; Save stores the buttons (a
+    /// <b>Preference</b>), or keeps them for the session when the window has no settings.
+    /// </summary>
+    public async Task ConfigureToolbarAsync()
+    {
+        var editor = new ToolbarEditorWindow(Commands, _headerButtons);
+        await editor.ShowDialog(this);
+        if (editor.Result is not { } buttons) return;
+        if (_settings is not null) _settings.Set(HeaderBarSettings.Buttons, buttons);
+        else ShowHeaderButtons(buttons);
+    }
+
+    private void ShowHeaderButtons(IReadOnlyList<HeaderButton> buttons)
+    {
+        _headerButtons = buttons;
+        if (_headerBar is not null) _headerBar.Buttons = buttons;
     }
 
     private void ToggleMinimised()
@@ -198,6 +250,8 @@ public sealed partial class MainWindow : Window
             ArgumentNullException.ThrowIfNull(value);
             _settings = value;
             value.Changed += OnSettingsChanged;
+            ShowHeaderButtons(value.Get(HeaderBarSettings.Buttons));
+            ShowHeaderBar(value.Get(HeaderBarSettings.Visible));
             ShowMacMenu();
         }
     }
@@ -206,9 +260,16 @@ public sealed partial class MainWindow : Window
 
     private void OnSettingsChanged(object? sender, SettingsChange change)
     {
-        if (_hostOs != HostOs.MacOS) return;
-        if (Dispatcher.UIThread.CheckAccess()) ShowMacMenu();
-        else Dispatcher.UIThread.Post(ShowMacMenu);
+        if (Dispatcher.UIThread.CheckAccess()) Follow(change);
+        else Dispatcher.UIThread.Post(() => Follow(change));
+    }
+
+    private void Follow(SettingsChange change)
+    {
+        if (_settings is not { } settings) return;
+        if (change.ChangedIds.Contains(HeaderBarSettings.Buttons.Id)) ShowHeaderButtons(settings.Get(HeaderBarSettings.Buttons));
+        if (change.ChangedIds.Contains(HeaderBarSettings.Visible.Id)) ShowHeaderBar(settings.Get(HeaderBarSettings.Visible));
+        if (_hostOs == HostOs.MacOS) ShowMacMenu();
     }
 
     protected override void OnClosed(EventArgs e)

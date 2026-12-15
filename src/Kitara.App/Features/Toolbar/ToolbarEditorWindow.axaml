@@ -1,0 +1,61 @@
+<!-- The header bar's button editor: the Commands a button can run on the left, the buttons in their
+     order on the right with the selected one's captions below, and the buttons that add, remove and
+     move between them. The lists are filled in code. As in the main window, the window's theme
+     variant is Dark (light caption buttons) and the content is in the active Theme. -->
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:l="using:Kitara.App.Localisation"
+        x:Class="Kitara.App.Features.Toolbar.ToolbarEditorWindow"
+        Title="{x:Static l:Strings.ToolbarEditorTitle}"
+        RequestedThemeVariant="Dark"
+        FontSize="{DynamicResource K.FontSize}"
+        Width="760" Height="480"
+        CanResize="False"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner">
+  <Window.Styles>
+    <Style Selector="Button.dialogButton">
+      <Setter Property="MinWidth" Value="80" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+    </Style>
+    <!-- Compact rows, as a list of settings has; a long label wraps rather than scrolls. -->
+    <Style Selector="ListBox.editorList ListBoxItem">
+      <Setter Property="Padding" Value="12,3" />
+      <Setter Property="MinHeight" Value="0" />
+    </Style>
+    <Style Selector="ListBox.editorList">
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="BorderBrush" Value="{DynamicResource K.PreferencesBorder}" />
+      <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled" />
+    </Style>
+  </Window.Styles>
+  <ThemeVariantScope RequestedThemeVariant="{DynamicResource K.ContentTheme}">
+    <DockPanel Background="{DynamicResource K.PreferencesBg}">
+      <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource K.PreferencesBorder}" BorderThickness="0,1,0,0">
+        <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="12">
+          <Button x:Name="SaveButton" Classes="dialogButton" Content="{x:Static l:Strings.ToolbarSave}" IsDefault="True" Click="OnSaveClick" />
+          <Button x:Name="CancelButton" Classes="dialogButton" Content="{x:Static l:Strings.Cancel}" IsCancel="True" Click="OnCancelClick" />
+        </StackPanel>
+      </Border>
+      <Grid Margin="16,12" ColumnDefinitions="*,Auto,*" RowDefinitions="Auto,*,Auto" TextElement.Foreground="{DynamicResource K.ContentFg}">
+        <TextBlock Grid.Column="0" Text="{x:Static l:Strings.ToolbarCommands}" Margin="0,0,0,4" />
+        <TextBlock Grid.Column="2" Text="{x:Static l:Strings.ToolbarButtons}" Margin="0,0,0,4" />
+        <ListBox x:Name="CommandPicker" Grid.Row="1" Grid.Column="0" Classes="editorList" />
+        <StackPanel Grid.Row="1" Grid.Column="1" Margin="12,0" Spacing="8" VerticalAlignment="Center">
+          <Button x:Name="AddButton" Classes="dialogButton" Content="{x:Static l:Strings.ToolbarAdd}" Click="OnAddClick" />
+          <Button x:Name="RemoveButton" Classes="dialogButton" Content="{x:Static l:Strings.ToolbarRemove}" Click="OnRemoveClick" />
+          <Button x:Name="MoveUpButton" Classes="dialogButton" Content="{x:Static l:Strings.ToolbarMoveUp}" Click="OnMoveUpClick" />
+          <Button x:Name="MoveDownButton" Classes="dialogButton" Content="{x:Static l:Strings.ToolbarMoveDown}" Click="OnMoveDownClick" />
+        </StackPanel>
+        <ListBox x:Name="ButtonList" Grid.Row="1" Grid.Column="2" Classes="editorList" />
+        <Grid Grid.Row="2" Grid.Column="2" Margin="0,8,0,0" ColumnDefinitions="Auto,*" RowDefinitions="Auto,Auto" RowSpacing="6" ColumnSpacing="8">
+          <TextBlock Text="{x:Static l:Strings.ToolbarCaption}" VerticalAlignment="Center" />
+          <TextBox x:Name="CaptionBox" Grid.Column="1" />
+          <TextBlock Grid.Row="1" Text="{x:Static l:Strings.ToolbarOnCaption}" VerticalAlignment="Center" />
+          <TextBox x:Name="OnCaptionBox" Grid.Row="1" Grid.Column="1" />
+        </Grid>
+      </Grid>
+    </DockPanel>
+  </ThemeVariantScope>
+</Window>

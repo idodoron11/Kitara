@@ -41,37 +41,44 @@ public sealed class WindowFrameTests
     }
 
     [AvaloniaFact]
-    public void On_Windows_the_client_area_is_extended_and_Kitara_draws_the_caption_row_with_the_menu_button_at_its_left()
+    public void On_Windows_the_client_area_is_extended_and_the_header_bar_is_the_caption_row_with_the_menu_button_at_its_left()
     {
         var window = Show(HostOs.Windows);
 
         Assert.True(window.ExtendClientAreaToDecorationsHint);
-        var caption = Part<CaptionRow>(window, "CaptionRow");
+        var caption = Part<HeaderBar>(window, "HeaderBar");
         Assert.NotNull(caption);
         Assert.True(caption.IsEffectivelyVisible);
         Assert.True(caption.Bounds.Height > 0);
         Assert.Equal(0, caption.TranslatePoint(default, window)!.Value.Y);
+        var menuButton = Part<Button>(window, "MenuButton")!;
+        Assert.Contains(caption, menuButton.GetVisualAncestors());
+        Assert.Equal(0, menuButton.TranslatePoint(default, caption)!.Value.X);
         window.Close();
     }
 
     [AvaloniaFact]
-    public void On_macOS_the_native_decorations_stay_and_there_is_no_caption_row()
+    public void On_macOS_the_native_decorations_stay_and_the_header_bar_under_them_has_no_menu_button()
     {
         var window = Show(HostOs.MacOS);
 
         Assert.False(window.ExtendClientAreaToDecorationsHint);
-        Assert.Null(Part<CaptionRow>(window, "CaptionRow"));
+        var header = Part<HeaderBar>(window, "HeaderBar");
+        Assert.NotNull(header);
+        Assert.True(header.IsEffectivelyVisible);
+        Assert.Equal(0, header.TranslatePoint(default, window)!.Value.Y);
+        Assert.Null(Part<Button>(window, "MenuButton"));
         Assert.Equal("Kitara", window.Title);
         window.Close();
     }
 
     [AvaloniaFact]
-    public void On_Linux_the_window_managers_decorations_stay_and_the_caption_row_with_the_menu_button_sits_under_them()
+    public void On_Linux_the_window_managers_decorations_stay_and_the_header_bar_with_the_menu_button_sits_under_them()
     {
         var window = Show(HostOs.Linux);
 
         Assert.False(window.ExtendClientAreaToDecorationsHint);
-        var caption = Part<CaptionRow>(window, "CaptionRow");
+        var caption = Part<HeaderBar>(window, "HeaderBar");
         Assert.NotNull(caption);
         Assert.Equal(0, caption.TranslatePoint(default, window)!.Value.Y);
         Assert.True(Part<Button>(window, "MenuButton")!.IsEffectivelyVisible);
@@ -80,10 +87,10 @@ public sealed class WindowFrameTests
     }
 
     [AvaloniaFact]
-    public void Double_clicking_the_empty_caption_row_maximises_and_again_restores()
+    public void Double_clicking_the_empty_header_bar_maximises_and_again_restores()
     {
         var window = Show(HostOs.Windows);
-        var caption = Part<CaptionRow>(window, "CaptionRow")!;
+        var caption = Part<HeaderBar>(window, "HeaderBar")!;
         var point = caption.TranslatePoint(new Point(caption.Bounds.Width / 2, caption.Bounds.Height / 2), window)!.Value;
 
         DoubleClick(window, point);
