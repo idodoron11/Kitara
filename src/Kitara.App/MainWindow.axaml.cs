@@ -2,6 +2,7 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Platform.Storage;
+using Avalonia.Threading;
 using Kitara.App.Commands;
 using IconControl = Kitara.App.Controls.Icon;
 using Kitara.App.Controls.TrackList;
@@ -11,6 +12,7 @@ using Kitara.App.Localisation;
 using Kitara.Audio;
 using Kitara.Library;
 using Kitara.Platform;
+using Kitara.Settings;
 
 namespace Kitara.App;
 
@@ -38,7 +40,7 @@ public sealed partial class MainWindow : Window
         RegisterCommands();
         ApplyMetrics();
         HostOs = Host.Os;
-        LocalHotkeys.Attach(this, Commands, () => FactoryHotkeys.For(HostOs), () => HostOs);
+        LocalHotkeys.Attach(this, Commands, Hotkeys, () => HostOs);
         ShowOpenFileDialog = ShowStorageProviderDialogAsync;
         ShowFolderDialog = ShowStorageProviderFolderDialogAsync;
         ShowAddFilesDialog = ShowStorageProviderFilesDialogAsync;
@@ -87,8 +89,12 @@ public sealed partial class MainWindow : Window
             _captionRow.Child = null;
             _captionRow = null;
         }
-        NativeMenu.SetMenu(this, os == HostOs.MacOS ? MacMainMenu.Build(BuildMenu(), RunAsync) : null);
+        ShowMacMenu();
     }
+
+    /// <summary>macOS: puts the main menu, as it is now, in the global menu bar; elsewhere none.</summary>
+    private void ShowMacMenu() =>
+        NativeMenu.SetMenu(this, _hostOs == HostOs.MacOS ? MacMainMenu.Build(BuildMenu(), RunAsync) : null);
 
     /// <summary>
     /// Runs the <b>Commands</b> from this window's menu, its <b>Hotkeys</b> and tests; the window
@@ -108,6 +114,7 @@ public sealed partial class MainWindow : Window
             ArgumentNullException.ThrowIfNull(value);
             _preferences = value;
             Commands.Register("EditPreferences", () => value.ShowAsync(this));
+            ShowMacMenu();
         }
     }
 
@@ -165,9 +172,45 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    /// <summary>The main menu as it shows now, with the window's OS's <b>Hotkeys</b>.</summary>
+    /// <summary>
+    /// The settings that hold the user's <b>Hotkeys</b>, read at each key press. Until given (tests
+    /// that need no settings), the window uses its OS's factory <b>Hotkeys</b>. On macOS the global
+    /// menu bar is rebuilt when they change, so its key equivalents follow.
+    /// </summary>
+    public ISettingsStore? Settings
+    {
+        get => _settings;
+        init
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            _settings = value;
+            value.Changed += OnSettingsChanged;
+            ShowMacMenu();
+        }
+    }
+
+    private readonly ISettingsStore? _settings;
+
+    private void OnSettingsChanged(object? sender, SettingsChange change)
+    {
+        if (_hostOs != HostOs.MacOS) return;
+        if (Dispatcher.UIThread.CheckAccess()) ShowMacMenu();
+        else Dispatcher.UIThread.Post(ShowMacMenu);
+    }
+
+    protected override void OnClosed(EventArgs e)
+    {
+        if (_settings is not null) _settings.Changed -= OnSettingsChanged;
+        base.OnClosed(e);
+    }
+
+    /// <summary>The <b>Hotkeys</b> in effect now.</summary>
+    private IReadOnlyList<HotkeyBinding> Hotkeys() =>
+        Settings is { } settings ? HotkeySettings.InEffect(HostOs, settings) : FactoryHotkeys.For(HostOs);
+
+    /// <summary>The main menu as it shows now, with the <b>Hotkeys</b> in effect.</summary>
     private IReadOnlyList<MenuEntry> BuildMenu() =>
-        MainMenu.Build(Commands.IsVisible, _menuActions.ContainsKey, FactoryHotkeys.For(HostOs));
+        MainMenu.Build(Commands.IsVisible, _menuActions.ContainsKey, Hotkeys());
 
     /// <summary>
     /// The menu button's menu, filled afresh each time just before it opens, so it shows what works

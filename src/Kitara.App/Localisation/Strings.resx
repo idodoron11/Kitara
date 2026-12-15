@@ -313,4 +313,64 @@
     <value>Size:</value>
     <comment>Preferences dialog, Layout (1) tab: label of the list that picks the font size in points, shown after the font list.</comment>
   </data>
+  <data name="HotkeysSearchLabel" xml:space="preserve">
+    <value>Search:</value>
+    <comment>Preferences dialog, Hotkeys tab: label of the box that filters the list of actions by what is typed.</comment>
+  </data>
+  <data name="HotkeysActionColumn" xml:space="preserve">
+    <value>Action</value>
+    <comment>Preferences dialog, Hotkeys tab: header of the list column with the actions a hotkey can run.</comment>
+  </data>
+  <data name="HotkeysKeyColumn" xml:space="preserve">
+    <value>Hotkey</value>
+    <comment>Preferences dialog, Hotkeys tab: header of the list column with each action's key combination.</comment>
+  </data>
+  <data name="HotkeysCaptureLabel" xml:space="preserve">
+    <value>Hotkey:</value>
+    <comment>Preferences dialog, Hotkeys tab: label of the box that shows the key combination pressed in it, to be assigned to the selected action.</comment>
+  </data>
+  <data name="HotkeysAssign" xml:space="preserve">
+    <value>Assign</value>
+    <comment>Preferences dialog, Hotkeys tab: button that gives the key combination in the hotkey box to the selected action.</comment>
+  </data>
+  <data name="HotkeysDelete" xml:space="preserve">
+    <value>Delete</value>
+    <comment>Preferences dialog, Hotkeys tab: button that removes the selected action's hotkey.</comment>
+  </data>
+  <data name="HotkeysKeyTaken" xml:space="preserve">
+    <value>This key is currently used for ‘{action}’</value>
+    <comment>Preferences dialog, Hotkeys tab: shown under the hotkey box while the key combination pressed there belongs to another action. {action} is that action's name as the list shows it.</comment>
+  </data>
+  <data name="HotkeysReassign" xml:space="preserve">
+    <value>{key} is used for ‘{holder}’ - do you want to reassign it to ‘{action}’?</value>
+    <comment>Preferences dialog, Hotkeys tab: asked on Assign when the key combination belongs to another action. Answered with Yes or No. {key} is the key combination (such as Ctrl+S), {holder} the action that has it now and {action} the selected action.</comment>
+  </data>
+  <data name="HotkeysSelectActionFirst" xml:space="preserve">
+    <value>You need to select an action first.</value>
+    <comment>Preferences dialog, Hotkeys tab: shown when Assign or Delete is pressed while no action is selected in the list.</comment>
+  </data>
+  <data name="HotkeysDeleteConfirm" xml:space="preserve">
+    <value>Delete the selected hotkey?</value>
+    <comment>Preferences dialog, Hotkeys tab: asked on Delete. Answered with Yes or No.</comment>
+  </data>
+  <data name="HotkeysReserved" xml:space="preserve">
+    <value>‘{key}’ is a reserved key and cannot be used.</value>
+    <comment>Preferences dialog, Hotkeys tab: shown when a key combination that the system or text editing needs (such as Ctrl+C or Escape) is pressed in the hotkey box. {key} is the key combination.</comment>
+  </data>
+  <data name="HotkeysMouseButtons" xml:space="preserve">
+    <value>Actions for 5 button mouses:</value>
+    <comment>Preferences dialog, Hotkeys tab: heading above the two lists that pick what a mouse's side buttons do.</comment>
+  </data>
+  <data name="HotkeysMouseXButton1" xml:space="preserve">
+    <value>X-Button 1:</value>
+    <comment>Preferences dialog, Hotkeys tab: label of the list that picks the action of the mouse's first side button (usually "back").</comment>
+  </data>
+  <data name="HotkeysMouseXButton2" xml:space="preserve">
+    <value>X-Button 2:</value>
+    <comment>Preferences dialog, Hotkeys tab: label of the list that picks the action of the mouse's second side button (usually "forward").</comment>
+  </data>
+  <data name="HotkeysMouseNone" xml:space="preserve">
+    <value>(none)</value>
+    <comment>Preferences dialog, Hotkeys tab: the first choice in a mouse side button's list, for a button that does nothing.</comment>
+  </data>
 </root>

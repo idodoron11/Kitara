@@ -10,11 +10,14 @@ public enum MessageAnswer
     Yes,
     No,
     Cancel,
+    Ok,
 }
 
 /// <summary>
 /// A modal question over a Kitara window, with its buttons, as the OS message box asks. Shown with
-/// <see cref="AskYesNoCancelAsync"/>; the buttons are named <c>YesButton</c>, <c>NoButton</c> and <c>CancelButton</c>.
+/// <see cref="AskYesNoCancelAsync"/> or <see cref="AskYesNoAsync"/>, or a notice with
+/// <see cref="ShowAsync"/>; the buttons are named <c>YesButton</c>, <c>NoButton</c>,
+/// <c>CancelButton</c> and <c>OkButton</c>.
 /// </summary>
 public sealed partial class MessageDialog : Window
 {
@@ -42,6 +45,31 @@ public sealed partial class MessageDialog : Window
         dialog.Add(MessageAnswer.Cancel, Strings.Cancel, isCancel: true);
         await dialog.ShowDialog(owner);
         return dialog._answer;
+    }
+
+    /// <summary>
+    /// Asks <paramref name="text"/> over <paramref name="owner"/> with Yes (the default, Enter) and No
+    /// (Escape), and completes with the answer; closing the box answers No.
+    /// </summary>
+    public static async Task<MessageAnswer> AskYesNoAsync(Window owner, string text)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        var dialog = new MessageDialog { _answer = MessageAnswer.No };
+        dialog.MessageText.Text = text;
+        dialog.Add(MessageAnswer.Yes, Strings.Yes, isDefault: true);
+        dialog.Add(MessageAnswer.No, Strings.No, isCancel: true);
+        await dialog.ShowDialog(owner);
+        return dialog._answer;
+    }
+
+    /// <summary>Tells <paramref name="text"/> over <paramref name="owner"/> with OK (Enter or Escape), and completes when it closes.</summary>
+    public static async Task ShowAsync(Window owner, string text)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        var dialog = new MessageDialog();
+        dialog.MessageText.Text = text;
+        dialog.Add(MessageAnswer.Ok, Strings.Ok, isDefault: true, isCancel: true);
+        await dialog.ShowDialog(owner);
     }
 
     private void Add(MessageAnswer answer, string label, bool isDefault = false, bool isCancel = false)
