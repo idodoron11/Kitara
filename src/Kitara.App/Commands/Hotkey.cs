@@ -1,4 +1,5 @@
 using Avalonia.Input;
+using Kitara.Platform;
 
 namespace Kitara.App.Commands;
 
@@ -20,6 +21,9 @@ public readonly record struct Hotkey(Key Key, KeyModifiers Modifiers, MouseButto
     private static readonly (Key Key, string Name)[] KeyNames =
     [
         (Key.Enter, "Enter"),
+        (Key.CapsLock, "CapsLock"),
+        (Key.PageUp, "PageUp"),
+        (Key.PageDown, "PageDown"),
         (Key.OemMinus, "Minus"),
         (Key.OemComma, "Comma"),
         (Key.Subtract, "NumPadMinus"),
@@ -65,6 +69,46 @@ public readonly record struct Hotkey(Key Key, KeyModifiers Modifiers, MouseButto
 
     /// <summary>The gesture a menu shows beside an item (each OS draws its own symbols); null for a mouse button.</summary>
     public KeyGesture? ToKeyGesture() => Mouse == MouseButton.None ? new KeyGesture(Key, Modifiers) : null;
+
+    // macOS draws modifiers as symbols, in its own order, with no separator ("⌥⇧⌘P").
+    private static readonly (KeyModifiers Modifier, string Symbol)[] MacSymbols =
+    [
+        (KeyModifiers.Control, "⌃"),
+        (KeyModifiers.Alt, "⌥"),
+        (KeyModifiers.Shift, "⇧"),
+        (KeyModifiers.Meta, "⌘"),
+    ];
+
+    private static readonly (string Name, string MacName)[] MacKeyNames =
+    [
+        ("Comma", ","),
+        ("Minus", "-"),
+    ];
+
+    /// <summary>
+    /// The gesture as the Hotkeys list shows it on <paramref name="os"/>: the text form on Windows and
+    /// Linux ("Ctrl+Shift+P"); on macOS the modifier symbols before the key ("⇧⌘P").
+    /// </summary>
+    public string ToDisplayString(HostOs os)
+    {
+        var text = ToString();
+        if (os != HostOs.MacOS || Mouse != MouseButton.None) return text;
+        var keyName = text[(text.LastIndexOf('+') + 1)..];
+        keyName = MacKeyNames.Where(k => k.Name == keyName).Select(k => k.MacName).FirstOrDefault() ?? keyName;
+        return ModifierSymbols(Modifiers) + keyName;
+    }
+
+    /// <summary>
+    /// Modifiers alone, as a capture shows them while only they are held: "Ctrl+Shift+" on Windows
+    /// and Linux, "⇧⌘" on macOS.
+    /// </summary>
+    public static string ModifiersDisplayString(KeyModifiers modifiers, HostOs os) =>
+        os == HostOs.MacOS
+            ? ModifierSymbols(modifiers)
+            : string.Concat(ModifierNames.Where(m => modifiers.HasFlag(m.Modifier)).Select(m => m.Name + "+"));
+
+    private static string ModifierSymbols(KeyModifiers modifiers) =>
+        string.Concat(MacSymbols.Where(m => modifiers.HasFlag(m.Modifier)).Select(m => m.Symbol));
 
     public override string ToString()
     {

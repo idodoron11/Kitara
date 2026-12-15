@@ -1,9 +1,12 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Controls.Documents;
 using Avalonia.Media;
 using Avalonia.Media.TextFormatting;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Kitara.App.Controls.TrackList;
@@ -103,10 +106,13 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
         var languages = Languages.For(PseudoLocale.Culture, pseudoLocaleListed: true);
         using var viewModel = new MainWindowViewModel(_player, _library);
         var exit = new NoExit();
-        var window = new MainWindow
+        MainWindow window = null!;
+        window = new MainWindow
         {
             DataContext = viewModel,
-            Preferences = new PreferencesDialog(settings, () => [new LanguageSection(languages), new ThemeModeSection(), new FontSection()], exit),
+            Settings = settings,
+            Preferences = new PreferencesDialog(settings, () =>
+                [new LanguageSection(languages), new ThemeModeSection(), new FontSection(), new HotkeysSection(window.Commands, window.HostOs)], exit),
         };
         window.Show();
         Dispatcher.UIThread.RunJobs();
@@ -130,6 +136,26 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
         AssertFit(layoutTexts);
         // Font sizes are numbers, so they have nothing to translate.
         AssertTranslated([.. layoutTexts.Where(t => !t.Block.GetVisualAncestors().OfType<ComboBox>().Any(c => c.Name == "FontSizePicker"))]);
+
+        // Hotkeys: the list, the capture box and its message, and the mouse side buttons.
+        tabs.SelectedIndex = 2;
+        Dispatcher.UIThread.RunJobs();
+        var list = preferences.GetVisualDescendants().OfType<ListBox>().Single(l => l.Name == "HotkeyList");
+        var capture = preferences.GetVisualDescendants().OfType<TextBox>().Single(t => t.Name == "HotkeyCapture");
+        capture.Focus();
+        preferences.KeyPress(Key.S, HotkeyModifier, PhysicalKey.None, null);
+        Dispatcher.UIThread.RunJobs();
+        // A row the list has scrolled half out of view is not cut text, so only whole rows are checked.
+        var hotkeyTexts = ShownTexts(preferences).Where(t => !IsScrolledPartlyOutOf(list, t.Block)).ToList();
+        Assert.Contains(hotkeyTexts, t => t.Block.GetVisualAncestors().OfType<ListBoxItem>().Any());
+        Assert.Contains(hotkeyTexts, t => t.Block.Name == "HotkeyWarning");
+        Assert.Contains(hotkeyTexts, t => t.Block.GetVisualAncestors().OfType<ComboBox>().Any(c => c.Name == "MouseXButton2Picker"));
+        AssertFit(hotkeyTexts);
+        // Keys are written as the OS writes them, so they have nothing to translate.
+        var keys = list.Items.OfType<HotkeysSection.Row>().Select(r => r.Hotkey).Append(capture.Text).ToHashSet();
+        AssertTranslated([.. hotkeyTexts.Where(t => !keys.Contains(t.Text))]);
+        preferences.KeyRelease(Key.S, HotkeyModifier, PhysicalKey.None, null);
+        Dispatcher.UIThread.RunJobs();
         tabs.SelectedIndex = 0;
         Dispatcher.UIThread.RunJobs();
 
@@ -147,6 +173,16 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
         Dispatcher.UIThread.RunJobs();
         window.Close();
     }
+
+    private static bool IsScrolledPartlyOutOf(ListBox list, TextBlock block)
+    {
+        if (block.GetVisualAncestors().OfType<ListBoxItem>().FirstOrDefault() is not { } item) return false;
+        var viewport = list.GetVisualDescendants().OfType<ScrollContentPresenter>().First();
+        var box = item.TransformToVisual(viewport) is { } transform ? new Rect(item.Bounds.Size).TransformToAABB(transform) : default;
+        return !new Rect(viewport.Bounds.Size).Inflate(0.5).Contains(box);
+    }
+
+    private static RawInputModifiers HotkeyModifier => Host.Os == HostOs.MacOS ? RawInputModifiers.Meta : RawInputModifiers.Control;
 
     private sealed class NoExit : IApplicationExit
     {

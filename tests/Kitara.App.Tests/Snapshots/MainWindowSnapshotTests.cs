@@ -156,12 +156,15 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
     {
         using var settings = SettingsStore.Open(Path.Combine(_folder, "settings"), NullLogger<SettingsStore>.Instance);
         var languages = Languages.For(System.Globalization.CultureInfo.GetCultureInfo("en-GB"), pseudoLocaleListed: false);
-        var window = new MainWindow
+        MainWindow window = null!;
+        window = new MainWindow
         {
             DataContext = _viewModel,
             Width = 1280,
             Height = 800,
-            Preferences = new PreferencesDialog(settings, () => [new LanguageSection(languages), new ThemeModeSection(), new FontSection()], new NoExit()),
+            Settings = settings,
+            Preferences = new PreferencesDialog(settings, () =>
+                [new LanguageSection(languages), new ThemeModeSection(), new FontSection(), new HotkeysSection(window.Commands, window.HostOs)], new NoExit()),
         };
         window.Show();
         Dispatcher.UIThread.RunJobs();
@@ -176,6 +179,10 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
         Dispatcher.UIThread.RunJobs();
         AssertMatchesBaseline(preferences, "preferences-layout1");
         AssertMatchesBaselineInKitaraDark(preferences, "preferences-layout1-dark");
+        tabs.SelectedIndex = 2;
+        Dispatcher.UIThread.RunJobs();
+        AssertMatchesBaseline(preferences, "preferences-hotkeys");
+        AssertMatchesBaselineInKitaraDark(preferences, "preferences-hotkeys-dark");
         preferences.Close();
         window.Close();
     }

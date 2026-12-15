@@ -8,7 +8,8 @@ namespace Kitara.App.Commands;
 /// <summary>
 /// Local <b>Hotkeys</b> on a Kitara window: while the window is active, a key bound to a
 /// <b>Command</b> with a handler runs it, even when a button has focus. A focused text box keeps the
-/// copy, cut, paste and select-all keys, so typing and copy-paste work.
+/// copy, cut, paste and select-all keys, so typing and copy-paste work. A mouse side button bound
+/// to a <b>Command</b> with a handler runs it when pressed over the window.
 /// </summary>
 public static class LocalHotkeys
 {
@@ -26,6 +27,21 @@ public static class LocalHotkeys
             e.Handled = true;
             _ = commands.RunAsync(binding.Command);
         }, RoutingStrategies.Tunnel);
+
+        window.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
+        {
+            var button = e.GetCurrentPoint(window).Properties.PointerUpdateKind switch
+            {
+                PointerUpdateKind.XButton1Pressed => MouseButton.XButton1,
+                PointerUpdateKind.XButton2Pressed => MouseButton.XButton2,
+                _ => MouseButton.None,
+            };
+            if (button == MouseButton.None) return;
+            var binding = bindings().FirstOrDefault(b => b.Hotkey == Hotkey.OfMouse(button) && commands.IsVisible(b.Command));
+            if (binding is null) return;
+            e.Handled = true;
+            _ = commands.RunAsync(binding.Command);
+        }, RoutingStrategies.Tunnel, handledEventsToo: true);
     }
 
     private static bool IsTextEditingKey(Hotkey hotkey, HostOs os) =>

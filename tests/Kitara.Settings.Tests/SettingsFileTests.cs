@@ -34,6 +34,15 @@ public sealed class SettingsFileTests : SettingsTestBase
     }
 
     [Fact]
+    public void Text_values_are_written_as_they_read_for_a_person_editing_the_file()
+    {
+        using (var store = Open()) store.Set(TestSettings.Language, "Ctrl+Alt+K ‘Zoë’ <&>");
+
+        var text = File.ReadAllText(PreferencesFile);
+        Assert.Contains("\"Ctrl+Alt+K ‘Zoë’ <&>\"", text, StringComparison.Ordinal);
+    }
+
+    [Fact]
     public void Keys_this_build_does_not_know_survive_a_load_and_save()
     {
         Directory.CreateDirectory(_folder);

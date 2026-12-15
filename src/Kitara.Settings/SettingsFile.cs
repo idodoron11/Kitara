@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -22,7 +23,9 @@ internal sealed class SettingsFile
     public const string VersionKey = "schemaVersion";
 
     private static readonly JsonDocumentOptions ReadOptions = new() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip };
-    private static readonly JsonWriterOptions WriteOptions = new() { Indented = true };
+    // The files are for people to read and edit, not for a web page: "+" and letters outside ASCII
+    // are written as they are, not as \u escapes.
+    private static readonly JsonWriterOptions WriteOptions = new() { Indented = true, Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
 
     private readonly string _path;
     private readonly JsonObject _root;
