@@ -19,6 +19,12 @@ public static class FontSettings
     /// <summary>The base font size in points, on Layout (1). <b>Default</b>: 9 pt (12 px), the Windows UI font size.</summary>
     public static readonly Setting<double> Size =
         Setting.Preference("layout.font.size", 9.0, PreferencesJson.Default.Double, PreferencesTab.Layout1);
+
+    /// <summary>
+    /// The size to draw at for a stored <paramref name="points"/>: a size outside 6 to 36 pt (from
+    /// a hand-edited file) reads as the <b>Default</b>.
+    /// </summary>
+    public static double UsableSize(double points) => points is >= 6 and <= 36 ? points : Size.Default;
 }
 
 /// <summary>
@@ -64,7 +70,7 @@ public sealed class BaseFont : IDisposable
     public static void Show(IResourceDictionary resources, string family, double points)
     {
         ArgumentNullException.ThrowIfNull(resources);
-        var pixels = PixelsFor(points);
+        var pixels = PixelsFor(FontSettings.UsableSize(points));
         resources[FluentFamilyKey] = string.IsNullOrWhiteSpace(family) ? FontFamily.Default : new FontFamily(family);
         resources[SizeKey] = pixels;
         // Fluent draws its controls' text at 14 px beside the 12 px body text; they keep that ratio.

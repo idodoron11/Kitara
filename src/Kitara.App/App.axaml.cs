@@ -89,7 +89,7 @@ public sealed partial class App : Application
                 DataContext = viewModel,
                 ScrollWake = new PlatformScrollWake(Platform.ScrollWake.ForCurrentOs()),
                 ApplicationExit = exit,
-                Preferences = new PreferencesDialog(settings, () => [new LanguageSection(languages), new ThemeModeSection()], exit),
+                Preferences = new PreferencesDialog(settings, () => [new LanguageSection(languages), new ThemeModeSection(), new FontSection()], exit),
             };
             RememberedWindowSize.Attach(mainWindow, settings, UiStateSettings.MainWindowSize);
             // macOS: Kitara's items in the application menu (macOS adds Hide and Quit); setting it

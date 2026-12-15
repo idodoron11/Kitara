@@ -161,7 +161,7 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
             DataContext = _viewModel,
             Width = 1280,
             Height = 800,
-            Preferences = new PreferencesDialog(settings, () => [new LanguageSection(languages), new ThemeModeSection()], new NoExit()),
+            Preferences = new PreferencesDialog(settings, () => [new LanguageSection(languages), new ThemeModeSection(), new FontSection()], new NoExit()),
         };
         window.Show();
         Dispatcher.UIThread.RunJobs();

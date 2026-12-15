@@ -1,5 +1,4 @@
 using Avalonia.Controls;
-using Avalonia.Layout;
 using Kitara.App.Localisation;
 using Kitara.App.Theme;
 using Kitara.Settings;
@@ -34,7 +33,6 @@ public sealed class ThemeModeSection() : PreferencesSection(PreferencesTab.Layou
         {
             if (picker.SelectedIndex >= 0) edit.Set(ThemeSettings.Mode, Choices[picker.SelectedIndex]);
         };
-        var label = new TextBlock { Text = Strings.ThemeModeLabel, VerticalAlignment = VerticalAlignment.Center };
-        return new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12, Children = { label, picker } };
+        return LabelledRow(Strings.ThemeModeLabel, picker);
     }
 }
