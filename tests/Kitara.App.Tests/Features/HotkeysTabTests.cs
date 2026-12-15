@@ -377,4 +377,22 @@ public sealed class HotkeysTabTests : IDisposable
         Assert.Equal("PlaybackStop", _settings.Get(HotkeySettings.MouseXButton1));
         Assert.Equal("", _settings.Get(HotkeySettings.MouseXButton2));
     }
+
+    [AvaloniaFact]
+    public void The_preferences_file_holds_only_the_changed_keys_as_readable_gestures_by_command_name()
+    {
+        var window = ShowMainWindow(HostOs.Windows);
+        var preferences = OpenHotkeysTab(window);
+        SelectAction(preferences, "PlaybackPlayPause");
+        Part<TextBox>(preferences, "HotkeyCapture").Focus();
+        Press(preferences, Avalonia.Input.Key.K, RawInputModifiers.Control | RawInputModifiers.Alt);
+        Assign(preferences);
+        Save(preferences);
+        _settings.Save();
+
+        using var file = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(_folder, "preferences.json")));
+        var keys = file.RootElement.GetProperty("hotkeys.keys");
+        Assert.Equal("""[{"command":"PlaybackPlayPause","key":"Ctrl+Alt+K","global":false}]""", keys.GetRawText().Replace(" ", "", StringComparison.Ordinal).Replace("\r\n", "", StringComparison.Ordinal).Replace("\n", "", StringComparison.Ordinal));
+        Assert.False(file.RootElement.TryGetProperty("hotkeys.mouse.xButton1", out _));
+    }
 }
