@@ -86,4 +86,37 @@ public sealed class CommandDispatcherTests
 
         Assert.Equal(["PlaybackStop"], ran);
     }
+
+    private static readonly CommandInfo TestToggle =
+        new("TestToggle", CommandGroup.Player, IsAssignable: true, MayBeGlobal: false, IsToggle: true);
+
+    [Fact]
+    public async Task A_toggle_tells_its_state_and_reports_each_change()
+    {
+        var dispatcher = new CommandDispatcher([.. CommandCatalogue.All, TestToggle]);
+        var on = false;
+        dispatcher.RegisterToggle("TestToggle", () => on = !on, () => on);
+        var changes = new List<string>();
+        dispatcher.StateChanged += (_, name) => changes.Add(name);
+
+        Assert.False(dispatcher.IsOn("TestToggle"));
+        await dispatcher.RunAsync("TestToggle");
+        Assert.True(dispatcher.IsOn("TestToggle"));
+        on = false; // changed another way, such as the player bar's own button
+        dispatcher.NotifyStateChanged("TestToggle");
+
+        Assert.False(dispatcher.IsOn("TestToggle"));
+        Assert.Equal(["TestToggle", "TestToggle"], changes);
+    }
+
+    [Fact]
+    public void Only_a_toggle_command_has_a_state()
+    {
+        var dispatcher = new CommandDispatcher([.. CommandCatalogue.All, TestToggle]);
+        dispatcher.Register("PlaybackStop", () => { });
+
+        Assert.Throws<InvalidOperationException>(() => dispatcher.RegisterToggle("PlaybackStop", () => { }, () => true));
+        Assert.Null(dispatcher.IsOn("PlaybackStop"));
+        Assert.Null(dispatcher.IsOn("TestToggle")); // no handler yet
+    }
 }
