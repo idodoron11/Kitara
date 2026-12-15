@@ -1,9 +1,7 @@
-using System.Globalization;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using Avalonia;
 using Kitara.App.Frame;
-using Kitara.App.Localisation;
 using Kitara.App.Logging;
 using Kitara.Platform;
 using Microsoft.Extensions.Logging;
@@ -27,13 +25,6 @@ internal static partial class Program
             RuntimeInformation.OSDescription,
             RuntimeInformation.ProcessArchitecture,
             logging.MinimumLevel);
-
-        // Developers only: the pseudo-locale, to check that longer translations fit.
-        if (PseudoLocale.FromSwitch(Environment.GetEnvironmentVariable(PseudoLocale.SwitchVariableName)) is { } pseudo)
-        {
-            CultureInfo.DefaultThreadCurrentUICulture = pseudo;
-            CultureInfo.CurrentUICulture = pseudo;
-        }
 
         int exitCode = BuildAvaloniaApp(logging.LoggerFactory).StartWithClassicDesktopLifetime(args);
         LogExited(logger, exitCode);

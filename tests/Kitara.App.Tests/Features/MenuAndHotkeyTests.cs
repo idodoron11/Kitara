@@ -9,10 +9,14 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Kitara.App.Commands;
 using Kitara.App.Controls.TrackList;
+using Kitara.App.Features.Preferences;
+using Kitara.App.Localisation;
 using Kitara.Audio.Tests;
 using Kitara.Platform;
 using Kitara.Playback;
+using Kitara.Settings;
 using Kitara.Tags.Tests;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Kitara.App.Tests.Features;
 
@@ -24,6 +28,7 @@ namespace Kitara.App.Tests.Features;
 public sealed class MenuAndHotkeyTests : PlaybackTestBase
 {
     private readonly MainWindowViewModel _viewModel;
+    private readonly SettingsStore _settings;
     private readonly FakeApplicationExit _exit = new();
     private readonly List<FolderPickerOpenOptions> _folderDialogs = [];
     private readonly List<FilePickerOpenOptions> _openDialogs = [];
@@ -32,11 +37,13 @@ public sealed class MenuAndHotkeyTests : PlaybackTestBase
     public MenuAndHotkeyTests()
     {
         _viewModel = new MainWindowViewModel(_player, _library);
+        _settings = SettingsStore.Open(Path.Combine(_folder, "settings"), NullLogger<SettingsStore>.Instance);
     }
 
     public override void Dispose()
     {
         _viewModel.Dispose();
+        _settings.Dispose();
         base.Dispose();
     }
 
@@ -56,6 +63,7 @@ public sealed class MenuAndHotkeyTests : PlaybackTestBase
             HostOs = os ?? Host.Os,
             DataContext = _viewModel,
             ApplicationExit = _exit,
+            Preferences = new PreferencesDialog(_settings, () => [new LanguageSection(Languages.For(System.Globalization.CultureInfo.GetCultureInfo("en-GB"), pseudoLocaleListed: false))], _exit),
             ShowFolderDialog = options =>
             {
                 _folderDialogs.Add(options);
@@ -213,16 +221,57 @@ public sealed class MenuAndHotkeyTests : PlaybackTestBase
         window.Close();
     }
 
+    private static PreferencesWindow? OpenPreferences(Window window) => window.OwnedWindows.OfType<PreferencesWindow>().SingleOrDefault();
+
     [AvaloniaFact]
-    public void Ctrl_or_cmd_o_does_nothing_until_preferences_exist()
+    public void Ctrl_or_cmd_o_opens_preferences_on_the_general_tab()
     {
         var window = ShowWindow();
 
         Press(window, Key.O, Command);
+
+        var preferences = OpenPreferences(window);
+        Assert.NotNull(preferences);
+        Assert.Equal(PreferencesTab.General, preferences.SelectedTab);
+        Assert.Empty(_openDialogs);
+        preferences.Close();
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void Ctrl_or_cmd_shift_o_has_no_binding()
+    {
+        var window = ShowWindow();
+
         Press(window, Key.O, Command | RawInputModifiers.Shift);
 
+        Assert.Null(OpenPreferences(window));
         Assert.Empty(_openDialogs);
         Assert.Empty(_folderDialogs);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void Edit_preferences_in_the_edit_menu_opens_preferences()
+    {
+        var window = ShowWindow(HostOs.Windows);
+
+        MainMenuDriver.Click(window, "Edit", "Edit Preferences");
+
+        var preferences = OpenPreferences(window);
+        Assert.NotNull(preferences);
+        preferences.Close();
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void The_macOS_application_menu_of_the_main_window_holds_preferences()
+    {
+        var window = ShowWindow(HostOs.MacOS);
+
+        var item = Assert.IsType<NativeMenuItem>(Assert.Single(MacApplicationMenu.Build(window.Commands).Items));
+
+        Assert.Equal("Preferences…", item.Header);
         window.Close();
     }
 
@@ -301,7 +350,9 @@ public sealed class MenuAndHotkeyTests : PlaybackTestBase
         var bound = FactoryHotkeys.For(window.HostOs)
             .Where(b => b.Hotkey.Mouse == MouseButton.None && window.Commands.IsVisible(b.Command))
             .ToList();
-        Assert.Equal(["FileScanNewMedia", "EditSelectAll", "PlaybackPlayPause", "PlaybackStop"], bound.Select(b => b.Command));
+        Assert.Equal(["FileScanNewMedia", "EditSelectAll", "EditPreferences", "PlaybackPlayPause", "PlaybackStop"], bound.Select(b => b.Command));
+        // Preferences last: its dialog takes the keyboard from the main window.
+        bound = [.. bound.OrderBy(b => b.Command == "EditPreferences")];
 
         foreach (var binding in bound)
         {
@@ -310,6 +361,7 @@ public sealed class MenuAndHotkeyTests : PlaybackTestBase
         }
 
         Assert.Equal(bound.Select(b => b.Command), ran);
+        OpenPreferences(window)?.Close();
         window.Close();
     }
 
@@ -384,7 +436,7 @@ public sealed class MenuAndHotkeyTests : PlaybackTestBase
 
         Assert.Equal(
             [
-                "EditSelectAll", "FileScanNewMedia", "FileOpenUrl", "GeneralRestart", "GeneralExitApplication",
+                "EditSelectAll", "EditPreferences", "FileScanNewMedia", "FileOpenUrl", "GeneralRestart", "GeneralExitApplication",
                 "PlaybackPlayPause", "PlaybackSkipBack", "PlaybackSkipForward", "PlaybackMediumSkipBack",
                 "PlaybackMediumSkipForward", "PlaybackLargeSkipBack", "PlaybackLargeSkipForward", "PlaybackStop",
                 "ViewApplicationMinimise",

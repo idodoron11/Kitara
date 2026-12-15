@@ -60,6 +60,13 @@ public sealed class Languages
     public Language Resolve(string tag) =>
         Choices.FirstOrDefault(l => l.Tag == tag) ?? Choices.FirstOrDefault(l => l.Tag == Setting.Default) ?? English;
 
+    /// <summary>The UI culture of the language stored in <paramref name="settings"/>: what Kitara shows from its start.</summary>
+    public CultureInfo UiCultureFor(ISettingsStore settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return UiCultureOf(Resolve(settings.Get(Setting)));
+    }
+
     /// <summary>
     /// The UI culture that shows <paramref name="language"/>: the OS's own culture when it is a
     /// variant of that language (so en-US keeps its formats and later its own strings), else the

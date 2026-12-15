@@ -1,6 +1,7 @@
 using System.Globalization;
 using Kitara.App.Localisation;
 using Kitara.Settings;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Kitara.App.Tests.Localisation;
 
@@ -80,5 +81,26 @@ public sealed class LanguagesTests
         var languages = new Languages(Culture(os), [Languages.English, Polish, Languages.PseudoLocale]);
 
         Assert.Equal(expected, languages.UiCultureOf(languages.Resolve(language)).Name);
+    }
+
+    [Fact]
+    public void At_start_up_the_stored_language_gives_the_ui_culture()
+    {
+        var folder = Path.Combine(Path.GetTempPath(), "kitara-languages-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            using var settings = SettingsStore.Open(folder, NullLogger<SettingsStore>.Instance);
+            var listed = Languages.For(Culture("en-US"), pseudoLocaleListed: true);
+            Assert.Equal("en-US", listed.UiCultureFor(settings).Name);
+
+            settings.Set(listed.Setting, "en-XA");
+            Assert.Equal("en-XA", listed.UiCultureFor(settings).Name);
+            // Without the developer switch, the stored pseudo-locale is not used.
+            Assert.Equal("en-US", Languages.For(Culture("en-US"), pseudoLocaleListed: false).UiCultureFor(settings).Name);
+        }
+        finally
+        {
+            if (Directory.Exists(folder)) Directory.Delete(folder, recursive: true);
+        }
     }
 }
