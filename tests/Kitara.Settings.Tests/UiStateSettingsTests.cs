@@ -39,4 +39,39 @@ public sealed class UiStateSettingsTests : SettingsTestBase
         using var reopened = Open();
         Assert.Equal(new WindowPosition(120, -40), reopened.Get(UiStateSettings.PreferencesWindowPosition));
     }
+
+    [Fact]
+    public void The_main_window_has_no_position_and_is_not_maximised_until_it_is_closed_and_then_keeps_both_as_ui_state()
+    {
+        using (var store = Open())
+        {
+            Assert.Null(store.Get(UiStateSettings.MainWindowPosition));
+            Assert.False(store.Get(UiStateSettings.MainWindowMaximised));
+            store.Set(UiStateSettings.MainWindowPosition, new WindowPosition(-1800, 60));
+            store.Set(UiStateSettings.MainWindowMaximised, true);
+        }
+
+        var file = ReadJson(UiStateFile);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{ "x": -1800, "y": 60 }"""), file["window.main.position"]));
+        Assert.True(JsonNode.DeepEquals(JsonValue.Create(true), file["window.main.maximised"]));
+        Assert.False(File.Exists(PreferencesFile));
+        using var reopened = Open();
+        Assert.Equal(new WindowPosition(-1800, 60), reopened.Get(UiStateSettings.MainWindowPosition));
+        Assert.True(reopened.Get(UiStateSettings.MainWindowMaximised));
+    }
+
+    [Fact]
+    public void The_toolbar_editor_has_no_position_until_it_is_moved_and_then_keeps_it_as_ui_state()
+    {
+        using (var store = Open())
+        {
+            Assert.Null(store.Get(UiStateSettings.ToolbarEditorWindowPosition));
+            store.Set(UiStateSettings.ToolbarEditorWindowPosition, new WindowPosition(300, 200));
+        }
+
+        var file = ReadJson(UiStateFile);
+        Assert.True(JsonNode.DeepEquals(JsonNode.Parse("""{ "x": 300, "y": 200 }"""), file["window.toolbarEditor.position"]));
+        using var reopened = Open();
+        Assert.Equal(new WindowPosition(300, 200), reopened.Get(UiStateSettings.ToolbarEditorWindowPosition));
+    }
 }
