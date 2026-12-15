@@ -7,16 +7,21 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Kitara.App.Controls.TrackList;
+using Kitara.App.Features.Messages;
+using Kitara.App.Features.Preferences;
 using Kitara.App.Localisation;
 using Kitara.Platform;
+using Kitara.Settings;
 using Kitara.Tags.Tests;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Kitara.App.Tests.Localisation;
 
 /// <summary>
 /// Kitara in the pseudo-locale, headless: every string is at least 40 % longer, and none is cut off
 /// or runs out of its place. Each window part shown here is checked: the main window, the main
-/// menu with every submenu, and the track list empty and filled. Later windows add themselves here.
+/// menu with every submenu, the track list empty and filled, and the Preferences dialog with its
+/// question on closing. Later windows add themselves here.
 /// </summary>
 public sealed class PseudoLocaleFitTests : PlaybackTestBase
 {
@@ -89,6 +94,56 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
 
         AssertHeadersFit(window.GetVisualDescendants().OfType<TrackListView>().Single());
         window.Close();
+    }
+
+    [AvaloniaFact]
+    public void The_preferences_dialog_and_its_question_on_closing_fit()
+    {
+        using var settings = SettingsStore.Open(Path.Combine(_folder, "settings"), NullLogger<SettingsStore>.Instance);
+        var languages = Languages.For(PseudoLocale.Culture, pseudoLocaleListed: true);
+        using var viewModel = new MainWindowViewModel(_player, _library);
+        var exit = new NoExit();
+        var window = new MainWindow
+        {
+            DataContext = viewModel,
+            Preferences = new PreferencesDialog(settings, () => [new LanguageSection(languages)], exit),
+        };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+
+        _ = window.Commands.RunAsync("EditPreferences");
+        Dispatcher.UIThread.RunJobs();
+        var preferences = window.OwnedWindows.OfType<PreferencesWindow>().Single();
+        var texts = ShownTexts(preferences);
+        AssertFit(texts);
+        // Language names are written in each language itself, so they are never translated.
+        var picker = preferences.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "LanguagePicker");
+        AssertTranslated([.. texts.Where(t => !t.Block.GetVisualAncestors().Contains(picker))]);
+
+        // A change, then Close: the question whether to save.
+        picker.SelectedItem = Languages.PseudoLocale;
+        Dispatcher.UIThread.RunJobs();
+        preferences.Close();
+        Dispatcher.UIThread.RunJobs();
+        var question = preferences.OwnedWindows.OfType<MessageDialog>().Single();
+        var questionTexts = ShownTexts(question);
+        AssertFit(questionTexts);
+        AssertTranslated(questionTexts);
+
+        question.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "NoButton").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+        window.Close();
+    }
+
+    private sealed class NoExit : IApplicationExit
+    {
+        public void Exit()
+        {
+        }
+
+        public void Restart()
+        {
+        }
     }
 
     private static MainWindow Show(MainWindowViewModel viewModel, HostOs? os = null)

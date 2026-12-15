@@ -46,6 +46,26 @@ public sealed class SettingsEditTests : SettingsTestBase
     }
 
     [Fact]
+    public void An_edit_says_whether_its_changes_need_a_restart_before_it_is_committed()
+    {
+        using var store = Open();
+        var edit = store.BeginEdit();
+
+        edit.Set(TestSettings.Volume, 40);
+        Assert.False(edit.RequiresRestart);
+
+        edit.Set(TestSettings.Language, "de");
+        Assert.True(edit.RequiresRestart);
+
+        edit.Set(TestSettings.Language, "en"); // back to the store's value: no longer a change
+        Assert.False(edit.RequiresRestart);
+
+        edit.Set(TestSettings.Language, "de");
+        edit.Commit();
+        Assert.False(edit.RequiresRestart);
+    }
+
+    [Fact]
     public void A_commit_of_changes_that_need_no_restart_says_so()
     {
         using var store = Open();

@@ -1,11 +1,14 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Styling;
 using Kitara.App.Commands;
+using Kitara.App.Features.Preferences;
 using Kitara.App.Features.Startup;
 using Kitara.App.Frame;
+using Kitara.App.Localisation;
 using Kitara.App.Theme;
 using Kitara.Audio;
 using Kitara.Library;
@@ -35,7 +38,7 @@ public sealed partial class App : Application
 
     /// <summary>
     /// The composition root: hand-written, no container. It opens the settings, which it saves at exit
-    /// once every window has closed. It builds Audio (shared output on the default device), Playback,
+    /// once every window has closed, and shows Kitara in the language they hold. It builds Audio (shared output on the default device), Playback,
     /// the <b>Library</b> in the default folder (created on first start) and the view models, and
     /// disposes them in reverse order at exit. When the Library cannot be
     /// opened (another Kitara holds it, or it is unreadable) it shows only the reason and exits.
@@ -48,6 +51,9 @@ public sealed partial class App : Application
             LoadFFmpeg(logger);
             var settings = SettingsStore.Open(Platform.SettingsFolder.ForCurrentOs(), LoggerFactory.CreateLogger<SettingsStore>());
             desktop.Exit += (_, _) => settings.Dispose(); // after every window has closed and stored its UI state
+            // Before any window reads a string; a language change takes effect at the next start.
+            var languages = Languages.ForThisProcess();
+            CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.CurrentUICulture = languages.UiCultureFor(settings);
             SqliteLibrary library;
             try
             {
@@ -75,6 +81,7 @@ public sealed partial class App : Application
                 DataContext = viewModel,
                 ScrollWake = new PlatformScrollWake(Platform.ScrollWake.ForCurrentOs()),
                 ApplicationExit = exit,
+                Preferences = new PreferencesDialog(settings, () => [new LanguageSection(languages)], exit),
             };
             RememberedWindowSize.Attach(mainWindow, settings, UiStateSettings.MainWindowSize);
             // macOS: Kitara's items in the application menu (macOS adds Hide and Quit); setting it

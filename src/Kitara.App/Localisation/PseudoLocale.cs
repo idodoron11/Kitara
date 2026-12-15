@@ -5,11 +5,11 @@ namespace Kitara.App.Localisation;
 /// <summary>
 /// The pseudo-locale: every string accented, at least 40 % longer and in brackets, generated at
 /// build from the English strings. A developer shows Kitara in it to check that longer
-/// translations fit and that no string is hard-coded. Only the developer switch selects it.
+/// translations fit and that no string is hard-coded. The language picker offers it only under the developer switch.
 /// </summary>
 public static class PseudoLocale
 {
-    /// <summary>The developer switch: set to 1, Kitara starts in the pseudo-locale.</summary>
+    /// <summary>The developer switch: set to 1, the language picker lists the pseudo-locale.</summary>
     public const string SwitchVariableName = "KITARA_PSEUDO_LOCALE";
 
     /// <summary>

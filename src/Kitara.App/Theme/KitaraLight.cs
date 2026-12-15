@@ -67,6 +67,10 @@ public static class KitaraLight
         Token("K.MessageFg", "#000000", "Panel.Body.Highlight", SkinColumn.Fg),
         Token("K.MessageBorder", "#E3D898", "Panel.Body.Highlight", SkinColumn.Bdr),
 
+        // The Preferences dialog's background and the line above its buttons.
+        Token("K.PreferencesBg", "#F1F1F1", "PreferencesPanel.Default", SkinColumn.Bg),
+        Token("K.PreferencesBorder", "#E3E3E3", "PreferencesPanel.Default", SkinColumn.Bdr),
+
         // The player bar: the PlayerFlat rows.
         Token("K.PlayerBg", "#C8C8C8", "PlayerFlat.Background", SkinColumn.Bg),
         Token("K.PlayerBorder", "#BFBFBF", "PlayerFlat.BackgroundBorder", SkinColumn.Bdr),

@@ -180,11 +180,16 @@ public sealed partial class SettingsStore : ISettingsStore
     {
         private readonly List<(Setting Setting, JsonNode? Stored)> _changes = [];
 
-        public bool HasChanges
+        public bool HasChanges => Differing().Any();
+
+        public bool RequiresRestart => Differing().Any(setting => setting.RequiresRestart);
+
+        /// <summary>The settings whose value in this copy differs from the store's.</summary>
+        private List<Setting> Differing()
         {
-            get
+            lock (store._gate)
             {
-                lock (store._gate) return _changes.Any(c => !JsonNode.DeepEquals(store.FileOf(c.Setting).Get(c.Setting.Id), c.Stored));
+                return [.. _changes.Where(c => !JsonNode.DeepEquals(store.FileOf(c.Setting).Get(c.Setting.Id), c.Stored)).Select(c => c.Setting)];
             }
         }
 

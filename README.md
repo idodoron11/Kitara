@@ -47,9 +47,10 @@ on Windows, `~/Library/Logs/Kitara` on macOS and `$XDG_STATE_HOME/kitara/logs` (
 `~/.local/state/kitara/logs`) on Linux. Set `KITARA_LOG_LEVEL` (`Trace`, `Debug`, `Information`,
 `Warning`, `Error`, `Critical` or `None`) to change how much it logs; the default is `Information`.
 
-To check that longer translations fit, set `KITARA_PSEUDO_LOCALE=1`: Kitara then shows every
-string in the pseudo-locale (en-XA), which the build generates from the English strings: accented,
-at least 40 % longer and in brackets, so cut-off text and strings left in code stand out.
+To check that longer translations fit, set `KITARA_PSEUDO_LOCALE=1`: the language list in
+Edit ▸ Edit Preferences ▸ General then offers the pseudo-locale (en-XA), which the build generates
+from the English strings: accented, at least 40 % longer and in brackets, so cut-off text and
+strings left in code stand out. Pick it and restart; without the switch, Kitara is back in English.
 
 Native AOT publish for your machine (needs the platform's C toolchain: Visual Studio's
 "Desktop development with C++" workload on Windows, Xcode command-line tools on macOS,

@@ -5,6 +5,7 @@ using Avalonia.Platform.Storage;
 using Kitara.App.Commands;
 using IconControl = Kitara.App.Controls.Icon;
 using Kitara.App.Controls.TrackList;
+using Kitara.App.Features.Preferences;
 using Kitara.App.Frame;
 using Kitara.App.Localisation;
 using Kitara.Audio;
@@ -94,6 +95,23 @@ public sealed partial class MainWindow : Window
     /// registers its handlers here. The composition root builds the macOS application menu from it.
     /// </summary>
     public CommandDispatcher Commands { get; } = new();
+
+    /// <summary>
+    /// The Preferences dialog that <c>EditPreferences</c> opens over this window. Until one is
+    /// given (tests that need no settings), the <b>Command</b> has no handler and stays hidden.
+    /// </summary>
+    public PreferencesDialog? Preferences
+    {
+        get => _preferences;
+        init
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            _preferences = value;
+            Commands.Register("EditPreferences", () => value.ShowAsync(this));
+        }
+    }
+
+    private readonly PreferencesDialog? _preferences;
 
     /// <summary>How the exit and restart <b>Commands</b> end Kitara (the composition root gives the desktop's).</summary>
     public IApplicationExit ApplicationExit { get; init; } = new CloseWindowExit();
