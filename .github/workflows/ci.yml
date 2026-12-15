@@ -146,7 +146,15 @@ jobs:
           tar -xzf "${{ steps.package.outputs.path }}" -C "$dir"
           open "$dir/Kitara.app"
           sleep 10
-          pgrep -x Kitara || { echo "Kitara is not running"; exit 1; }
+          pgrep -x Kitara || {
+            echo "Kitara is not running"
+            cat ~/Library/Logs/Kitara/kitara-*.log || true
+            for f in ~/Library/Logs/DiagnosticReports/Kitara*; do echo "== $f"; head -c 20000 "$f"; done || true
+            "$dir/Kitara.app/Contents/MacOS/Kitara" > "$dir/run.txt" 2>&1 &
+            sleep 10
+            echo "== stdout/stderr"; cat "$dir/run.txt"
+            exit 1
+          }
           osascript -e 'tell application "System Events" to get name of every window of (every process whose name is "Kitara")' || true
           pkill -x Kitara
           # The Native AOT app loaded Kitara's FFmpeg (the composition root logs it at start).
