@@ -1,6 +1,7 @@
-<!-- Application-level styles and icons, so every Kitara window gets them. Kitara Light's colour
-     tokens are added to the Light theme dictionary in code (Theme/KitaraLight.cs), together with
-     the skin table row each one comes from. -->
+<!-- Application-level styles and icons, so every Kitara window gets them. The Themes' colour
+     tokens are added in code, Kitara Light's to the Light theme dictionary and Kitara Dark's to the
+     Dark one (Theme/KitaraLight.cs, Theme/KitaraDark.cs), together with the skin table row each one
+     comes from. -->
 <Application xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:controls="using:Kitara.App.Controls"

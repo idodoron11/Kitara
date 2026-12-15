@@ -1,4 +1,4 @@
-<!-- The window's non-modal message (errors, and a Scan's progress with Cancel and its summary), in Kitara Light's highlighted panel colours
+<!-- The window's non-modal message (errors, and a Scan's progress with Cancel and its summary), in the Theme's highlighted panel colours
      (Panel.Body.Highlight) with Fluent's Dismiss icon; sizes follow the UI font. -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"

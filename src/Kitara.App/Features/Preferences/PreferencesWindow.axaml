@@ -1,6 +1,6 @@
 <!-- The Preferences dialog: the tabs down the left, the selected tab's page beside them, and Apply,
      Save and Close below. The tabs and their pages are added in code. As in the main window, the
-     window's theme variant is Dark (light caption buttons) and the content is in Kitara Light. -->
+     window's theme variant is Dark (light caption buttons) and the content is in the active Theme. -->
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:l="using:Kitara.App.Localisation"

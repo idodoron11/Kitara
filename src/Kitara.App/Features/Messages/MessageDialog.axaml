@@ -1,5 +1,5 @@
-<!-- Kitara's message box: a question or a notice and its buttons, over the window that asks. Kitara
-     Light content, as in the main window. -->
+<!-- Kitara's message box: a question or a notice and its buttons, over the window that asks. The
+     content is in the active Theme, as in the main window. -->
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:l="using:Kitara.App.Localisation"

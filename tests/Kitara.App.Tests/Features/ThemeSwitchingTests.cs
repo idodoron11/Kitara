@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Styling;
 using Avalonia.Threading;
@@ -78,7 +79,7 @@ public sealed class ThemeSwitchingTests : PlaybackTestBase
             DataContext = _viewModel,
             Width = 1280,
             Height = 800,
-            Preferences = new PreferencesDialog(_settings, () => [new LanguageSection(languages)], new NoExit()),
+            Preferences = new PreferencesDialog(_settings, () => [new LanguageSection(languages), new ThemeModeSection()], new NoExit()),
         };
         window.Show();
         Dispatcher.UIThread.RunJobs();
@@ -90,6 +91,36 @@ public sealed class ThemeSwitchingTests : PlaybackTestBase
         _ = window.Commands.RunAsync("EditPreferences");
         Dispatcher.UIThread.RunJobs();
         return window.OwnedWindows.OfType<PreferencesWindow>().Single();
+    }
+
+    private static T Part<T>(Visual root, string name) where T : Control =>
+        root.GetVisualDescendants().OfType<T>().Single(c => c.Name == name);
+
+    private static TabControl Tabs(PreferencesWindow window) => Part<TabControl>(window, "Tabs");
+
+    private static void SelectTab(PreferencesWindow window, string name)
+    {
+        Tabs(window).SelectedItem = Tabs(window).Items.OfType<TabItem>().Single(t => (string?)t.Header == name);
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    private static void Click(Button button)
+    {
+        button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    private static ComboBox ModePicker(PreferencesWindow window) => Part<ComboBox>(window, "ThemeModePicker");
+
+    private static IReadOnlyList<string?> ChoiceNames(ComboBox picker)
+    {
+        picker.IsDropDownOpen = true;
+        Dispatcher.UIThread.RunJobs();
+        var names = picker.GetLogicalChildren().OfType<ComboBoxItem>()
+            .Select(item => item.GetVisualDescendants().OfType<TextBlock>().FirstOrDefault()?.Text).ToList();
+        picker.IsDropDownOpen = false;
+        Dispatcher.UIThread.RunJobs();
+        return names;
     }
 
     private static ThemeVariantScope ContentScope(Window window) =>
@@ -139,6 +170,52 @@ public sealed class ThemeSwitchingTests : PlaybackTestBase
 
         preferences.Close();
         window.Close();
+    }
+
+    [AvaloniaFact]
+    public void Layout_1_shows_the_theme_mode_with_its_three_choices()
+    {
+        using var theme = Start();
+        var window = ShowMainWindow();
+        var preferences = OpenPreferences(window);
+
+        Assert.Equal(["General", "Layout (1)"], Tabs(preferences).Items.OfType<TabItem>().Select(t => t.Header as string));
+        SelectTab(preferences, "Layout (1)");
+        var picker = ModePicker(preferences);
+        Assert.Equal(["Kitara Light", "Kitara Dark", "Follow system"], ChoiceNames(picker));
+        Assert.Equal(0, picker.SelectedIndex);
+
+        preferences.Close();
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void Choosing_Kitara_Dark_in_Preferences_switches_on_Apply_and_is_kept()
+    {
+        using var theme = Start();
+        var window = ShowMainWindow();
+        var preferences = OpenPreferences(window);
+        SelectTab(preferences, "Layout (1)");
+
+        ModePicker(preferences).SelectedIndex = 1;
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(BuiltInTheme.KitaraLight, theme.Current); // the dialog edits a copy until Apply
+
+        Click(Part<Button>(preferences, "ApplyButton"));
+
+        Assert.Equal(BuiltInTheme.KitaraDark, theme.Current);
+        Assert.Equal(ThemeVariant.Dark, ContentScope(window).ActualThemeVariant);
+        Assert.Equal(ThemeVariant.Dark, ContentScope(preferences).ActualThemeVariant);
+        Assert.Equal(ThemeMode.KitaraDark, _settings.Get(ThemeSettings.Mode));
+        preferences.Close();
+        window.Close();
+
+        // Kept across a restart: a store opened on the saved file reads it back.
+        _settings.Save();
+        var copy = Directory.CreateDirectory(Path.Combine(_folder, "settings-copy")).FullName;
+        File.Copy(Path.Combine(_folder, "settings", "preferences.json"), Path.Combine(copy, "preferences.json"));
+        using var reopened = SettingsStore.Open(copy, NullLogger<SettingsStore>.Instance);
+        Assert.Equal(ThemeMode.KitaraDark, reopened.Get(ThemeSettings.Mode));
     }
 
     [AvaloniaFact]
