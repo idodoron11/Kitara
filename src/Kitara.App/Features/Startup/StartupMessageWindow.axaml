@@ -1,6 +1,6 @@
 <!-- The small window Kitara shows instead of the main window when it cannot start (its Library is
      in use by another Kitara, or cannot be opened): the message and OK. Closing it exits Kitara.
-     Kitara Light content, as in the main window. -->
+     The content is in the active Theme, as in the main window. -->
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:l="using:Kitara.App.Localisation"
@@ -11,7 +11,7 @@
         MinWidth="320" MaxWidth="560"
         CanResize="False"
         WindowStartupLocation="CenterScreen">
-  <ThemeVariantScope RequestedThemeVariant="Light">
+  <ThemeVariantScope RequestedThemeVariant="{DynamicResource K.ContentTheme}">
     <Border Background="{DynamicResource K.ContentBg}" Padding="16">
       <StackPanel Spacing="16">
         <TextBlock x:Name="StartupMessageText" Foreground="{DynamicResource K.ContentFg}" TextWrapping="Wrap" />

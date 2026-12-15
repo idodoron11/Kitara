@@ -4,31 +4,12 @@ using Avalonia.Styling;
 
 namespace Kitara.App.Theme;
 
-/// <summary>A colour column of the factory skin table (one row per skin element).</summary>
-public enum SkinColumn
-{
-    Bg,
-    Bg2,
-    Fg,
-    Fg2,
-    Bdr,
-}
-
-/// <summary>The factory skin table row (element and column) a token's colour comes from.</summary>
-public readonly record struct SkinRow(string Element, SkinColumn Column);
-
 /// <summary>
-/// One theme token: a brush resource key, its colour, the skin row it comes from, and the reason
-/// when it has no row or differs from it.
-/// </summary>
-public sealed record ThemeToken(string Key, Color Color, SkinRow? Row, string? Reason = null);
-
-/// <summary>
-/// Kitara Light: the light theme, the only theme in milestone 01
-/// (Kitara Dark and theme switching come with milestone 03). Tokens are
-/// brush resources (<c>K.*</c>) in the application's <see cref="ThemeVariant.Light"/> theme
-/// dictionary; the window content sits in a theme scope set to Light, while the window itself is
-/// always Dark so the OS-drawn caption buttons stay light on the dark caption bar.
+/// Kitara Light: the light theme, from the factory skin, and the <b>Default</b>. Tokens are brush
+/// resources (<c>K.*</c>) in the application's <see cref="ThemeVariant.Light"/> theme dictionary;
+/// Kitara Dark defines the same tokens in the Dark one. The window content sits in a theme scope
+/// set to the active <b>Theme</b>'s variant, while the window itself is always Dark so the OS-drawn
+/// caption buttons stay light on the dark caption bar.
 /// </summary>
 public static class KitaraLight
 {

@@ -1,0 +1,411 @@
+element	bg	bg2	fg	fg2	bdr	value
+ApplicationBackColour	#292929					
+WindowBackColour	#292929					
+TitlebarActiveForeColour	#F5F5F5					
+TitlebarInactiveForeColour	#6E6E6E					
+MenuBar.Default	#141414		#6E6E6E			
+MenuBarSeparator	#141414					
+MenuButton.Default	#141414		#DCDCDC		#141414	
+MenuButton.Border	#141414					
+MenuIcon			#DCDCDC			
+Menu.ParentItem.Highlight	#1BA1E2		#F5F5F5		#1BA1E2	
+Menu.ParentItem.Pressed	#5A5A5A					
+Menu.DropDown.Default	#5A5A5A		#F5F5F5		#505050	
+Menu.DropDown.Highlight	#1BA1E2				#1BA0E2	
+Menu.DropDown.HighlightText			#FAFAFA			
+Menu.DropDown.Disabled			#8C8C8C			
+Menu.DropDownMargin	#5D5D5D					
+Menu.DropDownSeparator	#646464					
+Menu.DropDownCheckBox.Default	#787878					
+Menu.DropDownCheckBox.Highlight	#46B0E3					
+Menu.DropDownCheckBoxBorder.Default	#5D5D5D					
+Menu.DropDownCheckBoxBorder.Highlight	#1BA1E2					
+Menu.DropDownCheckBoxImage			#F5F5F5			
+Menu.Header	#787878		#F5F5F5			
+InlineMenuBar.Default	#00640000		#646464			
+InlineMenu.ParentItem.Highlight	#1BA1E2		#F5F5F5		#1BA1E2	
+InlineMenu.ParentItem.Pressed	#5A5A5A		#F5F5F5			
+TabsBar.Background	#141414				#141414	
+TabsBar.Tab.Default	#141414		#696969		#141414	
+TabsBar.Tab.Highlight	#141414	#141414	#EBEBEB		#141414	
+TabsBar.BorderLine					#141414	
+TabsBar.Tab.Separator	#141414					
+TabsBar.InactiveTabIconMask	#CB141414					
+TabsBar.DropCursor	#1BA1E2					
+TabsBarPTop.Background	#1B1B1B					
+TabsBarPTop.Tab.Default	#1B1B1B		#696969		#1B1B1B	
+TabsBarPTop.Tab.Highlight	#1B1B1B		#EBEBEB		#1B1B1B	
+TabsBarPTop.BorderLine	#1B1B1B					
+TabsBarPTop.Tab.Separator	#1B1B1B					
+TabsBarPTop.InactiveTabIconMask	#CB1B1B1B					
+TabsBar.TabInCaptionBar.Default	#141414		#787878		#141414	
+TabsBar.TabInCaptionBar.Highlight	#141414		#EBEBEB		#141414	
+TabsBar.TabInCaptionBar.BorderLine					#141414	
+TabsBar.TabInCaptionBar.Separator	#141414					
+TabsBar.InactiveTabInCaptionIconMask	#C3141414					
+TabsBar.TabInCaptionBarTop.Default	#141414		#787878		#141414	
+TabsBar.TabInCaptionBarTop.Highlight	#141414		#EBEBEB		#141414	
+Panel.HeaderButtonOverride.Default			#EBEBEB			
+Panel.HeaderButtonOverride.Disabled			#323232			
+Panel.HeaderButtonOverride.Highlight	#292929					
+Panel.CommandButtonOverride	#141414		#EBEBEB			
+CaptionBar.HeaderControl.Default			#EBEBEB			
+CaptionBar.HeaderControl.Disabled			#373737			
+CaptionBar.CommandIconOverride			#EBEBEB			
+CaptionBar.CommandButtonOverride	#141414		#EBEBEB			
+Controls.SearchBoxSplitter	#828282					
+Panel.SearchBox					#3C3C3C	
+Controls.SearchBox.Default	#3C3C3C		#DCDCDC			
+Controls.SearchBox.Lowlight			#DCDCDC			
+Panel.SearchBox.NotActivated	#141414				#141414	
+Controls.SearchBoxPTop.Default	#3C3C3C		#DCDCDC			
+Controls.SearchBoxPTop.NotActivated	#1B1B1B				#1B1B1B	
+CaptionBar.SearchBox.Default	#3C3C3C		#DCDCDC		#3C3C3C	
+CaptionBar.SearchBox.Lowlight			#DCDCDC			
+CaptionBar.SearchBox.NotActivated	#141414				#141414	
+Panel.ScrollBar.Default	#464646	#464646			#464646	
+Panel.ScrollBarThumb.Default	#00282828	#00282828	#464646		#00282828	
+Panel.ScrollBarBackground.Default	#00282828	#00282828				
+Panel.ScrollBar.Lowlight	#353535	#353535			#353535	
+Panel.StarRating.Default			#B6B6B6	#414141		
+Panel.StarRating.Highlight			#F5F5F5	#46B0E3		
+Panel.StarRating.Lowlight			#B6B6B6	#414141		
+Panel.NotLovedIcon.Highlight			#F5F5F5	#46B0E3		
+Panel.NotLovedIcon.Lowlight				#3C3C3C		
+HeaderBar	#202020		#C8C8C8		#202020	
+Panel.ChildHeader.Default	#202020		#C8C8C8		#202020	
+Panel.SubHeader.Default	#292929		#6E6E6E			
+AzBar.Default			#919191			
+1025668738			#787878			
+Panel.SectionHeader.Default	#252525	#252525	#787878			
+Panel.Body.Default	#252525		#B6B6B6		#292929	
+Panel.Body.Highlight	#1BA1E2		#F5F5F5			
+Panel.Body.Lowlight	#363636		#B6B6B6			
+Controls.Counter	#1BA1E2		#F5F5F5			
+LeftNavigator.ScrollBar.Lowlight	#303030	#303030			#303030	
+Panel.ChildBody.Default	#252525		#B6B6B6			
+Panel.ChildBody.Highlight	#1BA1E2		#F5F5F5			
+Panel.ChildBody.Lowlight	#363636		#C8C8C8			
+Panel.ChildBody.ScrollBar.Lowlight	#303030	#303030			#303030	
+ColumnBrowser.ListHeader	#292929	#292929	#555555		#292929	
+ColumnBrowser.Default	#272727		#B6B6B6			
+ColumnBrowser.ListAlternating.Default	#292929		#B6B6B6			
+ColumnBrowser.Highlight	#1BA1E2		#F5F5F5		#1BA1E2	
+ColumnBrowser.Lowlight	#3C3C3C		#B6B6B6		#3C3C3C	
+ColumnBrowser.ScrollBar	#464646	#464646			#464646	
+ColumnBrowser.ScrollBarBackground	#00282828					
+ColumnBrowser.ScrollBar.Lowlight	#343434	#343434			#343434	
+NowPlayingList[TrackDetail].ListHeader	#252525	#252525	#555555		#252525	
+NowPlayingList[TrackDetail].Default	#252525		#B6B6B6		#252525	
+NowPlayingList[TrackDetail].ListAlternating.Default	#252525		#B6B6B6			
+NowPlayingList[TrackDetail].ListAlternating.Disabled	#252525		#6E6E6E			
+NowPlayingList[TrackDetail].Highlight	#1BA1E2		#F5F5F5		#1BA1E2	
+NowPlayingList[TrackDetail].Lowlight	#363636		#B6B6B6		#363636	
+NowPlayingList[TrackDetail].Disabled			#6E6E6E			
+NowPlayingList.ScrollBar	#414141	#414141			#414141	
+NowPlayingList.ScrollBarThumb	#00282828	#00282828	#414141		#00282828	
+NowPlayingList.ScrollBarBackground	#242424	#242424				
+NowPlayingList.ScrollBar.Lowlight	#303030	#303030			#303030	
+FilterPanel.ListHeader	#282828	#282828	#646464		#282828	
+FilterPanel.Default	#252525		#B6B6B6		#252525	
+FilterPanel.ListAlternating.Default	#252525		#B6B6B6			
+FilterPanel.ListAlternating.Disabled			#6E6E6E			
+FilterPanel.Highlight	#1BA1E2		#F5F5F5		#1BA1E2	
+FilterPanel.Lowlight	#363636		#B6B6B6		#363636	
+FilterPanel.Disabled			#6E6E6E			
+FilterPanel.ScrollBar	#414141	#414141			#414141	
+FilterPanel.ScrollBarThumb	#00282828	#00282828	#414141		#00282828	
+FilterPanel.ScrollBarBackground	#00282828	#00282828				
+FilterPanel.ScrollBar.Lowlight	#303030	#303030			#303030	
+Content[TrackDetail].Header			#6E6E6E			
+Content[TrackDetail].HeaderLine			#B6B6B6			
+Content[TrackDetail].Body.ListHeader	#292929	#292929	#555555		#292929	
+Content[TrackDetail].Body.Default	#292929		#B6B6B6			
+Content[TrackDetail].Body.Disabled	#292929		#737373			
+Content[TrackDetail].Body.Highlight	#1BA1E2		#F5F5F5			
+Content[TrackDetail].Body.Lowlight	#3C3C3C		#B6B6B6			
+Content[TrackDetail].ListAlternating.Default	#2C2C2C		#B6B6B6			
+Content[TrackDetail].ListAlternating.Disabled	#292929		#737373			
+NowPlaying[AlbumAndTracks].AlbumSeparatorLine	#252525					
+Content[AlbumAndTracks]						
+Content[AlbumAndTracks].Header			#C8C8C8			
+Content[AlbumAndTracks].ArtistSplitterLine	#373737					
+Content[Artwork]						
+Content[Artwork].Header	#292929		#555555		#292929	
+Content[Artwork].HeaderControl.Default	#F5F5F5	#F5F5F5	#8C8C8C		#F5F5F5	
+Content[Artwork].Body.Default	#292929		#C8C8C8			
+Content[Artwork].Body.Highlight	#1BA1E2					
+Content[Artwork].Body.Lowlight	#464646					
+Content[Artwork].ArtworkText	#292929		#C8C8C8			
+Content[Artwork].GroupingHeader			#B6B6B6			
+Content[Artwork].SplitterLine	#353535					
+Content[NowPlaying].Body.Default	#252525		#B6B6B6			
+Controls.ArtworkFrame					#2D2D2D	
+Content[Artwork].ScrollBar.Lowlight	#353535	#353535			#353535	
+Content[ArtistProfile]						
+LyricsPanel						
+TrackInfoPanel						
+ArtworkPanel						
+Panel.StatusBar.Default	#202020		#6E6E6E		#202020	
+Panel.StatusBarControl.Default			#555555			
+PlayerFlat.Background	#141414	#141414	#E6E6E6		#141414	
+PlayerFlat.DisplayPanel	#141414		#E6E6E6			
+PlayerFlat.ProgressBar	#555555		#1BA1E2		#141414	
+PlayerFlat.ProgressButton			#1BA1E2			
+PlayerFlat.Control.Default			#E6E6E6			
+PlayerFlat.Control.Disabled			#5F5F5F			
+PlayerFlat.Control.Highlight			#1BA1E2			
+PlayerFlat.StarRating.Default			#E6E6E6			
+PlayerFlat.StarRating.Lowlight			#505050			
+PlayerFlat.NotLovedIcon			#505050			
+PlayerFlat.SpectrumDefault	#3C3C3C					
+PlayerFlat.SpectrumDead	#787878					
+PlayerFlat.SpectrumLow	#1BA1E2					
+PlayerFlat.SpectrumMedium	#1A9CDB					
+PlayerFlat.SpectrumHigh	#1898D6					
+PlayerFlat.Wavebar			#1898D6	#3A3A3A		
+PlayerFlat.Wavebar.Inner			#1BA1E2	#5F5F5F		
+PlayerFlat.MetroButton.Default	#141414				#141414	
+PlayerFlat.MetroButton.Highlight	#141414				#141414	
+PlayerTopFlat.Background	#141414	#141414	#E6E6E6		#141414	
+PlayerTopFlat.DisplayPanel	#141414		#E6E6E6			
+PlayerTopFlat.ProgressBar	#555555		#1BA1E2		#141414	
+PlayerTopFlat.ProgressButton			#1BA1E2			
+PlayerTopFlat.Control.Default			#E6E6E6			
+PlayerTopFlat.Control.Disabled			#5F5F5F			
+PlayerTopFlat.Control.Highlight			#1BA1E2			
+PlayerTopFlat.StarRating.Default			#E6E6E6			
+PlayerTopFlat.StarRating.Lowlight			#505050			
+PlayerTopFlat.NotLovedIcon			#505050			
+PlayerTopFlat.SpectrumDefault	#3C3C3C					
+PlayerTopFlat.SpectrumDead	#787878					
+PlayerTopFlat.SpectrumLow	#1BA1E2					
+PlayerTopFlat.SpectrumMedium	#1A9CDB					
+PlayerTopFlat.SpectrumHigh	#1898D6					
+PlayerTopFlat.Wavebar			#1898D6	#3A3A3A		
+PlayerTopFlat.Wavebar.Inner			#1BA1E2	#5F5F5F		
+PlayerTopFlat.MetroButton.Default	#141414				#141414	
+PlayerTopFlat.MetroButton.Highlight	#141414				#141414	
+PlayerSidebar.Background	#252525		#E1E1E1			
+PlayerSidebar.Control.Default	#D7D7D7		#DCDCDC			
+PlayerSidebar.Control.Disabled			#646464			
+PlayerSidebar.Control.Highlight			#1BA1E2			
+PlayerSidebar.ProgressBar	#464646				#1BA1E2	
+PlayerSidebar.ProgressButton			#1BA1E2			
+Compact.LeftPanel	#141414					
+Compact.RightPanel.Default	#282828		#E1E1E1			
+Compact.RightPanel.Disabled	#282828		#787878			
+Compact.RightPanel.Highlight	#1BA1E2		#EBEBEB			
+Compact.RightPanel.Lowlight	#282828		#EBEBEB			
+Compact.RightPanel.ScrollBar			#323232			
+Compact.Player.Background	#141414		#F0F0F0			
+Compact.Player.ProgressBar	#3C3C3C		#1BA1E2		#141414	
+Compact.Player.ProgressButton			#1BA1E2			
+Compact.Player.Control.Default			#F0F0F0			
+Compact.Player.Control.Disabled			#646464			
+Compact.Player.Control.Highlight			#1BA1E2			
+Compact.Player.Wavebar			#828282	#3C3C3C		
+Compact.Player.Wavebar.Inner			#F0F0F0	#5A5A5A		
+Compact.Player.MetroButton.Default					#F0F0F0	
+Compact.Player.MetroButton.Highlight					#FFFFFF	
+PlayerMini.Background	#141414	#141414	#DCDCDC			
+PlayerMini.ProgressBar	#464646		#1BA1E2			
+PlayerMini.ProgressButton			#1BA1E2			
+PlayerMini.Control.Default			#E1E1E1			
+PlayerMini.Control.Disabled			#646464			
+PlayerMini.Control.Highlight			#1BA1E2			
+PlayerMini.Spectrum			#EBEBEB			
+InputPanel.Default	#313131		#C3C3C3		#313131	
+InputPanel.Highlight			#EBEBEB			
+Controls.FaintLine	#3C3C3C					
+Controls.VerticalMenu.Default	#292929		#C8C8C8		#292929	
+Controls.VerticalMenu.Highlight	#1BA1E2		#F5F5F5			
+Controls.VerticalMenu.Lowlight	#1BA1E2		#F5F5F5			
+Controls.DropdownButton.Default	#282828	#282828	#B4B4B4		#282828	
+Controls.DropdownButton.Disabled	#2D2D2D	#2D2D2D	#464646		#2D2D2D	
+Controls.InputControl.Default	#282828		#B4B4B4		#5A5A5A	
+Controls.InputControl.Disabled	#2F2F2F		#6E6E6E		#3C3C3C	
+Controls.InputControl.Highlight	#1BA1E2		#F5F5F5			
+Controls.InputControl.Lowlight	#3C3C3C		#B4B4B4			
+Controls.ListHeader	#2D2D2D	#2D2D2D	#646464			
+Controls.Button.Default	#4B4B4B		#D2D2D2		#2D2D2D	
+Controls.Button.Highlight	#1BA1E2		#F5F5F5		#2D2D2D	
+Controls.Button.Disabled	#3C3C3C		#5A5A5A		#313131	
+Controls.RadioButton.Default	#1BA1E2					
+Controls.RadioButton.Disabled	#373737					
+Controls.SliderLine.Default			#A0A0A0			
+Controls.SliderLine.Disabled			#464646			
+Controls.SliderButton.Default	#BEBEBE		#BEBEBE			
+Controls.SliderButton.Disabled	#505050		#505050			
+Controls.ScrollBar.Default	#4B4B4B	#4B4B4B				
+Controls.ScrollBarThumb.Default	#00373737	#00373737	#646464		#00373737	
+Controls.ScrollBarBackground.Default	#282828	#282828				
+Controls.ScrollBar.Lowlight	#363636	#363636				
+Controls.DropAreaIndicator			#1BA1E2			
+Controls.DropRowIndicator			#F5F5F5			
+Controls.AlbumThumb			#464646			
+Controls.GenreThumb			#464646			
+Controls.EpisodeDownloading			#C8C8C8			
+Controls.SubscriptionCounter	#1BA1E2		#F5F5F5			
+Controls.EpisodeNotPlayed	#1BA1E2					
+Controls.LargeTickBoxFill	#282828					
+AutoDjPanel.SectionHeader.Default	#313131		#D7D7D7			
+Controls.ProgressBar	#232323		#1BA1E2		#3C3C3C	
+Controls.ProgressBarButton	#464646		#C8C8C8		#464646	
+Controls.ProgressBarContainer	#282828					
+EditPanel.Default	#323232		#C8C8C8		#555555	
+EditPanel.Highlight						
+Menu.CommandButton.Default			#6E6E6E			
+Menu.CommandButton.Selected	#1BA1E2		#F5F5F5		#1BA1E2	
+Controls.TabHeader.Default	#323232		#969696		#505050	
+Controls.TabHeader.Highlight	#414141		#DCDCDC			
+Controls.TabHeader.Lowlight	#505050		#6E6E6E			
+Toolbar.Background	#282828		#EBEBEB			
+Toolbar.Body	#222222		#B4B4B4			
+Toolbar.Counter	#282828		#EBEBEB			
+TagEditorPanel.Header	#323232		#B4B4B4			
+Controls.StarRating.Default	#323232		#D7D7D7		#323232	
+Controls.Arrow.Default			#B6B6B6			
+Panel.TabSelector.Default	#323232		#787878			
+Panel.TabSelector.Highlight	#323232		#C8C8C8		#006E6E6E	
+Panel.TabSelector.Lowlight	#282828	#282828				
+NowPlayingTrackInfo	#252525		#C8C8C8			
+NowPlayingLargeAlbumTrackInfo	#252525		#C8C8C8			
+NowPlayingPopup.Border					#282828	
+NowPlayingPopup.Body	#1E1E1E	#1E1E1E	#C8C8C8	#505050	#1E1E1E	
+NavigatorPanel.Body.Default						
+AllowCenteredTabInCaptionBar						true
+DefaultIconName						MusicBee
+DisableSinglePxBorder						true
+FullNodeSelect						true
+LibraryExplorerHeaderGap						-1
+LibraryExplorerTabsGap						5
+MainPanelMargin.Left						0
+MainPanelMargin.Right						0
+MainPanelMargin.Top						0
+MainPanelMargin.Bottom						0
+MainPanelTopBorder						false
+MenuBarDock						right
+MenuButtonSharp						true
+NowPlayingTabsLeftFlush						true
+NowPlayingTabsSpacing						0
+Panel.ChildHeader.HeightAdjustment						2
+Panel.TabSelector.UseRadioButton						false
+PlayerInfoCentered						false
+ScrollBarMargin						5
+ScrollbarNoArrows						true
+ScrollBarLowlightNarrowOnly						false
+ShowNowPlayingTabsBorder						false
+UseArtworkBorders						false
+UseModernLayout						true
+UseModernMenuButton						true
+UseNativeButtonTheme						false
+UseRoundedWindowBorders						false
+UseSquareCaptionBorders						Always
+UseSquareTabCorners						true
+UseSystemColors						false
+InProgressIndicator						image 660B
+LastFmLove						image 16x16
+LastFmLoveSelected						image 16x16
+LastFmLoveBright								iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAL9JREFUeNrMk0EKgkAYhUfKfTcQtEtIe2/hHbpAJ1AXLQT3epW6hrSoVYUErqc38YLhZ8YIFyV8yP9886E/GGit1Zwr+LlAGYFFCApwBwPowIr3gXnB3uuMFLSgBxnYgAMPHkHKvGfPKRhZes8LsANLK8vYcwoeIBeZJGfPKajAGUSewxGfVz6BoQYXsBZ5zLy2c99rNuAEEs4J50Z2p751D65c2o2z+kZgKLnx0tf5JDBL204s9Q/+hdmCpwADACmIEhAOth9GAAAAAElFTkSuQmCC	
+LastFmNotLove								iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAL9JREFUeNrMk0EKgkAYhUfKfTcQtEtIe2/hHbpAJ1AXLQT3epW6hrSoVYUErqc38YLhZ8YIFyV8yP9886E/GGit1Zwr+LlAGYFFCApwBwPowIr3gXnB3uuMFLSgBxnYgAMPHkHKvGfPKRhZes8LsANLK8vYcwoeIBeZJGfPKajAGUSewxGfVz6BoQYXsBZ5zLy2c99rNuAEEs4J50Z2p751D65c2o2z+kZgKLnx0tf5JDBL204s9Q/+hdmCpwADACmIEhAOth9GAAAAAElFTkSuQmCC	
+PlayerLastFmLove						image 16x16
+PlayerLastFmLoveBright						image 16x16
+PlayerLastFmNotLove						image 16x16
+PanelBack								iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAH5JREFUeNpi/P//PwMlgImBQkCxASwg4tmzZ+jisUC8SEpKipEcF8SDNANxAjleAGleANW8kFQDMDRj8RpOA0i2GQYYnz59CtNMMgAFMhOQWIgUYCCakQQMiUYkZy9A4xOXDvAZAnQh0QZgGAL1HskJCaQpjtiAZRzw3AgQYADFJiHLLdFdqQAAAABJRU5ErkJggg==	
+PanelBackDisabled								iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAIRJREFUeNpi/P//PwMlgImBQkCxASwg4tmzZ+jigkCsLyUldYAcF4A1A/ElcryArPkdqQbANF+EacbiNZwGIGt+T0ogMj59+hSmmWQACmRGUEICOpUsFwANgHvhPVSzPtQ7pKUDLIbAYwFkCynRCDNED4iFCGnGlZCQDSEcCwOeGwECDAAtvSoRG56r9AAAAABJRU5ErkJggg==	
+PanelForward								iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAIJJREFUeNpi/P//PwMlgImBQkCxASzEKHr27BnIn3FAvBhZXEpKimgXJADxIiCOJ8sFQLAQSi9A4xM2AOh8vIawkBhmGIYwgtIBNJDIAQmwQGQkASfANANjYSGp6SAe6vwElDAAxScRgYihmaiUCDUcq2ZSYmEBtpQIDrwBz40AAQYAOFQolDwPOtkAAAAASUVORK5CYII=	
+PanelForwardDisabled								iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAINJREFUeNpi/P//PwMlgImBQkCxASzEKHr27JkDkLoIxO+RxaWkpIh2wSUg1gdiQXK98A6XIUxEOB/ZkIvohpAaiO/RDWEEpQNoIJEDLsJi4QAJmgShLrgIjIX3pHoBrhkWpSyw+CQiEIWAWA89PRB0AdRwrJpJiQWsmuGxMKCZCSDAAMrsKetTT6eZAAAAAElFTkSuQmCC	
+PanelRefresh								iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAPZJREFUeNpi/P//PwMlgImBQsACYzx79gxEBQPxGiR5RjT1NkB8BMaRkpLCcMFGIF4IxP9wWLgLiKcCMSsuL0wHYlsgPoXDAH0gdgfiadgMsAbiCCD2AGJLIA7BYsBtIPaEqrNGNyAbiOdCFYHAWhyuuA1Vl4NugBMQbyEy8EHq7NANEAfil0QaAFIngm7AS6ghxACQujfoBuwHYh8iDQCpO4RuACh+k4FYlYBmVai6qegGHIEmou14DFGFyi+EpUgWNAWF0OR7EYhnQUP7BRBLQJ2dBsTzoeoYsBnwG5oelkPphdDQfgP1sxtyXgBnFkqzM0CAAQDUkTL1weyUOQAAAABJRU5ErkJggg==	
+PanelStop								iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAJlJREFUeNqkkwEOwBAMAJG9wnPYk7ZX2JPUc3zDSLqkM9RC0tjoXShkSkmsNCUW2/Z8xBjLUvYcMMHZHF5rLekKCuxxkoUx/7UFmJBQGFo1GEk+cK+ILUkTHp0ClRw9mDvGknzmcNjD33tgCex6hVVMtUt/Vf+swJDkgGOBSMxIYHCvFBaVBKhETcJdSX0TR3BLIuTqc74FGAAicjYZru3fIQAAAABJRU5ErkJggg==	
+PanelLayout								iVBORw0KGgoAAAANSUhEUgAAABwAAAAUCAYAAACeXl35AAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAGJJREFUeNpi/P//PwM9ARMDncHwt5AFXeDZs2ckR6qUlBQj2RZCAbIB/9H46OD/0ApSpGCCBTEKH0sUjKZS4oIUPWGQGnSUWjgMUymuVDuaSskNUvRUSbVUyjhaAVMbAAQYAFQBIUI6egHUAAAAAElFTkSuQmCC	
+PanelLayoutDisabled								iVBORw0KGgoAAAANSUhEUgAAABwAAAAUCAYAAACeXl35AAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAGNJREFUeNpi/P//PwM9ARMDncHwt5AFXeDZs2cOpBoiJSV1gGwLoQDZAAc0PjpwGFpBihRMsCBG4WOJgtFUSlyQoicMUoOOUguHYSrFlWpHUym5QYqeKqmWShlHK2BqA4AAAwC/oR8FRla0SwAAAABJRU5ErkJggg==	
+FormBorderBottom						image 1x4
+FormBorderBottomLeft						image 4x4
+FormBorderBottomRight						image 4x4
+FormBorderLeft						image 4x4
+FormBorderRight						image 4x1
+FormBorderTop						image 1x28
+FormBorderTopLeft						image 5x28
+FormBorderTopRight						image 5x28
+FormMaximiseButton						image 28x15
+FormMinimiseButton						image 28x15
+FormRestoreButton						image 28x15
+FormHelpButton						image 28x15
+FormCloseButton						image 28x15
+FormHelpHighlightButton						image 28x15
+FormMinimiseHighlightButton						image 28x15
+FormMaximiseHighlightButton						image 28x15
+FormRestoreHighlightButton						image 28x15
+FormCloseHighlightButton						image 28x15
+AzJump						image 11x13
+Delete								iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAMAAAAoLQ9TAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAAxQTFRFbGxs5eXla2trKCgoXe1IwAAAAAR0Uk5T////AEAqqfQAAABESURBVHjahM9RCgAgCAPQOe9/50DZBBHqJ3k0NeQ6OCCMiAJIqkBa+ppSrMcKOu5GN+wIuykF1Fg2cBbjvfrnt0+AAQBDdQJlyTP9+gAAAABJRU5ErkJggg==	
+MiniPlayerNowPlaying						image 16x16
+MiniPlayerNowPlayingBright						image 16x16
+MiniPlayerLastFmLove						image 16x16
+MiniPlayerLastFmLoveBright						image 16x16
+MiniPlayerLastFmNotLove						image 16x16
+NoArtwork						image 500x500
+UnknownArtist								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	
+WaitIndicatorArtwork						image 1579B
+CheckTick						image 7x7
+CheckTickDisabled						image 7x7
+MusicLibrary						image 16x16
+BookmarksIcon								iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAIpJREFUeNpi/P//PwMlgAWZ8/z5c4KmSUpKMuI0AAoY8ej/j9cFSLZg1Q10IYYYEwOFYOANYMEnCfRzGZDqItkAaGCBNLdDhbpI9YILEJcCcSWUdiHFBSDFy4E4Eoj3APE5JD5RLkDWzAClI6HiRBmArJkBzRCCBrhi0YxsiCtGuqc0N1KckAACDACXcSNzYxo4BwAAAABJRU5ErkJggg==	
+PodcastsIcon								iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAOlJREFUeNpi/P//PwMlgAWb4PPnz7WB1AogVgPiW0AcISkpeRWbWiYcBq8E4qdA7ACl15DkAiBQBeIkID4FxHVAfAyXAUwMFAKKDWBBCrg/QEofiK/iCFgQBQrci8AAZcHmgs9ArAVl3wbiJiC2gNK3oeIg+U+4vHASiFOh7HAglgHig1A6DCqeCg1YrLFQBjWkAIgnALEOmi9A4rZAbI7LgEtAnA3EU4HYC4hnQ52uCrXZFip/CV86mAfEp4G4C4hnATEvNGxOALEZEF9GD1xGfHkBGPIgSUZgqJOfDvBpJugCuqREgAADACy4OYbWb7j8AAAAAElFTkSuQmCC	
+RadioIcon								iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAPhJREFUeNpi/P//PwMlgAnGeP78OQhb4lMMlDcDqcNqABDoAfE+oAJnHJrtgNRBqDo4YIR5AahgB9RANyDWBuIVQKwDxFeAOAKIrwLxLiD+Iykp6YXNBeZAPBvKXgnET4HYCkqvgYqD5C2QXcCCxBYA4mtQNsgFSUB8CojrgPgkVBwkL4grDD4AsRaUDXJuE9Q2EH0DKg6Sf4/LAJAtqVB2OBDLAPFxKB0GFU+FugqrF8qghlgCAwmkUQcYsKAQ1gHyYVFsCw0rrC64BAo0qGYMABW3gqrDagBI0Xl8CQmbPBOSJFFJF10dEwOFgGIDGKmWG8kFAAEGAHJHSPnpXQMjAAAAAElFTkSuQmCC	
+AudiobooksIcon								iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAIJJREFUeNpi/P//PwMlgAVEPH/+XAFIdQCxNRCLA/FLID4KxHeAWAWLeIWkpOQDkF4mqEGrgfgzEOcBsRmUBvErcYivhjsB5IVnz579B2IwGxnjE4exmRgoBKMGDAsDWJDYK4BJGj3J4hPHMACWZO8DsSIQexEQBwNGSnMjxWEAEGAAMXNZQiyJXNgAAAAASUVORK5CYII=	
+VideoIcon								iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAT1JREFUeNqkk79LA0EQhS9BRFAbu2uVQAQlgopVbIRUYmG0E/8EQQtrLa1SWwbtNFZWYioLwUIxWgSCP7rDWgM2cn4rLzA32N3Ad8vNvns7c7tbSNM0yhND4ZEkic3VYRdmYAy+4Bka0BqI4jj+G4vmw2G4hFN4h21Y1PimfJgfsasVQguq4ArKUIPuP9WWpQlzNV/BOlRhRYI7mHcGXc1Xpc8YhJ7PoKf3UPqtyp4wJj3p9rxBBS7cijuq4hX2jfYcZr3BuIQ2bmAa7uHI7MALjHqDT5h0BkvwCAtwCBvKT0HfG3Tsj1Ecq+cSHMCP8sHoyRuEQ7Ip8cBwWeIPY1qSruENQn/X0NZ+V7QL/hy0pWt5g0jOYeUHaMIazGlsKt+RLnsXFN+wau7Cif52Xz1v2ZUzRzlPFKOc8SvAANe3TfoRyelwAAAAAElFTkSuQmCC	
+InboxIcon								iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAJhJREFUeNpi/P//PwMlgImBQkCxASwg4vnz5yT7Q1JSkhGbC7qAmB0kiY5B4lB5nF5wA2I/IP4JdFE6siIgPw0kDpV3Q5ZjBMUC1AuMULEMIK4H4g9AvBCI44FYAIgbgXgGVM1/XF5ggCqSB+JNQFwHpeWRNDMQcgExAO4CFrSQJUo30EIqpwOYs5BNJhYwDv28QLEBAAEGAMxPNArndmCMAAAAAElFTkSuQmCC	
+PlayHistoryIcon								iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAASVJREFUeNqkk7FKA0EQhi9BVDA+wLVKIEXENJaphFRioUkXfAFt4oMklQ8QtNNYWYl5BiFaBILR7h7ABOzOb+QX9oYLCrfw3cLsv//uzM2W0jSNiow1+yRJEsZOoQd1qMACXmEAo19RHMc/cznYuA4PcAMfcAYHmt8Vt/XN8LSSpaAbPEINWjDNuW1NGltr+RucQBMO3ebUhBJPtd6UPmNgOd/C7I+azaS79Ab7cP/Pwt/BnjfYhnmemvqcu9AbbHmDT9jJ2X8BfWeyC0tvMAkLE/zrK+XbD8JtePEG1iQdqLrr22QmGwpVpRt4A+uwJxjrf0cr+mAs3cgbRHK2VJ5hCMfQ0DxUfCJd9i1ofMFR8BauVe2lcu6GJ2daucgoRwXHtwADANwIS/q1f228AAAAAElFTkSuQmCC	
+DownloadsIcon								iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAINJREFUeNpi/P//PwMlgAmf5LNnz/4DMfkGUOyCEWIAI3o0AkP9K5DKAuKFQAySZATieCCeJiUlxY1uAAsWQ3NAipH48VB+DjYXYDNgPhD/QzJkGpKLiDKAAUnxAnya8RkAM8QKn2asgYgWoGAaGHjEGQBK+4SiDWgYI9EuoEtCAggwAA/FLXdDJfx0AAAAAElFTkSuQmCC	
+DownloadIndicatorIcon								iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAINJREFUeNpi/P//PwMlgAmf5LNnz/4DMfkGUOyCEWIAI3o0AkP9K5DKAuKFQAySZATieCCeJiUlxY1uAAsWQ3NAipH48VB+DjYXYDNgPhD/QzJkGpKLiDKAAUnxAnya8RkAM8QKn2asgYgWoGAaGHjEGQBK+4SiDWgYI9EuoEtCAggwAA/FLXdDJfx0AAAAAElFTkSuQmCC	
+PlaylistNowPlayingIcon								iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAADtJREFUeNpi/P//PwMlgImBQoDVgOfPn/8H4gF0ASEAciF1XUCKnwcmDPC5cGBiYXAZwDg4MxMpACDAAG1XHQgfFQpnAAAAAElFTkSuQmCC	
+PlaylistAutoDjIcon								iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAOhJREFUeNqskTsKwkAQhrMqIqgHyA1SKFaWVoEcIPbeQS/iFQzY+aisPIYoCMFHtxewX/8Js2EdIsbowJeBeWXmX2WM8X6xBn201m5sDKagBzrgAY5gDja2yPf9zNecxibYgSW4gwkYsr9xnPIt92+KTuAN9iAAETgXbBtwDeUiuUEMRiB80+xxPOS62AbtALp5BdIPmqVcN5MDBmBbUvg16MsBXXAtOeAC2nIA2QEsgGGfPRWL5cZPoC5fgZKKi3JvlS7KI6fkBpXMDlBf9qkiDapv4IiV8J2JqHuJW21yEf+hQWV7CjAAr/NCcDp0GjwAAAAASUVORK5CYII=	
+PlaylistIcon								iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAFlJREFUeNpi/P//PwMlgImBQsACYzx79gzsFCkpKUZkPjYAU4NiABAwoqljpK8XgOA/ms3YvMAIdD5OAwbGC0xoXviPhY+C0WNn6MUChssYBzwvDLwBAAEGAPddHiL+5ZJwAAAAAElFTkSuQmCC	
+PlaylistAutoIcon								iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAF9JREFUeNpi/P//PwMlgImBQsACYzx79oyQUxih9H8pKSlGDAOQFAyQF0BOI9ILOA0YGC8woXkBHcOAJxYxkrywDYhtoezDlHjhP6mxAHOVN5LN3igKBjwvDLwBAAEGAF3fGHhEt51jAAAAAElFTkSuQmCC	
+PlaylistMixerIcon								iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAJZJREFUeNrEU1EOgCAIldYpvEsHUO+bB+guegwCp4sauZofsjlQefgeKiCiGbHFDNragpRSo+KttZHmjuJd5EL1SPugMYA6ChgAGOzF+mcJBUy98eTjnx5gHQXMMsg7sd7vgaRJJ5ucM4exR/9Z4KLy42o1CajQfpWiSlCMb2Sr8THykLoMNOGNVRAnh1vC9L8wv8ApwAC6WDjiVjTUpgAAAABJRU5ErkJggg==	
+UpcomingReleasesIcon								iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAGtJREFUeNrcU4EJwDAI09Er/P81fSOrUEFKC9scDBYQQ5AQpWUAlGFmLrCIXNIPKoI9wXC/hZ6EvbdsNjoSz8A0884K5CuoKnoFp+C5su7zoZcTtMVxdkdb6uUEPzAov0SeP9OjBJ8anAIMAOtBVVPQG/ZKAAAAAElFTkSuQmCC	
+TrackSearchIcon								iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAKRJREFUeNpi/P//PwMlgImBQkCxASz4JB89evQMSIkB8Ssg7gHiPjk5OeINAAJJIBYGYg8gngQV68PrBaCt/6E0TOgdEC8D4nQgLqEkDLZBvYNpANC2UCQbMQDI30D8HchkBqq7DMTa6C6ox6cZCTAC8XEgXoMeiKokeKUCGisoBtxGjx6kQEUX6gCpR/fCUTxh8B8NWwFxGNxPQz8vUGwAQIABAOVDNd3ji0GhAAAAAElFTkSuQmCC	
+SearchResultsIcon								iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAQdJREFUeNqkkzsKwkAQhrOSUu1zhYCigo/GVtDeWhDEwsZK8QSilY2NguAtJCfw0SnkCum1FeK/+K8ksnEVB75ssgwfs7MTEYah9U/Y8hEEgfrOgRmogSy4gj0Yg4tKchznJUhFZF1wpLQPylxt7nd1FQh5BFSQx/sBTMBCkzcEU1AF52gFSrBjNY0Px/XAHbR0R5DmtaFfa/YmFkqQAb5B4LOxWsENuAaBy1vRCmQDewZBj7ehFYxAnd22Em6hzjyt4AwGvCrZ7TYocPW4L0DxbfCek8jYgBOYgxUbe+MkVkAJLJm71Qksjmsz4RhqlGMS8e3PFCm7IyUYpvRPgqRIWX/GQ4ABADUMRVZksBt7AAAAAElFTkSuQmCC	
+PlayingTrackInTab								iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAEVJREFUeNpi/P//PwMlgImBQsCCzHn27BkyF+Q0RmyapKSkqOcCcgz4T9UwYMJnOl1igYkcfw+ICwaxAYwDnpkoNgAgwAC8ow0Y6wdUgwAAAABJRU5ErkJggg==	
+PlayingTrack								iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAEVJREFUeNpi/P//PwMlgImBQsCCzHn27BkyF+Q0RmyapKSkqOcCcgz4T9UwYMJnOl1igYkcfw+ICwaxAYwDnpkoNgAgwAC8ow0Y6wdUgwAAAABJRU5ErkJggg==	
+Visualiser								iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAGxJREFUeNpi/P//PwMlgImBQsCCzHn27BmYlpKSArFBTmOEslE0gcTwugBZA7pmIPhPVS8w4TOdCHHKXcBITDQiBy5eA2Ahj+RsrGygQYy0CURkk5HjHCSOzfm0DUTklEhxLNA0M1FsAECAAQDiYDCqr+BhsgAAAABJRU5ErkJggg==	
+NotificationIcon								iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAHFJREFUeNpi/P//PwMlgHFwGPDs2TOSTZGSkmIE0SzIhpGgH24hEwOFgAWf6di8TIwBpHhl1AtoBvxHwjFo6mLQ5DEMYETCcUA8A8mQGCg/Dk0dzjBYDKVBmiyAOAGIM5HECQYisiELgTgel2YQAAgwAFRKIaKHV6C9AAAAAElFTkSuQmCC	
+MusicExplorerIcon								iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAR5JREFUeNqk00FLAkEUwHFHAi8idFwEoQ5665B06OSnMMhTUMc8KX6aOiT4CQqKUNBL5aEuXspL4sG9ePMDrP8Xb2AaHRR24Mfuzhtn35u3miRJMmnGgT8Rx7FcSrjDOd5xg3kURRsbZAMb32OGM/ziIZSB8UvQDFaoYooyJsjtzEB/LGOMNipoaRlufGcJQ1ziEw0MQiVs26CAJi6QRx23Or/XBh2t+VmfX/S5EzxEp7YivlHDl7PuFCM9k4VM2AO1GUjfX7Vl0oGl96Klzs90Xckvwfb9BI/o4dDRxZPG/30XtoS/vpPWlHvp+8+WcitOfMJ9zs3gQ/pO0PZd2mhYZOSKvhd/80u4xpH2/RhX3tuDcZP235jNpBxrAQYAfudf3vmOrNsAAAAASUVORK5CYII=	
+PlaylistDirectoryIcon								iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAEtJREFUeNpi/P//PwMlgAVEPH/+HGYKo6SkJDIfFwCrgxsAEkBXQKwLmBgoBIz0DAO4vzEMGDlhgAKA6hhHcBigpAeKXUBxGAAEGABQ2y8hB5tbwgAAAABJRU5ErkJggg==	
+RecommendationsIcon								iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAQJJREFUeNqk0z9rwkAYx/EkFFqK7VYhUjqJUKGbdGmVzoIIFloXcejcDn0T3RzcXZVO6ii+Azt3EVRQJIUOAacsJX5THiFpzR+Sg08O7sIvued4VNu2lSTjwHkYhuG3/4TOvg1d139nLSD8EG8y+46ggArOUIsb8IAf3McNuENP5tCAV1iwXVJ4wfGfdUve9wS0UMQSM1zjAibOUcAUa5Tk/X9H+MCVBIyQ2d0YxljJ/iSoBhs84xRfqOMbJ3IcM0oRm1igjy4GmKMR9RbKyEKVX3YKl5P10IA08mjjBp+4laJdSj08Q3WaydULj3JNwz0fq+II7+5eUJN2o6YkHFsBBgDl3zr2PSFcTQAAAABJRU5ErkJggg==	
+UpcomingConcertsIcon								iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAATpJREFUeNqkk01KA0EQhdNREPEOg6joUnIBF6InEIxeINGlhOjOhSsNCLo0eoFExJUrQQSXMgcQiZC5gghupP1K3kjbtD/gg2+GeV1VU1WTOO995T8atUtRFOXzCLSgDnMwAS/wAD04hDcLzLLsI6EaFKvBABoKngenIj35A8V9qhok30IfZqCj4FId+X3F1b6MgC7hGHZ/GXkbXhU/aYazJbIDr3ZTSp15duDiHZj2lWBsRmcN+VOpHZTa0duM9Sj5BJrw9FOBO73FEhYCv0zuxvPFBSzpSAkXf/4hRSNswRVcB35TRStxF3GBJS3StBr43WCU5A6GsAfLwRLPdeaCIk5jDuMOVuAGxjTGdzqADViMO8hl2p/oEdowC+O6t+XXFZenvoKZ03AKa3APz7rb85nO87CldwEGAMvMSaq4pgrzAAAAAElFTkSuQmCC	
+AlertIcon								iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAO5JREFUeNpi/P//PwMlgImBQsACY8gsegxjsgFxBhBHArEOVOwKEC8H4hlA/Ask8CROFtUAKJAG4m1ArAvEjEjiFkBsDsTJQOwFxE+xeYENqlkPpnmrAwcYQwEjVG47ELNjMyAdajPCOVyMYIwGQN5Kw2ZAFJqzcQFGqFoMA4xICHxDjFjABrY++4tL6jc2A85BQxsOqi/8wmXAFWxeAMUzSrK84MUJxmjgP1QthgEzkU0Ggaff/oMxGrgKVYvhhZ9A7ImckLwP/EC3+QpUzU9ceQGUwkyBuBCIzwDxVyg+AxUzQU6F4Dgd8NwIEGAAdRQ6KAbzVfgAAAAASUVORK5CYII=	
+SearchMenuButton								iVBORw0KGgoAAAANSUhEUgAAABoAAAAUCAYAAACTQC2+AAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAVRJREFUeNrslb1KxEAUhZMljYWCkCcQbBYUVPyFLWwE7SzFysXVwsZKsbAWtbHZQgVxH0BsRV/An0JwYRufQBIQ3FaI34U7MkWckBG2EA98zDDczMnNHCZhlmVBL1QJeqS/ZxSlaWrmI3AIMzAAH3APu9C2H4rj2LujOjyKMWzCpI6Rrtd/21GYJMko4wPswUlOzTYcwDS8+HYkRjfa2YKj7hY+YcnXKNI33SioO4dTVwFnvciwrrzr8gQcw4oY9UOnwKijAXFpH2ahD1ZhCO5gEObkk3WhWrBJVVPo0jI8g3R2ZZmswXVFg9Ao2KSh6XPpTU3EbN4yuTTx3oGapiv4IXU1rQtKmH2bmDBIZLegqamSg3+FYe1ETEIYM/HOk5VEMRvPS53oAp7gCM40IF29Gab0wabWtryuIGve1rbzZK4gb7OoRG3LMittFP7/+Hz1JcAAetVMBjdAnWgAAAAASUVORK5CYII=	
+AddTabIcon								iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAEhJREFUeNpi/P//PwMlgHGYG5CVlQWSZJw2bRpONUwMFIKBNwAlDKB+xguA4cGIzGdBNxCN/x+LGHYvPHv2bIhG4zDICwABBgAKjC2utYAUsAAAAABJRU5ErkJggg==	
+AddTabIconInCaptionBar								iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAEhJREFUeNpi/P//PwMlgHGYG5CVlQWSZJw2bRpONUwMFIKBNwAlDKB+xguA4cGIzGdBNxCN/x+LGHYvPHv2bIhG4zDICwABBgAKjC2utYAUsAAAAABJRU5ErkJggg==	
+PlayingIcon.Default								iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAJlJREFUeNqsU1sKgCAQVNEzeaSMLtNPZEfyx/uEH7aBQvnYFBsYVnbZZfYh9d6TEfD4MMZkQSklSeNP36uAECIrYK2dwGggLcVvMESdCskoGJK8A5fE76szSIIncA4KtqYhBtDeLTAyCFboMVJ13UEi/05eWxTyij+ub/2aEUeK69CKblLgnCud8gHmwM6djn6m39fYjUuAAQDAcSWEvkOYsQAAAABJRU5ErkJggg==	
+PausedIcon.Default								iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAIdJREFUeNpi/P//PwMlgBFmwMmTJzEkzc3NiTfg3Llz2OTTgXiGkZERIy4DmPAYngHSTMgFTHg0TwfibEIGsCCxkUPzJxBnQl0wlVgDwGFCaiwwMVAI0A34j4QziDGABYfzQZonEONCFhzisOibQK4BMEP+E0oLOJMyMckYxQCKM9OAGQAQYABHISy/0CVT5AAAAABJRU5ErkJggg==	
+PlayingIcon.Highlight								iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAI5JREFUeNrEU9EKgCAMbKLfWtBLn+Jb/Wr4YBNcLHNLMmhwIJs7bjuFGOPQE4YOIYQTUtRqRrqYMSKiRmwUdRNiax6h0rwi5iJ/WxjQEpNUlt8RS1aQ8kAEzjngBLYkfO1Ct41sRsLUQmAF+anZtyi0Qp7s8087sgo5OaC+BW7jpYB2NS0RPvtMvxEcAgwATz5BC0GgAu8AAAAASUVORK5CYII=	
+PausedIcon.Highlight								iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAIhJREFUeNrEk0EKgCAQRZtIOqrSqqO0q6umi2kGEgYzHawoeLQYeX78CojYPfkgCkIIl6ExpiroS0OSWgJbEzhiPZPArYEFjPde4ggkJv7HNTlkAhl1J2Zi4z1KCVJBbuG3grQFFDjNPRhkmqSBpVazpkaWjNozyM0tN9Es0FxleO0x/SY4BBgAYNWE0GM9Rn0AAAAASUVORK5CYII=	
+Controls.WebLinkIcon								iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAJhJREFUeNpi/P//PwMlgAWXxPPnz5G5GLZISkoygmgmIi1ihOI4IP6KLMFEgmtjgXg6EGegmAwKA6BzcQWEKxDvQdO8BOQlmBdY0P2EJRzQNWMPRLRAw+bsJWhhQjAM0DW7YA1dpDBgBHoD2flfYJpB4jA1SF7Gnw6ACniwiGGoY2KgEAy8Achh8B9HVOJP45TmRoq9ABBgAHstOB1PUxV3AAAAAElFTkSuQmCC	
+ConsolidateButtonsIcon								iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8/9hAAAAGXRFWHRTb2Z0d2FyZQBBZG9iZSBJbWFnZVJlYWR5ccllPAAAAUhJREFUeNqkk7FKA0EQhhPvrETSX2lURB/At5ArJNoZBEGso2glaGGjrUQEY2OhWIS8RV5ARC/t9RIsROX8Rv6D8bxIwIGP5eZm/52dma1mWVb5j1WLAmmaBiyX0IOu+7UCMWxFUfT5S4CNXucBQph3vid4h6XcgVBlYkRmtzALL/Ch1b7vSq+gtPO0NuEcBnANzzAHTajDDlwpNsgFzLGsEw60cbskswvYgBNoQD8XsAKd6YRHWLT7FU11svosKMPdvAY9pTmEjttwA2+2Op2O4iy+WyzilO6c25q1DVadb6C4bysKvErZd8Nm4t756or70QWrwalaNW4NEmiF+her30ewD22Cy7rQhhnFWRfiv+YgUTsTZdbU6udgctQoH4qhCmZ3npbveJxRbqjaNb2JmjJZLwaGXs29xr5mw9ueXmTgX+OXAAMAOdaIVMc9vOQAAAAASUVORK5CYII=	
+SplashScreen						image 363x200
+Layout:PlayerPanel						link=None; params=1,1; images=1x53
+Layout:PrevTrackButton						link=PlayerPanel; params=0,0; anchors=0->PlayerPanel.0+30 1->PlayerPanel.5+0; images=40x42
+Layout:PlayPauseButton						link=PlayerPanel; params=0,0; anchors=0->PlayerPanel.0+91 1->PlayerPanel.5+0; images=42x42 42x42
+Layout:NextTrackButton						link=PlayerPanel; params=0,0; anchors=0->PlayerPanel.0+154 1->PlayerPanel.5+0; images=40x42
+Layout:StopTrackButton						link=PlayerPanel; params=0,0; anchors=0->PlayerPanel.0-100 1->PlayerPanel.5-100; images=29x27
+Layout:Speaker						link=PlayerPanel; params=0,0; anchors=0->PlayerPanel.2-280 1->PlayerPanel.5+0; images=14x14 14x14
+Layout:VolumeSlidebar						link=PlayerPanel; params=0,0; anchors=0->PlayerPanel.2-261 1->Speaker.5+0; images=70x12 11x12
+Layout:TrackInfoPanel						link=PlayerPanel; params=3,4; anchors=0->PlayerPanel.0+212 1->PlayerPanel.1+1 2->PlayerPanel.2-308 3->PlayerPanel.3-1; images=86x45 1x45 86x45
+Layout:Spectrum						link=TrackInfoPanel; anchors=0->TrackInfoPanel.0+17 1->TrackInfoPanel.1+12 2->TrackInfoPanel.0+47 3->TrackInfoPanel.3-12
+Layout:TrackInfoButton						link=TrackInfoPanel; params=0,0; anchors=0->Spectrum.2+15 1->TrackText.5+0; images=16x16
+Layout:TrackText						link=TrackInfoPanel; anchors=0->TrackInfoButton.2+0 1->TrackInfoPanel.1+9 2->TrackLove.0-38
+Layout:TrackLove						link=TrackInfoPanel; params=0,0; anchors=0->TrackRating.0-31 1->TrackText.5+0; images=16x28 16x28
+Layout:TrackRating						link=TrackInfoPanel; anchors=0->TrackPosition.0-67 1->TrackText.5+0
+Layout:TrackPosition						link=TrackInfoPanel; anchors=0->TrackInfoPanel.2-15 1->TrackText.5+0
+Layout:ProgressBar						link=PlayerPanel; params=6,6; margins(TBLR)=2,2,0,0; anchors=0->TrackText.0+4 1->PlayerPanel.3-21 2->TrackInfoPanel.2-17 3->PlayerPanel.3-7; images=14x14 14x14 15x14
+Layout:EqualiserButton						link=PlayerPanel; params=0,0; anchors=0->PlayerPanel.2-160 1->PlayerPanel.5+0; images=28x28 28x28
+Layout:ScrobbleButton						link=PlayerPanel; params=0,0; anchors=0->PlayerPanel.2-122 1->PlayerPanel.5+0; images=28x28 28x28 28x28
+Layout:RepeatButton						link=PlayerPanel; params=0,0; anchors=0->PlayerPanel.2-84 1->PlayerPanel.5+0; images=28x28 28x28 28x28
+Layout:ShuffleButton						link=PlayerPanel; params=0,0; anchors=0->PlayerPanel.2-52 1->PlayerPanel.5+0; images=36x28 36x28 36x28
+Layout:PlayerPanel						link=PlayerPanel; anchors=alt:Spectrum->TrackInfoPanel.0-7
+Layout:PlayerPanel						link=PlayerPanel; anchors=alt:TrackLove->TrackRating.0+0
+Layout:PlayerPanel						link=PlayerPanel; anchors=alt:TrackRating->TrackPosition.0+6

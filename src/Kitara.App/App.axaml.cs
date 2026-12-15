@@ -32,8 +32,10 @@ public sealed partial class App : Application
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);
-        // Kitara Light is the only theme in milestone 01; its tokens live in the Light dictionary.
+        // Each Theme's tokens live in its variant's dictionary; the windows' content scopes pick one.
         Resources.ThemeDictionaries[ThemeVariant.Light] = KitaraLight.CreateDictionary();
+        Resources.ThemeDictionaries[ThemeVariant.Dark] = KitaraDark.CreateDictionary();
+        ActiveTheme.Show(Resources, BuiltInTheme.KitaraLight); // until the settings are read
     }
 
     /// <summary>
@@ -54,6 +56,9 @@ public sealed partial class App : Application
             // Before any window reads a string; a language change takes effect at the next start.
             var languages = Languages.ForThisProcess();
             CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.CurrentUICulture = languages.UiCultureFor(settings);
+            // Before any window shows, so the first frame is already in the chosen Theme.
+            var theme = new ActiveTheme(Resources, settings, new PlatformSystemTheme(PlatformSettings));
+            desktop.Exit += (_, _) => theme.Dispose();
             SqliteLibrary library;
             try
             {
@@ -81,7 +86,7 @@ public sealed partial class App : Application
                 DataContext = viewModel,
                 ScrollWake = new PlatformScrollWake(Platform.ScrollWake.ForCurrentOs()),
                 ApplicationExit = exit,
-                Preferences = new PreferencesDialog(settings, () => [new LanguageSection(languages)], exit),
+                Preferences = new PreferencesDialog(settings, () => [new LanguageSection(languages), new ThemeModeSection()], exit),
             };
             RememberedWindowSize.Attach(mainWindow, settings, UiStateSettings.MainWindowSize);
             // macOS: Kitara's items in the application menu (macOS adds Hide and Quit); setting it

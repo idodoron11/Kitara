@@ -285,4 +285,20 @@
     <value>Cancel</value>
     <comment>Button of a question box: answers neither, and goes back to what was being done.</comment>
   </data>
+  <data name="ThemeModeLabel" xml:space="preserve">
+    <value>Theme:</value>
+    <comment>Preferences dialog, Layout (1) tab: label of the list that picks how Kitara looks (Kitara Light, Kitara Dark or Follow system).</comment>
+  </data>
+  <data name="ThemeKitaraLight" xml:space="preserve">
+    <value>Kitara Light</value>
+    <comment>Name of Kitara's built-in light theme, in the Preferences dialog's theme list. "Kitara" is the product name.</comment>
+  </data>
+  <data name="ThemeKitaraDark" xml:space="preserve">
+    <value>Kitara Dark</value>
+    <comment>Name of Kitara's built-in dark theme, in the Preferences dialog's theme list. "Kitara" is the product name.</comment>
+  </data>
+  <data name="ThemeModeFollowSystem" xml:space="preserve">
+    <value>Follow system</value>
+    <comment>Preferences dialog, theme list: the choice that uses Kitara Dark while the operating system is in dark mode and Kitara Light otherwise, switching when the system does.</comment>
+  </data>
 </root>

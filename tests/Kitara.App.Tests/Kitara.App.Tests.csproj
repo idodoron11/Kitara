@@ -40,9 +40,13 @@
     <!-- The product's XAML, checked for literal texts (Localisation/XamlStringsTests.cs). -->
     <Content Include="..\..\src\Kitara.App\**\*.axaml" Exclude="..\..\src\Kitara.App\bin\**;..\..\src\Kitara.App\obj\**"
           Link="Localisation\ProductXaml\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The product's code, searched for the theme resource keys it uses (Theme/ThemeTokenTests.cs). -->
+    <Content Include="..\..\src\Kitara.App\**\*.cs" Exclude="..\..\src\Kitara.App\bin\**;..\..\src\Kitara.App\obj\**"
+          Link="Theme\ProductSource\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
     <None Include="Theme\default-skin-elements.tsv" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Theme\darkcyan-skin-elements.tsv" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Commands\commands.tsv" CopyToOutputDirectory="PreserveNewest" />
     <None Include="Commands\default-hotkeys.tsv" CopyToOutputDirectory="PreserveNewest" />
     <!-- The tests' only font fallback: Hebrew, which the bundled Inter lacks (Fonts/ORIGIN.txt). -->

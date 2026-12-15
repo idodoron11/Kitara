@@ -106,7 +106,7 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
         var window = new MainWindow
         {
             DataContext = viewModel,
-            Preferences = new PreferencesDialog(settings, () => [new LanguageSection(languages)], exit),
+            Preferences = new PreferencesDialog(settings, () => [new LanguageSection(languages), new ThemeModeSection()], exit),
         };
         window.Show();
         Dispatcher.UIThread.RunJobs();
@@ -119,6 +119,17 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
         // Language names are written in each language itself, so they are never translated.
         var picker = preferences.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "LanguagePicker");
         AssertTranslated([.. texts.Where(t => !t.Block.GetVisualAncestors().Contains(picker))]);
+
+        // Layout (1): the theme mode.
+        var tabs = preferences.GetVisualDescendants().OfType<TabControl>().Single(t => t.Name == "Tabs");
+        tabs.SelectedIndex = 1;
+        Dispatcher.UIThread.RunJobs();
+        var layoutTexts = ShownTexts(preferences);
+        Assert.Contains(layoutTexts, t => t.Block.GetVisualAncestors().OfType<ComboBox>().Any(c => c.Name == "ThemeModePicker"));
+        AssertFit(layoutTexts);
+        AssertTranslated(layoutTexts);
+        tabs.SelectedIndex = 0;
+        Dispatcher.UIThread.RunJobs();
 
         // A change, then Close: the question whether to save.
         picker.SelectedItem = Languages.PseudoLocale;
