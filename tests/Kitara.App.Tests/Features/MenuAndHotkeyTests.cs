@@ -466,7 +466,7 @@ public sealed class MenuAndHotkeyTests : PlaybackTestBase
                 "EditSelectAll", "EditPreferences", "FileScanNewMedia", "FileOpenUrl", "GeneralRestart", "GeneralExitApplication",
                 "PlaybackPlayPause", "PlaybackSkipBack", "PlaybackSkipForward", "PlaybackMediumSkipBack",
                 "PlaybackMediumSkipForward", "PlaybackLargeSkipBack", "PlaybackLargeSkipForward", "PlaybackStop",
-                "ViewApplicationMinimise",
+                "ViewApplicationMinimise", "ViewToggleShowHeaderBar", "ViewToolbarSeparator",
             ],
             window.Commands.Visible.Select(c => c.Name));
         window.Close();
