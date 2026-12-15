@@ -21,7 +21,7 @@
         MinWidth="640" MinHeight="400"
         WindowStartupLocation="CenterScreen"
         DragDrop.AllowDrop="True">
-  <ThemeVariantScope x:Name="ContentScope" RequestedThemeVariant="Light">
+  <ThemeVariantScope x:Name="ContentScope" RequestedThemeVariant="{DynamicResource K.ContentTheme}">
     <DockPanel x:Name="Frame">
       <playerBar:PlayerBarView DockPanel.Dock="Bottom" DataContext="{Binding PlayerBar}" />
       <messages:MessageBarView DockPanel.Dock="Top" DataContext="{Binding Message}" />

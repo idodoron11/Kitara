@@ -1,8 +1,11 @@
+using System.Text.RegularExpressions;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Media;
 using Avalonia.Styling;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Kitara.App.Theme;
 
 namespace Kitara.App.Tests.Theme;
@@ -16,7 +19,7 @@ namespace Kitara.App.Tests.Theme;
 /// columns <c>element bg bg2 fg fg2 bdr value</c>: <c>default-skin-elements.tsv</c> (the factory
 /// skin, Kitara Light's source) and <c>darkcyan-skin-elements.tsv</c> (DarkCYAN, Kitara Dark's).
 /// </remarks>
-public sealed class ThemeTokenTests
+public sealed partial class ThemeTokenTests
 {
     private const string Light = "Kitara Light";
     private const string Dark = "Kitara Dark";
@@ -183,6 +186,44 @@ public sealed class ThemeTokenTests
                 Assert.True(scope.TryFindResource(token.Key, scope.ActualThemeVariant, out var resource), $"{token.Key} is not found in the {variant} scope");
                 Assert.Equal(token.Color, Assert.IsType<SolidColorBrush>(resource).Color);
             }
+            window.Close();
+        }
+    }
+
+    [GeneratedRegex("""(?:"|\{DynamicResource\s+)(K\.[A-Za-z0-9]+)(?:"|\})""")]
+    private static partial Regex ResourceKey();
+
+    /// <summary>Every <c>K.*</c> resource key the product's XAML and code name (both are copied beside the tests).</summary>
+    private static SortedSet<string> KeysTheUiUses()
+    {
+        var files = Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "Localisation", "ProductXaml"), "*.axaml", SearchOption.AllDirectories)
+            .Concat(Directory.GetFiles(Path.Combine(AppContext.BaseDirectory, "Theme", "ProductSource"), "*.cs", SearchOption.AllDirectories));
+        return new SortedSet<string>(files.SelectMany(f => ResourceKey().Matches(File.ReadAllText(f)).Select(m => m.Groups[1].Value)), StringComparer.Ordinal);
+    }
+
+    [AvaloniaFact]
+    public void Every_resource_key_the_UI_uses_has_a_value_in_both_themes()
+    {
+        var keys = KeysTheUiUses();
+        Assert.Contains("K.ListSelectionBg", keys); // named in code only
+        Assert.Contains("K.PlayerFill", keys); // named in XAML only
+
+        var window = new MainWindow();
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        var scope = window.GetVisualDescendants().OfType<ThemeVariantScope>().First();
+        try
+        {
+            foreach (var theme in new[] { BuiltInTheme.KitaraLight, BuiltInTheme.KitaraDark })
+            {
+                ActiveTheme.Show(Application.Current!.Resources, theme);
+                Assert.Equal(theme == BuiltInTheme.KitaraDark ? ThemeVariant.Dark : ThemeVariant.Light, scope.ActualThemeVariant);
+                Assert.All(keys, key => Assert.True(scope.TryFindResource(key, scope.ActualThemeVariant, out _), $"{key} has no value in {theme}"));
+            }
+        }
+        finally
+        {
+            ActiveTheme.Show(Application.Current!.Resources, BuiltInTheme.KitaraLight);
             window.Close();
         }
     }

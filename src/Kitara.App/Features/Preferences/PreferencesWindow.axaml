@@ -25,7 +25,7 @@
       <Setter Property="HorizontalContentAlignment" Value="Center" />
     </Style>
   </Window.Styles>
-  <ThemeVariantScope RequestedThemeVariant="Light">
+  <ThemeVariantScope RequestedThemeVariant="{DynamicResource K.ContentTheme}">
     <DockPanel Background="{DynamicResource K.PreferencesBg}">
       <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="12">
         <Button x:Name="ApplyButton" Classes="dialogButton" Content="{x:Static l:Strings.PreferencesApply}" Click="OnApplyClick" />

@@ -11,7 +11,7 @@
         MinWidth="320" MaxWidth="560"
         CanResize="False"
         WindowStartupLocation="CenterScreen">
-  <ThemeVariantScope RequestedThemeVariant="Light">
+  <ThemeVariantScope RequestedThemeVariant="{DynamicResource K.ContentTheme}">
     <Border Background="{DynamicResource K.ContentBg}" Padding="16">
       <StackPanel Spacing="16">
         <TextBlock x:Name="StartupMessageText" Foreground="{DynamicResource K.ContentFg}" TextWrapping="Wrap" />

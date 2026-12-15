@@ -35,6 +35,7 @@ public sealed partial class App : Application
         // Each Theme's tokens live in its variant's dictionary; the windows' content scopes pick one.
         Resources.ThemeDictionaries[ThemeVariant.Light] = KitaraLight.CreateDictionary();
         Resources.ThemeDictionaries[ThemeVariant.Dark] = KitaraDark.CreateDictionary();
+        ActiveTheme.Show(Resources, BuiltInTheme.KitaraLight); // until the settings are read
     }
 
     /// <summary>
