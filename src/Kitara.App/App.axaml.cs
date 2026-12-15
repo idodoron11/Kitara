@@ -36,6 +36,7 @@ public sealed partial class App : Application
         Resources.ThemeDictionaries[ThemeVariant.Light] = KitaraLight.CreateDictionary();
         Resources.ThemeDictionaries[ThemeVariant.Dark] = KitaraDark.CreateDictionary();
         ActiveTheme.Show(Resources, BuiltInTheme.KitaraLight); // until the settings are read
+        BaseFont.Show(Resources, FontSettings.Family.Default, FontSettings.Size.Default); // likewise
     }
 
     /// <summary>
@@ -59,6 +60,8 @@ public sealed partial class App : Application
             // Before any window shows, so the first frame is already in the chosen Theme.
             var theme = new ActiveTheme(Resources, settings, new PlatformSystemTheme(PlatformSettings));
             desktop.Exit += (_, _) => theme.Dispose();
+            var font = new BaseFont(Resources, settings);
+            desktop.Exit += (_, _) => font.Dispose();
             SqliteLibrary library;
             try
             {

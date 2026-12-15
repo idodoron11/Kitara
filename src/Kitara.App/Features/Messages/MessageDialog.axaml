@@ -6,7 +6,7 @@
         x:Class="Kitara.App.Features.Messages.MessageDialog"
         Title="{x:Static l:Strings.AppName}"
         RequestedThemeVariant="Dark"
-        FontSize="12"
+        FontSize="{DynamicResource K.FontSize}"
         SizeToContent="WidthAndHeight"
         MinWidth="320" MaxWidth="560"
         CanResize="False"
