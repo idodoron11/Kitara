@@ -1,7 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Media;
 using Avalonia.Threading;
-using Kitara.App.Features.Preferences;
 using Kitara.Settings;
 
 namespace Kitara.App.Theme;
@@ -14,11 +13,11 @@ public static class FontSettings
     /// the macOS system font, the fontconfig default sans).
     /// </summary>
     public static readonly Setting<string> Family =
-        Setting.Preference("layout.font.family", "", PreferencesJson.Default.String, PreferencesTab.Layout1);
+        Setting.Preference("layout.font.family", "", ThemeJson.Default.String, PreferencesTab.Layout1);
 
     /// <summary>The base font size in points, on Layout (1). <b>Default</b>: 9 pt (12 px), the Windows UI font size.</summary>
     public static readonly Setting<double> Size =
-        Setting.Preference("layout.font.size", 9.0, PreferencesJson.Default.Double, PreferencesTab.Layout1);
+        Setting.Preference("layout.font.size", 9.0, ThemeJson.Default.Double, PreferencesTab.Layout1);
 
     /// <summary>
     /// The size to draw at for a stored <paramref name="points"/>: a size outside 6 to 36 pt (from

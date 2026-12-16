@@ -38,6 +38,30 @@ public abstract class PreferencesSection
     public virtual bool Validate() => true;
 
     /// <summary>
+    /// A drop-down list that picks one of <paramref name="values"/> for <paramref name="setting"/>,
+    /// each shown as <paramref name="show"/> writes it. It starts at <paramref name="selected"/> (the
+    /// first value when that is not listed), and each pick is written to <paramref name="edit"/> at once.
+    /// </summary>
+    protected static ComboBox Picker<T>(PreferencesEdit edit, Setting<T> setting, IReadOnlyList<T> values, Func<T, string> show, T selected, string name, double minWidth)
+    {
+        ArgumentNullException.ThrowIfNull(edit);
+        ArgumentNullException.ThrowIfNull(values);
+        var index = Math.Max(0, values.ToList().IndexOf(selected));
+        var picker = new ComboBox
+        {
+            Name = name,
+            ItemsSource = values.Select(show).ToList(),
+            SelectedIndex = index,
+            MinWidth = minWidth,
+        };
+        picker.SelectionChanged += (_, _) =>
+        {
+            if (picker.SelectedIndex >= 0) edit.Set(setting, values[picker.SelectedIndex]);
+        };
+        return picker;
+    }
+
+    /// <summary>
     /// A row of controls after a label. The labels of every row on a page share one column, so
     /// the controls of stacked sections line up.
     /// </summary>

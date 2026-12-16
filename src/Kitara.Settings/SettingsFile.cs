@@ -46,7 +46,7 @@ internal sealed class SettingsFile
     /// Reads the file at <paramref name="path"/>. A missing file reads as empty (a first start, or
     /// the user deleted it), unless a save was cut off while swapping the files: then the new file,
     /// still under its temporary name, is read, or else the backup. A file that cannot be read is
-    /// moved aside (renamed <c>….corrupted-&lt;time&gt;.json</c>) and its backup is read instead, or
+    /// moved aside (renamed <c>....corrupted-&lt;time&gt;.json</c>) and its backup is read instead, or
     /// nothing: the result's fallback says which.
     /// </summary>
     public static SettingsFileLoad Load(string path, SettingsFileSchema schema, TimeProvider time)

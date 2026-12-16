@@ -43,6 +43,17 @@ public sealed record CommandInfo(
 }
 
 /// <summary>
+/// The names of the <b>Commands</b> that more than one place runs, registers or binds by name, so
+/// each name is written once.
+/// </summary>
+public static class CommandNames
+{
+    public const string EditPreferences = nameof(EditPreferences);
+    public const string FileScanNewMedia = nameof(FileScanNewMedia);
+    public const string PlaybackPlayPause = nameof(PlaybackPlayPause);
+}
+
+/// <summary>
 /// Every <b>Command</b>, in the order of the reference build's command enumeration. A
 /// <b>Command</b> exists here whether or not its feature is built; it shows in menus, the Hotkeys
 /// list and the button picker only once a handler is registered with a <see cref="CommandDispatcher"/>.
@@ -87,7 +98,7 @@ public static class CommandCatalogue
         C("EditOpenTagInspector", CommandGroup.Edit),
         C("EditCustomSearch", CommandGroup.Edit),
         C("EditHighlightingRules", CommandGroup.Edit),
-        C("EditPreferences", CommandGroup.Edit),
+        C(CommandNames.EditPreferences, CommandGroup.Edit),
         C("EditTimestamp", CommandGroup.Edit),
         C("EditConfigureCustomTags", CommandGroup.Edit),
         C("EditCut", CommandGroup.Edit, F.Internal),
@@ -96,7 +107,7 @@ public static class CommandCatalogue
         C("EditPaste", CommandGroup.Edit),
         C("EditCropSelectedFiles", CommandGroup.Edit),
         C("EditToggleMarkNoLyrics", CommandGroup.Edit),
-        C("FileScanNewMedia", CommandGroup.File),
+        C(CommandNames.FileScanNewMedia, CommandGroup.File),
         C("GeneralReloadHard", CommandGroup.File),
         C("ToolsRescan", CommandGroup.File),
         C("FileOpenUrl", CommandGroup.File),
@@ -126,7 +137,7 @@ public static class CommandCatalogue
         C("PlaybackNextTrack", CommandGroup.Playback, F.Global),
         C("PlaybackJumpToRandom", CommandGroup.Playback, F.Global),
         C("PlaybackNextAlbum", CommandGroup.Playback, F.Global),
-        C("PlaybackPlayPause", CommandGroup.Playback, F.Global),
+        C(CommandNames.PlaybackPlayPause, CommandGroup.Playback, F.Global),
         C("PlaybackPreviousTrack", CommandGroup.Playback, F.Global),
         C("PlaybackPreviousAlbum", CommandGroup.Playback, F.Global),
         C("PlaybackSkipBack", CommandGroup.Playback, F.Global),

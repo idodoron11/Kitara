@@ -5,14 +5,14 @@ using Kitara.Platform;
 namespace Kitara.App.Tests.Commands;
 
 /// <summary>
-/// The factory <b>Hotkey</b> table of each OS against the reference build's factory table.
+/// The default <b>Hotkey</b> table of each OS against the reference build's default table.
 /// </summary>
 /// <remarks>
-/// <c>default-hotkeys.tsv</c> beside this file is the reference build's factory hotkey set, one
+/// <c>default-hotkeys.tsv</c> beside this file is the reference build's default hotkey set, one
 /// binding per row, columns <c>key command global raw_keydata</c>, keys written as the Windows
 /// Hotkeys list writes them (Ctrl, Alt, Shift).
 /// </remarks>
-public sealed class FactoryHotkeysTests
+public sealed class DefaultHotkeysTests
 {
     private sealed record Row(string Key, string Command, bool Global);
 
@@ -29,18 +29,24 @@ public sealed class FactoryHotkeysTests
     [InlineData(HostOs.Windows)]
     [InlineData(HostOs.Linux)]
     public void Windows_and_Linux_use_the_table_as_listed(HostOs os) =>
-        Assert.Equal(Table(), Read(FactoryHotkeys.For(os)));
+        Assert.Equal(Table(), Read(DefaultHotkeys.For(os)));
 
     [Fact]
     public void MacOS_binds_ctrl_as_cmd_and_leaves_out_the_keys_macOS_reserves()
     {
         var expected = Table()
             .Select(row => row with { Key = row.Key.Replace("Ctrl+", "Cmd+", StringComparison.Ordinal) })
-            .Where(row => row.Key is not ("Cmd+Q" or "Cmd+H" or "Cmd+Comma" or "Cmd+W"));
+            .Where(row => row.Key is not ("Cmd+Q" or "Cmd+H" or "Cmd+Comma" or "Cmd+W" or "Cmd+C" or "Cmd+X" or "Cmd+V"));
 
-        Assert.Equal(expected, Read(FactoryHotkeys.For(HostOs.MacOS)));
-        Assert.DoesNotContain(FactoryHotkeys.For(HostOs.MacOS), b => b.Command == "FileCloseTab"); // Ctrl+W would be Cmd+W
+        Assert.Equal(expected, Read(DefaultHotkeys.For(HostOs.MacOS)));
+        Assert.DoesNotContain(DefaultHotkeys.For(HostOs.MacOS), b => b.Command == "FileCloseTab"); // Ctrl+W would be Cmd+W
+        // Cmd+C, Cmd+X and Cmd+V are text editing's copy, cut and paste on a Mac.
+        Assert.DoesNotContain(DefaultHotkeys.For(HostOs.MacOS), b => b.Command is "EditCopy" or "EditCut" or "EditPaste");
     }
+
+    [Fact]
+    public void No_macOS_default_falls_on_a_key_the_hotkey_editor_refuses() =>
+        Assert.DoesNotContain(DefaultHotkeys.For(HostOs.MacOS), b => ReservedHotkeys.Contains(b.Hotkey, HostOs.MacOS));
 
     [Theory]
     [InlineData("Ctrl+P", Key.P, KeyModifiers.Control)]
@@ -79,8 +85,8 @@ public sealed class FactoryHotkeysTests
     [InlineData(HostOs.MacOS, Key.P, KeyModifiers.Meta, "PlaybackPlayPause")]
     [InlineData(HostOs.MacOS, Key.S, KeyModifiers.Meta, "PlaybackStop")]
     [InlineData(HostOs.MacOS, Key.O, KeyModifiers.Meta, "EditPreferences")]
-    public void The_factory_keys_that_carry_over_habits(HostOs os, Key key, KeyModifiers modifiers, string command) =>
-        Assert.Equal(command, FactoryHotkeys.For(os).Single(b => b.Hotkey == new Hotkey(key, modifiers)).Command);
+    public void The_default_keys_that_carry_over_habits(HostOs os, Key key, KeyModifiers modifiers, string command) =>
+        Assert.Equal(command, DefaultHotkeys.For(os).Single(b => b.Hotkey == new Hotkey(key, modifiers)).Command);
 
     [Theory]
     [InlineData(HostOs.Windows)]
@@ -88,7 +94,7 @@ public sealed class FactoryHotkeysTests
     [InlineData(HostOs.Linux)]
     public void Space_has_no_binding_and_every_bound_command_is_in_the_catalogue(HostOs os)
     {
-        var bindings = FactoryHotkeys.For(os);
+        var bindings = DefaultHotkeys.For(os);
 
         Assert.DoesNotContain(bindings, b => b.Hotkey.Key == Key.Space);
         Assert.All(bindings, b => Assert.NotNull(CommandCatalogue.Find(b.Command)));

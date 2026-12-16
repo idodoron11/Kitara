@@ -60,8 +60,8 @@ public sealed class ScalingChangeTests : PlaybackTestBase
             Width = 1280,
             Height = 800,
             Settings = settings,
-            Preferences = new PreferencesDialog(settings, () =>
-                [new LanguageSection(languages), new ThemeModeSection(), new FontSection(), new HotkeysSection(window.Commands, window.HostOs)], new NoExit()),
+            Preferences = new PreferencesDialog(new PreferencesContext(settings, new NoExit()), () =>
+                [new LanguageSection(languages), new ThemeModeSection(), new FontSection(), new HotkeysSection(window.Commands, window.HostOs)]),
         };
         window.Show();
         _ = window.Commands.RunAsync("EditPreferences");

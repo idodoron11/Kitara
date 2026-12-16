@@ -16,7 +16,7 @@ namespace Kitara.App.Tests.Features;
 
 /// <summary>
 /// The header bar in the main window, headless, over a real settings store in a temporary folder:
-/// its factory state, hiding it and getting it back, and what is kept across a restart. The window
+/// its default state, hiding it and getting it back, and what is kept across a restart. The window
 /// has no view model, so its <b>Commands</b> run without effect; the tests watch which ones run.
 /// </summary>
 public sealed class HeaderBarWindowTests : IDisposable

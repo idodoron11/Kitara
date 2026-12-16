@@ -12,7 +12,7 @@ public sealed record WindowPosition(int X, int Y);
 public static class UiStateSettings
 {
     /// <summary>
-    /// The main window's size. <b>Default</b>: 1400 × 832, the factory main window's size.
+    /// The main window's size. <b>Default</b>: 1400 × 832, the reference build's main window size.
     /// </summary>
     public static readonly Setting<WindowSize> MainWindowSize =
         Setting.UiState("window.main.size", new WindowSize(1400, 832), SettingsJson.Default.WindowSize);

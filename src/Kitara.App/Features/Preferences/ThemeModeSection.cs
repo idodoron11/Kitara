@@ -22,17 +22,7 @@ public sealed class ThemeModeSection() : PreferencesSection(PreferencesTab.Layou
     public override Control Build(PreferencesEdit edit)
     {
         ArgumentNullException.ThrowIfNull(edit);
-        var picker = new ComboBox
-        {
-            Name = "ThemeModePicker",
-            ItemsSource = Choices.Select(NameOf).ToList(),
-            SelectedIndex = Math.Max(0, Array.IndexOf(Choices, edit.Get(ThemeSettings.Mode))),
-            MinWidth = 200,
-        };
-        picker.SelectionChanged += (_, _) =>
-        {
-            if (picker.SelectedIndex >= 0) edit.Set(ThemeSettings.Mode, Choices[picker.SelectedIndex]);
-        };
+        var picker = Picker(edit, ThemeSettings.Mode, Choices, NameOf, edit.Get(ThemeSettings.Mode), "ThemeModePicker", minWidth: 200);
         return LabelledRow(Strings.ThemeModeLabel, picker);
     }
 }

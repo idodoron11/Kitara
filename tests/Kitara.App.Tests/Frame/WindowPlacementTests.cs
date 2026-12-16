@@ -27,7 +27,7 @@ public sealed class WindowPlacementTests : PlaybackTestBase
     private string SettingsFolder => Path.Combine(_folder, "settings");
 
     [AvaloniaFact]
-    public void A_first_start_opens_the_main_window_at_the_factory_size()
+    public void A_first_start_opens_the_main_window_at_the_default_size()
     {
         using var settings = OpenSettings();
 
@@ -186,7 +186,7 @@ public sealed class WindowPlacementTests : PlaybackTestBase
     {
         using var settings = OpenSettings();
         var owner = ShowMainWindow(settings);
-        var dialog = new PreferencesDialog(settings, () => [], new NoExit(), _screens);
+        var dialog = new PreferencesDialog(new PreferencesContext(settings, new NoExit(), _screens), () => []);
         var preferences = ShowPreferences(dialog, owner);
         preferences.Position = new PixelPoint(3000, 400);
         preferences.Close();

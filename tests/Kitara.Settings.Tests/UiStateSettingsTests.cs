@@ -5,7 +5,7 @@ namespace Kitara.Settings.Tests;
 public sealed class UiStateSettingsTests : SettingsTestBase
 {
     [Fact]
-    public void The_main_window_starts_at_the_factory_size()
+    public void The_main_window_starts_at_the_default_size()
     {
         using var store = Open();
 

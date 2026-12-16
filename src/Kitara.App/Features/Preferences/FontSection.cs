@@ -29,18 +29,8 @@ public sealed class FontSection() : PreferencesSection(PreferencesTab.Layout1)
         if (stored.Length > 0 && !families.Contains(stored)) families.Insert(0, stored);
         var familyValues = new List<string> { "" };
         familyValues.AddRange(families);
-        var familyPicker = new ComboBox
-        {
-            Name = "FontFamilyPicker",
-            ItemsSource = familyValues.Select(f => f.Length == 0 ? Strings.FontDefault : f).ToList(),
-            SelectedIndex = Math.Max(0, familyValues.IndexOf(stored)),
-            MinWidth = 200,
-            MaxDropDownHeight = 400,
-        };
-        familyPicker.SelectionChanged += (_, _) =>
-        {
-            if (familyPicker.SelectedIndex >= 0) edit.Set(FontSettings.Family, familyValues[familyPicker.SelectedIndex]);
-        };
+        var familyPicker = Picker(edit, FontSettings.Family, familyValues, f => f.Length == 0 ? Strings.FontDefault : f, stored, "FontFamilyPicker", minWidth: 200);
+        familyPicker.MaxDropDownHeight = 400;
 
         // A stored size that is not listed is listed too, in its place.
         var sizes = Sizes.ToList();
@@ -51,17 +41,7 @@ public sealed class FontSection() : PreferencesSection(PreferencesTab.Layout1)
             sizes.Sort();
         }
 
-        var sizePicker = new ComboBox
-        {
-            Name = "FontSizePicker",
-            ItemsSource = sizes.Select(s => s.ToString(CultureInfo.CurrentCulture)).ToList(),
-            SelectedIndex = sizes.IndexOf(storedSize),
-            MinWidth = 70,
-        };
-        sizePicker.SelectionChanged += (_, _) =>
-        {
-            if (sizePicker.SelectedIndex >= 0) edit.Set(FontSettings.Size, sizes[sizePicker.SelectedIndex]);
-        };
+        var sizePicker = Picker(edit, FontSettings.Size, sizes, s => s.ToString(CultureInfo.CurrentCulture), storedSize, "FontSizePicker", minWidth: 70);
 
         var sizeLabel = new TextBlock { Text = Strings.FontSizeLabel, VerticalAlignment = VerticalAlignment.Center };
         return LabelledRow(Strings.FontLabel, familyPicker, sizeLabel, sizePicker);

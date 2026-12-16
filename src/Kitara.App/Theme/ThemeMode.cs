@@ -1,4 +1,3 @@
-using Kitara.App.Features.Preferences;
 using Kitara.Settings;
 
 namespace Kitara.App.Theme;
@@ -26,7 +25,7 @@ public enum ThemeMode
 /// <summary>The <b>Preferences</b> that decide how Kitara looks.</summary>
 public static class ThemeSettings
 {
-    /// <summary>The <b>Theme mode</b>, on Layout (1). <b>Default</b>: Kitara Light, as the factory skin is light.</summary>
+    /// <summary>The <b>Theme mode</b>, on Layout (1). <b>Default</b>: Kitara Light, as the reference build's default skin is light.</summary>
     public static readonly Setting<ThemeMode> Mode =
-        Setting.Preference("layout.theme.mode", ThemeMode.KitaraLight, PreferencesJson.Default.ThemeMode, PreferencesTab.Layout1);
+        Setting.Preference("layout.theme.mode", ThemeMode.KitaraLight, ThemeJson.Default.ThemeMode, PreferencesTab.Layout1);
 }

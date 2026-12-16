@@ -16,7 +16,6 @@ public sealed class MainMenuTests
             foreach (var item in items)
             {
                 text.Append(' ', depth * 2).Append(item.Kind == MenuEntryKind.Separator ? "---" : item.Label);
-                if (!item.IsEnabled) text.Append(" (greyed out)");
                 if (item.Hotkey is { } hotkey) text.Append('\t').Append(hotkey);
                 text.Append('\n');
                 Write(item.Items, depth + 1);
@@ -27,7 +26,7 @@ public sealed class MainMenuTests
     }
 
     private static IReadOnlyList<MenuEntry> Build(CommandDispatcher commands, params string[] actions) =>
-        MainMenu.Build(commands.IsVisible, actions.Contains, FactoryHotkeys.For(HostOs.Windows));
+        MainMenu.Build(commands.IsVisible, actions.Contains, DefaultHotkeys.For(HostOs.Windows));
 
     private static CommandDispatcher With(params string[] names)
     {
@@ -82,16 +81,6 @@ public sealed class MainMenuTests
     }
 
     [Fact]
-    public void An_action_that_cannot_run_now_shows_greyed_out()
-    {
-        string[] actions = [MainMenu.SaveSettingsSnapshot, MainMenu.UndoSettingsLoad];
-
-        var menu = MainMenu.Build(new CommandDispatcher().IsVisible, actions.Contains, FactoryHotkeys.For(HostOs.Windows), action => action != MainMenu.UndoSettingsLoad);
-
-        Assert.Equal("View\n  Import/Export\n    Save Settings Snapshot…\n    Undo Settings Load (greyed out)\n", Describe(menu));
-    }
-
-    [Fact]
     public void Hidden_leaves_and_menus_left_empty_are_dropped()
     {
         Assert.Empty(Build(new CommandDispatcher()));
@@ -108,7 +97,7 @@ public sealed class MainMenuTests
     [Fact]
     public void An_item_shows_the_macOS_hotkey_on_macOS()
     {
-        var menu = MainMenu.Build(With("PlaybackStop").IsVisible, _ => false, FactoryHotkeys.For(HostOs.MacOS));
+        var menu = MainMenu.Build(With("PlaybackStop").IsVisible, _ => false, DefaultHotkeys.For(HostOs.MacOS));
 
         Assert.Equal("Controls\n  Stop\tCmd+S\n", Describe(menu));
     }

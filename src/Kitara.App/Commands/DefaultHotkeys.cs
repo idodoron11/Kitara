@@ -4,11 +4,12 @@ using Kitara.Platform;
 namespace Kitara.App.Commands;
 
 /// <summary>
-/// The factory <b>Hotkeys</b> per OS: the reference build's factory set on Windows and Linux; on
-/// macOS the same with Ctrl as Cmd (Alt is the Option key either way), leaving out any key macOS
-/// reserves for itself (Cmd+Q quit, Cmd+H hide, Cmd+Comma settings, Cmd+W close window).
+/// The <b>Default</b> <b>Hotkeys</b> per OS: the reference build's default set on Windows and Linux; on
+/// macOS the same with Ctrl as Cmd (Alt is the Option key either way), leaving out any key
+/// reserved there (<see cref="ReservedHotkeys"/>): Cmd+W close window, and Cmd+C, Cmd+X and Cmd+V,
+/// which text editing keeps for copy, cut and paste.
 /// </summary>
-public static class FactoryHotkeys
+public static class DefaultHotkeys
 {
     private static readonly (string Key, string Command, bool Global)[] Table =
     [
@@ -16,14 +17,14 @@ public static class FactoryHotkeys
         ("F5", "GeneralReload", false),
         ("Ctrl+T", "FileNewTab", false),
         ("Ctrl+W", "FileCloseTab", false),
-        ("Insert", "FileScanNewMedia", false),
+        ("Insert", CommandNames.FileScanNewMedia, false),
         ("Ctrl+A", "EditSelectAll", false),
         ("Ctrl+X", "EditCut", false),
         ("Ctrl+C", "EditCopy", false),
         ("Ctrl+V", "EditPaste", false),
         ("Shift+Enter", "EditProperties", false),
         ("Ctrl+F", "EditCustomSearch", false),
-        ("Ctrl+O", "EditPreferences", false),
+        ("Ctrl+O", CommandNames.EditPreferences, false),
         ("Alt+NumPadMinus", "RatingSelectedFilesTickDown", false),
         ("Alt+NumPadPlus", "RatingSelectedFilesTickUp", false),
         ("Alt+0", "RatingSelectedFiles0", false),
@@ -54,7 +55,7 @@ public static class FactoryHotkeys
         ("Ctrl+Alt+Down", "PlaybackVolumeDown", false),
         ("Ctrl+Enter", "PlaybackPlayLast", false),
         ("Ctrl+Shift+Enter", "PlaybackPlayNext", false),
-        ("Ctrl+P", "PlaybackPlayPause", false),
+        ("Ctrl+P", CommandNames.PlaybackPlayPause, false),
         ("Ctrl+B", "PlaybackPreviousTrack", false),
         ("Ctrl+S", "PlaybackStop", false),
         ("Ctrl+R", "ToolsAutoOrganise", false),
@@ -70,21 +71,13 @@ public static class FactoryHotkeys
         ("MouseXButton2", "PlaybackNextTrack", false),
     ];
 
-    private static readonly Hotkey[] MacOSReserved =
-    [
-        new(Key.Q, KeyModifiers.Meta),
-        new(Key.H, KeyModifiers.Meta),
-        new(Key.OemComma, KeyModifiers.Meta),
-        new(Key.W, KeyModifiers.Meta),
-    ];
-
     private static readonly IReadOnlyList<HotkeyBinding> WindowsAndLinux =
         [.. Table.Select(row => new HotkeyBinding(Hotkey.Parse(row.Key), row.Command, row.Global))];
 
     private static readonly IReadOnlyList<HotkeyBinding> MacOS =
-        [.. WindowsAndLinux.Select(ForMac).Where(binding => !MacOSReserved.Contains(binding.Hotkey))];
+        [.. WindowsAndLinux.Select(ForMac).Where(binding => !ReservedHotkeys.Contains(binding.Hotkey, HostOs.MacOS))];
 
-    /// <summary>The factory <b>Hotkeys</b> of the given OS, in the reference build's order.</summary>
+    /// <summary>The <b>Default</b> <b>Hotkeys</b> of the given OS, in the reference build's order.</summary>
     public static IReadOnlyList<HotkeyBinding> For(HostOs os) => os == HostOs.MacOS ? MacOS : WindowsAndLinux;
 
     private static HotkeyBinding ForMac(HotkeyBinding binding)

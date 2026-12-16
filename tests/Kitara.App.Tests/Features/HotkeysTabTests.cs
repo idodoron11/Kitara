@@ -64,7 +64,7 @@ public sealed class HotkeysTabTests : IDisposable
             Width = 1280,
             Height = 800,
             Settings = _settings,
-            Preferences = new PreferencesDialog(_settings, () => [new LanguageSection(languages), new HotkeysSection(window.Commands, window.HostOs)], new NoExit()),
+            Preferences = new PreferencesDialog(new PreferencesContext(_settings, new NoExit()), () => [new LanguageSection(languages), new HotkeysSection(window.Commands, window.HostOs)]),
         };
         window.Commands.Ran += (_, name) => _ran.Add(name);
         window.Show();
@@ -91,7 +91,7 @@ public sealed class HotkeysTabTests : IDisposable
     private static Hotkey Key(string text) => Hotkey.Parse(text.Replace("Cmd", CommandName, StringComparison.Ordinal));
 
     [AvaloniaFact]
-    public void A_stored_key_runs_its_command_and_the_factory_key_it_replaced_does_not()
+    public void A_stored_key_runs_its_command_and_the_default_key_it_replaced_does_not()
     {
         _settings.Set(HotkeySettings.Keys, [new StoredHotkey("PlaybackPlayPause", Key("Cmd+Shift+P").ToString(), false)]);
         var window = ShowMainWindow();

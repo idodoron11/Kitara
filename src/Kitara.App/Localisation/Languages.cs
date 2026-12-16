@@ -1,5 +1,5 @@
 using System.Globalization;
-using Kitara.App.Features.Preferences;
+using System.Text.Json.Serialization;
 using Kitara.Settings;
 
 namespace Kitara.App.Localisation;
@@ -39,7 +39,7 @@ public sealed class Languages
         _os = os;
         Choices = choices;
         var @default = choices.FirstOrDefault(l => l.Culture.IsNeutralCulture && Speaks(os, l.Culture)) ?? English;
-        Setting = Kitara.Settings.Setting.Preference("general.language", @default.Tag, PreferencesJson.Default.String, PreferencesTab.General, requiresRestart: true);
+        Setting = Kitara.Settings.Setting.Preference("general.language", @default.Tag, LanguagesJson.Default.String, PreferencesTab.General, requiresRestart: true);
     }
 
     /// <summary>The shipped languages for an OS language, with the pseudo-locale added when <paramref name="pseudoLocaleListed"/>.</summary>
@@ -88,3 +88,7 @@ public sealed class Languages
         return false;
     }
 }
+
+/// <summary>The source-generated serialiser of the language setting (no reflection).</summary>
+[JsonSerializable(typeof(string))]
+internal sealed partial class LanguagesJson : JsonSerializerContext;

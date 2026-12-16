@@ -43,9 +43,12 @@ public sealed partial class MainWindow
         _menuActions[MainMenu.UndoSettingsLoad] = UndoSettingsLoadAsync;
     }
 
-    /// <summary>Undo Settings Load is greyed out until there is a load to undo.</summary>
-    private bool IsActionEnabled(string action) =>
-        action != MainMenu.UndoSettingsLoad || _settings?.CanUndoSnapshotLoad == true;
+    /// <summary>
+    /// Whether a menu-only action shows: it has a handler, and Undo Settings Load only while there
+    /// is a load to undo, so that no item does nothing.
+    /// </summary>
+    private bool IsActionShown(string action) =>
+        _menuActions.ContainsKey(action) && (action != MainMenu.UndoSettingsLoad || _settings?.CanUndoSnapshotLoad == true);
 
     /// <summary>Asks where to save, then writes the <b>Preferences</b> there (never the <b>UI state</b>).</summary>
     public async Task SaveSettingsSnapshotAsync()
@@ -103,7 +106,7 @@ public sealed partial class MainWindow
     /// <summary>When the change needs a restart, asks to restart now; Yes saves the settings and restarts Kitara.</summary>
     private async Task OfferRestartAsync(ISettingsStore settings, SettingsChange change)
     {
-        ShowMacMenu(); // Undo Settings Load may have changed
+        ShowMacMenu(); // Undo Settings Load may have come or gone
         if (!change.RequiresRestart) return;
         if (await MessageDialog.AskYesNoAsync(this, Strings.SettingsSnapshotRestartQuestion) != MessageAnswer.Yes) return;
         settings.Save();

@@ -23,7 +23,7 @@ namespace Kitara.App.Features.Preferences;
 /// needs are refused. Changes go to the dialog's copy; the global flag of each key is kept as it is.
 /// </summary>
 /// <param name="commands">The <b>Commands</b> that show, and the ones that run, in the main window.</param>
-/// <param name="os">The OS whose factory keys and reserved keys apply, and whose way of writing keys is used.</param>
+/// <param name="os">The OS whose default keys and reserved keys apply, and whose way of writing keys is used.</param>
 public sealed class HotkeysSection(CommandDispatcher commands, HostOs os) : PreferencesSection(PreferencesTab.Hotkeys)
 {
     /// <summary>One line of the list: the <b>Command</b>'s name, its label and its key as shown (empty for none).</summary>
@@ -33,23 +33,6 @@ public sealed class HotkeysSection(CommandDispatcher commands, HostOs os) : Pref
 
     private static readonly Key[] ModifierKeys =
         [Key.LeftCtrl, Key.RightCtrl, Key.LeftAlt, Key.RightAlt, Key.LeftShift, Key.RightShift, Key.LWin, Key.RWin];
-
-    private static readonly Key[] AlwaysReserved = [Key.CapsLock, Key.NumLock, Key.Escape];
-
-    // Copy, cut and paste, and Ctrl+Delete, which text editing needs; with Cmd on macOS.
-    private static readonly Key[] ReservedWithCommandKey = [Key.C, Key.X, Key.V, Key.Delete];
-
-    // macOS's own: quit, hide, settings and close window.
-    private static readonly Key[] MacReservedWithCmd = [Key.Q, Key.H, Key.OemComma, Key.W];
-
-    /// <summary>Whether <paramref name="key"/> is reserved on <paramref name="os"/>, so it can never be a <b>Hotkey</b>.</summary>
-    public static bool IsReserved(Hotkey key, HostOs os)
-    {
-        if (AlwaysReserved.Contains(key.Key)) return true;
-        var commandKey = os == HostOs.MacOS ? KeyModifiers.Meta : KeyModifiers.Control;
-        if (key.Modifiers == commandKey && ReservedWithCommandKey.Contains(key.Key)) return true;
-        return os == HostOs.MacOS && key.Modifiers == KeyModifiers.Meta && MacReservedWithCmd.Contains(key.Key);
-    }
 
     public override Control Build(PreferencesEdit edit)
     {
@@ -188,7 +171,7 @@ public sealed class HotkeysSection(CommandDispatcher commands, HostOs os) : Pref
             }
 
             var pressed = new Hotkey(e.Key, e.KeyModifiers);
-            if (IsReserved(pressed, Os))
+            if (ReservedHotkeys.Contains(pressed, Os))
             {
                 _captured = null;
                 _capture.Text = "";

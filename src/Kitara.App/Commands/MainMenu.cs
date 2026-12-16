@@ -18,10 +18,9 @@ public enum MenuEntryKind
 /// <summary>
 /// One entry of the main menu: a <b>Command</b> or menu-only action leaf with the <b>Hotkey</b> it
 /// shows, a submenu, or a separator. <see cref="LabelKey"/> names its label in the menu labels
-/// resource: the <b>Command</b> or action it runs, or "Menu." and the path of a submenu. A leaf
-/// that cannot run now shows greyed out (<see cref="IsEnabled"/> false).
+/// resource: the <b>Command</b> or action it runs, or "Menu." and the path of a submenu.
 /// </summary>
-public sealed record MenuEntry(MenuEntryKind Kind, string LabelKey, string? Target, IReadOnlyList<MenuEntry> Items, Hotkey? Hotkey = null, bool IsEnabled = true)
+public sealed record MenuEntry(MenuEntryKind Kind, string LabelKey, string? Target, IReadOnlyList<MenuEntry> Items, Hotkey? Hotkey = null)
 {
     /// <summary>The label, in the current UI language; empty for a separator.</summary>
     public string Label => Kind == MenuEntryKind.Separator ? "" : MenuLabels.ResourceManager.GetString(LabelKey, MenuLabels.Culture) ?? LabelKey;
@@ -33,6 +32,25 @@ public sealed record MenuEntry(MenuEntryKind Kind, string LabelKey, string? Targ
     public static MenuEntry Submenu(string labelKey, params MenuEntry[] items) => new(MenuEntryKind.Submenu, labelKey, null, items);
 
     public static MenuEntry Separator { get; } = new(MenuEntryKind.Separator, "", null, []);
+
+    /// <summary>
+    /// Draws <paramref name="entries"/> as a view's items: each separator, submenu (with its
+    /// children already drawn) and leaf as the view makes it. Every menu view walks the model here.
+    /// </summary>
+    public static IReadOnlyList<T> Map<T>(
+        IReadOnlyList<MenuEntry> entries,
+        Func<T> separator,
+        Func<MenuEntry, IReadOnlyList<T>, T> submenu,
+        Func<MenuEntry, T> leaf)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+        return [.. entries.Select(entry => entry.Kind switch
+        {
+            MenuEntryKind.Separator => separator(),
+            MenuEntryKind.Submenu => submenu(entry, Map(entry.Items, separator, submenu, leaf)),
+            _ => leaf(entry),
+        })];
+    }
 }
 
 /// <summary>
@@ -78,7 +96,7 @@ public static class MainMenu
             C("FileOpenUrl"),
             A("File.OpenLibrary"),
             A(AddFilesToLibrary),
-            C("FileScanNewMedia"),
+            C(CommandNames.FileScanNewMedia),
             Sep,
             A("File.ImportFromITunes"),
             A("File.ImportPlaylists"),
@@ -104,7 +122,7 @@ public static class MainMenu
             C("EditCustomSearch"),
             A("Edit.FindNext"),
             Sep,
-            C("EditPreferences"),
+            C(CommandNames.EditPreferences),
             C("EditConfigureCustomTags")),
         Sub("Menu.View",
             A("View.MainPlayer"),
@@ -139,7 +157,7 @@ public static class MainMenu
             C("GeneralReload")),
         Sub("Menu.Controls",
             C("PlaybackPreviousTrack"),
-            C("PlaybackPlayPause"),
+            C(CommandNames.PlaybackPlayPause),
             C("PlaybackStop"),
             C("PlaybackNextTrack"),
             C("PlaybackStopAfterCurrent"),
@@ -225,19 +243,15 @@ public static class MainMenu
     ];
 
     /// <summary>
-    /// The menu as it shows now: leaves whose <b>Command</b> or action has no handler dropped, then
+    /// The menu as it shows now: leaves whose <b>Command</b> or action cannot run now dropped, then
     /// submenus and menus left empty, and separators left at an edge or doubled. Each
-    /// <b>Command</b> leaf shows the first key <b>Hotkey</b> bound to it. An action leaf that
-    /// <paramref name="isActionEnabled"/> refuses shows greyed out; by default every one can run.
+    /// <b>Command</b> leaf shows the first key <b>Hotkey</b> bound to it.
     /// </summary>
     public static IReadOnlyList<MenuEntry> Build(
         Func<string, bool> isCommandVisible,
         Func<string, bool> isActionVisible,
-        IReadOnlyList<HotkeyBinding> hotkeys,
-        Func<string, bool>? isActionEnabled = null)
+        IReadOnlyList<HotkeyBinding> hotkeys)
     {
-        isActionEnabled ??= _ => true;
-
         IReadOnlyList<MenuEntry> Prune(IReadOnlyList<MenuEntry> items)
         {
             var kept = new List<MenuEntry>();
@@ -246,7 +260,7 @@ public static class MainMenu
                 MenuEntry? shown = item.Kind switch
                 {
                     MenuEntryKind.Command when isCommandVisible(item.Target!) => item with { Hotkey = HotkeyOf(item.Target!) },
-                    MenuEntryKind.Action when isActionVisible(item.Target!) => item with { IsEnabled = isActionEnabled(item.Target!) },
+                    MenuEntryKind.Action when isActionVisible(item.Target!) => item,
                     MenuEntryKind.Submenu => Prune(item.Items) is { Count: > 0 } children ? item with { Items = children } : null,
                     MenuEntryKind.Separator when kept.Count > 0 && kept[^1].Kind != MenuEntryKind.Separator => item,
                     _ => null,
