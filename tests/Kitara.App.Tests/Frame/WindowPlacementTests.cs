@@ -186,7 +186,7 @@ public sealed class WindowPlacementTests : PlaybackTestBase
     {
         using var settings = OpenSettings();
         var owner = ShowMainWindow(settings);
-        var dialog = new PreferencesDialog(settings, () => [], new NoExit(), _screens);
+        var dialog = new PreferencesDialog(new PreferencesContext(settings, new NoExit(), _screens), () => []);
         var preferences = ShowPreferences(dialog, owner);
         preferences.Position = new PixelPoint(3000, 400);
         preferences.Close();

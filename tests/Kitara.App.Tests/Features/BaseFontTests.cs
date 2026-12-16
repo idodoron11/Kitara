@@ -61,7 +61,7 @@ public sealed class BaseFontTests : PlaybackTestBase
             DataContext = _viewModel,
             Width = 1280,
             Height = 800,
-            Preferences = new PreferencesDialog(_settings, () => [new LanguageSection(languages), new ThemeModeSection(), new FontSection()], new NoExit()),
+            Preferences = new PreferencesDialog(new PreferencesContext(_settings, new NoExit()), () => [new LanguageSection(languages), new ThemeModeSection(), new FontSection()]),
         };
         window.Show();
         Dispatcher.UIThread.RunJobs();

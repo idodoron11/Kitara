@@ -63,7 +63,7 @@ public sealed class MenuAndHotkeyTests : PlaybackTestBase
             HostOs = os ?? Host.Os,
             DataContext = _viewModel,
             ApplicationExit = _exit,
-            Preferences = new PreferencesDialog(_settings, () => [new LanguageSection(Languages.For(System.Globalization.CultureInfo.GetCultureInfo("en-GB"), pseudoLocaleListed: false))], _exit),
+            Preferences = new PreferencesDialog(new PreferencesContext(_settings, _exit), () => [new LanguageSection(Languages.For(System.Globalization.CultureInfo.GetCultureInfo("en-GB"), pseudoLocaleListed: false))]),
             ShowFolderDialog = options =>
             {
                 _folderDialogs.Add(options);
@@ -158,7 +158,7 @@ public sealed class MenuAndHotkeyTests : PlaybackTestBase
             DataContext = _viewModel,
             ApplicationExit = _exit,
             Settings = _settings,
-            Preferences = new PreferencesDialog(_settings, () => [], _exit),
+            Preferences = new PreferencesDialog(new PreferencesContext(_settings, _exit), () => []),
         };
         window.Show();
         Dispatcher.UIThread.RunJobs();

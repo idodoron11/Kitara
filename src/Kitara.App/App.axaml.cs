@@ -95,11 +95,11 @@ public sealed partial class App : Application
                 ApplicationExit = exit,
                 Settings = settings,
                 // The sections are made when the dialog opens, after the window exists.
-                Preferences = new PreferencesDialog(settings, () =>
+                Preferences = new PreferencesDialog(new PreferencesContext(settings, exit), () =>
                 [
                     new LanguageSection(languages), new ThemeModeSection(), new FontSection(),
                     new HotkeysSection(mainWindow.Commands, mainWindow.HostOs),
-                ], exit),
+                ]),
             };
             WindowPlacement.Attach(mainWindow, settings, RememberedPlacement.MainWindow);
             // macOS: Kitara's items in the application menu (macOS adds Hide and Quit); setting it

@@ -83,12 +83,12 @@ public sealed class PreferencesDialogTests : IDisposable
     private PreferencesDialog Dialog(params PreferencesTab[] testTabs) => Dialog(testTabs, hidden: []);
 
     private PreferencesDialog Dialog(PreferencesTab[] testTabs, PreferencesTab[] hidden) =>
-        new(_settings, () =>
+        new(new PreferencesContext(_settings, _exit), () =>
         [
             new LanguageSection(_languages),
             .. testTabs.Select(tab => new TestSection(tab, TestSetting(tab), _built)),
             .. hidden.Select(tab => new TestSection(tab, TestSetting(tab), _built, visible: false)),
-        ], _exit);
+        ]);
 
     private PreferencesWindow Show(PreferencesDialog dialog, PreferencesTab? onlyTab = null)
     {

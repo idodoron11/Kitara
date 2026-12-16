@@ -36,18 +36,17 @@ public sealed partial class PreferencesWindow : Window
         _edit = null!;
     }
 
+    /// <param name="context">The settings it edits, how Restart restarts Kitara, and the screens it is placed on.</param>
     /// <param name="onlyTab">When set, the dialog shows this tab alone.</param>
     /// <param name="startTab">The tab selected first, when it shows; else the first tab.</param>
-    /// <param name="screens">The screens its remembered position is checked against; by default the platform's.</param>
-    public PreferencesWindow(ISettingsStore settings, IReadOnlyList<PreferencesSection> sections, IApplicationExit exit, PreferencesTab? onlyTab, PreferencesTab startTab, IScreenList? screens = null)
+    public PreferencesWindow(PreferencesContext context, IReadOnlyList<PreferencesSection> sections, PreferencesTab? onlyTab, PreferencesTab startTab)
     {
-        ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(sections);
-        ArgumentNullException.ThrowIfNull(exit);
         InitializeComponent();
-        _settings = settings;
-        _exit = exit;
-        _edit = new PreferencesEdit(settings.BeginEdit());
+        _settings = context.Settings;
+        _exit = context.Exit;
+        _edit = new PreferencesEdit(_settings.BeginEdit());
         _edit.Changed += (_, _) => ShowApplyOrRestart();
 
         foreach (var tab in Enum.GetValues<PreferencesTab>())
@@ -65,7 +64,7 @@ public sealed partial class PreferencesWindow : Window
         Tabs.SelectionChanged += OnTabSelected;
         AddHandler(KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
 
-        WindowPlacement.Attach(this, settings, RememberedPlacement.Preferences, screens);
+        WindowPlacement.Attach(this, _settings, RememberedPlacement.Preferences, context.Screens);
     }
 
     /// <summary>Raised when another tab is selected, with that tab.</summary>

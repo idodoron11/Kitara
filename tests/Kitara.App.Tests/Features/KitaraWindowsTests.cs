@@ -65,7 +65,7 @@ public sealed class KitaraWindowsTests : IDisposable
             Width = 1280,
             Height = 800,
             Settings = _settings,
-            Preferences = new PreferencesDialog(_settings, () => [new LanguageSection(languages), new HotkeysSection(window.Commands, window.HostOs)], new NoExit()),
+            Preferences = new PreferencesDialog(new PreferencesContext(_settings, new NoExit()), () => [new LanguageSection(languages), new HotkeysSection(window.Commands, window.HostOs)]),
         };
         window.Commands.Ran += (_, name) => _ran.Add(name);
         window.Show();
