@@ -18,9 +18,10 @@ public enum MenuEntryKind
 /// <summary>
 /// One entry of the main menu: a <b>Command</b> or menu-only action leaf with the <b>Hotkey</b> it
 /// shows, a submenu, or a separator. <see cref="LabelKey"/> names its label in the menu labels
-/// resource: the <b>Command</b> or action it runs, or "Menu." and the path of a submenu.
+/// resource: the <b>Command</b> or action it runs, or "Menu." and the path of a submenu. A leaf
+/// that cannot run now shows greyed out (<see cref="IsEnabled"/> false).
 /// </summary>
-public sealed record MenuEntry(MenuEntryKind Kind, string LabelKey, string? Target, IReadOnlyList<MenuEntry> Items, Hotkey? Hotkey = null)
+public sealed record MenuEntry(MenuEntryKind Kind, string LabelKey, string? Target, IReadOnlyList<MenuEntry> Items, Hotkey? Hotkey = null, bool IsEnabled = true)
 {
     /// <summary>The label, in the current UI language; empty for a separator.</summary>
     public string Label => Kind == MenuEntryKind.Separator ? "" : MenuLabels.ResourceManager.GetString(LabelKey, MenuLabels.Culture) ?? LabelKey;
@@ -44,6 +45,15 @@ public static class MainMenu
 {
     /// <summary>File ▸ Add Files to Library…: picks files and adds them to the <b>Library</b>.</summary>
     public const string AddFilesToLibrary = "File.AddFilesToLibrary";
+
+    /// <summary>View ▸ Import/Export ▸ Save Settings Snapshot…: saves the <b>Preferences</b> to a file the user picks.</summary>
+    public const string SaveSettingsSnapshot = "View.SaveSettingsSnapshot";
+
+    /// <summary>View ▸ Import/Export ▸ Load Settings Snapshot…: replaces the <b>Preferences</b> with a picked snapshot's.</summary>
+    public const string LoadSettingsSnapshot = "View.LoadSettingsSnapshot";
+
+    /// <summary>View ▸ Import/Export ▸ Undo Settings Load: brings back the <b>Preferences</b> the last load replaced.</summary>
+    public const string UndoSettingsLoad = "View.UndoSettingsLoad";
 
     private static MenuEntry C(string command) => MenuEntry.Command(command);
 
@@ -108,9 +118,9 @@ public static class MainMenu
                 C("ViewSkinsToggleBorder"),
                 A("View.AddSkin")),
             Sub("Menu.View.ImportExport",
-                A("View.SaveSettingsSnapshot"),
-                A("View.LoadSettingsSnapshot"),
-                A("View.UndoSettingsLoad"),
+                A(SaveSettingsSnapshot),
+                A(LoadSettingsSnapshot),
+                A(UndoSettingsLoad),
                 Sep,
                 A("View.ExportPanelArrangement"),
                 A("View.ImportPanelArrangement")),
@@ -217,13 +227,17 @@ public static class MainMenu
     /// <summary>
     /// The menu as it shows now: leaves whose <b>Command</b> or action has no handler dropped, then
     /// submenus and menus left empty, and separators left at an edge or doubled. Each
-    /// <b>Command</b> leaf shows the first key <b>Hotkey</b> bound to it.
+    /// <b>Command</b> leaf shows the first key <b>Hotkey</b> bound to it. An action leaf that
+    /// <paramref name="isActionEnabled"/> refuses shows greyed out; by default every one can run.
     /// </summary>
     public static IReadOnlyList<MenuEntry> Build(
         Func<string, bool> isCommandVisible,
         Func<string, bool> isActionVisible,
-        IReadOnlyList<HotkeyBinding> hotkeys)
+        IReadOnlyList<HotkeyBinding> hotkeys,
+        Func<string, bool>? isActionEnabled = null)
     {
+        isActionEnabled ??= _ => true;
+
         IReadOnlyList<MenuEntry> Prune(IReadOnlyList<MenuEntry> items)
         {
             var kept = new List<MenuEntry>();
@@ -232,7 +246,7 @@ public static class MainMenu
                 MenuEntry? shown = item.Kind switch
                 {
                     MenuEntryKind.Command when isCommandVisible(item.Target!) => item with { Hotkey = HotkeyOf(item.Target!) },
-                    MenuEntryKind.Action when isActionVisible(item.Target!) => item,
+                    MenuEntryKind.Action when isActionVisible(item.Target!) => item with { IsEnabled = isActionEnabled(item.Target!) },
                     MenuEntryKind.Submenu => Prune(item.Items) is { Count: > 0 } children ? item with { Items = children } : null,
                     MenuEntryKind.Separator when kept.Count > 0 && kept[^1].Kind != MenuEntryKind.Separator => item,
                     _ => null,
