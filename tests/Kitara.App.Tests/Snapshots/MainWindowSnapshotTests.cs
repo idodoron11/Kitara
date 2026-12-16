@@ -28,16 +28,23 @@ namespace Kitara.App.Tests.Snapshots;
 /// Headless snapshots of the main window at 1280x800, its open menu, the header bar with command
 /// buttons, the button editor and the Preferences dialog (bundled Inter font), in Kitara Light and,
 /// for the main window, the menu, the header bar and Preferences, in Kitara Dark, against Kitara's own
-/// committed baselines, one set per OS (macOS's header bar has no menu button). A mismatch or a missing
-/// baseline writes the rendered image to <c>snapshots-actual/</c> in the test output folder, which CI
-/// uploads when the tests fail; to accept it, copy it over the baseline in this folder.
+/// committed baselines, one set per OS (macOS's header bar has no menu button). The main window
+/// (empty and playing), the menu and Preferences are also drawn at render scaling 1.5, 2.0 and 2.5
+/// (names ending <c>-150</c>, <c>-200</c>, <c>-250</c>), which shows they are drawn at the screen's
+/// resolution rather than stretched. Each test checks all its images before failing. A mismatch or a
+/// missing baseline writes the rendered image to <c>snapshots-actual/</c> in the test output folder,
+/// which CI uploads when the tests fail; to accept it, copy it over the baseline in this folder.
 /// </summary>
 public sealed class MainWindowSnapshotTests : PlaybackTestBase
 {
     /// <summary>The largest difference allowed in any colour channel of any pixel.</summary>
     private const int ChannelTolerance = 16;
 
+    /// <summary>The render scalings above 1 that the main views are also drawn at.</summary>
+    private static readonly double[] HigherScalings = [1.5, 2.0, 2.5];
+
     private readonly MainWindowViewModel _viewModel;
+    private readonly List<string> _mismatches = [];
 
     public MainWindowSnapshotTests()
     {
@@ -71,9 +78,9 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
     public void The_empty_main_window_matches_its_baseline()
     {
         var window = ShowWindow();
-        AssertMatchesBaseline(window, "main-window-empty");
-        AssertMatchesBaselineInKitaraDark(window, "main-window-empty-dark");
+        CheckAtEveryScaling(window, "main-window-empty");
         window.Close();
+        AssertAllMatched();
     }
 
     [AvaloniaFact]
@@ -87,9 +94,9 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
         var time = window.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "TimeText");
         UiWaitUntil(() => time.Text == "0:04 / 0:10", "the time shows 0:04");
 
-        AssertMatchesBaseline(window, "main-window-playing");
-        AssertMatchesBaselineInKitaraDark(window, "main-window-playing-dark");
+        CheckAtEveryScaling(window, "main-window-playing");
         window.Close();
+        AssertAllMatched();
     }
 
     [AvaloniaFact]
@@ -97,8 +104,9 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
     {
         var window = ShowWindow();
         await FillAsync(window);
-        AssertMatchesBaseline(window, "track-list-filled");
+        Check(window, "track-list-filled");
         window.Close();
+        AssertAllMatched();
     }
 
     [AvaloniaFact]
@@ -115,8 +123,9 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
             window.MouseUp(point, MouseButton.Left, modifiers);
         }
 
-        AssertMatchesBaseline(window, "track-list-selection");
+        Check(window, "track-list-selection");
         window.Close();
+        AssertAllMatched();
     }
 
     [AvaloniaFact]
@@ -130,8 +139,9 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
         var time = window.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "TimeText");
         UiWaitUntil(() => time.Text == "0:01 / 0:03", "the time shows 0:01");
 
-        AssertMatchesBaseline(window, "track-list-playing");
+        Check(window, "track-list-playing");
         window.Close();
+        AssertAllMatched();
     }
 
     [AvaloniaFact]
@@ -148,9 +158,9 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
         Dispatcher.UIThread.RunJobs();
         var menu = TopLevel.GetTopLevel(((MenuFlyout)button.Flyout!).Items.OfType<MenuItem>().First())!;
 
-        AssertMatchesBaseline(menu, "main-menu");
-        AssertMatchesBaselineInKitaraDark(menu, "main-menu-dark");
+        CheckAtEveryScaling(menu, "main-menu");
         window.Close();
+        AssertAllMatched();
     }
 
     [AvaloniaFact]
@@ -175,18 +185,16 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
         var preferences = window.OwnedWindows.OfType<PreferencesWindow>().Single();
         var tabs = preferences.GetVisualDescendants().OfType<TabControl>().Single(t => t.Name == "Tabs");
 
-        AssertMatchesBaseline(preferences, "preferences-general");
-        AssertMatchesBaselineInKitaraDark(preferences, "preferences-general-dark");
+        CheckAtEveryScaling(preferences, "preferences-general");
         tabs.SelectedIndex = 1;
         Dispatcher.UIThread.RunJobs();
-        AssertMatchesBaseline(preferences, "preferences-layout1");
-        AssertMatchesBaselineInKitaraDark(preferences, "preferences-layout1-dark");
+        CheckAtEveryScaling(preferences, "preferences-layout1");
         tabs.SelectedIndex = 2;
         Dispatcher.UIThread.RunJobs();
-        AssertMatchesBaseline(preferences, "preferences-hotkeys");
-        AssertMatchesBaselineInKitaraDark(preferences, "preferences-hotkeys-dark");
+        CheckAtEveryScaling(preferences, "preferences-hotkeys");
         preferences.Close();
         window.Close();
+        AssertAllMatched();
     }
 
     [AvaloniaFact]
@@ -199,16 +207,17 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
         window.Show();
         Dispatcher.UIThread.RunJobs();
 
-        AssertMatchesBaseline(window, "header-bar-buttons");
-        AssertMatchesBaselineInKitaraDark(window, "header-bar-buttons-dark");
+        Check(window, "header-bar-buttons");
+        CheckInKitaraDark(window, "header-bar-buttons-dark");
 
         _ = window.ConfigureToolbarAsync();
         Dispatcher.UIThread.RunJobs();
         var editor = window.OwnedWindows.OfType<Kitara.App.Features.Toolbar.ToolbarEditorWindow>().Single();
         editor.GetVisualDescendants().OfType<ListBox>().Single(l => l.Name == "ButtonList").SelectedIndex = 2;
-        AssertMatchesBaseline(editor, "toolbar-editor");
+        Check(editor, "toolbar-editor");
         editor.Close();
         window.Close();
+        AssertAllMatched();
     }
 
     private sealed class NoExit : IApplicationExit
@@ -254,15 +263,45 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
     }
 
     /// <summary>
+    /// Checks <paramref name="topLevel"/> in both Themes at render scaling 1 (<paramref name="name"/>
+    /// and <paramref name="name"/><c>-dark</c>) and at each higher scaling (with <c>-150</c> and the
+    /// like added), then puts scaling 1 back.
+    /// </summary>
+    private void CheckAtEveryScaling(TopLevel topLevel, string name)
+    {
+        Check(topLevel, name);
+        CheckInKitaraDark(topLevel, name + "-dark");
+        try
+        {
+            foreach (var scaling in HigherScalings)
+            {
+                topLevel.SetRenderScaling(scaling);
+                var suffix = "-" + Math.Round(scaling * 100).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                Check(topLevel, name + suffix);
+                CheckInKitaraDark(topLevel, name + "-dark" + suffix);
+            }
+        }
+        finally
+        {
+            topLevel.SetRenderScaling(1);
+            Dispatcher.UIThread.RunJobs();
+        }
+    }
+
+    /// <summary>Fails with every mismatch the test found.</summary>
+    private void AssertAllMatched() =>
+        Assert.True(_mismatches.Count == 0, string.Join(Environment.NewLine, _mismatches));
+
+    /// <summary>
     /// Switches every window to Kitara Dark, checks <paramref name="topLevel"/> against its baseline
     /// and switches back, with no awaiting in between: the theme is application-wide.
     /// </summary>
-    private static void AssertMatchesBaselineInKitaraDark(TopLevel topLevel, string name)
+    private void CheckInKitaraDark(TopLevel topLevel, string name)
     {
         ActiveTheme.Show(Application.Current!.Resources, BuiltInTheme.KitaraDark);
         try
         {
-            AssertMatchesBaseline(topLevel, name);
+            Check(topLevel, name);
         }
         finally
         {
@@ -271,7 +310,8 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
         }
     }
 
-    private static void AssertMatchesBaseline(TopLevel window, string name)
+    /// <summary>Checks <paramref name="window"/> against its baseline, noting a mismatch for <see cref="AssertAllMatched"/>.</summary>
+    private void Check(TopLevel window, string name)
     {
         Dispatcher.UIThread.RunJobs();
         AvaloniaHeadlessPlatform.ForceRenderTimerTick();
@@ -295,7 +335,7 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
         Directory.CreateDirectory(actualFolder);
         var actualPath = Path.Combine(actualFolder, fileName);
         frame.Save(actualPath, PngBitmapEncoderOptions.Default);
-        Assert.Fail($"{name}: {problem}. The rendered image is at {actualPath}; if it is right, copy it over {baselinePath}.");
+        _mismatches.Add($"{name}: {problem}. The rendered image is at {actualPath}; if it is right, copy it over {baselinePath}.");
     }
 
     private sealed record Pixels(int Width, int Height, byte[] Rgba);
