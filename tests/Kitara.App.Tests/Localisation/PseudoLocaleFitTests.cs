@@ -54,9 +54,11 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
     public void The_main_menu_and_every_submenu_fit()
     {
         using var viewModel = new MainWindowViewModel(_player, _library);
+        // With settings, so View > Import/Export's snapshot items show.
+        using var settings = SettingsStore.Open(Path.Combine(_folder, "settings"), NullLogger<SettingsStore>.Instance);
         // The menu button's menu, as on Windows and Linux. On macOS the main menu is the global menu
         // bar, which the OS draws, so there is no Kitara layout of it to check.
-        var window = Show(viewModel, HostOs.Windows);
+        var window = Show(viewModel, HostOs.Windows, settings);
         var button = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MenuButton");
         var menu = (MenuFlyout)button.Flyout!;
 
@@ -65,7 +67,7 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
         var items = menu.Items.OfType<MenuItem>().ToList();
         var checkedMenus = CheckOpenMenu(items);
 
-        Assert.True(checkedMenus >= 4, $"only {checkedMenus} menus were checked"); // the main menu, File, Edit, Controls
+        Assert.True(checkedMenus >= 6, $"only {checkedMenus} menus were checked"); // the main menu, File, Edit, View, Import/Export, Controls
         menu.Hide();
         window.Close();
     }
@@ -248,9 +250,11 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
         }
     }
 
-    private static MainWindow Show(MainWindowViewModel viewModel, HostOs? os = null)
+    private static MainWindow Show(MainWindowViewModel viewModel, HostOs? os = null, ISettingsStore? settings = null)
     {
-        var window = new MainWindow { HostOs = os ?? Host.Os, DataContext = viewModel };
+        var window = settings is null
+            ? new MainWindow { HostOs = os ?? Host.Os, DataContext = viewModel }
+            : new MainWindow { HostOs = os ?? Host.Os, DataContext = viewModel, Settings = settings };
         window.Show();
         Dispatcher.UIThread.RunJobs();
         return window;

@@ -9,7 +9,7 @@ public sealed record SettingsFolderInputs(string Home, string AppData, string? X
 /// <summary>
 /// The folder that holds the <b>Preferences</b> and <b>UI state</b> files, one documented folder per
 /// OS: Windows <c>%APPDATA%\Kitara</c>, macOS <c>~/Library/Application Support/Kitara</c>, Linux
-/// <c>$XDG_CONFIG_HOME/kitara</c> (default <c>~/.config/kitara</c>). Portable mode is not handled here.
+/// <c>$XDG_CONFIG_HOME/kitara</c> (default <c>~/.config/kitara</c>). <see cref="KitaraFolders"/> adds portable mode.
 /// </summary>
 public static class SettingsFolder
 {

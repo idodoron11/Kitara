@@ -49,6 +49,7 @@ public sealed partial class MainWindow : Window
         ShowOpenFileDialog = ShowStorageProviderDialogAsync;
         ShowFolderDialog = ShowStorageProviderFolderDialogAsync;
         ShowAddFilesDialog = ShowStorageProviderFilesDialogAsync;
+        ShowSaveFileDialog = ShowStorageProviderSaveDialogAsync;
         AddHandler(DragDrop.DragOverEvent, OnDragOver);
         AddHandler(DragDrop.DropEvent, OnDrop);
         ContentArea.AddHandler(DragDrop.DropEvent, OnTrackListDrop);
@@ -240,8 +241,9 @@ public sealed partial class MainWindow : Window
 
     /// <summary>
     /// The settings that hold the user's <b>Hotkeys</b>, read at each key press. Until given (tests
-    /// that need no settings), the window uses its OS's factory <b>Hotkeys</b>. On macOS the global
-    /// menu bar is rebuilt when they change, so its key equivalents follow.
+    /// that need no settings), the window uses its OS's factory <b>Hotkeys</b> and has no settings
+    /// snapshot items. On macOS the global menu bar is rebuilt when they change, so its key
+    /// equivalents follow.
     /// </summary>
     public ISettingsStore? Settings
     {
@@ -251,6 +253,7 @@ public sealed partial class MainWindow : Window
             ArgumentNullException.ThrowIfNull(value);
             _settings = value;
             value.Changed += OnSettingsChanged;
+            RegisterSnapshotActions();
             ShowHeaderButtons(value.Get(HeaderBarSettings.Buttons));
             ShowHeaderBar(value.Get(HeaderBarSettings.Visible));
             ShowMacMenu();
@@ -288,7 +291,7 @@ public sealed partial class MainWindow : Window
 
     /// <summary>The main menu as it shows now, with the <b>Hotkeys</b> in effect.</summary>
     private IReadOnlyList<MenuEntry> BuildMenu() =>
-        MainMenu.Build(Commands.IsVisible, _menuActions.ContainsKey, Hotkeys());
+        MainMenu.Build(Commands.IsVisible, _menuActions.ContainsKey, Hotkeys(), IsActionEnabled);
 
     /// <summary>
     /// The menu button's menu, filled afresh each time just before it opens, so it shows what works

@@ -427,4 +427,36 @@
     <value>Save</value>
     <comment>Configure Toolbar window: button that keeps the changes and closes the window.</comment>
   </data>
+  <data name="SaveSettingsSnapshotDialogTitle" xml:space="preserve">
+    <value>Save Settings Snapshot</value>
+    <comment>Title of the file dialog that saves the user's preferences to a file (main menu View > Import/Export > Save Settings Snapshot…).</comment>
+  </data>
+  <data name="LoadSettingsSnapshotDialogTitle" xml:space="preserve">
+    <value>Load Settings Snapshot</value>
+    <comment>Title of the file dialog that picks a saved settings file to load (main menu View > Import/Export > Load Settings Snapshot…).</comment>
+  </data>
+  <data name="SettingsSnapshotFilter" xml:space="preserve">
+    <value>Settings snapshots</value>
+    <comment>File type choice in the save and load settings snapshot dialogs: the saved settings files.</comment>
+  </data>
+  <data name="SettingsSnapshotSuggestedName" xml:space="preserve">
+    <value>Kitara settings</value>
+    <comment>The file name the save settings snapshot dialog suggests, without its extension. Kitara is the product name; do not translate it.</comment>
+  </data>
+  <data name="SettingsSnapshotRestartQuestion" xml:space="preserve">
+    <value>Some of these settings take effect only after Kitara restarts. Restart now?</value>
+    <comment>Question with Yes and No after a settings snapshot is loaded, or the load is undone, and a changed setting (such as the language) needs a restart.</comment>
+  </data>
+  <data name="SettingsSnapshotUnreadable" xml:space="preserve">
+    <value>“{file}” could not be read as a settings snapshot.</value>
+    <comment>Message with OK when the file picked in Load Settings Snapshot is not a settings file. {file} is the file's name, without its folder.</comment>
+  </data>
+  <data name="SettingsSnapshotNotSaved" xml:space="preserve">
+    <value>The settings snapshot could not be saved to “{file}”: {reason}</value>
+    <comment>Message with OK when Save Settings Snapshot cannot write the file. {file} is the file's name, without its folder; {reason} is the system's explanation.</comment>
+  </data>
+  <data name="SettingsSnapshotUndoUnreadable" xml:space="preserve">
+    <value>The settings from before the load could not be read, so the load cannot be undone.</value>
+    <comment>Message with OK when Undo Settings Load cannot read the settings it kept.</comment>
+  </data>
 </root>

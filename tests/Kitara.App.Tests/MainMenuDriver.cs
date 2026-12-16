@@ -14,6 +14,13 @@ public static class MainMenuDriver
     /// <summary>Opens the menu with the menu button and clicks the item at <paramref name="path"/> ("File", "Exit").</summary>
     public static void Click(Window window, params string[] path)
     {
+        Find(window, path).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+    }
+
+    /// <summary>Opens the menu with the menu button and returns the item at <paramref name="path"/>, without clicking it.</summary>
+    public static MenuItem Find(Window window, params string[] path)
+    {
         var button = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MenuButton");
         var centre = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
         window.MouseDown(centre, MouseButton.Left);
@@ -28,7 +35,6 @@ public static class MainMenuDriver
                 ?? throw new InvalidOperationException($"The menu has no item '{header}' (path {string.Join(" > ", path)}).");
             items = item.Items;
         }
-        item!.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-        Dispatcher.UIThread.RunJobs();
+        return item!;
     }
 }

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
@@ -14,6 +15,9 @@ public sealed partial class SettingsStore : ISettingsStore
     public const string PreferencesFileName = "preferences.json";
     public const string UiStateFileName = "ui-state.json";
 
+    /// <summary>The file that keeps the <b>Preferences</b> a snapshot load replaced, until the load is undone.</summary>
+    public const string BeforeSnapshotLoadFileName = "preferences.before-snapshot-load.json";
+
     /// <summary>How long the store waits after the last change before it saves.</summary>
     public static readonly TimeSpan SaveDelay = TimeSpan.FromSeconds(2);
 
@@ -22,10 +26,16 @@ public sealed partial class SettingsStore : ISettingsStore
     private readonly SettingsFile _uiState;
     private readonly ITimer _saveTimer;
     private readonly ILogger<SettingsStore> _logger;
+    private readonly string _beforeSnapshotLoadPath;
+    private readonly SettingsFileSchema _preferencesSchema;
+    // The settings read or changed through this store, by ID: what a snapshot load knows about restarts.
+    private readonly ConcurrentDictionary<string, Setting> _known = new(StringComparer.Ordinal);
     private bool _disposed;
 
-    private SettingsStore(SettingsFile preferences, SettingsFile uiState, IReadOnlyList<SettingsRecovery> recoveries, TimeProvider time, ILogger<SettingsStore> logger)
+    private SettingsStore(string folder, SettingsFileSchema preferencesSchema, SettingsFile preferences, SettingsFile uiState, IReadOnlyList<SettingsRecovery> recoveries, TimeProvider time, ILogger<SettingsStore> logger)
     {
+        _beforeSnapshotLoadPath = Path.Combine(folder, BeforeSnapshotLoadFileName);
+        _preferencesSchema = preferencesSchema;
         _preferences = preferences;
         _uiState = uiState;
         Recoveries = [.. recoveries];
@@ -49,7 +59,7 @@ public sealed partial class SettingsStore : ISettingsStore
         var recoveries = new List<SettingsRecovery>();
         var preferences = LoadFile(Path.Combine(folder, PreferencesFileName), SettingScope.Preferences, schema.Preferences, time, logger, recoveries);
         var uiState = LoadFile(Path.Combine(folder, UiStateFileName), SettingScope.UiState, schema.UiState, time, logger, recoveries);
-        return new SettingsStore(preferences, uiState, recoveries, time, logger);
+        return new SettingsStore(folder, schema.Preferences, preferences, uiState, recoveries, time, logger);
     }
 
     public event EventHandler<SettingsChange>? Changed;
@@ -59,6 +69,7 @@ public sealed partial class SettingsStore : ISettingsStore
     public T Get<T>(Setting<T> setting)
     {
         ArgumentNullException.ThrowIfNull(setting);
+        Remember(setting);
         JsonNode? stored;
         lock (_gate) stored = FileOf(setting).Get(setting.Id)?.DeepClone();
         return Read(setting, stored);
@@ -83,6 +94,62 @@ public sealed partial class SettingsStore : ISettingsStore
             _uiState.Save();
         }
     }
+
+    public void SaveSnapshot(string path)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            _preferences.CopyTo(path);
+        }
+    }
+
+    public SettingsChange LoadSnapshot(string path)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        var snapshot = SettingsFile.ReadOther(path, _preferencesSchema);
+        return ReplacePreferences(snapshot, keepReplaced: true);
+    }
+
+    public bool CanUndoSnapshotLoad => File.Exists(_beforeSnapshotLoadPath);
+
+    public SettingsChange UndoSnapshotLoad()
+    {
+        if (!CanUndoSnapshotLoad) throw new InvalidOperationException("No settings snapshot load is left to undo.");
+        var replaced = SettingsFile.ReadOther(_beforeSnapshotLoadPath, _preferencesSchema);
+        var change = ReplacePreferences(replaced, keepReplaced: false);
+        File.Delete(_beforeSnapshotLoadPath);
+        return change;
+    }
+
+    /// <summary>
+    /// Puts <paramref name="root"/> in place of the preferences file's values, first keeping the
+    /// values it replaces when <paramref name="keepReplaced"/>, and raises one change.
+    /// </summary>
+    private SettingsChange ReplacePreferences(JsonObject root, bool keepReplaced)
+    {
+        SettingsChange change;
+        lock (_gate)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            if (keepReplaced)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(_beforeSnapshotLoadPath)!);
+                _preferences.CopyTo(_beforeSnapshotLoadPath);
+            }
+
+            var changedIds = _preferences.ReplaceWith(root);
+            change = new SettingsChange(changedIds, changedIds.Any(id => _known.TryGetValue(id, out var setting) && setting.RequiresRestart));
+            if (changedIds.Count == 0) return change;
+            _saveTimer.Change(SaveDelay, Timeout.InfiniteTimeSpan);
+        }
+
+        Changed?.Invoke(this, change);
+        return change;
+    }
+
+    private void Remember(Setting setting) => _known.TryAdd(setting.Id, setting);
 
     /// <summary>Saves what is unsaved (Kitara's exit), then stops.</summary>
     public void Dispose()
@@ -196,6 +263,7 @@ public sealed partial class SettingsStore : ISettingsStore
         public T Get<T>(Setting<T> setting)
         {
             ArgumentNullException.ThrowIfNull(setting);
+            store.Remember(setting);
             int index = IndexOf(setting);
             return index < 0 ? store.Get(setting) : store.Read(setting, _changes[index].Stored?.DeepClone());
         }
@@ -203,6 +271,7 @@ public sealed partial class SettingsStore : ISettingsStore
         public void Set<T>(Setting<T> setting, T value)
         {
             ArgumentNullException.ThrowIfNull(setting);
+            store.Remember(setting);
             var change = (setting as Setting, ToStored(setting, value));
             int index = IndexOf(setting);
             if (index < 0) _changes.Add(change);

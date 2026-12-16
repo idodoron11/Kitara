@@ -29,6 +29,9 @@ public sealed partial class App : Application
     /// <summary>Where the composition root gets loggers for the modules it constructs.</summary>
     public ILoggerFactory LoggerFactory { get; init; } = NullLoggerFactory.Instance;
 
+    /// <summary>Where the settings and the default <b>Library</b> are kept: installed, or beside Kitara in portable mode.</summary>
+    public KitaraFolders Folders { get; init; } = KitaraFolders.ForCurrentOs();
+
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);
@@ -52,7 +55,7 @@ public sealed partial class App : Application
         {
             var logger = LoggerFactory.CreateLogger<App>();
             LoadFFmpeg(logger);
-            var settings = SettingsStore.Open(Platform.SettingsFolder.ForCurrentOs(), LoggerFactory.CreateLogger<SettingsStore>());
+            var settings = SettingsStore.Open(Folders.Settings, LoggerFactory.CreateLogger<SettingsStore>());
             desktop.Exit += (_, _) => settings.Dispose(); // after every window has closed and stored its UI state
             // Before any window reads a string; a language change takes effect at the next start.
             var languages = Languages.ForThisProcess();
@@ -122,10 +125,10 @@ public sealed partial class App : Application
     /// when it holds a full path: how developers and the owner's performance runs open a Library made
     /// by the developer tool (tools/Kitara.LibraryGen) without touching their own.
     /// </summary>
-    private static string LibraryFolderToOpen() =>
+    private string LibraryFolderToOpen() =>
         Environment.GetEnvironmentVariable(LibraryFolderVariableName) is { Length: > 0 } folder && Path.IsPathFullyQualified(folder)
             ? folder
-            : LibraryFolder.ForCurrentOs();
+            : Folders.Library;
 
     /// <summary>
     /// Loads Kitara's FFmpeg up front and logs what it offers, so a missing or broken FFmpeg shows
