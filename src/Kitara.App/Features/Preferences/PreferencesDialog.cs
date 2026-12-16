@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Kitara.App.Frame;
 using Kitara.Settings;
 
 namespace Kitara.App.Features.Preferences;
@@ -10,7 +11,8 @@ namespace Kitara.App.Features.Preferences;
 /// <param name="settings">The settings the dialog edits; its position is kept there as <b>UI state</b>.</param>
 /// <param name="sections">Makes the sections for each opening, since a section holds its controls.</param>
 /// <param name="exit">How Restart restarts Kitara.</param>
-public sealed class PreferencesDialog(ISettingsStore settings, Func<IReadOnlyList<PreferencesSection>> sections, IApplicationExit exit)
+/// <param name="screens">The screens the dialog's remembered position is checked against; by default the platform's.</param>
+public sealed class PreferencesDialog(ISettingsStore settings, Func<IReadOnlyList<PreferencesSection>> sections, IApplicationExit exit, IScreenList? screens = null)
 {
     private PreferencesTab _lastTab = PreferencesTab.General;
     private PreferencesWindow? _open;
@@ -29,7 +31,7 @@ public sealed class PreferencesDialog(ISettingsStore settings, Func<IReadOnlyLis
             return;
         }
 
-        var window = new PreferencesWindow(settings, sections(), exit, onlyTab, onlyTab ?? _lastTab);
+        var window = new PreferencesWindow(settings, sections(), exit, onlyTab, onlyTab ?? _lastTab, screens);
         _open = window;
         if (onlyTab is null) window.TabChanged += (_, tab) => _lastTab = tab;
         window.Closed += (_, _) => _open = null;

@@ -212,6 +212,7 @@ public sealed partial class MainWindow : Window
     public async Task ConfigureToolbarAsync()
     {
         var editor = new ToolbarEditorWindow(Commands, _headerButtons);
+        if (_settings is not null) WindowPlacement.Attach(editor, _settings, RememberedPlacement.ToolbarEditor, ScreenList);
         await editor.ShowDialog(this);
         if (editor.Result is not { } buttons) return;
         if (_settings is not null) _settings.Set(HeaderBarSettings.Buttons, buttons);
@@ -257,6 +258,9 @@ public sealed partial class MainWindow : Window
     }
 
     private readonly ISettingsStore? _settings;
+
+    /// <summary>The screens a dialog's remembered position is checked against; by default the platform's.</summary>
+    public IScreenList? ScreenList { get; init; }
 
     private void OnSettingsChanged(object? sender, SettingsChange change)
     {
