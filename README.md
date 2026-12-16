@@ -52,6 +52,11 @@ Edit ▸ Edit Preferences ▸ General then offers the pseudo-locale (en-XA), whi
 from the English strings: accented, at least 40 % longer and in brackets, so cut-off text and
 strings left in code stand out. Pick it and restart; without the switch, Kitara is back in English.
 
+Kitara follows each monitor's display scaling on Windows and macOS. On Linux it runs on X11 (or
+XWayland) and takes its scaling from the desktop's `Xft.dpi` setting (144 for 150 %), which GNOME
+and KDE set for fractional scaling and which it follows live. To give monitors different scalings,
+set `AVALONIA_SCREEN_SCALE_FACTORS`, for example `DP-1=1.5;HDMI-1=1`.
+
 Native AOT publish for your machine (needs the platform's C toolchain: Visual Studio's
 "Desktop development with C++" workload on Windows, Xcode command-line tools on macOS,
 `clang` and `zlib1g-dev` on Linux):
