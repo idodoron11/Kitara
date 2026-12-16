@@ -1,5 +1,6 @@
 using System.Globalization;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless.XUnit;
 using Avalonia.Interactivity;
 using Avalonia.Platform.Storage;
@@ -84,7 +85,10 @@ public sealed class SettingsSnapshotMenuTests : IDisposable
 
     private void LoadSnapshot() => ClickItem("Load Settings Snapshot…");
 
-    private bool CanUndo() => MainMenuDriver.Find(_window!, [.. ImportExport, "Undo Settings Load"]).IsEnabled;
+    private bool CanUndo() =>
+        MainMenuDriver.Find(_window!, ImportExport).Items.OfType<MenuItem>().Any(i => (string?)i.Header == "Undo Settings Load");
+
+    private FlyoutBase MenuButtonFlyout() => _window!.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MenuButton").Flyout!;
 
     private MessageDialog? Prompt() => _window!.OwnedWindows.OfType<MessageDialog>().SingleOrDefault();
 
@@ -96,16 +100,22 @@ public sealed class SettingsSnapshotMenuTests : IDisposable
     }
 
     [AvaloniaFact]
-    public void Import_export_holds_save_load_and_undo_and_undo_waits_for_a_load()
+    public void Import_export_holds_save_and_load_and_undo_shows_only_after_a_load()
     {
         ShowWindow();
+        _pickedFile = SnapshotFile;
 
-        var submenu = MainMenuDriver.Find(_window!, ImportExport);
+        Assert.Equal(
+            ["Save Settings Snapshot…", "Load Settings Snapshot…"],
+            MainMenuDriver.Find(_window!, ImportExport).Items.OfType<MenuItem>().Select(i => i.Header as string));
+        MenuButtonFlyout().Hide(); // as Escape does; the next item is clicked from a fresh menu
+
+        SaveSnapshot();
+        LoadSnapshot();
 
         Assert.Equal(
             ["Save Settings Snapshot…", "Load Settings Snapshot…", "Undo Settings Load"],
-            submenu.Items.OfType<MenuItem>().Select(i => i.Header as string));
-        Assert.False(CanUndo());
+            MainMenuDriver.Find(_window!, ImportExport).Items.OfType<MenuItem>().Select(i => i.Header as string));
     }
 
     [AvaloniaFact]
@@ -213,7 +223,7 @@ public sealed class SettingsSnapshotMenuTests : IDisposable
     }
 
     [AvaloniaFact]
-    public void On_macOS_the_global_menu_holds_the_items_and_undo_follows_a_load_in_place()
+    public void On_macOS_the_global_menu_holds_the_items_and_undo_shows_after_a_load_in_place()
     {
         _pickedFile = SnapshotFile;
         _window = new MainWindow
@@ -226,19 +236,18 @@ public sealed class SettingsSnapshotMenuTests : IDisposable
         _window.Show();
         Dispatcher.UIThread.RunJobs();
         var menu = NativeMenu.GetMenu(_window)!;
-        NativeMenuItem Item(string label) =>
+        IEnumerable<string?> Items() =>
             menu.Items.OfType<NativeMenuItem>().Single(i => i.Header == "View").Menu!.Items.OfType<NativeMenuItem>()
-                .Single(i => i.Header == "Import/Export").Menu!.Items.OfType<NativeMenuItem>().Single(i => i.Header == label);
-        Assert.False(Item("Undo Settings Load").IsEnabled);
+                .Single(i => i.Header == "Import/Export").Menu!.Items.OfType<NativeMenuItem>().Select(i => i.Header);
+        Assert.Equal(["Save Settings Snapshot…", "Load Settings Snapshot…"], Items());
 
-        Assert.True(Item("Save Settings Snapshot…").IsEnabled);
         _ = _window.SaveSettingsSnapshotAsync(); // as the item's click does
         Dispatcher.UIThread.RunJobs();
         _ = _window.LoadSettingsSnapshotAsync(); // changes nothing, so no change event refills the menu
         Dispatcher.UIThread.RunJobs();
 
         Assert.Same(menu, NativeMenu.GetMenu(_window));
-        Assert.True(Item("Undo Settings Load").IsEnabled);
+        Assert.Equal(["Save Settings Snapshot…", "Load Settings Snapshot…", "Undo Settings Load"], Items());
     }
 
     [AvaloniaFact]

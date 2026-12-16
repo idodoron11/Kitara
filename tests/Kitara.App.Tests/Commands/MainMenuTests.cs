@@ -16,7 +16,6 @@ public sealed class MainMenuTests
             foreach (var item in items)
             {
                 text.Append(' ', depth * 2).Append(item.Kind == MenuEntryKind.Separator ? "---" : item.Label);
-                if (!item.IsEnabled) text.Append(" (greyed out)");
                 if (item.Hotkey is { } hotkey) text.Append('\t').Append(hotkey);
                 text.Append('\n');
                 Write(item.Items, depth + 1);
@@ -79,16 +78,6 @@ public sealed class MainMenuTests
             "  Play/Pause\tCtrl+P\n" +
             "  Stop\tCtrl+S\n",
             Describe(menu));
-    }
-
-    [Fact]
-    public void An_action_that_cannot_run_now_shows_greyed_out()
-    {
-        string[] actions = [MainMenu.SaveSettingsSnapshot, MainMenu.UndoSettingsLoad];
-
-        var menu = MainMenu.Build(new CommandDispatcher().IsVisible, actions.Contains, DefaultHotkeys.For(HostOs.Windows), action => action != MainMenu.UndoSettingsLoad);
-
-        Assert.Equal("View\n  Import/Export\n    Save Settings Snapshot…\n    Undo Settings Load (greyed out)\n", Describe(menu));
     }
 
     [Fact]

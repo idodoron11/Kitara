@@ -291,7 +291,7 @@ public sealed partial class MainWindow : Window
 
     /// <summary>The main menu as it shows now, with the <b>Hotkeys</b> in effect.</summary>
     private IReadOnlyList<MenuEntry> BuildMenu() =>
-        MainMenu.Build(Commands.IsVisible, _menuActions.ContainsKey, Hotkeys(), IsActionEnabled);
+        MainMenu.Build(Commands.IsVisible, IsActionShown, Hotkeys());
 
     /// <summary>
     /// The menu button's menu, filled afresh each time just before it opens, so it shows what works

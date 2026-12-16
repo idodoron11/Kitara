@@ -14,7 +14,7 @@ public static class MenuItems
     private static Control Build(MenuEntry entry, Func<MenuEntry, Task> run)
     {
         if (entry.Kind == MenuEntryKind.Separator) return new Separator();
-        var item = new MenuItem { Header = entry.Label, InputGesture = entry.Hotkey?.ToKeyGesture(), IsEnabled = entry.IsEnabled };
+        var item = new MenuItem { Header = entry.Label, InputGesture = entry.Hotkey?.ToKeyGesture() };
         if (entry.Kind == MenuEntryKind.Submenu)
         {
             foreach (var child in Build(entry.Items, run)) item.Items.Add(child);
@@ -54,7 +54,7 @@ public static class MacMainMenu
     private static NativeMenuItemBase Build(MenuEntry entry, Func<MenuEntry, Task> run)
     {
         if (entry.Kind == MenuEntryKind.Separator) return new NativeMenuItemSeparator();
-        var item = new NativeMenuItem(entry.Label) { Gesture = entry.Hotkey?.ToKeyGesture(), IsEnabled = entry.IsEnabled };
+        var item = new NativeMenuItem(entry.Label) { Gesture = entry.Hotkey?.ToKeyGesture() };
         if (entry.Kind == MenuEntryKind.Submenu)
         {
             item.Menu = Build(entry.Items, run);
