@@ -7,27 +7,53 @@ namespace Kitara.App.Commands;
 
 /// <summary>
 /// Local <b>Hotkeys</b> on a Kitara window: while the window is active, a key bound to a
-/// <b>Command</b> with a handler runs it, even when a button has focus. A focused text box keeps the
-/// copy, cut, paste and select-all keys, so typing and copy-paste work. A mouse side button bound
-/// to a <b>Command</b> with a handler runs it when pressed over the window.
+/// <b>Command</b> with a handler runs it. A focused text box keeps the copy, cut, paste and
+/// select-all keys, so typing and copy-paste work. A mouse side button bound to a <b>Command</b>
+/// with a handler runs it when pressed over the window.
 /// </summary>
 public static class LocalHotkeys
 {
-    /// <summary>Starts handling the window's keys with the bindings <paramref name="bindings"/> gives at each press.</summary>
+    /// <summary>
+    /// Starts handling the main window's keys with the bindings <paramref name="bindings"/> gives at
+    /// each press. A hotkey runs before the focused control sees the key, even when a button has focus.
+    /// </summary>
     public static void Attach(Window window, CommandDispatcher commands, Func<IReadOnlyList<HotkeyBinding>> bindings, Func<HostOs> os)
     {
         // Tunnel, so the hotkey runs before a focused control acts on the key.
-        window.AddHandler(InputElement.KeyDownEvent, (_, e) =>
-        {
-            if (e.Handled || !window.IsActive) return;
-            var pressed = new Hotkey(e.Key, e.KeyModifiers);
-            if (window.FocusManager?.GetFocusedElement() is TextBox && IsTextEditingKey(pressed, os())) return;
-            var binding = bindings().FirstOrDefault(b => b.Hotkey == pressed && commands.IsVisible(b.Command));
-            if (binding is null) return;
-            e.Handled = true;
-            _ = commands.RunAsync(binding.Command);
-        }, RoutingStrategies.Tunnel);
+        window.AddHandler(InputElement.KeyDownEvent, (_, e) => OnKeyDown(window, e, commands, bindings, os), RoutingStrategies.Tunnel);
+        AttachMouse(window, commands, bindings);
+    }
 
+    /// <summary>
+    /// Starts handling a dialog's keys with the main window's <b>Commands</b> and bindings. The
+    /// dialog's own controls come first: a key runs its <b>Command</b> only when no control took it
+    /// (the Hotkeys capture box takes every key), and Enter and Escape always press the dialog's
+    /// default and cancel buttons.
+    /// </summary>
+    public static void AttachToDialog(Window dialog, CommandDispatcher commands, Func<IReadOnlyList<HotkeyBinding>> bindings, Func<HostOs> os)
+    {
+        // Bubble, so the focused control acts on the key first.
+        dialog.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (e.KeyModifiers == KeyModifiers.None && e.Key is Key.Enter or Key.Escape) return;
+            OnKeyDown(dialog, e, commands, bindings, os);
+        }, RoutingStrategies.Bubble);
+        AttachMouse(dialog, commands, bindings);
+    }
+
+    private static void OnKeyDown(Window window, KeyEventArgs e, CommandDispatcher commands, Func<IReadOnlyList<HotkeyBinding>> bindings, Func<HostOs> os)
+    {
+        if (e.Handled || !window.IsActive) return;
+        var pressed = new Hotkey(e.Key, e.KeyModifiers);
+        if (window.FocusManager?.GetFocusedElement() is TextBox && IsTextEditingKey(pressed, os())) return;
+        var binding = bindings().FirstOrDefault(b => b.Hotkey == pressed && commands.IsVisible(b.Command));
+        if (binding is null) return;
+        e.Handled = true;
+        _ = commands.RunAsync(binding.Command);
+    }
+
+    private static void AttachMouse(Window window, CommandDispatcher commands, Func<IReadOnlyList<HotkeyBinding>> bindings)
+    {
         window.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
         {
             var button = e.GetCurrentPoint(window).Properties.PointerUpdateKind switch
