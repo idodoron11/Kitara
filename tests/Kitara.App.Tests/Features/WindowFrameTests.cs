@@ -58,6 +58,21 @@ public sealed class WindowFrameTests
     }
 
     [AvaloniaFact]
+    public void The_menu_glyph_starts_9_px_from_the_caption_rows_left_edge_at_20_px_icons()
+    {
+        var window = Show(HostOs.Windows);
+        var caption = Part<HeaderBar>(window, "HeaderBar")!;
+        var icon = Part<Button>(window, "MenuButton")!.GetVisualDescendants().OfType<Kitara.App.Controls.Icon>().Single();
+        Assert.Equal(20, icon.Bounds.Width);
+
+        double glyphLeft = icon.TranslatePoint(default, caption)!.Value.X
+            + icon.Data!.Bounds.Left * icon.Bounds.Width / Kitara.App.Controls.Icon.DesignSize;
+
+        Assert.Equal(9, glyphLeft);
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public void On_macOS_the_native_decorations_stay_and_the_header_bar_under_them_has_no_menu_button()
     {
         var window = Show(HostOs.MacOS);

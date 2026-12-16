@@ -16,8 +16,9 @@
     <StreamGeometry x:Key="Icon.Stop">M15.5 4C15.7761 4 16 4.22386 16 4.5V15.5C16 15.7761 15.7761 16 15.5 16H4.5C4.22386 16 4 15.7761 4 15.5V4.5C4 4.22386 4.22386 4 4.5 4H15.5ZM4.5 3C3.67157 3 3 3.67157 3 4.5V15.5C3 16.3284 3.67157 17 4.5 17H15.5C16.3284 17 17 16.3284 17 15.5V4.5C17 3.67157 16.3284 3 15.5 3H4.5Z</StreamGeometry>
     <StreamGeometry x:Key="Icon.Dismiss">M4.08859 4.21569L4.14645 4.14645C4.32001 3.97288 4.58944 3.9536 4.78431 4.08859L4.85355 4.14645L10 9.293L15.1464 4.14645C15.32 3.97288 15.5894 3.9536 15.7843 4.08859L15.8536 4.14645C16.0271 4.32001 16.0464 4.58944 15.9114 4.78431L15.8536 4.85355L10.707 10L15.8536 15.1464C16.0271 15.32 16.0464 15.5894 15.9114 15.7843L15.8536 15.8536C15.68 16.0271 15.4106 16.0464 15.2157 15.9114L15.1464 15.8536L10 10.707L4.85355 15.8536C4.67999 16.0271 4.41056 16.0464 4.21569 15.9114L4.14645 15.8536C3.97288 15.68 3.9536 15.4106 4.08859 15.2157L4.14645 15.1464L9.293 10L4.14645 4.85355C3.97288 4.67999 3.9536 4.41056 4.08859 4.21569L4.14645 4.14645L4.08859 4.21569Z</StreamGeometry>
     <!-- Kitara's own menu glyph: three bars on the same 20-unit grid, each one unit thick and on whole
-         units so they draw as sharp single-pixel lines at 100 %; 13 units wide and 4 apart. -->
-    <StreamGeometry x:Key="Icon.Menu">M4 6H17V7H4ZM4 10H17V11H4ZM4 14H17V15H4Z</StreamGeometry>
+         units so they draw as sharp single-pixel lines at 100 %; 13 units wide and 4 apart. They start
+         5 units in, so with the button's padding the glyph sits 9 px from the bar's left at 20 px icons. -->
+    <StreamGeometry x:Key="Icon.Menu">M5 6H18V7H5ZM5 10H18V11H5ZM5 14H18V15H5Z</StreamGeometry>
   </Application.Resources>
 
   <Application.Styles>
