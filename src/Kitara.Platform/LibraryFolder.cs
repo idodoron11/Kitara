@@ -9,7 +9,7 @@ public sealed record LibraryFolderInputs(string Home, string MusicFolder, string
 /// <summary>
 /// The folder of the default <b>Library</b>, one documented folder per OS: Windows and macOS
 /// the user's Music folder plus <c>Kitara</c>; Linux <c>$XDG_DATA_HOME/kitara</c> (default
-/// <c>~/.local/share/kitara</c>). Portable mode is not handled here.
+/// <c>~/.local/share/kitara</c>). <see cref="KitaraFolders"/> adds portable mode.
 /// </summary>
 public static class LibraryFolder
 {
