@@ -14,10 +14,10 @@ public static class MacApplicationMenu
     public static NativeMenu Build(CommandDispatcher commands)
     {
         var menu = new NativeMenu();
-        if (commands.IsVisible("EditPreferences"))
+        if (commands.IsVisible(CommandNames.EditPreferences))
         {
             var preferences = new NativeMenuItem(MenuLabels.MacApp_Preferences) { Gesture = new KeyGesture(Key.OemComma, KeyModifiers.Meta) };
-            preferences.Click += (_, _) => _ = commands.RunAsync("EditPreferences");
+            preferences.Click += (_, _) => _ = commands.RunAsync(CommandNames.EditPreferences);
             menu.Items.Add(preferences);
         }
         return menu;

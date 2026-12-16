@@ -128,7 +128,7 @@ public sealed partial class MainWindow : Window
         {
             ArgumentNullException.ThrowIfNull(value);
             _preferences = value;
-            Commands.Register("EditPreferences", () => value.ShowAsync(this));
+            Commands.Register(CommandNames.EditPreferences, () => value.ShowAsync(this));
             ShowMacMenu();
         }
     }
@@ -150,11 +150,11 @@ public sealed partial class MainWindow : Window
     private void RegisterCommands()
     {
         Commands.Register("FileOpenUrl", OpenFileAsync);
-        Commands.Register("FileScanNewMedia", ScanFolderAsync);
+        Commands.Register(CommandNames.FileScanNewMedia, ScanFolderAsync);
         Commands.Register("GeneralExitApplication", () => ApplicationExit.Exit());
         Commands.Register("GeneralRestart", () => ApplicationExit.Restart());
         Commands.Register("EditSelectAll", TrackList.SelectAll);
-        Commands.Register("PlaybackPlayPause", () => Run(ViewModel?.PlayerBar.PlayPauseCommand));
+        Commands.Register(CommandNames.PlaybackPlayPause, () => Run(ViewModel?.PlayerBar.PlayPauseCommand));
         Commands.Register("PlaybackStop", () => Run(ViewModel?.PlayerBar.StopCommand));
         foreach (var (name, seconds) in new[]
         {
