@@ -95,17 +95,50 @@ internal sealed class SettingsFile
     {
         if (!_dirty) return;
         Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
-        string temporary = TemporaryPathOf(_path);
-        using (var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None))
-        {
-            using (var writer = new Utf8JsonWriter(stream, WriteOptions)) _root.WriteTo(writer);
-            stream.Flush(flushToDisk: true);
-        }
-
+        string temporary = WriteTemporary(_root, _path);
         if (File.Exists(_path) && !_damagedInPlace) File.Replace(temporary, _path, BackupPath, ignoreMetadataErrors: true);
         else File.Move(temporary, _path, overwrite: true);
         _damagedInPlace = false;
         _dirty = false;
+    }
+
+    /// <summary>
+    /// Writes the values as they are now, saved or not, to another file at <paramref name="path"/>
+    /// (a temporary file first, then moved over it). This file itself is left as it is.
+    /// </summary>
+    public void CopyTo(string path) => File.Move(WriteTemporary(_root, path), path, overwrite: true);
+
+    /// <summary>
+    /// Reads another file in this format, such as a copy made with <see cref="CopyTo"/>, brought up
+    /// to <paramref name="schema"/>'s version.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The file is missing or cannot be read as a settings file.</exception>
+    public static JsonObject ReadOther(string path, SettingsFileSchema schema) =>
+        TryRead(path, schema, out var damage) ?? throw new InvalidDataException($"The settings file {path} could not be read.", damage);
+
+    /// <summary>
+    /// Replaces every value with those of <paramref name="root"/>, as if the file had been read from
+    /// it, and returns the IDs whose stored values changed.
+    /// </summary>
+    public IReadOnlyList<string> ReplaceWith(JsonObject root)
+    {
+        var changed = root.Select(p => p.Key).Concat(_root.Select(p => p.Key)).Distinct(StringComparer.Ordinal)
+            .Where(id => id != VersionKey && !JsonNode.DeepEquals(_root[id], root[id]))
+            .ToList();
+        _root.Clear();
+        foreach (var (id, value) in root) _root[id] = value?.DeepClone();
+        _dirty = true;
+        return changed;
+    }
+
+    /// <summary>Writes <paramref name="root"/> to a temporary file beside <paramref name="path"/>, flushed to disk, and returns its path.</summary>
+    private static string WriteTemporary(JsonObject root, string path)
+    {
+        string temporary = TemporaryPathOf(path);
+        using var stream = new FileStream(temporary, FileMode.Create, FileAccess.Write, FileShare.None);
+        using (var writer = new Utf8JsonWriter(stream, WriteOptions)) root.WriteTo(writer);
+        stream.Flush(flushToDisk: true);
+        return temporary;
     }
 
     /// <summary>

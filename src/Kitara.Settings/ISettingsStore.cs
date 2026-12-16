@@ -31,6 +31,36 @@ public interface ISettingsStore : IDisposable
 
     /// <summary>Writes every unsaved change now, without waiting for the pause.</summary>
     void Save();
+
+    /// <summary>
+    /// Writes the <b>Preferences</b> as they are now, unsaved changes included, to the file at
+    /// <paramref name="path"/>: a settings snapshot. It is in the preferences file's format and never
+    /// holds <b>UI state</b>.
+    /// </summary>
+    void SaveSnapshot(string path);
+
+    /// <summary>
+    /// Replaces every <b>Preference</b> with the snapshot's at <paramref name="path"/>: a
+    /// <b>Preference</b> the snapshot does not hold goes back to its <b>Default</b>, and <b>UI state</b>
+    /// stays as it is. The replaced <b>Preferences</b> are kept in a file beside the settings, so
+    /// <see cref="UndoSnapshotLoad"/> can bring them back, also after a restart. Raises
+    /// <see cref="Changed"/> as a commit does, and returns the same change (with no IDs when
+    /// nothing changed). A changed ID needs a restart when its setting, as this store has read or
+    /// changed it, says so.
+    /// </summary>
+    /// <exception cref="InvalidDataException">The file cannot be read as a settings snapshot; nothing changes.</exception>
+    SettingsChange LoadSnapshot(string path);
+
+    /// <summary>Whether a snapshot load can be undone: one was loaded and not undone yet.</summary>
+    bool CanUndoSnapshotLoad { get; }
+
+    /// <summary>
+    /// Brings back the <b>Preferences</b> the last <see cref="LoadSnapshot"/> replaced, once. Raises
+    /// <see cref="Changed"/> as a commit does, and returns the same change.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">There is no load to undo (<see cref="CanUndoSnapshotLoad"/> is false).</exception>
+    /// <exception cref="InvalidDataException">The kept <b>Preferences</b> can no longer be read; nothing changes.</exception>
+    SettingsChange UndoSnapshotLoad();
 }
 
 /// <summary>A copy of the settings being changed, such as the Preferences dialog's. Committed once, or dropped.</summary>
