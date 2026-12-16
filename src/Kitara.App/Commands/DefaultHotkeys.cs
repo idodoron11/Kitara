@@ -5,8 +5,9 @@ namespace Kitara.App.Commands;
 
 /// <summary>
 /// The <b>Default</b> <b>Hotkeys</b> per OS: the reference build's default set on Windows and Linux; on
-/// macOS the same with Ctrl as Cmd (Alt is the Option key either way), leaving out any key macOS
-/// reserves for itself (Cmd+Q quit, Cmd+H hide, Cmd+Comma settings, Cmd+W close window).
+/// macOS the same with Ctrl as Cmd (Alt is the Option key either way), leaving out any key
+/// reserved there (<see cref="ReservedHotkeys"/>): Cmd+W close window, and Cmd+C, Cmd+X and Cmd+V,
+/// which text editing keeps for copy, cut and paste.
 /// </summary>
 public static class DefaultHotkeys
 {
@@ -70,19 +71,11 @@ public static class DefaultHotkeys
         ("MouseXButton2", "PlaybackNextTrack", false),
     ];
 
-    private static readonly Hotkey[] MacOSReserved =
-    [
-        new(Key.Q, KeyModifiers.Meta),
-        new(Key.H, KeyModifiers.Meta),
-        new(Key.OemComma, KeyModifiers.Meta),
-        new(Key.W, KeyModifiers.Meta),
-    ];
-
     private static readonly IReadOnlyList<HotkeyBinding> WindowsAndLinux =
         [.. Table.Select(row => new HotkeyBinding(Hotkey.Parse(row.Key), row.Command, row.Global))];
 
     private static readonly IReadOnlyList<HotkeyBinding> MacOS =
-        [.. WindowsAndLinux.Select(ForMac).Where(binding => !MacOSReserved.Contains(binding.Hotkey))];
+        [.. WindowsAndLinux.Select(ForMac).Where(binding => !ReservedHotkeys.Contains(binding.Hotkey, HostOs.MacOS))];
 
     /// <summary>The <b>Default</b> <b>Hotkeys</b> of the given OS, in the reference build's order.</summary>
     public static IReadOnlyList<HotkeyBinding> For(HostOs os) => os == HostOs.MacOS ? MacOS : WindowsAndLinux;

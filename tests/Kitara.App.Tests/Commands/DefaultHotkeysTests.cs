@@ -36,11 +36,17 @@ public sealed class DefaultHotkeysTests
     {
         var expected = Table()
             .Select(row => row with { Key = row.Key.Replace("Ctrl+", "Cmd+", StringComparison.Ordinal) })
-            .Where(row => row.Key is not ("Cmd+Q" or "Cmd+H" or "Cmd+Comma" or "Cmd+W"));
+            .Where(row => row.Key is not ("Cmd+Q" or "Cmd+H" or "Cmd+Comma" or "Cmd+W" or "Cmd+C" or "Cmd+X" or "Cmd+V"));
 
         Assert.Equal(expected, Read(DefaultHotkeys.For(HostOs.MacOS)));
         Assert.DoesNotContain(DefaultHotkeys.For(HostOs.MacOS), b => b.Command == "FileCloseTab"); // Ctrl+W would be Cmd+W
+        // Cmd+C, Cmd+X and Cmd+V are text editing's copy, cut and paste on a Mac.
+        Assert.DoesNotContain(DefaultHotkeys.For(HostOs.MacOS), b => b.Command is "EditCopy" or "EditCut" or "EditPaste");
     }
+
+    [Fact]
+    public void No_macOS_default_falls_on_a_key_the_hotkey_editor_refuses() =>
+        Assert.DoesNotContain(DefaultHotkeys.For(HostOs.MacOS), b => ReservedHotkeys.Contains(b.Hotkey, HostOs.MacOS));
 
     [Theory]
     [InlineData("Ctrl+P", Key.P, KeyModifiers.Control)]
