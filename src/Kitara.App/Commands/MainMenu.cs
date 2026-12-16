@@ -32,6 +32,25 @@ public sealed record MenuEntry(MenuEntryKind Kind, string LabelKey, string? Targ
     public static MenuEntry Submenu(string labelKey, params MenuEntry[] items) => new(MenuEntryKind.Submenu, labelKey, null, items);
 
     public static MenuEntry Separator { get; } = new(MenuEntryKind.Separator, "", null, []);
+
+    /// <summary>
+    /// Draws <paramref name="entries"/> as a view's items: each separator, submenu (with its
+    /// children already drawn) and leaf as the view makes it. Every menu view walks the model here.
+    /// </summary>
+    public static IReadOnlyList<T> Map<T>(
+        IReadOnlyList<MenuEntry> entries,
+        Func<T> separator,
+        Func<MenuEntry, IReadOnlyList<T>, T> submenu,
+        Func<MenuEntry, T> leaf)
+    {
+        ArgumentNullException.ThrowIfNull(entries);
+        return [.. entries.Select(entry => entry.Kind switch
+        {
+            MenuEntryKind.Separator => separator(),
+            MenuEntryKind.Submenu => submenu(entry, Map(entry.Items, separator, submenu, leaf)),
+            _ => leaf(entry),
+        })];
+    }
 }
 
 /// <summary>
