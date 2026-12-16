@@ -27,7 +27,7 @@ public sealed class WindowPlacementTests : PlaybackTestBase
     private string SettingsFolder => Path.Combine(_folder, "settings");
 
     [AvaloniaFact]
-    public void A_first_start_opens_the_main_window_at_the_factory_size()
+    public void A_first_start_opens_the_main_window_at_the_default_size()
     {
         using var settings = OpenSettings();
 
