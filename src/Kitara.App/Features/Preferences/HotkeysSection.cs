@@ -23,7 +23,7 @@ namespace Kitara.App.Features.Preferences;
 /// needs are refused. Changes go to the dialog's copy; the global flag of each key is kept as it is.
 /// </summary>
 /// <param name="commands">The <b>Commands</b> that show, and the ones that run, in the main window.</param>
-/// <param name="os">The OS whose factory keys and reserved keys apply, and whose way of writing keys is used.</param>
+/// <param name="os">The OS whose default keys and reserved keys apply, and whose way of writing keys is used.</param>
 public sealed class HotkeysSection(CommandDispatcher commands, HostOs os) : PreferencesSection(PreferencesTab.Hotkeys)
 {
     /// <summary>One line of the list: the <b>Command</b>'s name, its label and its key as shown (empty for none).</summary>

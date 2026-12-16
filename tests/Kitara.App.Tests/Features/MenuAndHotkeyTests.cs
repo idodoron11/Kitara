@@ -21,7 +21,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Kitara.App.Tests.Features;
 
 /// <summary>
-/// The main menu and the factory <b>Hotkeys</b> in the main window, headless, with real Playback
+/// The main menu and the default <b>Hotkeys</b> in the main window, headless, with real Playback
 /// over capture output and a real <b>Library</b>. Exiting and restarting go to a fake; the OS
 /// pickers are stood in for.
 /// </summary>
@@ -369,12 +369,12 @@ public sealed class MenuAndHotkeyTests : PlaybackTestBase
     }
 
     [AvaloniaFact]
-    public void Each_factory_hotkey_whose_command_has_a_handler_runs_that_command()
+    public void Each_default_hotkey_whose_command_has_a_handler_runs_that_command()
     {
         var window = ShowWindow();
         var ran = new List<string>();
         window.Commands.Ran += (_, name) => ran.Add(name);
-        var bound = FactoryHotkeys.For(window.HostOs)
+        var bound = DefaultHotkeys.For(window.HostOs)
             .Where(b => b.Hotkey.Mouse == MouseButton.None && window.Commands.IsVisible(b.Command))
             .ToList();
         Assert.Equal(["FileScanNewMedia", "EditSelectAll", "EditPreferences", "PlaybackPlayPause", "PlaybackStop"], bound.Select(b => b.Command));

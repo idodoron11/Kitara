@@ -27,7 +27,7 @@ public sealed class MainMenuTests
     }
 
     private static IReadOnlyList<MenuEntry> Build(CommandDispatcher commands, params string[] actions) =>
-        MainMenu.Build(commands.IsVisible, actions.Contains, FactoryHotkeys.For(HostOs.Windows));
+        MainMenu.Build(commands.IsVisible, actions.Contains, DefaultHotkeys.For(HostOs.Windows));
 
     private static CommandDispatcher With(params string[] names)
     {
@@ -86,7 +86,7 @@ public sealed class MainMenuTests
     {
         string[] actions = [MainMenu.SaveSettingsSnapshot, MainMenu.UndoSettingsLoad];
 
-        var menu = MainMenu.Build(new CommandDispatcher().IsVisible, actions.Contains, FactoryHotkeys.For(HostOs.Windows), action => action != MainMenu.UndoSettingsLoad);
+        var menu = MainMenu.Build(new CommandDispatcher().IsVisible, actions.Contains, DefaultHotkeys.For(HostOs.Windows), action => action != MainMenu.UndoSettingsLoad);
 
         Assert.Equal("View\n  Import/Export\n    Save Settings Snapshot…\n    Undo Settings Load (greyed out)\n", Describe(menu));
     }
@@ -108,7 +108,7 @@ public sealed class MainMenuTests
     [Fact]
     public void An_item_shows_the_macOS_hotkey_on_macOS()
     {
-        var menu = MainMenu.Build(With("PlaybackStop").IsVisible, _ => false, FactoryHotkeys.For(HostOs.MacOS));
+        var menu = MainMenu.Build(With("PlaybackStop").IsVisible, _ => false, DefaultHotkeys.For(HostOs.MacOS));
 
         Assert.Equal("Controls\n  Stop\tCmd+S\n", Describe(menu));
     }

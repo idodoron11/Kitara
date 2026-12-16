@@ -60,7 +60,7 @@
       <Setter Property="Foreground" Value="{DynamicResource K.MenuButton}" />
     </Style>
 
-    <!-- A command button on the header bar: flat, square, its caption on the skin's button colour. -->
+    <!-- A command button on the header bar: flat, square, its caption on the Theme's button colour. -->
     <Style Selector="Button.headerButton">
       <Setter Property="Background" Value="{DynamicResource K.HeaderButtonBg}" />
       <Setter Property="Foreground" Value="{DynamicResource K.HeaderButtonFg}" />

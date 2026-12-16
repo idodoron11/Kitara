@@ -5,8 +5,8 @@ using Kitara.Settings;
 namespace Kitara.App.Features.Preferences;
 
 /// <summary>
-/// Opens the Preferences dialog, one at a time, over the settings store, and remembers for the
-/// session which tab was last used: the dialog opens there again until Kitara exits.
+/// Opens the Preferences dialog, one at a time, over the settings store, and remembers in memory
+/// which tab was last used: the dialog opens there again until Kitara exits.
 /// </summary>
 /// <param name="settings">The settings the dialog edits; its position is kept there as <b>UI state</b>.</param>
 /// <param name="sections">Makes the sections for each opening, since a section holds its controls.</param>

@@ -4,11 +4,11 @@ using Kitara.Platform;
 namespace Kitara.App.Commands;
 
 /// <summary>
-/// The factory <b>Hotkeys</b> per OS: the reference build's factory set on Windows and Linux; on
+/// The <b>Default</b> <b>Hotkeys</b> per OS: the reference build's default set on Windows and Linux; on
 /// macOS the same with Ctrl as Cmd (Alt is the Option key either way), leaving out any key macOS
 /// reserves for itself (Cmd+Q quit, Cmd+H hide, Cmd+Comma settings, Cmd+W close window).
 /// </summary>
-public static class FactoryHotkeys
+public static class DefaultHotkeys
 {
     private static readonly (string Key, string Command, bool Global)[] Table =
     [
@@ -84,7 +84,7 @@ public static class FactoryHotkeys
     private static readonly IReadOnlyList<HotkeyBinding> MacOS =
         [.. WindowsAndLinux.Select(ForMac).Where(binding => !MacOSReserved.Contains(binding.Hotkey))];
 
-    /// <summary>The factory <b>Hotkeys</b> of the given OS, in the reference build's order.</summary>
+    /// <summary>The <b>Default</b> <b>Hotkeys</b> of the given OS, in the reference build's order.</summary>
     public static IReadOnlyList<HotkeyBinding> For(HostOs os) => os == HostOs.MacOS ? MacOS : WindowsAndLinux;
 
     private static HotkeyBinding ForMac(HotkeyBinding binding)

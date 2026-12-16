@@ -208,7 +208,7 @@ public sealed partial class MainWindow : Window
 
     /// <summary>
     /// Opens the header bar's button editor over this window; Save stores the buttons (a
-    /// <b>Preference</b>), or keeps them for the session when the window has no settings.
+    /// <b>Preference</b>), or keeps them in memory, until the window closes, when it has no settings.
     /// </summary>
     public async Task ConfigureToolbarAsync()
     {
@@ -241,7 +241,7 @@ public sealed partial class MainWindow : Window
 
     /// <summary>
     /// The settings that hold the user's <b>Hotkeys</b>, read at each key press. Until given (tests
-    /// that need no settings), the window uses its OS's factory <b>Hotkeys</b> and has no settings
+    /// that need no settings), the window uses its OS's default <b>Hotkeys</b> and has no settings
     /// snapshot items. On macOS the global menu bar is rebuilt when they change, so its key
     /// equivalents follow.
     /// </summary>
@@ -287,7 +287,7 @@ public sealed partial class MainWindow : Window
 
     /// <summary>The <b>Hotkeys</b> in effect now.</summary>
     private IReadOnlyList<HotkeyBinding> Hotkeys() =>
-        Settings is { } settings ? HotkeySettings.InEffect(HostOs, settings) : FactoryHotkeys.For(HostOs);
+        Settings is { } settings ? HotkeySettings.InEffect(HostOs, settings) : DefaultHotkeys.For(HostOs);
 
     /// <summary>The main menu as it shows now, with the <b>Hotkeys</b> in effect.</summary>
     private IReadOnlyList<MenuEntry> BuildMenu() =>

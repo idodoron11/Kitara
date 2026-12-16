@@ -9,19 +9,19 @@ namespace Kitara.App.Commands;
 public static class HotkeySettings
 {
     /// <summary>
-    /// The user's changes to the OS's factory keys, by <b>Command</b> name (see <see cref="HotkeyTable"/>).
-    /// <b>Default</b>: none, so the factory keys apply.
+    /// The user's changes to the OS's default keys, by <b>Command</b> name (see <see cref="HotkeyTable"/>).
+    /// <b>Default</b>: none, so the default keys apply.
     /// </summary>
     public static readonly Setting<IReadOnlyList<StoredHotkey>> Keys =
         Setting.Preference<IReadOnlyList<StoredHotkey>>("hotkeys.keys", [], HotkeysJson.Default.IReadOnlyListStoredHotkey, PreferencesTab.Hotkeys);
 
-    /// <summary>The <b>Command</b> the mouse's first side button (back) runs; empty for none. <b>Default</b>: the factory one, previous track.</summary>
+    /// <summary>The <b>Command</b> the mouse's first side button (back) runs; empty for none. <b>Default</b>: previous track.</summary>
     public static readonly Setting<string> MouseXButton1 =
-        Setting.Preference("hotkeys.mouse.xButton1", FactoryMouseCommand(MouseButton.XButton1), HotkeysJson.Default.String, PreferencesTab.Hotkeys);
+        Setting.Preference("hotkeys.mouse.xButton1", DefaultMouseCommand(MouseButton.XButton1), HotkeysJson.Default.String, PreferencesTab.Hotkeys);
 
-    /// <summary>The <b>Command</b> the mouse's second side button (forward) runs; empty for none. <b>Default</b>: the factory one, next track.</summary>
+    /// <summary>The <b>Command</b> the mouse's second side button (forward) runs; empty for none. <b>Default</b>: next track.</summary>
     public static readonly Setting<string> MouseXButton2 =
-        Setting.Preference("hotkeys.mouse.xButton2", FactoryMouseCommand(MouseButton.XButton2), HotkeysJson.Default.String, PreferencesTab.Hotkeys);
+        Setting.Preference("hotkeys.mouse.xButton2", DefaultMouseCommand(MouseButton.XButton2), HotkeysJson.Default.String, PreferencesTab.Hotkeys);
 
     /// <summary>Every <b>Hotkey</b> in effect on <paramref name="os"/> with the stored settings: the keys, then the mouse side buttons.</summary>
     public static IReadOnlyList<HotkeyBinding> InEffect(HostOs os, ISettingsStore settings)
@@ -35,9 +35,9 @@ public static class HotkeySettings
         return bindings;
     }
 
-    // The factory side-button commands are the same on every OS.
-    private static string FactoryMouseCommand(MouseButton button) =>
-        FactoryHotkeys.For(HostOs.Windows).Single(b => b.Hotkey == Hotkey.OfMouse(button)).Command;
+    // The default side-button commands are the same on every OS.
+    private static string DefaultMouseCommand(MouseButton button) =>
+        DefaultHotkeys.For(HostOs.Windows).Single(b => b.Hotkey == Hotkey.OfMouse(button)).Command;
 }
 
 /// <summary>The source-generated serialisers of the <b>Hotkey</b> settings (no reflection).</summary>
