@@ -98,7 +98,7 @@ public sealed partial class App : Application
                     new HotkeysSection(mainWindow.Commands, mainWindow.HostOs),
                 ], exit),
             };
-            RememberedWindowSize.Attach(mainWindow, settings, UiStateSettings.MainWindowSize);
+            WindowPlacement.Attach(mainWindow, settings, RememberedPlacement.MainWindow);
             // macOS: Kitara's items in the application menu (macOS adds Hide and Quit); setting it
             // also keeps Avalonia's own About item out.
             if (Host.Os == HostOs.MacOS) NativeMenu.SetMenu(this, MacApplicationMenu.Build(mainWindow.Commands));

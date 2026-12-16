@@ -4,6 +4,7 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Kitara.App.Features.Messages;
+using Kitara.App.Frame;
 using Kitara.App.Localisation;
 using Kitara.Settings;
 
@@ -37,7 +38,8 @@ public sealed partial class PreferencesWindow : Window
 
     /// <param name="onlyTab">When set, the dialog shows this tab alone.</param>
     /// <param name="startTab">The tab selected first, when it shows; else the first tab.</param>
-    public PreferencesWindow(ISettingsStore settings, IReadOnlyList<PreferencesSection> sections, IApplicationExit exit, PreferencesTab? onlyTab, PreferencesTab startTab)
+    /// <param name="screens">The screens its remembered position is checked against; by default the platform's.</param>
+    public PreferencesWindow(ISettingsStore settings, IReadOnlyList<PreferencesSection> sections, IApplicationExit exit, PreferencesTab? onlyTab, PreferencesTab startTab, IScreenList? screens = null)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(sections);
@@ -63,11 +65,7 @@ public sealed partial class PreferencesWindow : Window
         Tabs.SelectionChanged += OnTabSelected;
         AddHandler(KeyDownEvent, OnKeyDown, RoutingStrategies.Tunnel);
 
-        if (settings.Get(UiStateSettings.PreferencesWindowPosition) is { } position)
-        {
-            WindowStartupLocation = WindowStartupLocation.Manual;
-            Position = new PixelPoint(position.X, position.Y);
-        }
+        WindowPlacement.Attach(this, settings, RememberedPlacement.Preferences, screens);
     }
 
     /// <summary>Raised when another tab is selected, with that tab.</summary>
@@ -184,9 +182,6 @@ public sealed partial class PreferencesWindow : Window
             if (!_asking) _ = AskToSaveAsync();
             return;
         }
-
-        var position = Position;
-        _settings.Set(UiStateSettings.PreferencesWindowPosition, new WindowPosition(position.X, position.Y));
     }
 
     private async Task AskToSaveAsync()

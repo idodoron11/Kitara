@@ -40,6 +40,8 @@
     <!-- The product's XAML, checked for literal texts (Localisation/XamlStringsTests.cs). -->
     <Content Include="..\..\src\Kitara.App\**\*.axaml" Exclude="..\..\src\Kitara.App\bin\**;..\..\src\Kitara.App\obj\**"
           Link="Localisation\ProductXaml\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The product's Windows manifest, checked for per-monitor scaling (Frame/HighDpiTests.cs). -->
+    <Content Include="..\..\src\Kitara.App\app.manifest" Link="Frame\ProductManifest\app.manifest" CopyToOutputDirectory="PreserveNewest" />
     <!-- The product's code, searched for the theme resource keys it uses (Theme/ThemeTokenTests.cs). -->
     <Content Include="..\..\src\Kitara.App\**\*.cs" Exclude="..\..\src\Kitara.App\bin\**;..\..\src\Kitara.App\obj\**"
           Link="Theme\ProductSource\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
