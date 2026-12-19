@@ -1,9 +1,11 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Controls.Presenters;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Interactivity;
+using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -201,6 +203,22 @@ public sealed class MenuAndHotkeyTests : PlaybackTestBase
         Assert.True(button.IsPressed);
         Assert.True(button.RenderTransform is null || button.RenderTransform.Value.IsIdentity, $"{name} is drawn at {button.RenderTransform?.Value}");
         window.MouseUp(centre, MouseButton.Left);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void The_title_button_stays_flat_while_the_pointer_is_over_it()
+    {
+        var window = ShowWindow(HostOs.Windows);
+        var button = Part<Button>(window, "TitleButton");
+        var face = button.GetVisualDescendants().OfType<ContentPresenter>().First();
+        var centre = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
+
+        window.MouseMove(centre);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.True(button.IsPointerOver);
+        Assert.Equal(Colors.Transparent, Assert.IsAssignableFrom<ISolidColorBrush>(face.Background).Color);
         window.Close();
     }
 
