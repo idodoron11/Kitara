@@ -29,6 +29,8 @@ public sealed record FrameMetrics(double LineHeight)
     public const string HeaderButtonMarginKey = "K.HeaderButtonMargin";
     public const string HeaderButtonPaddingKey = "K.HeaderButtonPadding";
     public const string HeaderSeparatorMarginKey = "K.HeaderSeparatorMargin";
+    public const string TitleButtonPaddingKey = "K.TitleButtonPadding";
+    public const string TitleArrowMarginKey = "K.TitleArrowMargin";
 
     /// <summary>The reference caption bar's 29 px at a 16 px line.</summary>
     public double CaptionHeight => Math.Round(LineHeight * 29 / 16);
@@ -74,5 +76,9 @@ public sealed record FrameMetrics(double LineHeight)
         resources[HeaderButtonMarginKey] = new Thickness(Gap / 2, Gap);
         resources[HeaderButtonPaddingKey] = new Thickness(Gap * 2, 0);
         resources[HeaderSeparatorMarginKey] = new Thickness(Gap, Gap * 3 / 2);
+        // The Title button's text starts four gaps after the Menu button, as the reference's name
+        // starts about 43 px from the window's edge after its 28 px menu button; two gaps end it.
+        resources[TitleButtonPaddingKey] = new Thickness(Gap * 4, 0, Gap * 2, 0);
+        resources[TitleArrowMarginKey] = new Thickness(Gap / 2, 0, 0, 0);
     }
 }

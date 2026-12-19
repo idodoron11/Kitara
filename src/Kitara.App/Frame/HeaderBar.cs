@@ -9,13 +9,13 @@ using Kitara.App.Localisation;
 namespace Kitara.App.Frame;
 
 /// <summary>
-/// The header bar: the dark bar at the top of the main window holding the main menu button at its
-/// left (Windows and Linux) and then the user's command buttons. On Windows it is the caption row,
-/// under Avalonia's drawn minimise, maximise and close buttons; on Linux it sits under the window
-/// manager's title bar; on macOS it sits under the native title bar, with no menu button (the main
-/// menu is the global menu bar). A button whose <b>Command</b> has no handler is not shown; a toggle
-/// <b>Command</b>'s button shows its "on" caption while the toggle is on. Its context menu opens the
-/// button editor. Dragging its empty part moves the window; double-clicking it maximises or restores.
+/// The header bar: the dark bar at the top of the main window holding, at its left, the <b>Menu
+/// button</b> and the <b>Title button</b> (Windows and Linux) and then the user's command buttons.
+/// On Windows it is the caption row, under Avalonia's drawn minimise, maximise and close buttons; on
+/// Linux it sits under the window manager's title bar; on macOS it sits under the native title bar,
+/// with neither menu control (the <b>Main menu</b> is the global menu bar). A button whose
+/// <b>Command</b> has no handler is not shown; a toggle <b>Command</b>'s button shows its "on"
+/// caption while the toggle is on. Its context menu opens the button editor. Dragging its empty part moves the window; double-clicking it maximises or restores.
 /// </summary>
 public sealed class HeaderBar : Border
 {
@@ -24,14 +24,14 @@ public sealed class HeaderBar : Border
     private IReadOnlyList<HeaderButton> _list = [];
 
     /// <param name="commands">The <b>Commands</b> the buttons run and whose handlers decide which buttons show.</param>
-    /// <param name="menuButton">The main menu button at the bar's left, or null (macOS).</param>
-    public HeaderBar(CommandDispatcher commands, Control? menuButton = null)
+    /// <param name="menuControls">The menu controls at the bar's left, in order; none on macOS.</param>
+    public HeaderBar(CommandDispatcher commands, params IReadOnlyList<Control> menuControls)
     {
         ArgumentNullException.ThrowIfNull(commands);
         _commands = commands;
         Name = "HeaderBar";
         var dock = new DockPanel { LastChildFill = false };
-        if (menuButton is not null) dock.Children.Add(menuButton);
+        dock.Children.AddRange(menuControls);
         dock.Children.Add(_buttons);
         Child = dock;
         Bind(BackgroundProperty, this.GetResourceObservable("K.Caption"));

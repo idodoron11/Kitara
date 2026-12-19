@@ -11,6 +11,7 @@ using Kitara.App.Commands;
 using Kitara.App.Controls.TrackList;
 using Kitara.App.Features.Preferences;
 using Kitara.App.Localisation;
+using Kitara.App.Theme;
 using Kitara.Audio.Tests;
 using Kitara.Platform;
 using Kitara.Playback;
@@ -113,11 +114,63 @@ public sealed class MenuAndHotkeyTests : PlaybackTestBase
     [AvaloniaTheory]
     [InlineData(HostOs.Windows)]
     [InlineData(HostOs.Linux)]
-    public void On_Windows_and_Linux_the_menu_button_opens_the_main_menu(HostOs os)
+    public void On_Windows_and_Linux_the_menu_button_opens_the_quick_menu(HostOs os)
     {
         var window = ShowWindow(os);
         var button = Part<Button>(window, "MenuButton");
         var flyout = Assert.IsAssignableFrom<MenuFlyout>(button.Flyout);
+
+        Click(window, button);
+
+        Assert.True(flyout.IsOpen);
+        // Without settings there is no Theme mode to set, so Theme is hidden with the other items that wait for their features.
+        var preferences = Assert.Single(window.GetVisualDescendants().OfType<MenuItem>());
+        Assert.Equal("Edit Preferences", preferences.Header);
+        Assert.Equal(new KeyGesture(Key.O, KeyModifiers.Control), preferences.InputGesture);
+        Assert.Equal("Quick menu", ToolTip.GetTip(button));
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void Picking_a_theme_in_the_quick_menu_sets_the_theme_mode_and_ticks_it()
+    {
+        var window = new MainWindow
+        {
+            HostOs = HostOs.Windows,
+            DataContext = _viewModel,
+            ApplicationExit = _exit,
+            Settings = _settings,
+            Preferences = new PreferencesDialog(new PreferencesContext(_settings, _exit), () => []),
+        };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        var button = Part<Button>(window, "MenuButton");
+        Click(window, button);
+        var theme = ((MenuFlyout)button.Flyout!).Items.OfType<MenuItem>().Single(i => (string?)i.Header == "Theme");
+        Assert.Equal(["Kitara Light", "Kitara Dark", "Follow system"], theme.Items.OfType<MenuItem>().Select(i => i.Header));
+        Assert.Equal([true, false, false], theme.Items.OfType<MenuItem>().Select(i => i.IsChecked));
+
+        theme.Items.OfType<MenuItem>().Single(i => (string?)i.Header == "Kitara Dark").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.Equal(ThemeMode.KitaraDark, _settings.Get(ThemeSettings.Mode));
+        button.Flyout!.Hide();
+        Click(window, button);
+        theme = ((MenuFlyout)button.Flyout!).Items.OfType<MenuItem>().Single(i => (string?)i.Header == "Theme");
+        Assert.Equal([false, true, false], theme.Items.OfType<MenuItem>().Select(i => i.IsChecked));
+        window.Close();
+    }
+
+    [AvaloniaTheory]
+    [InlineData(HostOs.Windows)]
+    [InlineData(HostOs.Linux)]
+    public void On_Windows_and_Linux_the_title_button_opens_the_main_menu(HostOs os)
+    {
+        var window = ShowWindow(os);
+        var button = Part<Button>(window, "TitleButton");
+        var flyout = Assert.IsAssignableFrom<MenuFlyout>(button.Flyout);
+        Assert.Equal("Kitara", Assert.Single(button.GetVisualDescendants().OfType<TextBlock>()).Text);
+        Assert.Equal("Main menu", ToolTip.GetTip(button));
 
         Click(window, button);
 
@@ -133,12 +186,50 @@ public sealed class MenuAndHotkeyTests : PlaybackTestBase
         window.Close();
     }
 
+    [AvaloniaTheory]
+    [InlineData("MenuButton")]
+    [InlineData("TitleButton")]
+    public void A_pressed_menu_button_keeps_its_size_so_its_menu_opens_at_the_same_place_every_time(string name)
+    {
+        var window = ShowWindow(HostOs.Windows);
+        var button = Part<Button>(window, name);
+        var centre = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
+
+        window.MouseDown(centre, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.True(button.IsPressed);
+        Assert.True(button.RenderTransform is null || button.RenderTransform.Value.IsIdentity, $"{name} is drawn at {button.RenderTransform?.Value}");
+        window.MouseUp(centre, MouseButton.Left);
+        window.Close();
+    }
+
     [AvaloniaFact]
-    public void On_macOS_there_is_no_menu_button_and_the_window_carries_the_global_menu()
+    public void Tab_moves_the_keyboard_focus_from_the_menu_button_to_the_title_button_and_enter_opens_the_main_menu()
+    {
+        var window = ShowWindow(HostOs.Windows);
+        var menuButton = Part<Button>(window, "MenuButton");
+        var titleButton = Part<Button>(window, "TitleButton");
+        menuButton.Focus(NavigationMethod.Tab);
+
+        window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
+        window.KeyRelease(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.True(titleButton.IsFocused);
+        window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(titleButton.Flyout!.IsOpen);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void On_macOS_there_is_no_menu_button_or_title_button_and_the_window_carries_the_global_menu()
     {
         var window = ShowWindow(HostOs.MacOS);
 
-        Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), b => b.Name == "MenuButton");
+        Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), b => b.Name is "MenuButton" or "TitleButton");
         var menu = NativeMenu.GetMenu(window)!;
         var top = menu.Items.OfType<NativeMenuItem>().ToList();
         Assert.Equal(["File", "Edit", "Controls"], top.Select(i => i.Header));
@@ -191,7 +282,7 @@ public sealed class MenuAndHotkeyTests : PlaybackTestBase
     public void Exit_from_the_file_menu_asks_the_application_to_exit()
     {
         var window = ShowWindow(HostOs.Windows);
-        var button = Part<Button>(window, "MenuButton");
+        var button = Part<Button>(window, "TitleButton");
         Click(window, button);
         var file = ((MenuFlyout)button.Flyout!).Items.OfType<MenuItem>().First();
 

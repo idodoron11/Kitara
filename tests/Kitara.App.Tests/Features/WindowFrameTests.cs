@@ -58,6 +58,45 @@ public sealed class WindowFrameTests
     }
 
     [AvaloniaFact]
+    public void The_menu_glyph_starts_9_px_from_the_caption_rows_left_edge_at_20_px_icons()
+    {
+        var window = Show(HostOs.Windows);
+        var caption = Part<HeaderBar>(window, "HeaderBar")!;
+        var icon = Part<Button>(window, "MenuButton")!.GetVisualDescendants().OfType<Kitara.App.Controls.Icon>().Single();
+        Assert.Equal(20, icon.Bounds.Width);
+
+        double glyphLeft = icon.TranslatePoint(default, caption)!.Value.X
+            + icon.Data!.Bounds.Left * icon.Bounds.Width / Kitara.App.Controls.Icon.DesignSize;
+
+        Assert.Equal(9, glyphLeft);
+        window.Close();
+    }
+
+    [AvaloniaTheory]
+    [InlineData(HostOs.Windows)]
+    [InlineData(HostOs.Linux)]
+    public void The_title_button_sits_right_of_the_menu_button_with_its_text_about_43_px_from_the_left_edge(HostOs os)
+    {
+        // The reference's default caption at 96 DPI: three bars, then the app's name starting at
+        // about x 43, then its down arrow.
+        var window = Show(os);
+        var caption = Part<HeaderBar>(window, "HeaderBar")!;
+        var menuButton = Part<Button>(window, "MenuButton")!;
+        var titleButton = Part<Button>(window, "TitleButton")!;
+        var text = titleButton.GetVisualDescendants().OfType<TextBlock>().Single();
+        var arrow = titleButton.GetVisualDescendants().OfType<Kitara.App.Controls.Icon>().Single();
+
+        double Left(Visual part) => part.TranslatePoint(default, caption)!.Value.X;
+        double Right(Visual part) => part.TranslatePoint(new Point(part.Bounds.Width, 0), caption)!.Value.X;
+
+        Assert.Equal(Right(menuButton), Left(titleButton));
+        Assert.InRange(Left(text), 41, 45);
+        Assert.True(Left(arrow) >= Right(text));
+        Assert.True(Left(Part<StackPanel>(window, "HeaderButtons")!) >= Right(titleButton));
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public void On_macOS_the_native_decorations_stay_and_the_header_bar_under_them_has_no_menu_button()
     {
         var window = Show(HostOs.MacOS);
@@ -68,6 +107,7 @@ public sealed class WindowFrameTests
         Assert.True(header.IsEffectivelyVisible);
         Assert.Equal(0, header.TranslatePoint(default, window)!.Value.Y);
         Assert.Null(Part<Button>(window, "MenuButton"));
+        Assert.Null(Part<Button>(window, "TitleButton"));
         Assert.Equal("Kitara", window.Title);
         window.Close();
     }
