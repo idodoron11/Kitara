@@ -1,0 +1,466 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Kitara's interface strings in British English, the source language. Every value is an ICU
+     message: a value with {arguments} is formatted with them, and a count or a choice is written as
+     {name, plural, ...} or {name, select, ...} so each language can give the forms it needs. An
+     apostrophe needs no doubling unless it comes before a brace. -->
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+
+  <!-- Main window -->
+  <data name="AppName" xml:space="preserve">
+    <value>Kitara</value>
+    <comment>The application's name, shown as the title of its windows. A brand name: usually kept as it is.</comment>
+  </data>
+  <data name="EmptyLibraryHint" xml:space="preserve">
+    <value>Drop music folders or files here to add them, or use the File menu.</value>
+    <comment>Shown in the middle of the main window while the library has no tracks. "File menu" is the main menu's File menu: use the same name as its label.</comment>
+  </data>
+  <data name="MenuButtonTip" xml:space="preserve">
+    <value>Quick menu</value>
+    <comment>Tooltip of the three-bar button at the top left of the main window. It opens the quick menu: a short menu with Edit Preferences, the theme list and, later, the other player modes.</comment>
+  </data>
+  <data name="TitleButtonTip" xml:space="preserve">
+    <value>Main menu</value>
+    <comment>Tooltip of the button right of the three-bar button at the top left of the main window: the application's name and a down arrow. It opens the main menu (File, Edit, View, Controls, Tools, Help).</comment>
+  </data>
+  <data name="OpenStreamDialogTitle" xml:space="preserve">
+    <value>Open Stream</value>
+    <comment>Title of the file dialog that opens a file to play it without adding it to the library (main menu File > Open Stream…).</comment>
+  </data>
+  <data name="ScanFolderDialogTitle" xml:space="preserve">
+    <value>Scan Folders for New Files</value>
+    <comment>Title of the folder picker whose folder is scanned for music to add to the library (main menu File > Scan Folders for New Files…).</comment>
+  </data>
+  <data name="AddFilesDialogTitle" xml:space="preserve">
+    <value>Add Files to Library</value>
+    <comment>Title of the file picker whose files are added to the library (main menu File > Add Files to Library…).</comment>
+  </data>
+  <data name="AudioFilesFilter" xml:space="preserve">
+    <value>Audio files</value>
+    <comment>File type choice in the file dialogs: show only the audio files Kitara can play.</comment>
+  </data>
+  <data name="AllFilesFilter" xml:space="preserve">
+    <value>All files</value>
+    <comment>File type choice in the open file dialog: show every file.</comment>
+  </data>
+
+  <!-- Track list column headers -->
+  <data name="ColumnArtist" xml:space="preserve">
+    <value>Artist</value>
+    <comment>Track list column header: the track's artist.</comment>
+  </data>
+  <data name="ColumnTitle" xml:space="preserve">
+    <value>Title</value>
+    <comment>Track list column header: the track's title.</comment>
+  </data>
+  <data name="ColumnAlbum" xml:space="preserve">
+    <value>Album</value>
+    <comment>Track list column header: the album the track is on.</comment>
+  </data>
+  <data name="ColumnYear" xml:space="preserve">
+    <value>Year</value>
+    <comment>Track list column header: the year the track was released. A narrow column: keep it short.</comment>
+  </data>
+  <data name="ColumnGenre" xml:space="preserve">
+    <value>Genre</value>
+    <comment>Track list column header: the track's musical genre.</comment>
+  </data>
+  <data name="ColumnRating" xml:space="preserve">
+    <value>Rating</value>
+    <comment>Track list column header: the track's rating, shown as stars. A narrow column: keep it short.</comment>
+  </data>
+  <data name="ColumnTime" xml:space="preserve">
+    <value>Time</value>
+    <comment>Track list column header: the track's duration. A narrow column: keep it short.</comment>
+  </data>
+
+  <!-- Player bar -->
+  <data name="PlayPauseTip" xml:space="preserve">
+    <value>Play/Pause</value>
+    <comment>Tooltip of the player bar's button that plays or pauses the open file.</comment>
+  </data>
+  <data name="StopTip" xml:space="preserve">
+    <value>Stop</value>
+    <comment>Tooltip of the player bar's button that stops playback.</comment>
+  </data>
+
+  <data name="PlayingArtistAndTitle" xml:space="preserve">
+    <value>{artist} - {title}</value>
+    <comment>Player bar: the playing track as "Artist - Title". {artist} and {title} are the track's tags, shown as they are.</comment>
+  </data>
+  <data name="ElapsedOfTotal" xml:space="preserve">
+    <value>{0} / {1}</value>
+    <comment>Player bar: how far the playing track is, as "elapsed / total". {0} and {1} are times such as 3:05.</comment>
+  </data>
+
+  <!-- Message bar -->
+  <data name="CancelScan" xml:space="preserve">
+    <value>Cancel</value>
+    <comment>Button in the message bar while a scan runs: stops the scan.</comment>
+  </data>
+  <data name="DismissTip" xml:space="preserve">
+    <value>Dismiss</value>
+    <comment>Tooltip of the message bar's close button: hides the message.</comment>
+  </data>
+  <data name="CannotPlayUnsupportedFormat" xml:space="preserve">
+    <value>Can't play “{file}”: its format is not supported.</value>
+    <comment>Message bar. {file} is the file's name, without its folder.</comment>
+  </data>
+  <data name="CannotPlayDamaged" xml:space="preserve">
+    <value>Can't play “{file}”: the file is damaged.</value>
+    <comment>Message bar. {file} is the file's name, without its folder.</comment>
+  </data>
+  <data name="CannotPlayUnreadable" xml:space="preserve">
+    <value>Can't play “{file}”: the file could not be read.</value>
+    <comment>Message bar. {file} is the file's name, without its folder; it is missing, locked or not allowed.</comment>
+  </data>
+  <data name="CannotPlayProtected" xml:space="preserve">
+    <value>Can't play “{file}”: the file is copy-protected (DRM).</value>
+    <comment>Message bar. {file} is the file's name, without its folder. DRM: digital rights management.</comment>
+  </data>
+  <data name="NoOutputDevice" xml:space="preserve">
+    <value>No output device could be opened. Check your output device.</value>
+    <comment>Message bar: no sound device (speakers, headphones) could be opened for playback.</comment>
+  </data>
+  <data name="OutputDeviceLost" xml:space="preserve">
+    <value>The output device was lost. Check your output device.</value>
+    <comment>Message bar: the sound device went away during playback (unplugged, for example).</comment>
+  </data>
+  <data name="OutputDeviceFailed" xml:space="preserve">
+    <value>The output device failed. Check your output device.</value>
+    <comment>Message bar: the sound device stopped working for another reason.</comment>
+  </data>
+  <data name="PreferencesRestoredFromBackup" xml:space="preserve">
+    <value>Your preferences could not be read, so Kitara restored them from their backup.</value>
+    <comment>Message bar at start-up: the preferences file was damaged and its backup copy was used.</comment>
+  </data>
+  <data name="PreferencesReset" xml:space="preserve">
+    <value>Your preferences could not be read, so Kitara is using its default settings.</value>
+    <comment>Message bar at start-up: the preferences file and its backup were damaged, so every preference is back to its default.</comment>
+  </data>
+  <data name="WindowLayoutRestoredFromBackup" xml:space="preserve">
+    <value>Kitara's remembered window layout could not be read, so Kitara restored it from its backup.</value>
+    <comment>Message bar at start-up: the file that remembers window sizes and positions was damaged and its backup copy was used.</comment>
+  </data>
+  <data name="WindowLayoutReset" xml:space="preserve">
+    <value>Kitara's remembered window layout could not be read, so the windows are back to their defaults.</value>
+    <comment>Message bar at start-up: the file that remembers window sizes and positions and its backup were damaged.</comment>
+  </data>
+
+  <!-- Scans -->
+  <data name="ScanProgress" xml:space="preserve">
+    <value>Scanning {scanned, number} of {total, number}</value>
+    <comment>Message bar while a scan adds music to the library: {scanned} files looked at so far, of {total} files found.</comment>
+  </data>
+  <data name="ScanSummary" xml:space="preserve">
+    <value>{added, plural, one {{added, number} track added} other {{added, number} tracks added}}</value>
+    <comment>Message bar when a scan ends: how many tracks it added to the library.</comment>
+  </data>
+  <data name="ScanSummaryWithUnreadable" xml:space="preserve">
+    <value>{added, plural, one {{added, number} track added} other {{added, number} tracks added}}, {unreadable, plural, one {{unreadable, number} file could not be read} other {{unreadable, number} files could not be read}}</value>
+    <comment>Message bar when a scan ends: how many tracks it added to the library, and how many music files it could not read (damaged or locked).</comment>
+  </data>
+  <data name="ScanCancelled" xml:space="preserve">
+    <value>Scan cancelled: {summary}</value>
+    <comment>Message bar when a scan was cancelled. {summary} is the scan's summary ("3 tracks added", for example).</comment>
+  </data>
+
+  <!-- Start-up failure -->
+  <data name="AlreadyRunning" xml:space="preserve">
+    <value>Kitara is already running</value>
+    <comment>Shown instead of the main window when Kitara is started while another Kitara has the library open. Kitara then exits.</comment>
+  </data>
+  <data name="LibraryNotOpened" xml:space="preserve">
+    <value>The library in {folder} could not be opened: {reason}</value>
+    <comment>Shown instead of the main window when the library cannot be opened. {folder} is the library's folder; {reason} is the operating system's explanation, in its own language. Kitara then exits.</comment>
+  </data>
+  <data name="Ok" xml:space="preserve">
+    <value>OK</value>
+    <comment>Button that closes a message window.</comment>
+  </data>
+
+  <!-- Preferences dialog -->
+  <data name="PreferencesTitle" xml:space="preserve">
+    <value>Preferences</value>
+    <comment>Title of the Preferences dialog (main menu Edit > Edit Preferences).</comment>
+  </data>
+  <data name="PreferencesTabGeneral" xml:space="preserve">
+    <value>General</value>
+    <comment>Name of a tab in the Preferences dialog's list of tabs.</comment>
+  </data>
+  <data name="PreferencesTabLayout1" xml:space="preserve">
+    <value>Layout (1)</value>
+    <comment>Name of a tab in the Preferences dialog's list of tabs. The number tells the two Layout (or Tags) tabs apart.</comment>
+  </data>
+  <data name="PreferencesTabLayout2" xml:space="preserve">
+    <value>Layout (2)</value>
+    <comment>Name of a tab in the Preferences dialog's list of tabs. The number tells the two Layout (or Tags) tabs apart.</comment>
+  </data>
+  <data name="PreferencesTabHotkeys" xml:space="preserve">
+    <value>Hotkeys</value>
+    <comment>Name of a tab in the Preferences dialog's list of tabs.</comment>
+  </data>
+  <data name="PreferencesTabPlayer" xml:space="preserve">
+    <value>Player</value>
+    <comment>Name of a tab in the Preferences dialog's list of tabs.</comment>
+  </data>
+  <data name="PreferencesTabNowPlaying" xml:space="preserve">
+    <value>Now Playing</value>
+    <comment>Name of a tab in the Preferences dialog's list of tabs.</comment>
+  </data>
+  <data name="PreferencesTabLibrary" xml:space="preserve">
+    <value>Library</value>
+    <comment>Name of a tab in the Preferences dialog's list of tabs.</comment>
+  </data>
+  <data name="PreferencesTabTags1" xml:space="preserve">
+    <value>Tags (1)</value>
+    <comment>Name of a tab in the Preferences dialog's list of tabs. The number tells the two Layout (or Tags) tabs apart.</comment>
+  </data>
+  <data name="PreferencesTabTags2" xml:space="preserve">
+    <value>Tags (2)</value>
+    <comment>Name of a tab in the Preferences dialog's list of tabs. The number tells the two Layout (or Tags) tabs apart.</comment>
+  </data>
+  <data name="PreferencesTabSortingGrouping" xml:space="preserve">
+    <value>Sorting/Grouping</value>
+    <comment>Name of a tab in the Preferences dialog's list of tabs.</comment>
+  </data>
+  <data name="PreferencesTabInternet" xml:space="preserve">
+    <value>Internet</value>
+    <comment>Name of a tab in the Preferences dialog's list of tabs.</comment>
+  </data>
+  <data name="PreferencesTabCdRipping" xml:space="preserve">
+    <value>CD Ripping</value>
+    <comment>Name of a tab in the Preferences dialog's list of tabs.</comment>
+  </data>
+  <data name="PreferencesTabTools" xml:space="preserve">
+    <value>Tools</value>
+    <comment>Name of a tab in the Preferences dialog's list of tabs.</comment>
+  </data>
+  <data name="PreferencesTabFileConverters" xml:space="preserve">
+    <value>File Converters</value>
+    <comment>Name of a tab in the Preferences dialog's list of tabs.</comment>
+  </data>
+  <data name="PreferencesTabDevices" xml:space="preserve">
+    <value>Devices</value>
+    <comment>Name of a tab in the Preferences dialog's list of tabs.</comment>
+  </data>
+  <data name="PreferencesTabPlugins" xml:space="preserve">
+    <value>Plugins</value>
+    <comment>Name of a tab in the Preferences dialog's list of tabs.</comment>
+  </data>
+  <data name="PreferencesApply" xml:space="preserve">
+    <value>Apply</value>
+    <comment>Preferences dialog button: puts the changes in place and keeps the dialog open.</comment>
+  </data>
+  <data name="PreferencesRestart" xml:space="preserve">
+    <value>Restart</value>
+    <comment>Preferences dialog button, in place of Apply while a change takes effect only after Kitara restarts: saves the changes and restarts Kitara.</comment>
+  </data>
+  <data name="PreferencesSave" xml:space="preserve">
+    <value>Save</value>
+    <comment>Preferences dialog button (the default, Enter): puts the changes in place and closes the dialog.</comment>
+  </data>
+  <data name="PreferencesClose" xml:space="preserve">
+    <value>Close</value>
+    <comment>Preferences dialog button (Escape): closes the dialog, asking first when there are unsaved changes.</comment>
+  </data>
+  <data name="PreferencesAmended" xml:space="preserve">
+    <value>One or more values have been amended - do you want to save the changes?</value>
+    <comment>Asked when the Preferences dialog is closed with unsaved changes. Answered with Yes, No or Cancel.</comment>
+  </data>
+  <data name="LanguageLabel" xml:space="preserve">
+    <value>Language:</value>
+    <comment>Preferences dialog, General tab: label of the list that picks the language Kitara is shown in.</comment>
+  </data>
+
+  <!-- Message box buttons -->
+  <data name="Yes" xml:space="preserve">
+    <value>Yes</value>
+    <comment>Button of a question box: answers yes.</comment>
+  </data>
+  <data name="No" xml:space="preserve">
+    <value>No</value>
+    <comment>Button of a question box: answers no.</comment>
+  </data>
+  <data name="Cancel" xml:space="preserve">
+    <value>Cancel</value>
+    <comment>Button of a question box: answers neither, and goes back to what was being done.</comment>
+  </data>
+  <data name="ThemeModeLabel" xml:space="preserve">
+    <value>Theme:</value>
+    <comment>Preferences dialog, Layout (1) tab: label of the list that picks how Kitara looks (Kitara Light, Kitara Dark or Follow system).</comment>
+  </data>
+  <data name="ThemeKitaraLight" xml:space="preserve">
+    <value>Kitara Light</value>
+    <comment>Name of Kitara's built-in light theme, in the Preferences dialog's theme list. "Kitara" is the product name.</comment>
+  </data>
+  <data name="ThemeKitaraDark" xml:space="preserve">
+    <value>Kitara Dark</value>
+    <comment>Name of Kitara's built-in dark theme, in the Preferences dialog's theme list. "Kitara" is the product name.</comment>
+  </data>
+  <data name="ThemeModeFollowSystem" xml:space="preserve">
+    <value>Follow system</value>
+    <comment>Preferences dialog, theme list: the choice that uses Kitara Dark while the operating system is in dark mode and Kitara Light otherwise, switching when the system does.</comment>
+  </data>
+  <data name="FontLabel" xml:space="preserve">
+    <value>Font:</value>
+    <comment>Preferences dialog, Layout (1) tab: label of the list that picks the font family most of Kitara's text is drawn in.</comment>
+  </data>
+  <data name="FontDefault" xml:space="preserve">
+    <value>Default</value>
+    <comment>Preferences dialog, font list: the first choice, the operating system's own interface font (for example Segoe UI on Windows). The other choices are font names, which are not translated.</comment>
+  </data>
+  <data name="FontSizeLabel" xml:space="preserve">
+    <value>Size:</value>
+    <comment>Preferences dialog, Layout (1) tab: label of the list that picks the font size in points, shown after the font list.</comment>
+  </data>
+  <data name="HotkeysSearchLabel" xml:space="preserve">
+    <value>Search:</value>
+    <comment>Preferences dialog, Hotkeys tab: label of the box that filters the list of actions by what is typed.</comment>
+  </data>
+  <data name="HotkeysActionColumn" xml:space="preserve">
+    <value>Action</value>
+    <comment>Preferences dialog, Hotkeys tab: header of the list column with the actions a hotkey can run.</comment>
+  </data>
+  <data name="HotkeysKeyColumn" xml:space="preserve">
+    <value>Hotkey</value>
+    <comment>Preferences dialog, Hotkeys tab: header of the list column with each action's key combination.</comment>
+  </data>
+  <data name="HotkeysCaptureLabel" xml:space="preserve">
+    <value>Hotkey:</value>
+    <comment>Preferences dialog, Hotkeys tab: label of the box that shows the key combination pressed in it, to be assigned to the selected action.</comment>
+  </data>
+  <data name="HotkeysAssign" xml:space="preserve">
+    <value>Assign</value>
+    <comment>Preferences dialog, Hotkeys tab: button that gives the key combination in the hotkey box to the selected action.</comment>
+  </data>
+  <data name="HotkeysDelete" xml:space="preserve">
+    <value>Delete</value>
+    <comment>Preferences dialog, Hotkeys tab: button that removes the selected action's hotkey.</comment>
+  </data>
+  <data name="HotkeysKeyTaken" xml:space="preserve">
+    <value>This key is currently used for ‘{action}’</value>
+    <comment>Preferences dialog, Hotkeys tab: shown under the hotkey box while the key combination pressed there belongs to another action. {action} is that action's name as the list shows it.</comment>
+  </data>
+  <data name="HotkeysReassign" xml:space="preserve">
+    <value>{key} is used for ‘{holder}’ - do you want to reassign it to ‘{action}’?</value>
+    <comment>Preferences dialog, Hotkeys tab: asked on Assign when the key combination belongs to another action. Answered with Yes or No. {key} is the key combination (such as Ctrl+S), {holder} the action that has it now and {action} the selected action.</comment>
+  </data>
+  <data name="HotkeysSelectActionFirst" xml:space="preserve">
+    <value>You need to select an action first.</value>
+    <comment>Preferences dialog, Hotkeys tab: shown when Assign or Delete is pressed while no action is selected in the list.</comment>
+  </data>
+  <data name="HotkeysDeleteConfirm" xml:space="preserve">
+    <value>Delete the selected hotkey?</value>
+    <comment>Preferences dialog, Hotkeys tab: asked on Delete. Answered with Yes or No.</comment>
+  </data>
+  <data name="HotkeysReserved" xml:space="preserve">
+    <value>‘{key}’ is a reserved key and cannot be used.</value>
+    <comment>Preferences dialog, Hotkeys tab: shown when a key combination that the system or text editing needs (such as Ctrl+C or Escape) is pressed in the hotkey box. {key} is the key combination.</comment>
+  </data>
+  <data name="HotkeysMouseButtons" xml:space="preserve">
+    <value>Actions for 5 button mouses:</value>
+    <comment>Preferences dialog, Hotkeys tab: heading above the two lists that pick what a mouse's side buttons do.</comment>
+  </data>
+  <data name="HotkeysMouseXButton1" xml:space="preserve">
+    <value>X-Button 1:</value>
+    <comment>Preferences dialog, Hotkeys tab: label of the list that picks the action of the mouse's first side button (usually "back").</comment>
+  </data>
+  <data name="HotkeysMouseXButton2" xml:space="preserve">
+    <value>X-Button 2:</value>
+    <comment>Preferences dialog, Hotkeys tab: label of the list that picks the action of the mouse's second side button (usually "forward").</comment>
+  </data>
+  <data name="HotkeysMouseNone" xml:space="preserve">
+    <value>(none)</value>
+    <comment>Preferences dialog, Hotkeys tab: the first choice in a mouse side button's list, for a button that does nothing.</comment>
+  </data>
+
+  <!-- Header bar -->
+  <data name="ConfigureToolbar" xml:space="preserve">
+    <value>Configure Toolbar…</value>
+    <comment>Context menu of the header bar (the dark bar at the top of the main window): opens the editor of its command buttons. The "…" says it opens a window.</comment>
+  </data>
+  <data name="ShowHeaderBar" xml:space="preserve">
+    <value>Show Header Bar</value>
+    <comment>Context menu of the main window: a check item that shows or hides the header bar (the dark bar at the top of the window holding the menu button and the command buttons).</comment>
+  </data>
+  <data name="ToolbarEditorTitle" xml:space="preserve">
+    <value>Configure Toolbar</value>
+    <comment>Title of the window that edits the header bar's command buttons.</comment>
+  </data>
+  <data name="ToolbarCommands" xml:space="preserve">
+    <value>Commands:</value>
+    <comment>Configure Toolbar window: label of the list of actions a button can run.</comment>
+  </data>
+  <data name="ToolbarButtons" xml:space="preserve">
+    <value>Buttons:</value>
+    <comment>Configure Toolbar window: label of the list of the header bar's buttons, in their order.</comment>
+  </data>
+  <data name="ToolbarAdd" xml:space="preserve">
+    <value>Add</value>
+    <comment>Configure Toolbar window: button that adds the action picked in the Commands list as a new button.</comment>
+  </data>
+  <data name="ToolbarRemove" xml:space="preserve">
+    <value>Remove</value>
+    <comment>Configure Toolbar window: button that removes the selected button.</comment>
+  </data>
+  <data name="ToolbarMoveUp" xml:space="preserve">
+    <value>Move Up</value>
+    <comment>Configure Toolbar window: button that moves the selected button one place earlier (to the left on the bar).</comment>
+  </data>
+  <data name="ToolbarMoveDown" xml:space="preserve">
+    <value>Move Down</value>
+    <comment>Configure Toolbar window: button that moves the selected button one place later (to the right on the bar).</comment>
+  </data>
+  <data name="ToolbarCaption" xml:space="preserve">
+    <value>Caption:</value>
+    <comment>Configure Toolbar window: label of the box holding the selected button's text (for an on/off action, its text while off).</comment>
+  </data>
+  <data name="ToolbarOnCaption" xml:space="preserve">
+    <value>Caption when on:</value>
+    <comment>Configure Toolbar window: label of the box holding the text an on/off button (such as shuffle) shows while it is on.</comment>
+  </data>
+  <data name="ToolbarSeparator" xml:space="preserve">
+    <value>Separator</value>
+    <comment>Configure Toolbar window: the entry that adds a separating line between buttons, in both lists.</comment>
+  </data>
+  <data name="ToolbarSave" xml:space="preserve">
+    <value>Save</value>
+    <comment>Configure Toolbar window: button that keeps the changes and closes the window.</comment>
+  </data>
+  <data name="SaveSettingsSnapshotDialogTitle" xml:space="preserve">
+    <value>Save Settings Snapshot</value>
+    <comment>Title of the file dialog that saves the user's preferences to a file (main menu View > Import/Export > Save Settings Snapshot…).</comment>
+  </data>
+  <data name="LoadSettingsSnapshotDialogTitle" xml:space="preserve">
+    <value>Load Settings Snapshot</value>
+    <comment>Title of the file dialog that picks a saved settings file to load (main menu View > Import/Export > Load Settings Snapshot…).</comment>
+  </data>
+  <data name="SettingsSnapshotFilter" xml:space="preserve">
+    <value>Settings snapshots</value>
+    <comment>File type choice in the save and load settings snapshot dialogs: the saved settings files.</comment>
+  </data>
+  <data name="SettingsSnapshotSuggestedName" xml:space="preserve">
+    <value>Kitara settings</value>
+    <comment>The file name the save settings snapshot dialog suggests, without its extension. Kitara is the product name; do not translate it.</comment>
+  </data>
+  <data name="SettingsSnapshotRestartQuestion" xml:space="preserve">
+    <value>Some of these settings take effect only after Kitara restarts. Restart now?</value>
+    <comment>Question with Yes and No after a settings snapshot is loaded, or the load is undone, and a changed setting (such as the language) needs a restart.</comment>
+  </data>
+  <data name="SettingsSnapshotUnreadable" xml:space="preserve">
+    <value>“{file}” could not be read as a settings snapshot.</value>
+    <comment>Message with OK when the file picked in Load Settings Snapshot is not a settings file. {file} is the file's name, without its folder.</comment>
+  </data>
+  <data name="SettingsSnapshotNotSaved" xml:space="preserve">
+    <value>The settings snapshot could not be saved to “{file}”: {reason}</value>
+    <comment>Message with OK when Save Settings Snapshot cannot write the file. {file} is the file's name, without its folder; {reason} is the system's explanation.</comment>
+  </data>
+  <data name="SettingsSnapshotUndoUnreadable" xml:space="preserve">
+    <value>The settings from before the load could not be read, so the load cannot be undone.</value>
+    <comment>Message with OK when Undo Settings Load cannot read the settings it kept.</comment>
+  </data>
+</root>

@@ -1,0 +1,23 @@
+<!-- Kitara's message box: a question or a notice and its buttons, over the window that asks. The
+     content is in the active Theme, as in the main window. -->
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:l="using:Kitara.App.Localisation"
+        x:Class="Kitara.App.Features.Messages.MessageDialog"
+        Title="{x:Static l:Strings.AppName}"
+        RequestedThemeVariant="Dark"
+        FontSize="{DynamicResource K.FontSize}"
+        SizeToContent="WidthAndHeight"
+        MinWidth="320" MaxWidth="560"
+        CanResize="False"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner">
+  <ThemeVariantScope RequestedThemeVariant="{DynamicResource K.ContentTheme}">
+    <Border Background="{DynamicResource K.ContentBg}" Padding="16">
+      <StackPanel Spacing="16">
+        <TextBlock x:Name="MessageText" Foreground="{DynamicResource K.ContentFg}" TextWrapping="Wrap" />
+        <StackPanel x:Name="Buttons" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" />
+      </StackPanel>
+    </Border>
+  </ThemeVariantScope>
+</Window>

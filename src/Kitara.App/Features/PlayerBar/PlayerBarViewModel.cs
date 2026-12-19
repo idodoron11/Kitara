@@ -2,6 +2,7 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Kitara.App.Features.TrackList;
+using Kitara.App.Localisation;
 using Kitara.Playback;
 
 namespace Kitara.App.Features.PlayerBar;
@@ -56,6 +57,17 @@ public sealed partial class PlayerBarViewModel : PlayerViewModel, IPlayingTrackD
 
     private bool CanSeek(double fraction) => HasFile;
 
+    /// <summary>
+    /// Moves the position by <paramref name="by"/> (back when negative), stopping at the start; the
+    /// player stops at the end. Does nothing with no file or while stopped.
+    /// </summary>
+    public void Skip(TimeSpan by)
+    {
+        if (!HasFile) return;
+        var target = Player.Current.Position + by;
+        Player.Seek(target < TimeSpan.Zero ? TimeSpan.Zero : target);
+    }
+
     /// <summary>Formats a time as the player bar shows it: m:ss, or h:mm:ss from one hour (seconds truncated).</summary>
     public static string FormatTime(TimeSpan time)
     {
@@ -72,7 +84,7 @@ public sealed partial class PlayerBarViewModel : PlayerViewModel, IPlayingTrackD
     /// </summary>
     public void ShowTrack(string path, string artist, string title)
     {
-        _track = (path, title.Length == 0 ? Path.GetFileName(path) : artist.Length == 0 ? title : $"{artist} - {title}");
+        _track = (path, title.Length == 0 ? Path.GetFileName(path) : artist.Length == 0 ? title : Message.Format(Strings.PlayingArtistAndTitle, ("artist", artist), ("title", title)));
         Apply(Player.Current);
     }
 

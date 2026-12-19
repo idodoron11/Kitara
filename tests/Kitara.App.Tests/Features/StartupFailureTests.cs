@@ -47,16 +47,18 @@ public sealed class StartupFailureTests : IDisposable
     }
 
     [AvaloniaFact]
-    public void Another_open_error_shows_its_own_message()
+    public void Another_open_error_names_the_folder_and_the_reason()
     {
         var notAFolder = Path.Combine(_folder, "a-file");
         File.WriteAllText(notAFolder, "");
-        var error = Assert.Throws<LibraryOpenException>(() => Open(Path.Combine(notAFolder, "library")));
+        var library = Path.Combine(notAFolder, "library");
+        var error = Assert.Throws<LibraryOpenException>(() => Open(library));
 
         var window = Show(error);
 
-        Assert.Equal(error.Message, Part<TextBlock>(window, "StartupMessageText").Text);
-        Assert.Contains(Path.Combine(notAFolder, "library"), error.Message, StringComparison.Ordinal);
+        Assert.Equal(
+            $"The library in {library} could not be opened: {error.InnerException!.Message}",
+            Part<TextBlock>(window, "StartupMessageText").Text);
     }
 
     [AvaloniaFact]

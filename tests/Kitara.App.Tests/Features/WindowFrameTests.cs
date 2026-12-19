@@ -41,37 +41,96 @@ public sealed class WindowFrameTests
     }
 
     [AvaloniaFact]
-    public void On_Windows_the_client_area_is_extended_and_Kitara_draws_the_caption_row()
+    public void On_Windows_the_client_area_is_extended_and_the_header_bar_is_the_caption_row_with_the_menu_button_at_its_left()
     {
         var window = Show(HostOs.Windows);
 
         Assert.True(window.ExtendClientAreaToDecorationsHint);
-        var caption = Part<CaptionRow>(window, "CaptionRow");
+        var caption = Part<HeaderBar>(window, "HeaderBar");
         Assert.NotNull(caption);
         Assert.True(caption.IsEffectivelyVisible);
         Assert.True(caption.Bounds.Height > 0);
         Assert.Equal(0, caption.TranslatePoint(default, window)!.Value.Y);
+        var menuButton = Part<Button>(window, "MenuButton")!;
+        Assert.Contains(caption, menuButton.GetVisualAncestors());
+        Assert.Equal(0, menuButton.TranslatePoint(default, caption)!.Value.X);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void The_menu_glyph_starts_9_px_from_the_caption_rows_left_edge_at_20_px_icons()
+    {
+        var window = Show(HostOs.Windows);
+        var caption = Part<HeaderBar>(window, "HeaderBar")!;
+        var icon = Part<Button>(window, "MenuButton")!.GetVisualDescendants().OfType<Kitara.App.Controls.Icon>().Single();
+        Assert.Equal(20, icon.Bounds.Width);
+
+        double glyphLeft = icon.TranslatePoint(default, caption)!.Value.X
+            + icon.Data!.Bounds.Left * icon.Bounds.Width / Kitara.App.Controls.Icon.DesignSize;
+
+        Assert.Equal(9, glyphLeft);
         window.Close();
     }
 
     [AvaloniaTheory]
-    [InlineData(HostOs.MacOS)]
+    [InlineData(HostOs.Windows)]
     [InlineData(HostOs.Linux)]
-    public void On_macOS_and_Linux_the_native_decorations_stay_and_there_is_no_caption_row(HostOs os)
+    public void The_title_button_sits_right_of_the_menu_button_with_its_text_about_43_px_from_the_left_edge(HostOs os)
     {
+        // The reference's default caption at 96 DPI: three bars, then the app's name starting at
+        // about x 43, then its down arrow.
         var window = Show(os);
+        var caption = Part<HeaderBar>(window, "HeaderBar")!;
+        var menuButton = Part<Button>(window, "MenuButton")!;
+        var titleButton = Part<Button>(window, "TitleButton")!;
+        var text = titleButton.GetVisualDescendants().OfType<TextBlock>().Single();
+        var arrow = titleButton.GetVisualDescendants().OfType<Kitara.App.Controls.Icon>().Single();
+
+        double Left(Visual part) => part.TranslatePoint(default, caption)!.Value.X;
+        double Right(Visual part) => part.TranslatePoint(new Point(part.Bounds.Width, 0), caption)!.Value.X;
+
+        Assert.Equal(Right(menuButton), Left(titleButton));
+        Assert.InRange(Left(text), 41, 45);
+        Assert.True(Left(arrow) >= Right(text));
+        Assert.True(Left(Part<StackPanel>(window, "HeaderButtons")!) >= Right(titleButton));
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void On_macOS_the_native_decorations_stay_and_the_header_bar_under_them_has_no_menu_button()
+    {
+        var window = Show(HostOs.MacOS);
 
         Assert.False(window.ExtendClientAreaToDecorationsHint);
-        Assert.Null(Part<CaptionRow>(window, "CaptionRow"));
+        var header = Part<HeaderBar>(window, "HeaderBar");
+        Assert.NotNull(header);
+        Assert.True(header.IsEffectivelyVisible);
+        Assert.Equal(0, header.TranslatePoint(default, window)!.Value.Y);
+        Assert.Null(Part<Button>(window, "MenuButton"));
+        Assert.Null(Part<Button>(window, "TitleButton"));
         Assert.Equal("Kitara", window.Title);
         window.Close();
     }
 
     [AvaloniaFact]
-    public void Double_clicking_the_empty_caption_row_maximises_and_again_restores()
+    public void On_Linux_the_window_managers_decorations_stay_and_the_header_bar_with_the_menu_button_sits_under_them()
+    {
+        var window = Show(HostOs.Linux);
+
+        Assert.False(window.ExtendClientAreaToDecorationsHint);
+        var caption = Part<HeaderBar>(window, "HeaderBar");
+        Assert.NotNull(caption);
+        Assert.Equal(0, caption.TranslatePoint(default, window)!.Value.Y);
+        Assert.True(Part<Button>(window, "MenuButton")!.IsEffectivelyVisible);
+        Assert.Equal("Kitara", window.Title);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void Double_clicking_the_empty_header_bar_maximises_and_again_restores()
     {
         var window = Show(HostOs.Windows);
-        var caption = Part<CaptionRow>(window, "CaptionRow")!;
+        var caption = Part<HeaderBar>(window, "HeaderBar")!;
         var point = caption.TranslatePoint(new Point(caption.Bounds.Width / 2, caption.Bounds.Height / 2), window)!.Value;
 
         DoubleClick(window, point);

@@ -9,7 +9,8 @@ namespace Kitara.App.Frame;
 /// The frame's sizes, derived from the UI font's line height rather than fixed pixels,
 /// so they follow each OS's UI font and a larger font size. At a 16 px line (Segoe UI
 /// at 12 px, 96 DPI) the frame has a 29 px caption bar, a 36 px player bar and 20 px player
-/// icons. Kitara's font size is 12 px (9 pt), the Windows UI font size.
+/// icons. Kitara's default font size is 12 px (9 pt), the Windows UI font size; the base font
+/// Preferences change it.
 /// </summary>
 public sealed record FrameMetrics(double LineHeight)
 {
@@ -25,6 +26,11 @@ public sealed record FrameMetrics(double LineHeight)
     public const string SeekBarHeightKey = "K.SeekBarHeight";
     public const string SmallIconSizeKey = "K.SmallIconSize";
     public const string MessagePaddingKey = "K.MessagePadding";
+    public const string HeaderButtonMarginKey = "K.HeaderButtonMargin";
+    public const string HeaderButtonPaddingKey = "K.HeaderButtonPadding";
+    public const string HeaderSeparatorMarginKey = "K.HeaderSeparatorMargin";
+    public const string TitleButtonPaddingKey = "K.TitleButtonPadding";
+    public const string TitleArrowMarginKey = "K.TitleArrowMargin";
 
     /// <summary>The reference caption bar's 29 px at a 16 px line.</summary>
     public double CaptionHeight => Math.Round(LineHeight * 29 / 16);
@@ -65,5 +71,14 @@ public sealed record FrameMetrics(double LineHeight)
         resources[TimeTextMarginKey] = new Thickness(Gap * 2, 0, 0, 0);
         // The slim progress bar's hit area: a gap above and below its 2 px track, plus one.
         resources[SeekBarHeightKey] = Gap * 2 + 1;
+        // Header-bar buttons sit a gap in from the bar's top and bottom, half a gap apart, with two
+        // gaps either side of their caption; a separator is a line a gap and a half shorter at each end.
+        resources[HeaderButtonMarginKey] = new Thickness(Gap / 2, Gap);
+        resources[HeaderButtonPaddingKey] = new Thickness(Gap * 2, 0);
+        resources[HeaderSeparatorMarginKey] = new Thickness(Gap, Gap * 3 / 2);
+        // The Title button's text starts four gaps after the Menu button, as the reference's name
+        // starts about 43 px from the window's edge after its 28 px menu button; two gaps end it.
+        resources[TitleButtonPaddingKey] = new Thickness(Gap * 4, 0, Gap * 2, 0);
+        resources[TitleArrowMarginKey] = new Thickness(Gap / 2, 0, 0, 0);
     }
 }

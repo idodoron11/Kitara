@@ -1,14 +1,20 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.ApplicationLifetimes;
 using Avalonia.Markup.Xaml;
 using Avalonia.Styling;
+using Kitara.App.Commands;
+using Kitara.App.Features.Preferences;
 using Kitara.App.Features.Startup;
+using Kitara.App.Frame;
+using Kitara.App.Localisation;
 using Kitara.App.Theme;
 using Kitara.Audio;
 using Kitara.Library;
 using Kitara.Platform;
 using Kitara.Playback;
+using Kitara.Settings;
 using Kitara.Tags;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -23,17 +29,24 @@ public sealed partial class App : Application
     /// <summary>Where the composition root gets loggers for the modules it constructs.</summary>
     public ILoggerFactory LoggerFactory { get; init; } = NullLoggerFactory.Instance;
 
+    /// <summary>Where the settings and the default <b>Library</b> are kept: installed, or beside Kitara in portable mode.</summary>
+    public KitaraFolders Folders { get; init; } = KitaraFolders.ForCurrentOs();
+
     public override void Initialize()
     {
         AvaloniaXamlLoader.Load(this);
-        // Kitara Light is the only theme in milestone 01; its tokens live in the Light dictionary.
+        // Each Theme's tokens live in its variant's dictionary; the windows' content scopes pick one.
         Resources.ThemeDictionaries[ThemeVariant.Light] = KitaraLight.CreateDictionary();
+        Resources.ThemeDictionaries[ThemeVariant.Dark] = KitaraDark.CreateDictionary();
+        ActiveTheme.Show(Resources, BuiltInTheme.KitaraLight); // until the settings are read
+        BaseFont.Show(Resources, FontSettings.Family.Default, FontSettings.Size.Default); // likewise
     }
 
     /// <summary>
-    /// The composition root: hand-written, no container. It builds Audio (shared output on the
-    /// default device), Playback, the <b>Library</b> in the default folder (created on first start)
-    /// and the view models, and disposes them in reverse order at exit. When the Library cannot be
+    /// The composition root: hand-written, no container. It opens the settings, which it saves at exit
+    /// once every window has closed, and shows Kitara in the language they hold. It builds Audio (shared output on the default device), Playback,
+    /// the <b>Library</b> in the default folder (created on first start) and the view models, and
+    /// disposes them in reverse order at exit. When the Library cannot be
     /// opened (another Kitara holds it, or it is unreadable) it shows only the reason and exits.
     /// </summary>
     public override void OnFrameworkInitializationCompleted()
@@ -42,6 +55,16 @@ public sealed partial class App : Application
         {
             var logger = LoggerFactory.CreateLogger<App>();
             LoadFFmpeg(logger);
+            var settings = SettingsStore.Open(Folders.Settings, LoggerFactory.CreateLogger<SettingsStore>());
+            desktop.Exit += (_, _) => settings.Dispose(); // after every window has closed and stored its UI state
+            // Before any window reads a string; a language change takes effect at the next start.
+            var languages = Languages.ForThisProcess();
+            CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.CurrentUICulture = languages.UiCultureFor(settings);
+            // Before any window shows, so the first frame is already in the chosen Theme.
+            var theme = new ActiveTheme(Resources, settings, new PlatformSystemTheme(PlatformSettings));
+            desktop.Exit += (_, _) => theme.Dispose();
+            var font = new BaseFont(Resources, settings);
+            desktop.Exit += (_, _) => font.Dispose();
             SqliteLibrary library;
             try
             {
@@ -62,7 +85,27 @@ public sealed partial class App : Application
             var engine = new AudioEngine(output, LoggerFactory.CreateLogger<AudioEngine>());
             var player = new Player(engine, LoggerFactory.CreateLogger<Player>());
             var viewModel = new MainWindowViewModel(player, library);
-            desktop.MainWindow = new MainWindow { DataContext = viewModel, ScrollWake = new PlatformScrollWake(Platform.ScrollWake.ForCurrentOs()) };
+            viewModel.Message.ShowSettingsRecoveries(settings.Recoveries);
+            var exit = new DesktopApplicationExit(desktop);
+            MainWindow mainWindow = null!;
+            mainWindow = new MainWindow
+            {
+                DataContext = viewModel,
+                ScrollWake = new PlatformScrollWake(Platform.ScrollWake.ForCurrentOs()),
+                ApplicationExit = exit,
+                Settings = settings,
+                // The sections are made when the dialog opens, after the window exists.
+                Preferences = new PreferencesDialog(new PreferencesContext(settings, exit), () =>
+                [
+                    new LanguageSection(languages), new ThemeModeSection(), new FontSection(),
+                    new HotkeysSection(mainWindow.Commands, mainWindow.HostOs),
+                ]),
+            };
+            WindowPlacement.Attach(mainWindow, settings, RememberedPlacement.MainWindow);
+            // macOS: Kitara's items in the application menu (macOS adds Hide and Quit); setting it
+            // also keeps Avalonia's own About item out.
+            if (Host.Os == HostOs.MacOS) NativeMenu.SetMenu(this, MacApplicationMenu.Build(mainWindow.Commands));
+            desktop.MainWindow = mainWindow;
             desktop.Exit += (_, _) =>
             {
                 viewModel.Dispose();
@@ -70,6 +113,7 @@ public sealed partial class App : Application
                 player.Dispose();
                 engine.Dispose();
                 output.Dispose();
+                exit.StartAgainIfRestarting(); // last: the new Kitara needs the Library free
             };
         }
 
@@ -81,10 +125,10 @@ public sealed partial class App : Application
     /// when it holds a full path: how developers and the owner's performance runs open a Library made
     /// by the developer tool (tools/Kitara.LibraryGen) without touching their own.
     /// </summary>
-    private static string LibraryFolderToOpen() =>
+    private string LibraryFolderToOpen() =>
         Environment.GetEnvironmentVariable(LibraryFolderVariableName) is { Length: > 0 } folder && Path.IsPathFullyQualified(folder)
             ? folder
-            : LibraryFolder.ForCurrentOs();
+            : Folders.Library;
 
     /// <summary>
     /// Loads Kitara's FFmpeg up front and logs what it offers, so a missing or broken FFmpeg shows

@@ -2,6 +2,9 @@
   <PropertyGroup>
     <!-- The linked EncodedMedia writes test media through FFmpeg.AutoGen's pointer API. -->
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!-- Copy the App's pseudo-locale satellite (en-XA) too: the build skips satellite folders whose
+         name is not a culture it knows, and en-XA is not one. -->
+    <EnableCustomCulture>true</EnableCustomCulture>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="xunit.v3" />
@@ -24,7 +27,30 @@
     <None Include="..\Kitara.Audio.Tests\Media\Committed\tone.mp3" Link="Media\Committed\tone.mp3" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>
+    <!-- Test-only strings with a Polish translation (Localisation/PluralFormsTests.cs). -->
+    <EmbeddedResource Update="Localisation\PluralSamples.resx">
+      <StronglyTypedFileName>$(IntermediateOutputPath)PluralSamples.Designer.cs</StronglyTypedFileName>
+      <StronglyTypedLanguage>CSharp</StronglyTypedLanguage>
+      <StronglyTypedNamespace>Kitara.App.Tests.Localisation</StronglyTypedNamespace>
+      <StronglyTypedClassName>PluralSamples</StronglyTypedClassName>
+    </EmbeddedResource>
+    <!-- The product's English strings as translators get them, with their comments (Localisation/ResourceFilesTests.cs). -->
+    <None Include="..\..\src\Kitara.App\Localisation\*.resx" Exclude="..\..\src\Kitara.App\Localisation\*.*.resx"
+          Link="Localisation\Product\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The product's XAML, checked for literal texts (Localisation/XamlStringsTests.cs). -->
+    <Content Include="..\..\src\Kitara.App\**\*.axaml" Exclude="..\..\src\Kitara.App\bin\**;..\..\src\Kitara.App\obj\**"
+          Link="Localisation\ProductXaml\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The product's Windows manifest, checked for per-monitor scaling (Frame/HighDpiTests.cs). -->
+    <Content Include="..\..\src\Kitara.App\app.manifest" Link="Frame\ProductManifest\app.manifest" CopyToOutputDirectory="PreserveNewest" />
+    <!-- The product's code, searched for the theme resource keys it uses (Theme/ThemeTokenTests.cs). -->
+    <Content Include="..\..\src\Kitara.App\**\*.cs" Exclude="..\..\src\Kitara.App\bin\**;..\..\src\Kitara.App\obj\**"
+          Link="Theme\ProductSource\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup>
     <None Include="Theme\default-skin-elements.tsv" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Theme\darkcyan-skin-elements.tsv" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Commands\commands.tsv" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Commands\default-hotkeys.tsv" CopyToOutputDirectory="PreserveNewest" />
     <!-- The tests' only font fallback: Hebrew, which the bundled Inter lacks (Fonts/ORIGIN.txt). -->
     <AvaloniaResource Include="Fonts\NotoSansHebrew-Regular.ttf" />
   </ItemGroup>

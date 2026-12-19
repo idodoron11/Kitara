@@ -1,6 +1,6 @@
-using System.Globalization;
 using Avalonia.Threading;
 using Kitara.App.Features.TrackList;
+using Kitara.App.Localisation;
 using Kitara.Library;
 
 namespace Kitara.App.Features.Scanning;
@@ -78,13 +78,12 @@ public sealed class LibraryScanner : IMusicScans, IDisposable
     /// <summary>The summary's text: "n tracks added", the unreadable count when there is one, and whether it was cancelled.</summary>
     public static string Describe(ScanSummary summary)
     {
-        var text = Count(summary.Added, "track") + " added";
-        if (summary.Unreadable > 0) text += ", " + Count(summary.Unreadable, "file") + " could not be read";
-        return summary.Cancelled ? "Scan cancelled: " + text : text;
+        ArgumentNullException.ThrowIfNull(summary);
+        var text = summary.Unreadable > 0
+            ? Message.Format(Strings.ScanSummaryWithUnreadable, ("added", summary.Added), ("unreadable", summary.Unreadable))
+            : Message.Format(Strings.ScanSummary, ("added", summary.Added));
+        return summary.Cancelled ? Message.Format(Strings.ScanCancelled, ("summary", text)) : text;
     }
-
-    private static string Count(int count, string noun) =>
-        string.Create(CultureInfo.CurrentCulture, $"{count:N0} {noun}{(count == 1 ? "" : "s")}");
 
     private ScanSummary Show(ScanSummary summary)
     {
@@ -105,7 +104,7 @@ public sealed class LibraryScanner : IMusicScans, IDisposable
         var progress = Volatile.Read(ref latest);
         if (disposed || progress is null || running == 0 || cancelling) return;
         message.ShowProgress(
-            string.Create(CultureInfo.CurrentCulture, $"Scanning {progress.Scanned:N0} of {progress.Total:N0}"),
+            Message.Format(Strings.ScanProgress, ("scanned", progress.Scanned), ("total", progress.Total)),
             Cancel);
     }
 }

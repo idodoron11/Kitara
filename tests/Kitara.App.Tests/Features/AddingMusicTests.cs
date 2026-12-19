@@ -18,10 +18,10 @@ namespace Kitara.App.Tests.Features;
 
 /// <summary>
 /// Adding music from the main window, headless, over a real <b>Library</b> in a temporary folder and
-/// the real Player over capture output: the empty list's links, the interim add-folder key, drops of
-/// files, and opening without adding. The OS folder and file pickers are the one thing stood in for
-/// (<see cref="MainWindow.ShowFolderDialog"/>, <see cref="MainWindow.ShowAddFilesDialog"/>,
-/// <see cref="MainWindow.ShowOpenFileDialog"/>).
+/// the real Player over capture output: File ▸ Add Files to Library… and Scan Folders for New
+/// Files…, and drops of files. The menu is driven through the menu button, so the window draws the
+/// Windows frame. The OS folder and file pickers are the one thing stood in for
+/// (<see cref="MainWindow.ShowFolderDialog"/>, <see cref="MainWindow.ShowAddFilesDialog"/>).
 /// </summary>
 public sealed class AddingMusicTests : PlaybackTestBase
 {
@@ -31,7 +31,6 @@ public sealed class AddingMusicTests : PlaybackTestBase
     private readonly List<FilePickerOpenOptions> _addFilesDialogs = [];
     private string? _folderPick;
     private IReadOnlyList<string> _filesPick = [];
-    private string? _openPick;
 
     public AddingMusicTests()
     {
@@ -49,6 +48,7 @@ public sealed class AddingMusicTests : PlaybackTestBase
     {
         var window = new MainWindow
         {
+            HostOs = HostOs.Windows,
             DataContext = _viewModel,
             ShowFolderDialog = options =>
             {
@@ -60,7 +60,6 @@ public sealed class AddingMusicTests : PlaybackTestBase
                 _addFilesDialogs.Add(options);
                 return Task.FromResult(_filesPick);
             },
-            ShowOpenFileDialog = _ => Task.FromResult(_openPick),
         };
         window.Show();
         Dispatcher.UIThread.RunJobs();
@@ -69,15 +68,6 @@ public sealed class AddingMusicTests : PlaybackTestBase
 
     private static T Part<T>(Window window, string name) where T : Control =>
         window.GetVisualDescendants().OfType<T>().Single(c => c.Name == name);
-
-    private static void Click(Window window, Control control)
-    {
-        var centre = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
-        window.MouseDown(centre, MouseButton.Left);
-        window.MouseUp(centre, MouseButton.Left);
-    }
-
-    private static RawInputModifiers Command => Host.Os == HostOs.MacOS ? RawInputModifiers.Meta : RawInputModifiers.Control;
 
     private string Song(string name, string title) =>
         TaggedMedia.Mp3(_music, name, new TestTags(Title: title, Artist: "Artist"));
@@ -89,31 +79,30 @@ public sealed class AddingMusicTests : PlaybackTestBase
     private int TitleColumn => _viewModel.TrackList.Columns.Select((c, i) => (c, i)).Single(x => x.c.Header == "Title").i;
 
     [AvaloniaFact]
-    public async Task The_three_links_show_only_while_the_library_is_empty()
+    public async Task The_hint_names_the_file_menu_and_shows_only_while_the_library_is_empty()
     {
         var window = ShowWindow();
-        string[] links = ["AddFolderLink", "AddFilesLink", "OpenFileLink"];
-        Assert.All(links, name => Assert.True(Part<Button>(window, name).IsEffectivelyVisible, name));
-        Assert.Equal("Add folder…", Part<Button>(window, "AddFolderLink").Content);
-        Assert.Equal("Add files…", Part<Button>(window, "AddFilesLink").Content);
-        Assert.Equal("Open file…", Part<Button>(window, "OpenFileLink").Content);
+        var hint = Part<TextBlock>(window, "OpenHint");
+        Assert.True(hint.IsEffectivelyVisible);
+        Assert.Contains("File menu", hint.Text, StringComparison.Ordinal);
+        Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), b => b.Name is "AddFolderLink" or "AddFilesLink" or "OpenFileLink");
 
         Song("one.mp3", "One");
         await _viewModel.TrackList.AddCommand.ExecuteAsync(new[] { _music });
 
-        UiWaitUntil(() => links.All(name => !Part<Button>(window, name).IsEffectivelyVisible), "the links hide once the Library has a Track");
+        UiWaitUntil(() => !hint.IsEffectivelyVisible, "the hint hides once the Library has a Track");
         window.Close();
     }
 
     [AvaloniaFact]
-    public void The_add_folder_link_scans_the_picked_folder_without_playing()
+    public void Scan_folders_for_new_files_scans_the_picked_folder_without_playing()
     {
         Song("a.mp3", "Alpha");
         TaggedMedia.Flac(Directory.CreateDirectory(Path.Combine(_music, "sub")).FullName, "b.flac", new TestTags(Title: "Beta", Artist: "Artist"));
         _folderPick = _music;
         var window = ShowWindow();
 
-        Click(window, Part<Button>(window, "AddFolderLink"));
+        MainMenuDriver.Click(window, "File", "Scan Folders for New Files…");
 
         UiWaitUntil(() => _viewModel.TrackList.Rows.Count == 2, "the picked folder's tracks are listed");
         Assert.Equal(["Alpha", "Beta"], ListedTitles().Order(StringComparer.Ordinal));
@@ -124,27 +113,12 @@ public sealed class AddingMusicTests : PlaybackTestBase
     }
 
     [AvaloniaFact]
-    public void Ctrl_or_cmd_shift_o_scans_the_picked_folder()
-    {
-        Song("a.mp3", "Alpha");
-        _folderPick = _music;
-        var window = ShowWindow();
-
-        window.KeyPress(Key.O, Command | RawInputModifiers.Shift, PhysicalKey.O, "O");
-
-        UiWaitUntil(() => _viewModel.TrackList.Rows.Count == 1, "the picked folder's track is listed");
-        Assert.Single(_folderDialogs);
-        Assert.Equal(PlayerState.NoFile, _player.Current.State);
-        window.Close();
-    }
-
-    [AvaloniaFact]
     public void A_cancelled_folder_picker_adds_nothing()
     {
         Song("a.mp3", "Alpha");
         var window = ShowWindow();
 
-        Click(window, Part<Button>(window, "AddFolderLink"));
+        MainMenuDriver.Click(window, "File", "Scan Folders for New Files…");
         Dispatcher.UIThread.RunJobs();
 
         Assert.Single(_folderDialogs);
@@ -153,7 +127,7 @@ public sealed class AddingMusicTests : PlaybackTestBase
     }
 
     [AvaloniaFact]
-    public void The_add_files_link_adds_the_picked_files_from_a_multi_select_picker_filtered_to_the_scanned_extensions()
+    public void Add_files_to_library_adds_the_picked_files_from_a_multi_select_picker_filtered_to_the_scanned_extensions()
     {
         var one = Song("one.mp3", "One");
         Song("not-picked.mp3", "Not picked");
@@ -161,7 +135,7 @@ public sealed class AddingMusicTests : PlaybackTestBase
         _filesPick = [one, two];
         var window = ShowWindow();
 
-        Click(window, Part<Button>(window, "AddFilesLink"));
+        MainMenuDriver.Click(window, "File", "Add Files to Library…");
 
         UiWaitUntil(() => _viewModel.TrackList.Rows.Count == 2, "the picked files are listed");
         Assert.Equal(["One", "Two"], ListedTitles().Order(StringComparer.Ordinal));
@@ -198,25 +172,6 @@ public sealed class AddingMusicTests : PlaybackTestBase
         UiWaitUntil(() => _viewModel.TrackList.Rows.Count == 2, "the dropped files are listed");
         Assert.Equal(["One", "Two"], ListedTitles().Order(StringComparer.Ordinal));
         Assert.Equal(PlayerState.NoFile, _player.Current.State);
-        window.Close();
-    }
-
-    [AvaloniaFact]
-    public async Task Ctrl_or_cmd_o_plays_the_picked_file_without_adding_it()
-    {
-        _openPick = TestMedia.WriteToneWav(_music, "picked.wav", 48000, 96_000);
-        var window = ShowWindow();
-
-        window.KeyPress(Key.O, Command, PhysicalKey.O, "o");
-
-        UiWaitUntil(() => _player.Current.State == PlayerState.Playing, "the picked file plays");
-        Assert.Equal(_openPick, _player.Current.Path);
-        // Read the Library itself, not only the list, which refreshes after a change.
-        var list = await _library.ReadTrackListAsync(new TrackListQuery([FieldCode.Title]), TestContext.Current.CancellationToken);
-        Assert.Equal(0, list.Count);
-        Assert.True(_viewModel.TrackList.IsEmpty);
-        Assert.Empty(_folderDialogs);
-        Assert.Empty(_addFilesDialogs);
         window.Close();
     }
 }

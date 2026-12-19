@@ -1,0 +1,575 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Main menu labels. Keys are the command the item runs, the menu-only action it runs
+     ("File.AddFilesToLibrary"), or "Menu." and the path of a menu or submenu. Every value is an ICU
+     message (an apostrophe needs no doubling unless it comes before a brace). -->
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="Menu.File" xml:space="preserve">
+    <value>File</value>
+    <comment>A menu of the main menu.</comment>
+  </data>
+  <data name="Menu.File.New" xml:space="preserve">
+    <value>New</value>
+    <comment>A submenu of the main menu, in File.</comment>
+  </data>
+  <data name="FileCreateLibrary" xml:space="preserve">
+    <value>Create New Library…</value>
+    <comment>An item of the main menu, in File &gt; New. Runs the command the Hotkeys list calls "File: Create New Library". The ending "…" means it opens a dialog; keep it.</comment>
+  </data>
+  <data name="FileNewPlaylist" xml:space="preserve">
+    <value>New Playlist</value>
+    <comment>An item of the main menu, in File &gt; New. Runs the command the Hotkeys list calls "File: New Playlist".</comment>
+  </data>
+  <data name="FileNewAutoPlaylist" xml:space="preserve">
+    <value>New Auto Playlist</value>
+    <comment>An item of the main menu, in File &gt; New. Runs the command the Hotkeys list calls "File: New Auto Playlist".</comment>
+  </data>
+  <data name="FileNewRadioPlaylist" xml:space="preserve">
+    <value>New Playlist Mixer</value>
+    <comment>An item of the main menu, in File &gt; New. Runs the command the Hotkeys list calls "File: New Playlist Mixer".</comment>
+  </data>
+  <data name="FileNewPlaylistFolder" xml:space="preserve">
+    <value>New Playlist Folder</value>
+    <comment>An item of the main menu, in File &gt; New. Runs the command the Hotkeys list calls "File: New Playlist Folder".</comment>
+  </data>
+  <data name="FileNewMusicFolder" xml:space="preserve">
+    <value>New Web Folder</value>
+    <comment>An item of the main menu, in File &gt; New. Runs the command the Hotkeys list calls "File: New Web Folder".</comment>
+  </data>
+  <data name="FileOpenUrl" xml:space="preserve">
+    <value>Open Stream…</value>
+    <comment>An item of the main menu, in File. Runs the command the Hotkeys list calls "File: Open File or Stream". The ending "…" means it opens a dialog; keep it.</comment>
+  </data>
+  <data name="File.OpenLibrary" xml:space="preserve">
+    <value>Open Library…</value>
+    <comment>An item of the main menu, in File. The ending "…" means it opens a dialog; keep it.</comment>
+  </data>
+  <data name="File.AddFilesToLibrary" xml:space="preserve">
+    <value>Add Files to Library…</value>
+    <comment>An item of the main menu, in File. The ending "…" means it opens a dialog; keep it.</comment>
+  </data>
+  <data name="FileScanNewMedia" xml:space="preserve">
+    <value>Scan Folders for New Files…</value>
+    <comment>An item of the main menu, in File. Runs the command the Hotkeys list calls "File: Scan Folders for New Files". The ending "…" means it opens a dialog; keep it.</comment>
+  </data>
+  <data name="File.ImportFromITunes" xml:space="preserve">
+    <value>Import from iTunes…</value>
+    <comment>An item of the main menu, in File. The ending "…" means it opens a dialog; keep it.</comment>
+  </data>
+  <data name="File.ImportPlaylists" xml:space="preserve">
+    <value>Import Playlists…</value>
+    <comment>An item of the main menu, in File. The ending "…" means it opens a dialog; keep it.</comment>
+  </data>
+  <data name="PlaylistExport" xml:space="preserve">
+    <value>Export Playlist…</value>
+    <comment>An item of the main menu, in File. Runs the command the Hotkeys list calls "File: Export Playlist". The ending "…" means it opens a dialog; keep it.</comment>
+  </data>
+  <data name="File.BackUpLibrary" xml:space="preserve">
+    <value>Back Up Library…</value>
+    <comment>An item of the main menu, in File. The ending "…" means it opens a dialog; keep it.</comment>
+  </data>
+  <data name="File.CompressLibrary" xml:space="preserve">
+    <value>Compress Library</value>
+    <comment>An item of the main menu, in File.</comment>
+  </data>
+  <data name="File.ReReferenceMusicFolder" xml:space="preserve">
+    <value>Re-reference Music Folder…</value>
+    <comment>An item of the main menu, in File. The ending "…" means it opens a dialog; keep it.</comment>
+  </data>
+  <data name="File.ShowLibraryStatistics" xml:space="preserve">
+    <value>Show Library Statistics…</value>
+    <comment>An item of the main menu, in File. The ending "…" means it opens a dialog; keep it.</comment>
+  </data>
+  <data name="DeviceSynchronise" xml:space="preserve">
+    <value>Synchronise Device</value>
+    <comment>An item of the main menu, in File. Runs the command the Hotkeys list calls "File: Synchronise Device".</comment>
+  </data>
+  <data name="ToolsBurnCd" xml:space="preserve">
+    <value>Burn Disc…</value>
+    <comment>An item of the main menu, in File. Runs the command the Hotkeys list calls "Tools: Burn Disc". The ending "…" means it opens a dialog; keep it.</comment>
+  </data>
+  <data name="GeneralActivateAutoShutdown" xml:space="preserve">
+    <value>Activate Auto-Shutdown…</value>
+    <comment>An item of the main menu, in File. Runs the command the Hotkeys list calls "General: Activate Auto Shutdown". The ending "…" means it opens a dialog; keep it.</comment>
+  </data>
+  <data name="GeneralExitApplication" xml:space="preserve">
+    <value>Exit</value>
+    <comment>An item of the main menu, in File. Runs the command the Hotkeys list calls "General: Exit Kitara".</comment>
+  </data>
+  <data name="Menu.Edit" xml:space="preserve">
+    <value>Edit</value>
+    <comment>A menu of the main menu.</comment>
+  </data>
+  <data name="EditSelectAll" xml:space="preserve">
+    <value>Select All</value>
+    <comment>An item of the main menu, in Edit. Runs the command the Hotkeys list calls "Edit: Select All".</comment>
+  </data>
+  <data name="EditCut" xml:space="preserve">
+    <value>Cut</value>
+    <comment>An item of the main menu, in Edit. Runs the command the Hotkeys list calls "Edit: Cut".</comment>
+  </data>
+  <data name="EditCopy" xml:space="preserve">
+    <value>Copy Tags</value>
+    <comment>An item of the main menu, in Edit. Runs the command the Hotkeys list calls "Edit: Copy Tags and Artwork Only".</comment>
+  </data>
+  <data name="EditPaste" xml:space="preserve">
+    <value>Paste</value>
+    <comment>An item of the main menu, in Edit. Runs the command the Hotkeys list calls "Edit: Paste Copied Tags".</comment>
+  </data>
+  <data name="EditCustomSearch" xml:space="preserve">
+    <value>Find</value>
+    <comment>An item of the main menu, in Edit. Runs the command the Hotkeys list calls "Edit: Custom Search".</comment>
+  </data>
+  <data name="Edit.FindNext" xml:space="preserve">
+    <value>Find Next</value>
+    <comment>An item of the main menu, in Edit.</comment>
+  </data>
+  <data name="EditPreferences" xml:space="preserve">
+    <value>Edit Preferences</value>
+    <comment>An item of the main menu, in Edit. Runs the command the Hotkeys list calls "Edit: Configure Preferences".</comment>
+  </data>
+  <data name="EditConfigureCustomTags" xml:space="preserve">
+    <value>Configure Custom Tags…</value>
+    <comment>An item of the main menu, in Edit. Runs the command the Hotkeys list calls "Edit: Configure Custom / Virtual Tags". The ending "…" means it opens a dialog; keep it.</comment>
+  </data>
+  <data name="Menu.View" xml:space="preserve">
+    <value>View</value>
+    <comment>A menu of the main menu.</comment>
+  </data>
+  <data name="View.MainPlayer" xml:space="preserve">
+    <value>Main Player</value>
+    <comment>An item of the main menu, in View.</comment>
+  </data>
+  <data name="ViewToggleLockDown" xml:space="preserve">
+    <value>Main Player (Locked Down)</value>
+    <comment>An item of the main menu, in View. Runs the command the Hotkeys list calls "View: Lock Down/Unlock".</comment>
+  </data>
+  <data name="ViewToggleMiniPlayer" xml:space="preserve">
+    <value>Mini Player</value>
+    <comment>An item of the main menu, in View. Runs the command the Hotkeys list calls "View: Show Mini Player".</comment>
+  </data>
+  <data name="ViewToggleMicroPlayer" xml:space="preserve">
+    <value>Compact Player</value>
+    <comment>An item of the main menu, in View. Runs the command the Hotkeys list calls "View: Show Compact Player".</comment>
+  </data>
+  <data name="View.ArrangePanels" xml:space="preserve">
+    <value>Arrange Panels…</value>
+    <comment>An item of the main menu, in View. The ending "…" means it opens a dialog; keep it.</comment>
+  </data>
+  <data name="Menu.View.Skins" xml:space="preserve">
+    <value>Skins</value>
+    <comment>A submenu of the main menu, in View.</comment>
+  </data>
+  <data name="View.FindMoreSkins" xml:space="preserve">
+    <value>Find More Skins…</value>
+    <comment>An item of the main menu, in View &gt; Skins. The ending "…" means it opens a dialog; keep it.</comment>
+  </data>
+  <data name="ViewSkinsToggleBorder" xml:space="preserve">
+    <value>Skinned Window Border</value>
+    <comment>An item of the main menu, in View &gt; Skins. Runs the command the Hotkeys list calls "View: Skinned Window Border".</comment>
+  </data>
+  <data name="View.AddSkin" xml:space="preserve">
+    <value>Add Skin…</value>
+    <comment>An item of the main menu, in View &gt; Skins. The ending "…" means it opens a dialog; keep it.</comment>
+  </data>
+  <data name="Menu.View.ImportExport" xml:space="preserve">
+    <value>Import/Export</value>
+    <comment>A submenu of the main menu, in View.</comment>
+  </data>
+  <data name="View.SaveSettingsSnapshot" xml:space="preserve">
+    <value>Save Settings Snapshot…</value>
+    <comment>An item of the main menu, in View &gt; Import/Export. The ending "…" means it opens a dialog; keep it.</comment>
+  </data>
+  <data name="View.LoadSettingsSnapshot" xml:space="preserve">
+    <value>Load Settings Snapshot…</value>
+    <comment>An item of the main menu, in View &gt; Import/Export. The ending "…" means it opens a dialog; keep it.</comment>
+  </data>
+  <data name="View.UndoSettingsLoad" xml:space="preserve">
+    <value>Undo Settings Load</value>
+    <comment>An item of the main menu, in View &gt; Import/Export.</comment>
+  </data>
+  <data name="View.ExportPanelArrangement" xml:space="preserve">
+    <value>Export Panel Arrangement…</value>
+    <comment>An item of the main menu, in View &gt; Import/Export. The ending "…" means it opens a dialog; keep it.</comment>
+  </data>
+  <data name="View.ImportPanelArrangement" xml:space="preserve">
+    <value>Import Panel Arrangement…</value>
+    <comment>An item of the main menu, in View &gt; Import/Export. The ending "…" means it opens a dialog; keep it.</comment>
+  </data>
+  <data name="ViewToggleVisualiser" xml:space="preserve">
+    <value>Start Visualiser</value>
+    <comment>An item of the main menu, in View. Runs the command the Hotkeys list calls "View: Show Visualiser".</comment>
+  </data>
+  <data name="Menu.View.Visualiser" xml:space="preserve">
+    <value>Visualiser</value>
+    <comment>A submenu of the main menu, in View.</comment>
+  </data>
+  <data name="ViewVisualiserToggleFullScreen" xml:space="preserve">
+    <value>Full Screen</value>
+    <comment>An item of the main menu, in View &gt; Visualiser. Runs the command the Hotkeys list calls "View: Show Visualiser Full Screen".</comment>
+  </data>
+  <data name="View.AddVisualiser" xml:space="preserve">
+    <value>Add Visualiser…</value>
+    <comment>An item of the main menu, in View &gt; Visualiser. The ending "…" means it opens a dialog; keep it.</comment>
+  </data>
+  <data name="Menu.View.ArtistPictures" xml:space="preserve">
+    <value>Artist Pictures</value>
+    <comment>A submenu of the main menu, in View.</comment>
+  </data>
+  <data name="View.ArtistPictureSettings" xml:space="preserve">
+    <value>Settings…</value>
+    <comment>An item of the main menu, in View &gt; Artist Pictures. The ending "…" means it opens a dialog; keep it.</comment>
+  </data>
+  <data name="View.ArtistPicturesLastFm" xml:space="preserve">
+    <value>Use Last.fm</value>
+    <comment>An item of the main menu, in View &gt; Artist Pictures.</comment>
+  </data>
+  <data name="View.ArtistPicturesBackdrops" xml:space="preserve">
+    <value>Use Home Theater Backdrops</value>
+    <comment>An item of the main menu, in View &gt; Artist Pictures.</comment>
+  </data>
+  <data name="View.ArtistPicturesFlickr" xml:space="preserve">
+    <value>Use Flickr</value>
+    <comment>An item of the main menu, in View &gt; Artist Pictures.</comment>
+  </data>
+  <data name="ViewJumpList" xml:space="preserve">
+    <value>Now Playing Assistant</value>
+    <comment>An item of the main menu, in View. Runs the command the Hotkeys list calls "View: Show Now Playing Assistant".</comment>
+  </data>
+  <data name="GeneralReload" xml:space="preserve">
+    <value>Refresh</value>
+    <comment>An item of the main menu, in View. Runs the command the Hotkeys list calls "General: Refresh".</comment>
+  </data>
+  <data name="Menu.Controls" xml:space="preserve">
+    <value>Controls</value>
+    <comment>A menu of the main menu.</comment>
+  </data>
+  <data name="PlaybackPreviousTrack" xml:space="preserve">
+    <value>Previous Track</value>
+    <comment>An item of the main menu, in Controls. Runs the command the Hotkeys list calls "Playback: Previous Track".</comment>
+  </data>
+  <data name="PlaybackPlayPause" xml:space="preserve">
+    <value>Play/Pause</value>
+    <comment>An item of the main menu, in Controls. Runs the command the Hotkeys list calls "Playback: Play/Pause".</comment>
+  </data>
+  <data name="PlaybackStop" xml:space="preserve">
+    <value>Stop</value>
+    <comment>An item of the main menu, in Controls. Runs the command the Hotkeys list calls "Playback: Stop".</comment>
+  </data>
+  <data name="PlaybackNextTrack" xml:space="preserve">
+    <value>Next Track</value>
+    <comment>An item of the main menu, in Controls. Runs the command the Hotkeys list calls "Playback: Next Track".</comment>
+  </data>
+  <data name="PlaybackStopAfterCurrent" xml:space="preserve">
+    <value>Stop After Current</value>
+    <comment>An item of the main menu, in Controls. Runs the command the Hotkeys list calls "Playback: Stop After Current Track".</comment>
+  </data>
+  <data name="GeneralToggleEqualiser" xml:space="preserve">
+    <value>Equaliser</value>
+    <comment>An item of the main menu, in Controls. Runs the command the Hotkeys list calls "Player: Toggle Equaliser".</comment>
+  </data>
+  <data name="GeneralToggleDsp" xml:space="preserve">
+    <value>DSP Effects</value>
+    <comment>An item of the main menu, in Controls. Runs the command the Hotkeys list calls "Player: Toggle DSP Effects".</comment>
+  </data>
+  <data name="GeneralToggleRepeatMode" xml:space="preserve">
+    <value>Repeat</value>
+    <comment>An item of the main menu, in Controls. Runs the command the Hotkeys list calls "Player: Cycle Repeat Mode".</comment>
+  </data>
+  <data name="GeneralToggleShuffle" xml:space="preserve">
+    <value>Shuffle</value>
+    <comment>An item of the main menu, in Controls. Runs the command the Hotkeys list calls "Player: Toggle Shuffle".</comment>
+  </data>
+  <data name="GeneralToggleScrobbling" xml:space="preserve">
+    <value>Scrobble</value>
+    <comment>An item of the main menu, in Controls. Runs the command the Hotkeys list calls "Player: Toggle Scrobbling".</comment>
+  </data>
+  <data name="Controls.Crossfade" xml:space="preserve">
+    <value>Crossfade</value>
+    <comment>An item of the main menu, in Controls.</comment>
+  </data>
+  <data name="PlaybackToggleReplayGain" xml:space="preserve">
+    <value>Volume Levelling Off</value>
+    <comment>An item of the main menu, in Controls. Runs the command the Hotkeys list calls "Playback: Replay Gain On/Off".</comment>
+  </data>
+  <data name="PlaybackReplayGainSmart" xml:space="preserve">
+    <value>Smart Gain</value>
+    <comment>An item of the main menu, in Controls. Runs the command the Hotkeys list calls "Playback: Replay Gain Smart".</comment>
+  </data>
+  <data name="PlaybackReplayGainTrack" xml:space="preserve">
+    <value>Track Gain</value>
+    <comment>An item of the main menu, in Controls. Runs the command the Hotkeys list calls "Playback: Replay Gain Track".</comment>
+  </data>
+  <data name="PlaybackReplayGainAlbum" xml:space="preserve">
+    <value>Album Gain</value>
+    <comment>An item of the main menu, in Controls. Runs the command the Hotkeys list calls "Playback: Replay Gain Album".</comment>
+  </data>
+  <data name="PlaybackStartAutoDj" xml:space="preserve">
+    <value>Start Auto-DJ</value>
+    <comment>An item of the main menu, in Controls. Runs the command the Hotkeys list calls "Playback: Start/Stop Auto-DJ".</comment>
+  </data>
+  <data name="Menu.Controls.PlaybackSpeed" xml:space="preserve">
+    <value>Playback Speed</value>
+    <comment>A submenu of the main menu, in Controls.</comment>
+  </data>
+  <data name="PlaybackTempoReset" xml:space="preserve">
+    <value>Normal</value>
+    <comment>An item of the main menu, in Controls &gt; Playback Speed. Runs the command the Hotkeys list calls "Player: Reset Tempo".</comment>
+  </data>
+  <data name="Menu.Controls.ShuffleSettings" xml:space="preserve">
+    <value>Shuffle Settings</value>
+    <comment>A submenu of the main menu, in Controls.</comment>
+  </data>
+  <data name="Controls.ShuffleHigherRatedFirst" xml:space="preserve">
+    <value>Higher Rated Tracks First</value>
+    <comment>An item of the main menu, in Controls &gt; Shuffle Settings.</comment>
+  </data>
+  <data name="Controls.ShuffleRecentFirst" xml:space="preserve">
+    <value>Recent Tracks First</value>
+    <comment>An item of the main menu, in Controls &gt; Shuffle Settings.</comment>
+  </data>
+  <data name="Controls.ShuffleIndividually" xml:space="preserve">
+    <value>Play Tracks Individually</value>
+    <comment>An item of the main menu, in Controls &gt; Shuffle Settings.</comment>
+  </data>
+  <data name="Controls.ShuffleByAlbum" xml:space="preserve">
+    <value>Play Tracks by Album</value>
+    <comment>An item of the main menu, in Controls &gt; Shuffle Settings.</comment>
+  </data>
+  <data name="Controls.ShuffleByGrouping" xml:space="preserve">
+    <value>Play Tracks by Grouping</value>
+    <comment>An item of the main menu, in Controls &gt; Shuffle Settings.</comment>
+  </data>
+  <data name="Menu.Tools" xml:space="preserve">
+    <value>Tools</value>
+    <comment>A menu of the main menu.</comment>
+  </data>
+  <data name="ToolsAutoOrganise" xml:space="preserve">
+    <value>Organise Files</value>
+    <comment>An item of the main menu, in Tools. Runs the command the Hotkeys list calls "Tools: Organise Files".</comment>
+  </data>
+  <data name="ToolsManageDuplicates" xml:space="preserve">
+    <value>Manage Duplicates</value>
+    <comment>An item of the main menu, in Tools. Runs the command the Hotkeys list calls "Tools: Manage Duplicates".</comment>
+  </data>
+  <data name="ToolsConvertFormat" xml:space="preserve">
+    <value>Convert Format</value>
+    <comment>An item of the main menu, in Tools. Runs the command the Hotkeys list calls "Tools: Convert Format".</comment>
+  </data>
+  <data name="ToolsRipCd" xml:space="preserve">
+    <value>Rip CD</value>
+    <comment>An item of the main menu, in Tools. Runs the command the Hotkeys list calls "Tools: Rip CD".</comment>
+  </data>
+  <data name="ToolsAnalyseVolume" xml:space="preserve">
+    <value>Analyse Volume</value>
+    <comment>An item of the main menu, in Tools. Runs the command the Hotkeys list calls "Tools: Analyse Volume".</comment>
+  </data>
+  <data name="ToolsUndoLevelVolume" xml:space="preserve">
+    <value>Restore Original Volume</value>
+    <comment>An item of the main menu, in Tools. Runs the command the Hotkeys list calls "Tools: Restore Original Volume".</comment>
+  </data>
+  <data name="Menu.Tools.TaggingTools" xml:space="preserve">
+    <value>Tagging Tools</value>
+    <comment>A submenu of the main menu, in Tools.</comment>
+  </data>
+  <data name="Tools.ShowMissingTags" xml:space="preserve">
+    <value>Show Files with Missing Tags</value>
+    <comment>An item of the main menu, in Tools &gt; Tagging Tools.</comment>
+  </data>
+  <data name="Tools.ShowMissingArtwork" xml:space="preserve">
+    <value>Show Files with Missing Artwork</value>
+    <comment>An item of the main menu, in Tools &gt; Tagging Tools.</comment>
+  </data>
+  <data name="Tools.ShowMissingLyrics" xml:space="preserve">
+    <value>Show Files with Missing Lyrics</value>
+    <comment>An item of the main menu, in Tools &gt; Tagging Tools.</comment>
+  </data>
+  <data name="Menu.Tools.TaggingTools.OtherEditingFilters" xml:space="preserve">
+    <value>Other Editing Filters</value>
+    <comment>A submenu of the main menu, in Tools &gt; Tagging Tools.</comment>
+  </data>
+  <data name="Tools.FilterRecentlyAdded" xml:space="preserve">
+    <value>Recently Added</value>
+    <comment>An item of the main menu, in Tools &gt; Tagging Tools &gt; Other Editing Filters.</comment>
+  </data>
+  <data name="Tools.FilterDeadLinks" xml:space="preserve">
+    <value>Dead Links</value>
+    <comment>An item of the main menu, in Tools &gt; Tagging Tools &gt; Other Editing Filters.</comment>
+  </data>
+  <data name="Tools.FilterInconsistentAlbumTags" xml:space="preserve">
+    <value>Inconsistent Album Tags</value>
+    <comment>An item of the main menu, in Tools &gt; Tagging Tools &gt; Other Editing Filters.</comment>
+  </data>
+  <data name="Tools.FilterInconsistentCapitalisation" xml:space="preserve">
+    <value>Inconsistent Capitalisation</value>
+    <comment>An item of the main menu, in Tools &gt; Tagging Tools &gt; Other Editing Filters.</comment>
+  </data>
+  <data name="Tools.FilterNoVolumeAnalysis" xml:space="preserve">
+    <value>No Volume Analysis</value>
+    <comment>An item of the main menu, in Tools &gt; Tagging Tools &gt; Other Editing Filters.</comment>
+  </data>
+  <data name="Tools.FilterSmallArtwork" xml:space="preserve">
+    <value>Small Artwork</value>
+    <comment>An item of the main menu, in Tools &gt; Tagging Tools &gt; Other Editing Filters.</comment>
+  </data>
+  <data name="Tools.FilterInconsistentSortTags" xml:space="preserve">
+    <value>Inconsistent Sort Tags</value>
+    <comment>An item of the main menu, in Tools &gt; Tagging Tools &gt; Other Editing Filters.</comment>
+  </data>
+  <data name="ToolsAutoNumber" xml:space="preserve">
+    <value>Renumber Tracks</value>
+    <comment>An item of the main menu, in Tools &gt; Tagging Tools. Runs the command the Hotkeys list calls "Tools: Renumber Tracks".</comment>
+  </data>
+  <data name="ToolsAutoTagAlbum" xml:space="preserve">
+    <value>Auto-Tag by Album</value>
+    <comment>An item of the main menu, in Tools &gt; Tagging Tools. Runs the command the Hotkeys list calls "Tools: Auto-Tag by Album".</comment>
+  </data>
+  <data name="ToolsAutoTagAll" xml:space="preserve">
+    <value>Auto-Tag by Track</value>
+    <comment>An item of the main menu, in Tools &gt; Tagging Tools. Runs the command the Hotkeys list calls "Tools: Auto-Tag by Track - Update Tags".</comment>
+  </data>
+  <data name="Tools.IdentifyTrack" xml:space="preserve">
+    <value>Identify Track and Update Tags</value>
+    <comment>An item of the main menu, in Tools &gt; Tagging Tools.</comment>
+  </data>
+  <data name="ToolsAutoTagMissingPictures" xml:space="preserve">
+    <value>Update Missing Artwork</value>
+    <comment>An item of the main menu, in Tools &gt; Tagging Tools. Runs the command the Hotkeys list calls "Tools: Auto-Tag by Track - Update Missing Artwork".</comment>
+  </data>
+  <data name="ToolsAutoTagMissingLyrics" xml:space="preserve">
+    <value>Update Missing Lyrics</value>
+    <comment>An item of the main menu, in Tools &gt; Tagging Tools. Runs the command the Hotkeys list calls "Tools: Auto-Tag by Track - Update Missing Lyrics".</comment>
+  </data>
+  <data name="ToolsAutoTagInfer" xml:space="preserve">
+    <value>Infer Tags from File Name</value>
+    <comment>An item of the main menu, in Tools &gt; Tagging Tools. Runs the command the Hotkeys list calls "Tools: Auto-Tag by Track - Infer Tags from File Name".</comment>
+  </data>
+  <data name="EditRemoveTags" xml:space="preserve">
+    <value>Remove Tags</value>
+    <comment>An item of the main menu, in Tools &gt; Tagging Tools. Runs the command the Hotkeys list calls "Tools: Remove Tags".</comment>
+  </data>
+  <data name="ToolsTagCapitalise" xml:space="preserve">
+    <value>Capitalise</value>
+    <comment>An item of the main menu, in Tools &gt; Tagging Tools. Runs the command the Hotkeys list calls "Tools: Capitalise".</comment>
+  </data>
+  <data name="ToolsTagSearchAndReplace" xml:space="preserve">
+    <value>Search and Replace</value>
+    <comment>An item of the main menu, in Tools &gt; Tagging Tools. Runs the command the Hotkeys list calls "Tools: Search and Replace".</comment>
+  </data>
+  <data name="ToolsTagResetPlayCount" xml:space="preserve">
+    <value>Reset Play Count</value>
+    <comment>An item of the main menu, in Tools &gt; Tagging Tools. Runs the command the Hotkeys list calls "Tools: Reset Play Count".</comment>
+  </data>
+  <data name="ToolsTagResetSkipCount" xml:space="preserve">
+    <value>Reset Skip Count</value>
+    <comment>An item of the main menu, in Tools &gt; Tagging Tools. Runs the command the Hotkeys list calls "Tools: Reset Skip Count".</comment>
+  </data>
+  <data name="ToolsSyncPlayCountLastFm" xml:space="preserve">
+    <value>Sync Play Counts with Last.fm</value>
+    <comment>An item of the main menu, in Tools &gt; Tagging Tools. Runs the command the Hotkeys list calls "Tools: Sync Play Counts with Last.fm".</comment>
+  </data>
+  <data name="ToolsSyncLastFmLovedTracks" xml:space="preserve">
+    <value>Sync Loved Tracks with Last.fm</value>
+    <comment>An item of the main menu, in Tools &gt; Tagging Tools. Runs the command the Hotkeys list calls "Tools: Sync Loved Tracks with Last.fm".</comment>
+  </data>
+  <data name="Menu.Tools.TaggingTools.Advanced" xml:space="preserve">
+    <value>Advanced</value>
+    <comment>A submenu of the main menu, in Tools &gt; Tagging Tools.</comment>
+  </data>
+  <data name="Tools.SynchroniseTags" xml:space="preserve">
+    <value>Synchronise Tags…</value>
+    <comment>An item of the main menu, in Tools &gt; Tagging Tools &gt; Advanced. The ending "…" means it opens a dialog; keep it.</comment>
+  </data>
+  <data name="ToolsAlbumArtworkManager" xml:space="preserve">
+    <value>Album Artwork Manager</value>
+    <comment>An item of the main menu, in Tools. Runs the command the Hotkeys list calls "Tools: Album Artwork Manager".</comment>
+  </data>
+  <data name="ToolsArtistThumbManager" xml:space="preserve">
+    <value>Artist Thumbnail Manager</value>
+    <comment>An item of the main menu, in Tools. Runs the command the Hotkeys list calls "Tools: Artist Thumbnail Manager".</comment>
+  </data>
+  <data name="ToolsLocateMissingFiles" xml:space="preserve">
+    <value>Locate Missing Files</value>
+    <comment>An item of the main menu, in Tools. Runs the command the Hotkeys list calls "Tools: Locate Missing Files".</comment>
+  </data>
+  <data name="ToolsRemoveDuplicates" xml:space="preserve">
+    <value>Remove Duplicates</value>
+    <comment>An item of the main menu, in Tools. Runs the command the Hotkeys list calls "Tools: Remove Duplicates".</comment>
+  </data>
+  <data name="ToolsRemoveDeadLinks" xml:space="preserve">
+    <value>Remove Dead Links</value>
+    <comment>An item of the main menu, in Tools. Runs the command the Hotkeys list calls "Tools: Remove Dead Links".</comment>
+  </data>
+  <data name="Menu.Help" xml:space="preserve">
+    <value>Help</value>
+    <comment>A menu of the main menu.</comment>
+  </data>
+  <data name="Help.OnlineHelp" xml:space="preserve">
+    <value>Online Help</value>
+    <comment>An item of the main menu, in Help.</comment>
+  </data>
+  <data name="Help.ViewErrorLog" xml:space="preserve">
+    <value>View Error Log</value>
+    <comment>An item of the main menu, in Help.</comment>
+  </data>
+  <data name="Help.ViewSettingsFile" xml:space="preserve">
+    <value>View Settings File</value>
+    <comment>An item of the main menu, in Help.</comment>
+  </data>
+  <data name="Help.ViewScrobbleLog" xml:space="preserve">
+    <value>View Last.fm Scrobble Log</value>
+    <comment>An item of the main menu, in Help.</comment>
+  </data>
+  <data name="Help.CheckForUpdates" xml:space="preserve">
+    <value>Check for Updates</value>
+    <comment>An item of the main menu, in Help.</comment>
+  </data>
+  <data name="Help.OpenHomepage" xml:space="preserve">
+    <value>Open Homepage</value>
+    <comment>An item of the main menu, in Help.</comment>
+  </data>
+  <data name="Help.OpenAppDataFolder" xml:space="preserve">
+    <value>Open App Data Folder</value>
+    <comment>An item of the main menu, in Help.</comment>
+  </data>
+  <data name="Help.About" xml:space="preserve">
+    <value>About</value>
+    <comment>An item of the main menu, in Help.</comment>
+  </data>
+  <data name="MacApp.Preferences" xml:space="preserve">
+    <value>Preferences…</value>
+    <comment>macOS only: the item in the application menu (the menu named after the app) that opens the Preferences dialog. The ending "…" means it opens a dialog; keep it.</comment>
+  </data>
+  <!-- The quick menu: the short menu the three-bar button at the top left of the main window opens. -->
+  <data name="Quick.Theme" xml:space="preserve">
+    <value>Theme</value>
+    <comment>A submenu of the quick menu: lists the themes, Kitara Light, Kitara Dark and Follow system, and ticks the one in use.</comment>
+  </data>
+  <data name="Theme.KitaraLight" xml:space="preserve">
+    <value>Kitara Light</value>
+    <comment>An item of the quick menu, in Theme: Kitara's built-in light theme. Use the same name as in the Preferences dialog's theme list. "Kitara" is the product name.</comment>
+  </data>
+  <data name="Theme.KitaraDark" xml:space="preserve">
+    <value>Kitara Dark</value>
+    <comment>An item of the quick menu, in Theme: Kitara's built-in dark theme. Use the same name as in the Preferences dialog's theme list. "Kitara" is the product name.</comment>
+  </data>
+  <data name="Theme.FollowSystem" xml:space="preserve">
+    <value>Follow system</value>
+    <comment>An item of the quick menu, in Theme: uses Kitara Dark while the operating system is in dark mode and Kitara Light otherwise. Use the same name as in the Preferences dialog's theme list.</comment>
+  </data>
+  <data name="Quick.ViewToggleMiniPlayer" xml:space="preserve">
+    <value>Switch to Mini Player</value>
+    <comment>An item of the quick menu. Runs the command the Hotkeys list calls "View: Show Mini Player".</comment>
+  </data>
+  <data name="Quick.ViewToggleMicroPlayer" xml:space="preserve">
+    <value>Switch to Compact Player</value>
+    <comment>An item of the quick menu. Runs the command the Hotkeys list calls "View: Show Compact Player".</comment>
+  </data>
+  <data name="Quick.ViewJumpList" xml:space="preserve">
+    <value>Show Now Playing Assistant</value>
+    <comment>An item of the quick menu. Runs the command the Hotkeys list calls "View: Show Now Playing Assistant".</comment>
+  </data>
+</root>
