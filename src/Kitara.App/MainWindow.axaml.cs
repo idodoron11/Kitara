@@ -19,15 +19,32 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        _menu = new MainMenuFlyout(FillMenu);
+        _menu = new RefillingMenuFlyout(FillMenu);
+        _quickMenu = new RefillingMenuFlyout(FillQuickMenu);
         _menuButton = new Button
         {
             Name = "MenuButton",
             Classes = { "menuButton" },
             Content = new IconControl { [!IconControl.DataProperty] = this.GetResourceObservable("Icon.Menu").ToBinding() },
-            Flyout = _menu,
+            Flyout = _quickMenu,
         };
         ToolTip.SetTip(_menuButton, Strings.MenuButtonTip);
+        _titleButton = new Button
+        {
+            Name = "TitleButton",
+            Classes = { "titleButton" },
+            Content = new StackPanel
+            {
+                Orientation = Avalonia.Layout.Orientation.Horizontal,
+                Children =
+                {
+                    new TextBlock { Text = Strings.AppName, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center },
+                    new IconControl { [!IconControl.DataProperty] = this.GetResourceObservable("Icon.ChevronDown").ToBinding() },
+                },
+            },
+            Flyout = _menu,
+        };
+        ToolTip.SetTip(_titleButton, Strings.TitleButtonTip);
         RegisterCommands();
         ContextMenu = WindowContextMenu();
         ApplyMetrics();
@@ -54,11 +71,12 @@ public sealed partial class MainWindow : Window
     /// <summary>
     /// The OS whose window frame, menu and <b>Hotkeys</b> are used (defaults to the running OS;
     /// tests pick one). Windows: the client area is extended, Avalonia draws only minimise, maximise
-    /// and close, and the header bar with the menu button is the caption row; while the header bar
-    /// is hidden, the OS draws its own title bar. macOS: the native caption bar with traffic lights
-    /// (dark, because the window is Dark) and the header bar under it, with no menu button; the main
-    /// menu is the global menu bar and the bundle supplies the name in it. Linux: the window
-    /// manager's decorations, with the header bar and its menu button under them.
+    /// and close, and the header bar with the <b>Menu button</b> and <b>Title button</b> is the
+    /// caption row; while the header bar is hidden, the OS draws its own title bar. macOS: the native
+    /// caption bar with traffic lights (dark, because the window is Dark) and the header bar under
+    /// it, with neither button and no <b>Quick menu</b>; the <b>Main menu</b> is the global menu bar
+    /// and the bundle supplies the name in it. Linux: the window manager's decorations, with the
+    /// header bar and its two buttons under them.
     /// </summary>
     public HostOs HostOs
     {
@@ -72,9 +90,9 @@ public sealed partial class MainWindow : Window
         if (_headerBar is not null)
         {
             Frame.Children.Remove(_headerBar);
-            if (_headerBar.Child is DockPanel dock) dock.Children.Remove(_menuButton);
+            if (_headerBar.Child is DockPanel dock) dock.Children.RemoveAll([_menuButton, _titleButton]);
         }
-        _headerBar = new HeaderBar(Commands, os == HostOs.MacOS ? null : _menuButton) { Buttons = _headerButtons };
+        _headerBar = new HeaderBar(Commands, os == HostOs.MacOS ? [] : [_menuButton, _titleButton]) { Buttons = _headerButtons };
         _headerBar.ConfigureRequested += (_, _) => _ = ConfigureToolbarAsync();
         DockPanel.SetDock(_headerBar, Dock.Top);
         Frame.Children.Insert(0, _headerBar);
@@ -108,6 +126,7 @@ public sealed partial class MainWindow : Window
             _settings = value;
             value.Changed += OnSettingsChanged;
             RegisterSnapshotActions();
+            RegisterThemeActions();
             ShowHeaderButtons(value.Get(HeaderBarSettings.Buttons));
             ShowHeaderBar(value.Get(HeaderBarSettings.Visible));
             ShowMacMenu();

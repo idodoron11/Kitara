@@ -88,7 +88,7 @@ public sealed class SettingsSnapshotMenuTests : IDisposable
     private bool CanUndo() =>
         MainMenuDriver.Find(_window!, ImportExport).Items.OfType<MenuItem>().Any(i => (string?)i.Header == "Undo Settings Load");
 
-    private FlyoutBase MenuButtonFlyout() => _window!.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MenuButton").Flyout!;
+    private FlyoutBase MainMenuFlyout() => _window!.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "TitleButton").Flyout!;
 
     private MessageDialog? Prompt() => _window!.OwnedWindows.OfType<MessageDialog>().SingleOrDefault();
 
@@ -108,7 +108,7 @@ public sealed class SettingsSnapshotMenuTests : IDisposable
         Assert.Equal(
             ["Save Settings Snapshot…", "Load Settings Snapshot…"],
             MainMenuDriver.Find(_window!, ImportExport).Items.OfType<MenuItem>().Select(i => i.Header as string));
-        MenuButtonFlyout().Hide(); // as Escape does; the next item is clicked from a fresh menu
+        MainMenuFlyout().Hide(); // as Escape does; the next item is clicked from a fresh menu
 
         SaveSnapshot();
         LoadSnapshot();

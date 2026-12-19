@@ -25,10 +25,10 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Kitara.App.Tests.Snapshots;
 
 /// <summary>
-/// Headless snapshots of the main window at 1280x800, its open menu, the header bar with command
+/// Headless snapshots of the main window at 1280x800, its open <b>Main menu</b> and <b>Quick menu</b>, the header bar with command
 /// buttons, the button editor and the Preferences dialog (bundled Inter font), in Kitara Light and,
 /// for the main window, the menu, the header bar and Preferences, in Kitara Dark, against Kitara's own
-/// committed baselines, one set per OS (macOS's header bar has no menu button). The main window
+/// committed baselines, one set per OS (macOS's header bar has neither menu control). The main window
 /// (empty and playing), the menu and Preferences are also drawn at render scaling 1.5, 2.0 and 2.5
 /// (names ending <c>-150</c>, <c>-200</c>, <c>-250</c>), which shows they are drawn at the screen's
 /// resolution rather than stretched. Each test checks all its images before failing. A mismatch or a
@@ -147,11 +147,11 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
     [AvaloniaFact]
     public void The_open_main_menu_matches_its_baseline()
     {
-        // The menu button's menu, with Windows's Hotkeys on every OS (macOS has no menu button).
+        // The Title button's menu, with Windows's Hotkeys on every OS (macOS has no Title button).
         var window = new MainWindow { HostOs = HostOs.Windows, DataContext = _viewModel, Width = 1280, Height = 800 };
         window.Show();
         Dispatcher.UIThread.RunJobs();
-        var button = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MenuButton");
+        var button = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "TitleButton");
         var centre = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
         window.MouseDown(centre, MouseButton.Left);
         window.MouseUp(centre, MouseButton.Left);
@@ -159,6 +159,41 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
         var menu = TopLevel.GetTopLevel(((MenuFlyout)button.Flyout!).Items.OfType<MenuItem>().First())!;
 
         CheckAtEveryScaling(menu, "main-menu");
+        window.Close();
+        AssertAllMatched();
+    }
+
+    [AvaloniaFact]
+    public void The_open_quick_menu_with_its_theme_list_matches_its_baseline()
+    {
+        // The Menu button's menu, with Windows's Hotkeys on every OS (macOS has no Menu button); with
+        // settings and Preferences, so Edit Preferences and Theme show, and Theme's list open.
+        using var settings = SettingsStore.Open(Path.Combine(_folder, "settings"), NullLogger<SettingsStore>.Instance);
+        var window = new MainWindow
+        {
+            HostOs = HostOs.Windows,
+            DataContext = _viewModel,
+            Width = 1280,
+            Height = 800,
+            Settings = settings,
+            Preferences = new PreferencesDialog(new PreferencesContext(settings, new NoExit()), () => []),
+        };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        var button = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MenuButton");
+        var centre = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
+        window.MouseDown(centre, MouseButton.Left);
+        window.MouseUp(centre, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        var items = ((MenuFlyout)button.Flyout!).Items.OfType<MenuItem>().ToList();
+        var menu = TopLevel.GetTopLevel(items[0])!;
+        Check(menu, "quick-menu");
+        CheckInKitaraDark(menu, "quick-menu-dark");
+        var theme = items.Single(i => (string?)i.Header == "Theme");
+        theme.IsSubMenuOpen = true;
+        Dispatcher.UIThread.RunJobs();
+
+        Check(TopLevel.GetTopLevel(theme.Items.OfType<MenuItem>().First())!, "quick-menu-theme");
         window.Close();
         AssertAllMatched();
     }

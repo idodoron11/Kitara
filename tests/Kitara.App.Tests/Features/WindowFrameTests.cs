@@ -72,6 +72,26 @@ public sealed class WindowFrameTests
         window.Close();
     }
 
+    [AvaloniaTheory]
+    [InlineData(HostOs.Windows)]
+    [InlineData(HostOs.Linux)]
+    public void The_title_button_sits_right_of_the_menu_button_with_its_text_about_43_px_from_the_left_edge(HostOs os)
+    {
+        // The reference's factory caption at 96 DPI: three bars, then the app's name starting at about x 43, then its down arrow.
+        var window = Show(os);
+        var caption = Part<HeaderBar>(window, "HeaderBar")!;
+        var menuButton = Part<Button>(window, "MenuButton")!;
+        var titleButton = Part<Button>(window, "TitleButton")!;
+        var text = titleButton.GetVisualDescendants().OfType<TextBlock>().Single();
+        var arrow = titleButton.GetVisualDescendants().OfType<Kitara.App.Controls.Icon>().Single();
+
+        Assert.Equal(menuButton.TranslatePoint(new Point(menuButton.Bounds.Width, 0), caption)!.Value.X, titleButton.TranslatePoint(default, caption)!.Value.X);
+        Assert.InRange(text.TranslatePoint(default, caption)!.Value.X, 41, 45);
+        Assert.True(arrow.TranslatePoint(default, caption)!.Value.X >= text.TranslatePoint(new Point(text.Bounds.Width, 0), caption)!.Value.X);
+        Assert.True(Part<StackPanel>(window, "HeaderButtons")!.TranslatePoint(default, caption)!.Value.X >= titleButton.TranslatePoint(new Point(titleButton.Bounds.Width, 0), caption)!.Value.X);
+        window.Close();
+    }
+
     [AvaloniaFact]
     public void On_macOS_the_native_decorations_stay_and_the_header_bar_under_them_has_no_menu_button()
     {
@@ -83,6 +103,7 @@ public sealed class WindowFrameTests
         Assert.True(header.IsEffectivelyVisible);
         Assert.Equal(0, header.TranslatePoint(default, window)!.Value.Y);
         Assert.Null(Part<Button>(window, "MenuButton"));
+        Assert.Null(Part<Button>(window, "TitleButton"));
         Assert.Equal("Kitara", window.Title);
         window.Close();
     }

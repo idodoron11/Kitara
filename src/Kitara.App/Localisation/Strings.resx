@@ -19,8 +19,12 @@
     <comment>Shown in the middle of the main window while the library has no tracks. "File menu" is the main menu's File menu: use the same name as its label.</comment>
   </data>
   <data name="MenuButtonTip" xml:space="preserve">
-    <value>Menu</value>
-    <comment>Tooltip of the button at the top left of the main window that opens the main menu.</comment>
+    <value>Quick menu</value>
+    <comment>Tooltip of the three-bar button at the top left of the main window. It opens the quick menu: a short menu with Edit Preferences, the theme list and, later, the other player modes.</comment>
+  </data>
+  <data name="TitleButtonTip" xml:space="preserve">
+    <value>Main menu</value>
+    <comment>Tooltip of the button right of the three-bar button at the top left of the main window: the application's name and a down arrow. It opens the main menu (File, Edit, View, Controls, Tools, Help).</comment>
   </data>
   <data name="OpenStreamDialogTitle" xml:space="preserve">
     <value>Open Stream</value>

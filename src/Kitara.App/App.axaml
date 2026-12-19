@@ -19,6 +19,8 @@
          units so they draw as sharp single-pixel lines at 100 %; 13 units wide and 4 apart. They start
          5 units in, so with the button's padding the glyph sits 9 px from the bar's left at 20 px icons. -->
     <StreamGeometry x:Key="Icon.Menu">M5 6H18V7H5ZM5 10H18V11H5ZM5 14H18V15H5Z</StreamGeometry>
+    <!-- The Title button's down arrow: a small filled triangle. -->
+    <StreamGeometry x:Key="Icon.ChevronDown">M6 8H14L10 12Z</StreamGeometry>
   </Application.Resources>
 
   <Application.Styles>
@@ -58,6 +60,34 @@
     <Style Selector="Button.menuButton controls|Icon">
       <Setter Property="Width" Value="{DynamicResource K.IconSize}" />
       <Setter Property="Height" Value="{DynamicResource K.IconSize}" />
+      <Setter Property="Foreground" Value="{DynamicResource K.MenuButton}" />
+    </Style>
+
+    <!-- The Title button right of the Menu button: the app's name and a down arrow in the menu
+         button colour, flat until the pointer is over it, then lit like a command button. -->
+    <Style Selector="Button.titleButton">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource K.MenuButton}" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="0" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="FontSize" Value="{DynamicResource K.FontSize}" />
+      <Setter Property="Padding" Value="{DynamicResource K.TitleButtonPadding}" />
+      <Setter Property="VerticalAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.titleButton /template/ ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Button.titleButton:pointerover /template/ ContentPresenter, Button.titleButton:pressed /template/ ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource K.HeaderButtonHoverBg}" />
+      <Setter Property="Foreground" Value="{DynamicResource K.MenuButton}" />
+    </Style>
+    <Style Selector="Button.titleButton controls|Icon">
+      <Setter Property="Width" Value="{DynamicResource K.SmallIconSize}" />
+      <Setter Property="Height" Value="{DynamicResource K.SmallIconSize}" />
+      <Setter Property="Margin" Value="{DynamicResource K.TitleArrowMargin}" />
       <Setter Property="Foreground" Value="{DynamicResource K.MenuButton}" />
     </Style>
 

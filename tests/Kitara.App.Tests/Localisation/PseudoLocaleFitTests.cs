@@ -23,7 +23,7 @@ namespace Kitara.App.Tests.Localisation;
 /// <summary>
 /// Kitara in the pseudo-locale, headless: every string is at least 40 % longer, and none is cut off
 /// or runs out of its place. Each window part shown here is checked: the main window, the main
-/// menu with every submenu, the track list empty and filled, the Preferences dialog with its
+/// menu with every submenu, the quick menu with its theme list, the track list empty and filled, the Preferences dialog with its
 /// question on closing, and the header bar's context menus and button editor. Later windows add themselves here.
 /// </summary>
 public sealed class PseudoLocaleFitTests : PlaybackTestBase
@@ -56,10 +56,10 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
         using var viewModel = new MainWindowViewModel(_player, _library);
         // With settings, so View > Import/Export's snapshot items show.
         using var settings = SettingsStore.Open(Path.Combine(_folder, "settings"), NullLogger<SettingsStore>.Instance);
-        // The menu button's menu, as on Windows and Linux. On macOS the main menu is the global menu
+        // The Title button's menu, as on Windows and Linux. On macOS the main menu is the global menu
         // bar, which the OS draws, so there is no Kitara layout of it to check.
         var window = Show(viewModel, HostOs.Windows, settings);
-        var button = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MenuButton");
+        var button = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "TitleButton");
         var menu = (MenuFlyout)button.Flyout!;
 
         menu.ShowAt(button);
@@ -68,6 +68,25 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
         var checkedMenus = CheckOpenMenu(items);
 
         Assert.True(checkedMenus >= 6, $"only {checkedMenus} menus were checked"); // the main menu, File, Edit, View, Import/Export, Controls
+        menu.Hide();
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void The_quick_menu_and_its_theme_list_fit()
+    {
+        using var viewModel = new MainWindowViewModel(_player, _library);
+        // With settings, so Theme shows. The Menu button's menu, as on Windows and Linux; macOS has none.
+        using var settings = SettingsStore.Open(Path.Combine(_folder, "settings"), NullLogger<SettingsStore>.Instance);
+        var window = Show(viewModel, HostOs.Windows, settings);
+        var button = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MenuButton");
+        var menu = (MenuFlyout)button.Flyout!;
+
+        menu.ShowAt(button);
+        Dispatcher.UIThread.RunJobs();
+        var checkedMenus = CheckOpenMenu([.. menu.Items.OfType<MenuItem>()]);
+
+        Assert.Equal(2, checkedMenus); // the quick menu and Theme
         menu.Hide();
         window.Close();
     }

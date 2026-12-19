@@ -543,4 +543,33 @@
     <value>Preferences…</value>
     <comment>macOS only: the item in the application menu (the menu named after the app) that opens the Preferences dialog. The ending "…" means it opens a dialog; keep it.</comment>
   </data>
+  <!-- The quick menu: the short menu the three-bar button at the top left of the main window opens. -->
+  <data name="Quick.Theme" xml:space="preserve">
+    <value>Theme</value>
+    <comment>A submenu of the quick menu: lists the themes, Kitara Light, Kitara Dark and Follow system, and ticks the one in use.</comment>
+  </data>
+  <data name="Theme.KitaraLight" xml:space="preserve">
+    <value>Kitara Light</value>
+    <comment>An item of the quick menu, in Theme: Kitara's built-in light theme. Use the same name as in the Preferences dialog's theme list. "Kitara" is the product name.</comment>
+  </data>
+  <data name="Theme.KitaraDark" xml:space="preserve">
+    <value>Kitara Dark</value>
+    <comment>An item of the quick menu, in Theme: Kitara's built-in dark theme. Use the same name as in the Preferences dialog's theme list. "Kitara" is the product name.</comment>
+  </data>
+  <data name="Theme.FollowSystem" xml:space="preserve">
+    <value>Follow system</value>
+    <comment>An item of the quick menu, in Theme: uses Kitara Dark while the operating system is in dark mode and Kitara Light otherwise. Use the same name as in the Preferences dialog's theme list.</comment>
+  </data>
+  <data name="Quick.ViewToggleMiniPlayer" xml:space="preserve">
+    <value>Switch to Mini Player</value>
+    <comment>An item of the quick menu. Runs the command the Hotkeys list calls "View: Show Mini Player".</comment>
+  </data>
+  <data name="Quick.ViewToggleMicroPlayer" xml:space="preserve">
+    <value>Switch to Compact Player</value>
+    <comment>An item of the quick menu. Runs the command the Hotkeys list calls "View: Show Compact Player".</comment>
+  </data>
+  <data name="Quick.ViewJumpList" xml:space="preserve">
+    <value>Show Now Playing Assistant</value>
+    <comment>An item of the quick menu. Runs the command the Hotkeys list calls "View: Show Now Playing Assistant".</comment>
+  </data>
 </root>
