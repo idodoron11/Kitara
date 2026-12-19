@@ -11,6 +11,12 @@ public enum MenuEntryKind
     /// <summary>A menu-only action that has no <b>Command</b> (most open a dialog), named by <see cref="MenuEntry.Target"/>.</summary>
     Action,
 
+    /// <summary>
+    /// A menu-only action that is one choice of several; the menu ticks the choice in effect
+    /// (<see cref="MenuEntry.IsChecked"/>).
+    /// </summary>
+    Choice,
+
     Submenu,
     Separator,
 }
@@ -18,10 +24,11 @@ public enum MenuEntryKind
 /// <summary>
 /// One entry of a menu: a <b>Command</b> or menu-only action leaf with the <b>Hotkey</b> it shows,
 /// a submenu, or a separator. <see cref="LabelKey"/> names its label in the menu labels resource:
-/// the <b>Command</b> or action it runs, or "Menu." and the path of a submenu. An action leaf that
-/// is one choice of several has <see cref="IsChecked"/> set: true for the choice in effect.
+/// the <b>Command</b> or action it runs, or "Menu." and the path of a submenu.
+/// <see cref="IsChecked"/> is true for the <see cref="MenuEntryKind.Choice"/> in effect.
 /// </summary>
-public sealed record MenuEntry(MenuEntryKind Kind, string LabelKey, string? Target, IReadOnlyList<MenuEntry> Items, Hotkey? Hotkey = null, bool? IsChecked = null)
+public sealed record MenuEntry(
+    MenuEntryKind Kind, string LabelKey, string? Target, IReadOnlyList<MenuEntry> Items, Hotkey? Hotkey = null, bool IsChecked = false)
 {
     /// <summary>The label, in the current UI language; empty for a separator.</summary>
     public string Label => Kind == MenuEntryKind.Separator ? "" : MenuLabels.ResourceManager.GetString(LabelKey, MenuLabels.Culture) ?? LabelKey;
@@ -30,11 +37,14 @@ public sealed record MenuEntry(MenuEntryKind Kind, string LabelKey, string? Targ
 
     public static MenuEntry Action(string action) => new(MenuEntryKind.Action, action, action, []);
 
-    /// <summary>A leaf that runs <paramref name="command"/> under a label of its own, not the <b>Command</b>'s main-menu label.</summary>
+    /// <summary>
+    /// A leaf that runs <paramref name="command"/> under a label of its own, not the
+    /// <b>Command</b>'s main-menu label.
+    /// </summary>
     public static MenuEntry Command(string command, string labelKey) => new(MenuEntryKind.Command, labelKey, command, []);
 
     /// <summary>A menu-only action that is one choice of several; the menu shows a tick on the choice in effect.</summary>
-    public static MenuEntry Choice(string action) => new(MenuEntryKind.Action, action, action, [], IsChecked: false);
+    public static MenuEntry Choice(string action) => new(MenuEntryKind.Choice, action, action, []);
 
     public static MenuEntry Submenu(string labelKey, params MenuEntry[] items) => new(MenuEntryKind.Submenu, labelKey, null, items);
 
@@ -249,16 +259,16 @@ public static class MainMenu
             A("Help.About")),
     ];
 
-    /// <summary>The main menu as it shows now; see <see cref="MenuShown.Of"/>.</summary>
+    /// <summary>The main menu as it shows now; see <see cref="MenuTree.Prune"/>.</summary>
     public static IReadOnlyList<MenuEntry> Build(
         Func<string, bool> isCommandVisible,
         Func<string, bool> isActionVisible,
         IReadOnlyList<HotkeyBinding> hotkeys) =>
-        MenuShown.Of(Tree, isCommandVisible, isActionVisible, _ => false, hotkeys);
+        MenuTree.Prune(Tree, isCommandVisible, isActionVisible, _ => false, hotkeys);
 }
 
 /// <summary>How a menu tree shows now; shared by the <b>Main menu</b> and the <b>Quick menu</b>.</summary>
-public static class MenuShown
+public static class MenuTree
 {
     /// <summary>
     /// <paramref name="tree"/> as it shows now: leaves whose <b>Command</b> or action cannot run now
@@ -266,14 +276,14 @@ public static class MenuShown
     /// <b>Command</b> leaf shows the first key <b>Hotkey</b> bound to it; each choice is ticked if
     /// <paramref name="isActionChecked"/> says it is in effect.
     /// </summary>
-    public static IReadOnlyList<MenuEntry> Of(
+    public static IReadOnlyList<MenuEntry> Prune(
         IReadOnlyList<MenuEntry> tree,
         Func<string, bool> isCommandVisible,
         Func<string, bool> isActionVisible,
         Func<string, bool> isActionChecked,
         IReadOnlyList<HotkeyBinding> hotkeys)
     {
-        IReadOnlyList<MenuEntry> Prune(IReadOnlyList<MenuEntry> items)
+        IReadOnlyList<MenuEntry> Kept(IReadOnlyList<MenuEntry> items)
         {
             var kept = new List<MenuEntry>();
             foreach (var item in items)
@@ -281,8 +291,9 @@ public static class MenuShown
                 MenuEntry? shown = item.Kind switch
                 {
                     MenuEntryKind.Command when isCommandVisible(item.Target!) => item with { Hotkey = HotkeyOf(item.Target!) },
-                    MenuEntryKind.Action when isActionVisible(item.Target!) => item.IsChecked is null ? item : item with { IsChecked = isActionChecked(item.Target!) },
-                    MenuEntryKind.Submenu => Prune(item.Items) is { Count: > 0 } children ? item with { Items = children } : null,
+                    MenuEntryKind.Action when isActionVisible(item.Target!) => item,
+                    MenuEntryKind.Choice when isActionVisible(item.Target!) => item with { IsChecked = isActionChecked(item.Target!) },
+                    MenuEntryKind.Submenu => Kept(item.Items) is { Count: > 0 } children ? item with { Items = children } : null,
                     MenuEntryKind.Separator when kept.Count > 0 && kept[^1].Kind != MenuEntryKind.Separator => item,
                     _ => null,
                 };
@@ -295,6 +306,6 @@ public static class MenuShown
         Hotkey? HotkeyOf(string command) =>
             hotkeys.Where(b => b.Command == command && b.Hotkey.ToKeyGesture() is not null).Select(b => (Hotkey?)b.Hotkey).FirstOrDefault();
 
-        return Prune(tree);
+        return Kept(tree);
     }
 }

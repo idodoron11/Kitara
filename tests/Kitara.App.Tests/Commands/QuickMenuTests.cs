@@ -1,13 +1,20 @@
 using System.Text;
 using Kitara.App.Commands;
+using Kitara.App.Theme;
 using Kitara.Platform;
 
 namespace Kitara.App.Tests.Commands;
 
-/// <summary>The <b>Quick menu</b> model: its order, what is dropped, the <b>Hotkeys</b> and the tick its items show.</summary>
+/// <summary>
+/// The <b>Quick menu</b> model: its order, what is dropped, the <b>Hotkeys</b> and the tick its
+/// items show.
+/// </summary>
 public sealed class QuickMenuTests
 {
-    /// <summary>The model as text: one item per line, indented by depth, " (ticked)" on a ticked item, its <b>Hotkey</b> after a tab.</summary>
+    /// <summary>
+    /// The model as text: one item per line, indented by depth, " (ticked)" on a ticked item, its
+    /// <b>Hotkey</b> after a tab.
+    /// </summary>
     private static string Describe(IReadOnlyList<MenuEntry> entries)
     {
         var text = new StringBuilder();
@@ -16,7 +23,7 @@ public sealed class QuickMenuTests
             foreach (var item in items)
             {
                 text.Append(' ', depth * 2).Append(item.Kind == MenuEntryKind.Separator ? "---" : item.Label);
-                if (item.IsChecked == true) text.Append(" (ticked)");
+                if (item.IsChecked) text.Append(" (ticked)");
                 if (item.Hotkey is { } hotkey) text.Append('\t').Append(hotkey);
                 text.Append('\n');
                 Write(item.Items, depth + 1);
@@ -33,15 +40,20 @@ public sealed class QuickMenuTests
         return dispatcher;
     }
 
-    private static readonly string[] ThemeActions = [QuickMenu.ThemeKitaraLight, QuickMenu.ThemeKitaraDark, QuickMenu.ThemeFollowSystem];
+    private static readonly string[] ThemeActions =
+    [
+        QuickMenu.ThemeAction(ThemeMode.KitaraLight),
+        QuickMenu.ThemeAction(ThemeMode.KitaraDark),
+        QuickMenu.ThemeAction(ThemeMode.FollowSystem),
+    ];
 
-    private static IReadOnlyList<MenuEntry> Build(CommandDispatcher commands, string[] actions, string? ticked = null) =>
-        QuickMenu.Build(commands.IsVisible, actions.Contains, action => action == ticked, DefaultHotkeys.For(HostOs.Windows));
+    private static IReadOnlyList<MenuEntry> Build(CommandDispatcher commands, string[] actions, ThemeMode? modeInEffect = null) =>
+        QuickMenu.Build(commands.IsVisible, actions.Contains, modeInEffect, DefaultHotkeys.For(HostOs.Windows));
 
     [Fact]
-    public void With_this_milestones_handlers_it_holds_edit_preferences_and_the_theme_list_with_the_current_mode_ticked()
+    public void With_preferences_and_themes_working_it_holds_edit_preferences_and_the_theme_list_with_the_current_mode_ticked()
     {
-        var menu = Build(With("EditPreferences"), ThemeActions, ticked: QuickMenu.ThemeKitaraDark);
+        var menu = Build(With("EditPreferences"), ThemeActions, ThemeMode.KitaraDark);
 
         Assert.Equal(
             "Edit Preferences\tCtrl+O\n" +
@@ -57,7 +69,7 @@ public sealed class QuickMenuTests
     {
         var commands = With("EditPreferences", "ViewToggleMiniPlayer", "ViewToggleMicroPlayer", "ViewJumpList");
 
-        var menu = Build(commands, ["View.ArrangePanels", .. ThemeActions], ticked: QuickMenu.ThemeKitaraLight);
+        var menu = Build(commands, ["View.ArrangePanels", .. ThemeActions], ThemeMode.KitaraLight);
 
         Assert.Equal(
             "Arrange Panels…\n" +
@@ -80,7 +92,9 @@ public sealed class QuickMenuTests
         IEnumerable<MenuEntry> All(IEnumerable<MenuEntry> items) => items.SelectMany(i => All(i.Items).Prepend(i));
         var entries = All(QuickMenu.Tree).ToList();
 
-        Assert.All(entries.Where(l => l.Kind == MenuEntryKind.Command), l => Assert.NotNull(CommandCatalogue.Find(l.Target!)));
+        Assert.All(
+            entries.Where(l => l.Kind == MenuEntryKind.Command),
+            l => Assert.NotNull(CommandCatalogue.Find(l.Target!)));
         Assert.All(entries.Where(l => l.Kind != MenuEntryKind.Separator), l => Assert.NotEqual(l.LabelKey, l.Label));
     }
 
@@ -89,6 +103,8 @@ public sealed class QuickMenuTests
     {
         Assert.Empty(Build(new CommandDispatcher(), []));
         Assert.Equal("Show Now Playing Assistant\tAlt+J\n", Describe(Build(With("ViewJumpList"), [])));
-        Assert.Equal("Edit Preferences\tCtrl+O\n---\nShow Now Playing Assistant\tAlt+J\n", Describe(Build(With("EditPreferences", "ViewJumpList"), [])));
+        Assert.Equal(
+            "Edit Preferences\tCtrl+O\n---\nShow Now Playing Assistant\tAlt+J\n",
+            Describe(Build(With("EditPreferences", "ViewJumpList"), [])));
     }
 }

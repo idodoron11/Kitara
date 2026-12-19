@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
+using Avalonia.Layout;
 using Avalonia.Threading;
 using Kitara.App.Commands;
 using IconControl = Kitara.App.Controls.Icon;
@@ -19,14 +20,12 @@ public sealed partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
-        _menu = new RefillingMenuFlyout(FillMenu);
-        _quickMenu = new RefillingMenuFlyout(FillQuickMenu);
         _menuButton = new Button
         {
             Name = "MenuButton",
             Classes = { "menuButton" },
             Content = new IconControl { [!IconControl.DataProperty] = this.GetResourceObservable("Icon.Menu").ToBinding() },
-            Flyout = _quickMenu,
+            Flyout = new RefillingMenuFlyout(BuildQuickMenu, RunAsync),
         };
         ToolTip.SetTip(_menuButton, Strings.MenuButtonTip);
         _titleButton = new Button
@@ -35,14 +34,14 @@ public sealed partial class MainWindow : Window
             Classes = { "titleButton" },
             Content = new StackPanel
             {
-                Orientation = Avalonia.Layout.Orientation.Horizontal,
+                Orientation = Orientation.Horizontal,
                 Children =
                 {
-                    new TextBlock { Text = Strings.AppName, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center },
+                    new TextBlock { Text = ProductName, VerticalAlignment = VerticalAlignment.Center },
                     new IconControl { [!IconControl.DataProperty] = this.GetResourceObservable("Icon.ChevronDown").ToBinding() },
                 },
             },
-            Flyout = _menu,
+            Flyout = new RefillingMenuFlyout(BuildMenu, RunAsync),
         };
         ToolTip.SetTip(_titleButton, Strings.TitleButtonTip);
         RegisterCommands();

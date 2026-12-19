@@ -51,6 +51,9 @@ public static class CommandNames
     public const string EditPreferences = nameof(EditPreferences);
     public const string FileScanNewMedia = nameof(FileScanNewMedia);
     public const string PlaybackPlayPause = nameof(PlaybackPlayPause);
+    public const string ViewJumpList = nameof(ViewJumpList);
+    public const string ViewToggleMicroPlayer = nameof(ViewToggleMicroPlayer);
+    public const string ViewToggleMiniPlayer = nameof(ViewToggleMiniPlayer);
 }
 
 /// <summary>

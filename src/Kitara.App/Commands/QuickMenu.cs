@@ -1,3 +1,5 @@
+using Kitara.App.Theme;
+
 namespace Kitara.App.Commands;
 
 /// <summary>
@@ -8,36 +10,39 @@ namespace Kitara.App.Commands;
 /// </summary>
 public static class QuickMenu
 {
-    /// <summary>Theme ▸ Kitara Light: sets the <b>Theme mode</b> to Kitara Light.</summary>
-    public const string ThemeKitaraLight = "Theme.KitaraLight";
+    /// <summary>
+    /// The Theme ▸ items, one per <b>Theme mode</b> in the enum's order. Each is a choice whose
+    /// action is "Theme." and the mode's name, and whose label has that key in MenuLabels.resx.
+    /// </summary>
+    public static IReadOnlyList<ThemeMode> ThemeModes { get; } = Enum.GetValues<ThemeMode>();
 
-    /// <summary>Theme ▸ Kitara Dark: sets the <b>Theme mode</b> to Kitara Dark.</summary>
-    public const string ThemeKitaraDark = "Theme.KitaraDark";
-
-    /// <summary>Theme ▸ Follow system: sets the <b>Theme mode</b> to Follow system.</summary>
-    public const string ThemeFollowSystem = "Theme.FollowSystem";
+    /// <summary>The Theme ▸ action that sets <paramref name="mode"/>.</summary>
+    public static string ThemeAction(ThemeMode mode) => "Theme." + mode;
 
     /// <summary>The whole tree, before anything is dropped. Its labels are in Localisation/MenuLabels.resx.</summary>
     public static IReadOnlyList<MenuEntry> Tree { get; } =
     [
         MenuEntry.Action("View.ArrangePanels"),
         MenuEntry.Command(CommandNames.EditPreferences),
-        MenuEntry.Submenu("Quick.Theme",
-            MenuEntry.Choice(ThemeKitaraLight),
-            MenuEntry.Choice(ThemeKitaraDark),
-            MenuEntry.Choice(ThemeFollowSystem)),
+        MenuEntry.Submenu("Quick.Theme", [.. ThemeModes.Select(mode => MenuEntry.Choice(ThemeAction(mode)))]),
         MenuEntry.Separator,
-        MenuEntry.Command("ViewToggleMiniPlayer", "Quick.ViewToggleMiniPlayer"),
-        MenuEntry.Command("ViewToggleMicroPlayer", "Quick.ViewToggleMicroPlayer"),
+        MenuEntry.Command(CommandNames.ViewToggleMiniPlayer, "Quick.ViewToggleMiniPlayer"),
+        MenuEntry.Command(CommandNames.ViewToggleMicroPlayer, "Quick.ViewToggleMicroPlayer"),
         MenuEntry.Separator,
-        MenuEntry.Command("ViewJumpList", "Quick.ViewJumpList"),
+        MenuEntry.Command(CommandNames.ViewJumpList, "Quick.ViewJumpList"),
     ];
 
-    /// <summary>The <b>Quick menu</b> as it shows now, the <b>Theme mode</b> in effect ticked; see <see cref="MenuShown.Of"/>.</summary>
+    /// <summary>
+    /// The <b>Quick menu</b> as it shows now, the choice for <paramref name="modeInEffect"/> ticked;
+    /// see <see cref="MenuTree.Prune"/>.
+    /// </summary>
     public static IReadOnlyList<MenuEntry> Build(
         Func<string, bool> isCommandVisible,
         Func<string, bool> isActionVisible,
-        Func<string, bool> isActionChecked,
+        ThemeMode? modeInEffect,
         IReadOnlyList<HotkeyBinding> hotkeys) =>
-        MenuShown.Of(Tree, isCommandVisible, isActionVisible, isActionChecked, hotkeys);
+        MenuTree.Prune(
+            Tree, isCommandVisible, isActionVisible,
+            action => modeInEffect is { } mode && action == ThemeAction(mode),
+            hotkeys);
 }

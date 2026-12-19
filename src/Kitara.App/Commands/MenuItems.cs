@@ -27,7 +27,7 @@ public static class MenuItems
     {
         Header = entry.Label,
         InputGesture = entry.Hotkey?.ToKeyGesture(),
-        ToggleType = entry.IsChecked is null ? MenuItemToggleType.None : MenuItemToggleType.Radio,
-        IsChecked = entry.IsChecked == true,
+        ToggleType = entry.Kind == MenuEntryKind.Choice ? MenuItemToggleType.Radio : MenuItemToggleType.None,
+        IsChecked = entry.IsChecked,
     };
 }

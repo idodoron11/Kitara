@@ -187,6 +187,26 @@ public sealed class MenuAndHotkeyTests : PlaybackTestBase
     }
 
     [AvaloniaFact]
+    public void Tab_moves_the_keyboard_focus_from_the_menu_button_to_the_title_button_and_enter_opens_the_main_menu()
+    {
+        var window = ShowWindow(HostOs.Windows);
+        var menuButton = Part<Button>(window, "MenuButton");
+        var titleButton = Part<Button>(window, "TitleButton");
+        menuButton.Focus(NavigationMethod.Tab);
+
+        window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
+        window.KeyRelease(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.True(titleButton.IsFocused);
+        window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        Dispatcher.UIThread.RunJobs();
+        Assert.True(titleButton.Flyout!.IsOpen);
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public void On_macOS_there_is_no_menu_button_or_title_button_and_the_window_carries_the_global_menu()
     {
         var window = ShowWindow(HostOs.MacOS);

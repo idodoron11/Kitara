@@ -144,6 +144,17 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
         AssertAllMatched();
     }
 
+    /// <summary>Clicks the header-bar button named <paramref name="buttonName"/> and gives the items of the menu it opens.</summary>
+    private static IReadOnlyList<MenuItem> OpenMenuOf(Window window, string buttonName)
+    {
+        var button = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == buttonName);
+        var centre = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
+        window.MouseDown(centre, MouseButton.Left);
+        window.MouseUp(centre, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        return [.. ((MenuFlyout)button.Flyout!).Items.OfType<MenuItem>()];
+    }
+
     [AvaloniaFact]
     public void The_open_main_menu_matches_its_baseline()
     {
@@ -151,12 +162,7 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
         var window = new MainWindow { HostOs = HostOs.Windows, DataContext = _viewModel, Width = 1280, Height = 800 };
         window.Show();
         Dispatcher.UIThread.RunJobs();
-        var button = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "TitleButton");
-        var centre = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
-        window.MouseDown(centre, MouseButton.Left);
-        window.MouseUp(centre, MouseButton.Left);
-        Dispatcher.UIThread.RunJobs();
-        var menu = TopLevel.GetTopLevel(((MenuFlyout)button.Flyout!).Items.OfType<MenuItem>().First())!;
+        var menu = TopLevel.GetTopLevel(OpenMenuOf(window, "TitleButton")[0])!;
 
         CheckAtEveryScaling(menu, "main-menu");
         window.Close();
@@ -180,12 +186,7 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
         };
         window.Show();
         Dispatcher.UIThread.RunJobs();
-        var button = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MenuButton");
-        var centre = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
-        window.MouseDown(centre, MouseButton.Left);
-        window.MouseUp(centre, MouseButton.Left);
-        Dispatcher.UIThread.RunJobs();
-        var items = ((MenuFlyout)button.Flyout!).Items.OfType<MenuItem>().ToList();
+        var items = OpenMenuOf(window, "MenuButton");
         var menu = TopLevel.GetTopLevel(items[0])!;
         Check(menu, "quick-menu");
         CheckInKitaraDark(menu, "quick-menu-dark");

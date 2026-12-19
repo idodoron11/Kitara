@@ -13,9 +13,9 @@ namespace Kitara.App.Frame;
 /// button</b> and the <b>Title button</b> (Windows and Linux) and then the user's command buttons.
 /// On Windows it is the caption row, under Avalonia's drawn minimise, maximise and close buttons; on
 /// Linux it sits under the window manager's title bar; on macOS it sits under the native title bar,
-/// with neither menu control (the <b>Main menu</b> is the global menu bar). A button whose <b>Command</b> has no handler is not shown; a toggle
-/// <b>Command</b>'s button shows its "on" caption while the toggle is on. Its context menu opens the
-/// button editor. Dragging its empty part moves the window; double-clicking it maximises or restores.
+/// with neither menu control (the <b>Main menu</b> is the global menu bar). A button whose
+/// <b>Command</b> has no handler is not shown; a toggle <b>Command</b>'s button shows its "on"
+/// caption while the toggle is on. Its context menu opens the button editor. Dragging its empty part moves the window; double-clicking it maximises or restores.
 /// </summary>
 public sealed class HeaderBar : Border
 {

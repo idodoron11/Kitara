@@ -23,8 +23,9 @@ namespace Kitara.App.Tests.Localisation;
 /// <summary>
 /// Kitara in the pseudo-locale, headless: every string is at least 40 % longer, and none is cut off
 /// or runs out of its place. Each window part shown here is checked: the main window, the main
-/// menu with every submenu, the quick menu with its theme list, the track list empty and filled, the Preferences dialog with its
-/// question on closing, and the header bar's context menus and button editor. Later windows add themselves here.
+/// menu with every submenu, the quick menu with its theme list, the track list empty and filled,
+/// the Preferences dialog with its question on closing, and the header bar's context menus and
+/// button editor. Later windows add themselves here.
 /// </summary>
 public sealed class PseudoLocaleFitTests : PlaybackTestBase
 {
@@ -331,12 +332,16 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
     }
 
     /// <summary>
-    /// Every text but a <b>Hotkey</b>'s (the OS names its keys) is in the pseudo-locale, so none is
+    /// Every text but a <b>Hotkey</b>'s (the OS names its keys) and the product name on the
+    /// <b>Title button</b> (the same in every language) is in the pseudo-locale, so none is
     /// hard-coded in English.
     /// </summary>
     private static void AssertTranslated(IReadOnlyList<ShownText> texts) =>
-        Assert.All(texts.Where(t => t.Block.Name != "PART_InputGestureText"), shown =>
+        Assert.All(texts.Where(t => t.Block.Name != "PART_InputGestureText" && !IsOnTitleButton(t.Block)), shown =>
             Assert.True(shown.Text.StartsWith('[') && shown.Text.EndsWith(']'), $"\"{shown.Text}\" is not in the pseudo-locale"));
+
+    private static bool IsOnTitleButton(TextBlock block) =>
+        block.GetVisualAncestors().OfType<Button>().Any(b => b.Name == "TitleButton");
 
     /// <summary>Every column header's text fits its cell, between the cell's paddings.</summary>
     private static void AssertHeadersFit(TrackListView list)

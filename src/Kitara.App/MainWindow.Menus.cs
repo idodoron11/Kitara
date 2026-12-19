@@ -12,8 +12,13 @@ public sealed partial class MainWindow
     private NativeMenu? _macMenu;
     private readonly Button _menuButton;
     private readonly Button _titleButton;
-    private readonly MenuFlyout _menu;
-    private readonly MenuFlyout _quickMenu;
+
+    /// <summary>
+    /// The product's name on the <b>Title button</b>. It is the same in every UI language, so it is
+    /// not a resource; the window title is the translatable app name.
+    /// </summary>
+    private const string ProductName = "Kitara";
+
     private readonly Dictionary<string, Func<Task>> _menuActions = new(StringComparer.Ordinal);
 
     /// <summary>
@@ -37,20 +42,19 @@ public sealed partial class MainWindow
     private IReadOnlyList<MenuEntry> BuildMenu() =>
         MainMenu.Build(Commands.IsVisible, IsActionShown, Hotkeys());
 
-    /// <summary>The Theme ▸ items of the <b>Quick menu</b> and the <b>Theme mode</b> each sets.</summary>
-    private static readonly (string Action, ThemeMode Mode)[] ThemeChoices =
-    [
-        (QuickMenu.ThemeKitaraLight, ThemeMode.KitaraLight),
-        (QuickMenu.ThemeKitaraDark, ThemeMode.KitaraDark),
-        (QuickMenu.ThemeFollowSystem, ThemeMode.FollowSystem),
-    ];
+    /// <summary>The <b>Quick menu</b> as it shows now, with the <b>Hotkeys</b> and the <b>Theme mode</b> in effect.</summary>
+    private IReadOnlyList<MenuEntry> BuildQuickMenu() =>
+        QuickMenu.Build(Commands.IsVisible, IsActionShown, _settings?.Get(ThemeSettings.Mode), Hotkeys());
 
-    /// <summary>The <b>Quick menu</b>'s Theme ▸ items, once the window has settings: each sets the <b>Theme mode</b>, which applies at once.</summary>
+    /// <summary>
+    /// The <b>Quick menu</b>'s Theme ▸ items, once the window has settings: each sets its
+    /// <b>Theme mode</b>, which applies at once.
+    /// </summary>
     private void RegisterThemeActions()
     {
-        foreach (var (action, mode) in ThemeChoices)
+        foreach (var mode in QuickMenu.ThemeModes)
         {
-            _menuActions[action] = () =>
+            _menuActions[QuickMenu.ThemeAction(mode)] = () =>
             {
                 _settings?.Set(ThemeSettings.Mode, mode);
                 return Task.CompletedTask;
@@ -58,47 +62,32 @@ public sealed partial class MainWindow
         }
     }
 
-    /// <summary>Whether a Theme ▸ item is the <b>Theme mode</b> in effect.</summary>
-    private bool IsThemeChoiceInEffect(string action) =>
-        _settings is { } settings && ThemeChoices.Any(c => c.Action == action && c.Mode == settings.Get(ThemeSettings.Mode));
-
     /// <summary>
-    /// A button's menu, filled afresh each time just before it opens, so it shows what works now.
+    /// A button's menu, built afresh each time just before it opens, so it shows what works now.
     /// Items added in the flyout's Opening event are not shown, so the filling comes first. It drops
     /// down from the button's left edge.
     /// </summary>
     private sealed class RefillingMenuFlyout : MenuFlyout
     {
-        private readonly Action _fill;
+        private readonly Func<IReadOnlyList<MenuEntry>> _build;
+        private readonly Func<MenuEntry, Task> _run;
 
-        public RefillingMenuFlyout(Action fill)
+        public RefillingMenuFlyout(Func<IReadOnlyList<MenuEntry>> build, Func<MenuEntry, Task> run)
         {
-            _fill = fill;
+            _build = build;
+            _run = run;
             Placement = PlacementMode.BottomEdgeAlignedLeft;
         }
 
-
         protected override bool ShowAtCore(Control placementTarget, bool showAtPointer = false)
         {
-            _fill();
+            Items.Clear();
+            foreach (var item in MenuItems.Build(_build(), _run)) Items.Add(item);
             return base.ShowAtCore(placementTarget, showAtPointer);
         }
     }
 
-    private void FillMenu()
-    {
-        _menu.Items.Clear();
-        foreach (var item in MenuItems.Build(BuildMenu(), RunAsync)) _menu.Items.Add(item);
-    }
-
-    private void FillQuickMenu()
-    {
-        _quickMenu.Items.Clear();
-        var entries = QuickMenu.Build(Commands.IsVisible, IsActionShown, IsThemeChoiceInEffect, Hotkeys());
-        foreach (var item in MenuItems.Build(entries, RunAsync)) _quickMenu.Items.Add(item);
-    }
-
-    private Task RunAsync(MenuEntry entry) => entry.Kind == MenuEntryKind.Action
-        ? _menuActions[entry.Target!]()
-        : Commands.RunAsync(entry.Target!);
+    private Task RunAsync(MenuEntry entry) => entry.Kind == MenuEntryKind.Command
+        ? Commands.RunAsync(entry.Target!)
+        : _menuActions[entry.Target!]();
 }

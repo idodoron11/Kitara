@@ -77,7 +77,8 @@ public sealed class WindowFrameTests
     [InlineData(HostOs.Linux)]
     public void The_title_button_sits_right_of_the_menu_button_with_its_text_about_43_px_from_the_left_edge(HostOs os)
     {
-        // The reference's factory caption at 96 DPI: three bars, then the app's name starting at about x 43, then its down arrow.
+        // The reference's default caption at 96 DPI: three bars, then the app's name starting at
+        // about x 43, then its down arrow.
         var window = Show(os);
         var caption = Part<HeaderBar>(window, "HeaderBar")!;
         var menuButton = Part<Button>(window, "MenuButton")!;
@@ -85,10 +86,13 @@ public sealed class WindowFrameTests
         var text = titleButton.GetVisualDescendants().OfType<TextBlock>().Single();
         var arrow = titleButton.GetVisualDescendants().OfType<Kitara.App.Controls.Icon>().Single();
 
-        Assert.Equal(menuButton.TranslatePoint(new Point(menuButton.Bounds.Width, 0), caption)!.Value.X, titleButton.TranslatePoint(default, caption)!.Value.X);
-        Assert.InRange(text.TranslatePoint(default, caption)!.Value.X, 41, 45);
-        Assert.True(arrow.TranslatePoint(default, caption)!.Value.X >= text.TranslatePoint(new Point(text.Bounds.Width, 0), caption)!.Value.X);
-        Assert.True(Part<StackPanel>(window, "HeaderButtons")!.TranslatePoint(default, caption)!.Value.X >= titleButton.TranslatePoint(new Point(titleButton.Bounds.Width, 0), caption)!.Value.X);
+        double Left(Visual part) => part.TranslatePoint(default, caption)!.Value.X;
+        double Right(Visual part) => part.TranslatePoint(new Point(part.Bounds.Width, 0), caption)!.Value.X;
+
+        Assert.Equal(Right(menuButton), Left(titleButton));
+        Assert.InRange(Left(text), 41, 45);
+        Assert.True(Left(arrow) >= Right(text));
+        Assert.True(Left(Part<StackPanel>(window, "HeaderButtons")!) >= Right(titleButton));
         window.Close();
     }
 
