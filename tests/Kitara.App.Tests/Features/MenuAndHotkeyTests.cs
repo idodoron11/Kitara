@@ -186,6 +186,24 @@ public sealed class MenuAndHotkeyTests : PlaybackTestBase
         window.Close();
     }
 
+    [AvaloniaTheory]
+    [InlineData("MenuButton")]
+    [InlineData("TitleButton")]
+    public void A_pressed_menu_button_keeps_its_size_so_its_menu_opens_at_the_same_place_every_time(string name)
+    {
+        var window = ShowWindow(HostOs.Windows);
+        var button = Part<Button>(window, name);
+        var centre = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
+
+        window.MouseDown(centre, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+
+        Assert.True(button.IsPressed);
+        Assert.True(button.RenderTransform is null || button.RenderTransform.Value.IsIdentity, $"{name} is drawn at {button.RenderTransform?.Value}");
+        window.MouseUp(centre, MouseButton.Left);
+        window.Close();
+    }
+
     [AvaloniaFact]
     public void Tab_moves_the_keyboard_focus_from_the_menu_button_to_the_title_button_and_enter_opens_the_main_menu()
     {

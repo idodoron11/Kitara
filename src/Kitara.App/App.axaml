@@ -91,6 +91,12 @@
       <Setter Property="Foreground" Value="{DynamicResource K.MenuButton}" />
     </Style>
 
+    <!-- The two menu buttons do not shrink while pressed, as the theme's buttons do: their menus
+         open under their left edge, which would otherwise move by up to a pixel with the shrink. -->
+    <Style Selector="Button.menuButton:pressed, Button.titleButton:pressed">
+      <Setter Property="RenderTransform" Value="none" />
+    </Style>
+
     <!-- A command button on the header bar: flat, square, its caption on the Theme's button colour. -->
     <Style Selector="Button.headerButton">
       <Setter Property="Background" Value="{DynamicResource K.HeaderButtonBg}" />
