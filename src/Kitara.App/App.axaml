@@ -64,8 +64,8 @@
     </Style>
 
     <!-- The Title button right of the Menu button: the app's name and a down arrow in the menu
-         button colour, flat also while the pointer is over it; lit like a command button only
-         while pressed. -->
+         button colour, flat like the Menu button also while the pointer is over it or it is
+         pressed. -->
     <Style Selector="Button.titleButton">
       <Setter Property="Background" Value="Transparent" />
       <Setter Property="Foreground" Value="{DynamicResource K.MenuButton}" />
@@ -81,12 +81,8 @@
     <Style Selector="Button.titleButton /template/ ContentPresenter">
       <Setter Property="Background" Value="Transparent" />
     </Style>
-    <Style Selector="Button.titleButton:pointerover /template/ ContentPresenter">
+    <Style Selector="Button.titleButton:pointerover /template/ ContentPresenter, Button.titleButton:pressed /template/ ContentPresenter">
       <Setter Property="Background" Value="Transparent" />
-      <Setter Property="Foreground" Value="{DynamicResource K.MenuButton}" />
-    </Style>
-    <Style Selector="Button.titleButton:pressed /template/ ContentPresenter">
-      <Setter Property="Background" Value="{DynamicResource K.HeaderButtonHoverBg}" />
       <Setter Property="Foreground" Value="{DynamicResource K.MenuButton}" />
     </Style>
     <Style Selector="Button.titleButton controls|Icon">
