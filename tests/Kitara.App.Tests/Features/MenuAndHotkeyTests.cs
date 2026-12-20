@@ -206,20 +206,34 @@ public sealed class MenuAndHotkeyTests : PlaybackTestBase
         window.Close();
     }
 
-    [AvaloniaFact]
-    public void The_title_button_stays_flat_while_the_pointer_is_over_it()
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_title_button_stays_flat_like_the_menu_button_under_the_pointer(bool pressed)
+    {
+        var menuFace = FaceUnderPointer("MenuButton", pressed);
+        var titleFace = FaceUnderPointer("TitleButton", pressed);
+
+        Assert.Equal(Colors.Transparent, menuFace);
+        Assert.Equal(menuFace, titleFace);
+    }
+
+    private Color FaceUnderPointer(string buttonName, bool pressed)
     {
         var window = ShowWindow(HostOs.Windows);
-        var button = Part<Button>(window, "TitleButton");
+        var button = Part<Button>(window, buttonName);
         var face = button.GetVisualDescendants().OfType<ContentPresenter>().First();
         var centre = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
 
         window.MouseMove(centre);
+        if (pressed)
+            window.MouseDown(centre, MouseButton.Left);
         Dispatcher.UIThread.RunJobs();
 
-        Assert.True(button.IsPointerOver);
-        Assert.Equal(Colors.Transparent, Assert.IsAssignableFrom<ISolidColorBrush>(face.Background).Color);
+        Assert.True(pressed ? button.IsPressed : button.IsPointerOver);
+        var colour = Assert.IsAssignableFrom<ISolidColorBrush>(face.Background).Color;
         window.Close();
+        return colour;
     }
 
     [AvaloniaFact]
