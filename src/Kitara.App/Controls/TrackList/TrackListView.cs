@@ -75,7 +75,6 @@ public sealed class TrackListView : Control
     private Geometry? playingGeometry;
     private double starSize;
     private bool updatingScrollBar;
-    private TopLevel? topLevel;
 
     // The focused row and the Shift range's anchor, kept by Track too so a refresh finds them again.
     private int focusRow = -1;
@@ -197,23 +196,6 @@ public sealed class TrackListView : Control
         }
     }
 
-    protected override void OnAttachedToVisualTree(VisualTreeAttachmentEventArgs e)
-    {
-        base.OnAttachedToVisualTree(e);
-        topLevel = TopLevel.GetTopLevel(this);
-        if (topLevel is not null) topLevel.ScalingChanged += OnScalingChanged;
-    }
-
-    protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
-    {
-        base.OnDetachedFromVisualTree(e);
-        if (topLevel is not null) topLevel.ScalingChanged -= OnScalingChanged;
-        topLevel = null;
-    }
-
-    // A DPI change moves the device-pixel grid the column widths are fitted to.
-    private void OnScalingChanged(object? sender, EventArgs e) => InvalidateArrange();
-
     // A theme change redraws everything with the new brushes.
     private void OnThemeChanged(object? sender, EventArgs e)
     {
@@ -247,7 +229,7 @@ public sealed class TrackListView : Control
     private void FitColumns(double contentWidth)
     {
         if (Columns is not { } columns) return;
-        var fitted = ColumnFit.Fit(columns, contentWidth, topLevel?.RenderScaling ?? 1);
+        var fitted = ColumnFit.Fit(columns, contentWidth, TopLevel.GetTopLevel(this)?.RenderScaling ?? 1);
         if (fitted.AsSpan().SequenceEqual(widths)) return;
         widths = fitted;
         header.InvalidateVisual();
@@ -307,6 +289,12 @@ public sealed class TrackListView : Control
         ScrollIntoView(row);
     }
 
+    /// <summary>Selects every row.</summary>
+    public void SelectAll()
+    {
+        if (Rows is { } rows) ChangeSelection(rows, selection.SelectAll);
+    }
+
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
@@ -335,7 +323,7 @@ public sealed class TrackListView : Control
         }
         else if (e.Key == Key.A && command)
         {
-            ChangeSelection(rows, selection.SelectAll);
+            SelectAll();
             e.Handled = true;
         }
     }

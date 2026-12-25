@@ -9,12 +9,27 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <!-- No XML doc files of referenced projects (TagLib#) in the published app. -->
     <PublishReferencesDocumentationFiles>false</PublishReferencesDocumentationFiles>
+    <!-- The strings in Localisation/*.resx are British English, the source language. -->
+    <NeutralLanguage>en-GB</NeutralLanguage>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- Typed access to the strings, generated at build: Localisation.Strings.EmptyLibraryHint and the like. -->
+    <EmbeddedResource Update="Localisation\Strings.resx;Localisation\CommandLabels.resx;Localisation\MenuLabels.resx">
+      <StronglyTypedFileName>$(IntermediateOutputPath)%(Filename).Designer.cs</StronglyTypedFileName>
+      <StronglyTypedLanguage>CSharp</StronglyTypedLanguage>
+      <StronglyTypedNamespace>Kitara.App.Localisation</StronglyTypedNamespace>
+      <StronglyTypedClassName>%(Filename)</StronglyTypedClassName>
+      <PublicClass>true</PublicClass>
+    </EmbeddedResource>
+    <KitaraPseudoLocaleSource Include="Localisation\Strings.resx;Localisation\CommandLabels.resx;Localisation\MenuLabels.resx" />
+  </ItemGroup>
+  <Import Project="..\..\build\pseudo-locale\PseudoLocale.targets" />
   <ItemGroup>
     <PackageReference Include="Avalonia" />
     <PackageReference Include="Avalonia.Desktop" />
     <PackageReference Include="Avalonia.Themes.Fluent" />
     <PackageReference Include="CommunityToolkit.Mvvm" />
+    <PackageReference Include="MessageFormat" />
     <PackageReference Include="Microsoft.Extensions.Logging" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
     <PackageReference Include="NLog" />
@@ -29,5 +44,6 @@
     <ProjectReference Include="..\Kitara.Library\Kitara.Library.csproj" />
     <ProjectReference Include="..\Kitara.Playback\Kitara.Playback.csproj" />
     <ProjectReference Include="..\Kitara.Platform\Kitara.Platform.csproj" />
+    <ProjectReference Include="..\Kitara.Settings\Kitara.Settings.csproj" />
   </ItemGroup>
 </Project>

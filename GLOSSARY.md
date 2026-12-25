@@ -128,6 +128,22 @@ _Avoid_: action, ApplicationCommand, menu command
 A key gesture bound to a **Command**; it works only while Kitara has focus unless it is marked global.
 _Avoid_: shortcut, keyboard shortcut, key binding
 
+**Main menu**:
+The full menu tree: File, Edit, View, Controls, Tools and Help. On macOS it is the global menu bar.
+_Avoid_: menu bar (outside macOS), app menu
+
+**Title button**:
+The app's name with a down arrow in the header bar, right of the **Menu button**; it opens the **Main menu**.
+_Avoid_: app menu button, title
+
+**Menu button**:
+The three-bar button at the header bar's left; it opens the **Quick menu**, not the **Main menu**.
+_Avoid_: hamburger, main menu button
+
+**Quick menu**:
+The short menu the **Menu button** opens: shortcuts to arranging panels, preferences, the theme list, the other player modes and the Now Playing Assistant.
+_Avoid_: hamburger menu, caption menu
+
 **Theme**:
 A named set of colours and metrics that decides how Kitara looks; Kitara Light and Kitara Dark are built in.
 _Avoid_: skin, colour scheme

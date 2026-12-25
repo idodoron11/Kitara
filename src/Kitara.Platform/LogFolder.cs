@@ -12,6 +12,7 @@ public sealed record LogFolderInputs(string Home, string? LocalAppData, string? 
 /// The folder Kitara writes its daily log files to, one documented folder per OS:
 /// Windows <c>%LOCALAPPDATA%\Kitara\Logs</c>, macOS <c>~/Library/Logs/Kitara</c>,
 /// Linux <c>$XDG_STATE_HOME/kitara/logs</c> (default <c>~/.local/state/kitara/logs</c>).
+/// <see cref="KitaraFolders"/> adds portable mode.
 /// </summary>
 public static class LogFolder
 {

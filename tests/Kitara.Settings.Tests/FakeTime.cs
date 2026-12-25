@@ -1,0 +1,66 @@
+namespace Kitara.Settings.Tests;
+
+/// <summary>A hand-written clock that only moves when a test advances it, firing the timers that fall due.</summary>
+public sealed class FakeTime : TimeProvider
+{
+    private readonly List<FakeTimer> _timers = [];
+    private DateTimeOffset _now = new(2026, 12, 12, 9, 0, 0, TimeSpan.Zero);
+
+    public override DateTimeOffset GetUtcNow() => _now;
+
+    public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+    {
+        var timer = new FakeTimer(this, callback, state);
+        lock (_timers) _timers.Add(timer);
+        timer.Change(dueTime, period);
+        return timer;
+    }
+
+    /// <summary>Moves the clock on by <paramref name="by"/>, firing every timer that falls due on the way.</summary>
+    public void Advance(TimeSpan by)
+    {
+        var end = _now + by;
+        while (true)
+        {
+            FakeTimer? next;
+            lock (_timers) next = _timers.Where(t => t.Due is { } due && due <= end).MinBy(t => t.Due);
+            if (next is null) break;
+            _now = next.Due!.Value;
+            next.Fire();
+        }
+
+        _now = end;
+    }
+
+    private sealed class FakeTimer(FakeTime time, TimerCallback callback, object? state) : ITimer
+    {
+        private TimeSpan _period = Timeout.InfiniteTimeSpan;
+
+        public DateTimeOffset? Due { get; private set; }
+
+        public bool Change(TimeSpan dueTime, TimeSpan period)
+        {
+            Due = dueTime == Timeout.InfiniteTimeSpan ? null : time._now + dueTime;
+            _period = period;
+            return true;
+        }
+
+        public void Fire()
+        {
+            Due = _period == Timeout.InfiniteTimeSpan || _period == TimeSpan.Zero ? null : Due + _period;
+            callback(state);
+        }
+
+        public void Dispose()
+        {
+            Due = null;
+            lock (time._timers) time._timers.Remove(this);
+        }
+
+        public ValueTask DisposeAsync()
+        {
+            Dispose();
+            return ValueTask.CompletedTask;
+        }
+    }
+}

@@ -1,0 +1,40 @@
+<!-- The Preferences dialog: the tabs down the left, the selected tab's page beside them, and Apply,
+     Save and Close below. The tabs and their pages are added in code. As in the main window, the
+     window's theme variant is Dark (light caption buttons) and the content is in the active Theme. -->
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:l="using:Kitara.App.Localisation"
+        x:Class="Kitara.App.Features.Preferences.PreferencesWindow"
+        Title="{x:Static l:Strings.PreferencesTitle}"
+        RequestedThemeVariant="Dark"
+        FontSize="{DynamicResource K.FontSize}"
+        Width="760" Height="540"
+        CanResize="False"
+        ShowInTaskbar="False"
+        WindowStartupLocation="CenterOwner">
+  <Window.Styles>
+    <!-- Compact tab headers at the dialog's font size, left-aligned in the strip. -->
+    <Style Selector="TabControl#Tabs TabItem">
+      <Setter Property="FontSize" Value="{DynamicResource K.FontSize}" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="Padding" Value="10,5" />
+      <Setter Property="HorizontalContentAlignment" Value="Left" />
+    </Style>
+    <Style Selector="Button.dialogButton">
+      <Setter Property="MinWidth" Value="80" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+    </Style>
+  </Window.Styles>
+  <ThemeVariantScope RequestedThemeVariant="{DynamicResource K.ContentTheme}">
+    <DockPanel Background="{DynamicResource K.PreferencesBg}">
+      <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Right" Spacing="8" Margin="12">
+        <Button x:Name="ApplyButton" Classes="dialogButton" Content="{x:Static l:Strings.PreferencesApply}" Click="OnApplyClick" />
+        <Button x:Name="SaveButton" Classes="dialogButton" Content="{x:Static l:Strings.PreferencesSave}" IsDefault="True" Click="OnSaveClick" />
+        <Button x:Name="CloseButton" Classes="dialogButton" Content="{x:Static l:Strings.PreferencesClose}" IsCancel="True" Click="OnCloseClick" />
+      </StackPanel>
+      <Border BorderBrush="{DynamicResource K.PreferencesBorder}" BorderThickness="0,0,0,1">
+        <TabControl x:Name="Tabs" TabStripPlacement="Left" Padding="16,12" Foreground="{DynamicResource K.ContentFg}" />
+      </Border>
+    </DockPanel>
+  </ThemeVariantScope>
+</Window>

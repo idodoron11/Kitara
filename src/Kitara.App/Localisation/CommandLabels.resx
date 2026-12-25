@@ -1,0 +1,1107 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Command labels: the name of each command in the Hotkeys list and the toolbar button picker.
+     Keys are the commands' stable names. A label has the form "Group: Action"; translate each group
+     name the same way in every label of its group. Every value is an ICU message (an apostrophe
+     needs no doubling unless it comes before a brace). -->
+<root>
+  <resheader name="resmimetype"><value>text/microsoft-resx</value></resheader>
+  <resheader name="version"><value>2.0</value></resheader>
+  <resheader name="reader"><value>System.Resources.ResXResourceReader, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <resheader name="writer"><value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value></resheader>
+  <data name="RatingSelectedFiles0" xml:space="preserve">
+    <value>Rate Selected Tracks: 0 Stars</value>
+    <comment>The RatingSelectedFiles0 command, as the Hotkeys list and the toolbar button picker name it. "Rate Selected Tracks" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="RatingSelectedFiles05" xml:space="preserve">
+    <value>Rate Selected Tracks: 0.5 Stars</value>
+    <comment>The RatingSelectedFiles05 command, as the Hotkeys list and the toolbar button picker name it. "Rate Selected Tracks" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="RatingSelectedFiles1" xml:space="preserve">
+    <value>Rate Selected Tracks: 1 Star</value>
+    <comment>The RatingSelectedFiles1 command, as the Hotkeys list and the toolbar button picker name it. "Rate Selected Tracks" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="RatingSelectedFiles15" xml:space="preserve">
+    <value>Rate Selected Tracks: 1.5 Stars</value>
+    <comment>The RatingSelectedFiles15 command, as the Hotkeys list and the toolbar button picker name it. "Rate Selected Tracks" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="RatingSelectedFiles2" xml:space="preserve">
+    <value>Rate Selected Tracks: 2 Stars</value>
+    <comment>The RatingSelectedFiles2 command, as the Hotkeys list and the toolbar button picker name it. "Rate Selected Tracks" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="RatingSelectedFiles25" xml:space="preserve">
+    <value>Rate Selected Tracks: 2.5 Stars</value>
+    <comment>The RatingSelectedFiles25 command, as the Hotkeys list and the toolbar button picker name it. "Rate Selected Tracks" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="RatingSelectedFiles3" xml:space="preserve">
+    <value>Rate Selected Tracks: 3 Stars</value>
+    <comment>The RatingSelectedFiles3 command, as the Hotkeys list and the toolbar button picker name it. "Rate Selected Tracks" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="RatingSelectedFiles35" xml:space="preserve">
+    <value>Rate Selected Tracks: 3.5 Stars</value>
+    <comment>The RatingSelectedFiles35 command, as the Hotkeys list and the toolbar button picker name it. "Rate Selected Tracks" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="RatingSelectedFiles4" xml:space="preserve">
+    <value>Rate Selected Tracks: 4 Stars</value>
+    <comment>The RatingSelectedFiles4 command, as the Hotkeys list and the toolbar button picker name it. "Rate Selected Tracks" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="RatingSelectedFiles45" xml:space="preserve">
+    <value>Rate Selected Tracks: 4.5 Stars</value>
+    <comment>The RatingSelectedFiles45 command, as the Hotkeys list and the toolbar button picker name it. "Rate Selected Tracks" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="RatingSelectedFiles5" xml:space="preserve">
+    <value>Rate Selected Tracks: 5 Stars</value>
+    <comment>The RatingSelectedFiles5 command, as the Hotkeys list and the toolbar button picker name it. "Rate Selected Tracks" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="RatingNowPlaying0" xml:space="preserve">
+    <value>Rate Playing Track: 0 Stars</value>
+    <comment>The RatingNowPlaying0 command, as the Hotkeys list and the toolbar button picker name it. "Rate Playing Track" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="RatingNowPlaying05" xml:space="preserve">
+    <value>Rate Playing Track: 0.5 Stars</value>
+    <comment>The RatingNowPlaying05 command, as the Hotkeys list and the toolbar button picker name it. "Rate Playing Track" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="RatingNowPlaying1" xml:space="preserve">
+    <value>Rate Playing Track: 1 Star</value>
+    <comment>The RatingNowPlaying1 command, as the Hotkeys list and the toolbar button picker name it. "Rate Playing Track" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="RatingNowPlaying15" xml:space="preserve">
+    <value>Rate Playing Track: 1.5 Stars</value>
+    <comment>The RatingNowPlaying15 command, as the Hotkeys list and the toolbar button picker name it. "Rate Playing Track" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="RatingNowPlaying2" xml:space="preserve">
+    <value>Rate Playing Track: 2 Stars</value>
+    <comment>The RatingNowPlaying2 command, as the Hotkeys list and the toolbar button picker name it. "Rate Playing Track" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="RatingNowPlaying25" xml:space="preserve">
+    <value>Rate Playing Track: 2.5 Stars</value>
+    <comment>The RatingNowPlaying25 command, as the Hotkeys list and the toolbar button picker name it. "Rate Playing Track" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="RatingNowPlaying3" xml:space="preserve">
+    <value>Rate Playing Track: 3 Stars</value>
+    <comment>The RatingNowPlaying3 command, as the Hotkeys list and the toolbar button picker name it. "Rate Playing Track" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="RatingNowPlaying35" xml:space="preserve">
+    <value>Rate Playing Track: 3.5 Stars</value>
+    <comment>The RatingNowPlaying35 command, as the Hotkeys list and the toolbar button picker name it. "Rate Playing Track" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="RatingNowPlaying4" xml:space="preserve">
+    <value>Rate Playing Track: 4 Stars</value>
+    <comment>The RatingNowPlaying4 command, as the Hotkeys list and the toolbar button picker name it. "Rate Playing Track" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="RatingNowPlaying45" xml:space="preserve">
+    <value>Rate Playing Track: 4.5 Stars</value>
+    <comment>The RatingNowPlaying45 command, as the Hotkeys list and the toolbar button picker name it. "Rate Playing Track" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="RatingNowPlaying5" xml:space="preserve">
+    <value>Rate Playing Track: 5 Stars</value>
+    <comment>The RatingNowPlaying5 command, as the Hotkeys list and the toolbar button picker name it. "Rate Playing Track" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="EditSelectAll" xml:space="preserve">
+    <value>Edit: Select All</value>
+    <comment>The EditSelectAll command, as the Hotkeys list and the toolbar button picker name it. "Edit" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="EditClickedColumn" xml:space="preserve">
+    <value>Edit: Edit Clicked Column</value>
+    <comment>The EditClickedColumn command, as the Hotkeys list and the toolbar button picker name it. "Edit" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="EditProperties" xml:space="preserve">
+    <value>Edit: Edit Tags of Selected Files</value>
+    <comment>The EditProperties command, as the Hotkeys list and the toolbar button picker name it. "Edit" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="EditPropertiesPlaying" xml:space="preserve">
+    <value>Edit: Edit Tags of Playing File</value>
+    <comment>The EditPropertiesPlaying command, as the Hotkeys list and the toolbar button picker name it. "Edit" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="EditReopen" xml:space="preserve">
+    <value>Edit: Reopen Tag Editor</value>
+    <comment>The EditReopen command, as the Hotkeys list and the toolbar button picker name it. "Edit" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="EditSave" xml:space="preserve">
+    <value>Edit: Save</value>
+    <comment>The EditSave command, as the Hotkeys list and the toolbar button picker name it. "Edit" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="EditSaveGotoNext" xml:space="preserve">
+    <value>Edit: Save and Go to Next</value>
+    <comment>The EditSaveGotoNext command, as the Hotkeys list and the toolbar button picker name it. "Edit" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="EditUndo" xml:space="preserve">
+    <value>Edit: Undo Tag Changes</value>
+    <comment>The EditUndo command, as the Hotkeys list and the toolbar button picker name it. "Edit" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="EditOpenTagInspector" xml:space="preserve">
+    <value>Edit: Inspect Tags</value>
+    <comment>The EditOpenTagInspector command, as the Hotkeys list and the toolbar button picker name it. "Edit" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="EditCustomSearch" xml:space="preserve">
+    <value>Edit: Custom Search</value>
+    <comment>The EditCustomSearch command, as the Hotkeys list and the toolbar button picker name it. "Edit" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="EditHighlightingRules" xml:space="preserve">
+    <value>Edit: Highlighting Rules</value>
+    <comment>The EditHighlightingRules command, as the Hotkeys list and the toolbar button picker name it. "Edit" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="EditPreferences" xml:space="preserve">
+    <value>Edit: Configure Preferences</value>
+    <comment>The EditPreferences command, as the Hotkeys list and the toolbar button picker name it. "Edit" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="EditTimestamp" xml:space="preserve">
+    <value>Edit: Insert Timestamp in Synced Lyrics</value>
+    <comment>The EditTimestamp command, as the Hotkeys list and the toolbar button picker name it. "Edit" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="EditConfigureCustomTags" xml:space="preserve">
+    <value>Edit: Configure Custom / Virtual Tags</value>
+    <comment>The EditConfigureCustomTags command, as the Hotkeys list and the toolbar button picker name it. "Edit" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="EditCut" xml:space="preserve">
+    <value>Edit: Cut</value>
+    <comment>The EditCut command, as the Hotkeys list and the toolbar button picker name it. "Edit" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="EditCopy" xml:space="preserve">
+    <value>Edit: Copy Tags and Artwork Only</value>
+    <comment>The EditCopy command, as the Hotkeys list and the toolbar button picker name it. "Edit" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="EditCopyAll" xml:space="preserve">
+    <value>Edit: Copy Tags, Artwork, Play Counts and Ratings</value>
+    <comment>The EditCopyAll command, as the Hotkeys list and the toolbar button picker name it. "Edit" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="EditPaste" xml:space="preserve">
+    <value>Edit: Paste Copied Tags</value>
+    <comment>The EditPaste command, as the Hotkeys list and the toolbar button picker name it. "Edit" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="EditCropSelectedFiles" xml:space="preserve">
+    <value>Edit: Keep Only Selected Files</value>
+    <comment>The EditCropSelectedFiles command, as the Hotkeys list and the toolbar button picker name it. "Edit" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="EditToggleMarkNoLyrics" xml:space="preserve">
+    <value>Edit: Toggle Mark as Having No Lyrics</value>
+    <comment>The EditToggleMarkNoLyrics command, as the Hotkeys list and the toolbar button picker name it. "Edit" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="FileScanNewMedia" xml:space="preserve">
+    <value>File: Scan Folders for New Files</value>
+    <comment>The FileScanNewMedia command, as the Hotkeys list and the toolbar button picker name it. "File" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="GeneralReloadHard" xml:space="preserve">
+    <value>File: Rescan Monitored Folders</value>
+    <comment>The GeneralReloadHard command, as the Hotkeys list and the toolbar button picker name it. "File" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ToolsRescan" xml:space="preserve">
+    <value>File: Rescan Selected Files</value>
+    <comment>The ToolsRescan command, as the Hotkeys list and the toolbar button picker name it. "File" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="FileOpenUrl" xml:space="preserve">
+    <value>File: Open File or Stream</value>
+    <comment>The FileOpenUrl command, as the Hotkeys list and the toolbar button picker name it. "File" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="GeneralResetFilters" xml:space="preserve">
+    <value>General: Reset Search and Navigation Filters</value>
+    <comment>The GeneralResetFilters command, as the Hotkeys list and the toolbar button picker name it. "General" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="GeneralGoBack" xml:space="preserve">
+    <value>General: Go Back</value>
+    <comment>The GeneralGoBack command, as the Hotkeys list and the toolbar button picker name it. "General" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="GeneralGoForward" xml:space="preserve">
+    <value>General: Go Forward</value>
+    <comment>The GeneralGoForward command, as the Hotkeys list and the toolbar button picker name it. "General" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="GeneralGotoSearch" xml:space="preserve">
+    <value>General: Go to Search Box</value>
+    <comment>The GeneralGotoSearch command, as the Hotkeys list and the toolbar button picker name it. "General" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="GeneralGotoNowPlayingTrack" xml:space="preserve">
+    <value>General: Go to Playing Track in Now Playing List</value>
+    <comment>The GeneralGotoNowPlayingTrack command, as the Hotkeys list and the toolbar button picker name it. "General" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="GeneralLocateInCurrentNowPlayingTrack" xml:space="preserve">
+    <value>General: Find Playing Track in Current Tab</value>
+    <comment>The GeneralLocateInCurrentNowPlayingTrack command, as the Hotkeys list and the toolbar button picker name it. "General" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="GeneralLocateSelectedTrack" xml:space="preserve">
+    <value>General: Locate Selected Track in Library</value>
+    <comment>The GeneralLocateSelectedTrack command, as the Hotkeys list and the toolbar button picker name it. "General" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="FileOpenWindowsExplorer" xml:space="preserve">
+    <value>General: Locate Selected Track in File Manager</value>
+    <comment>The FileOpenWindowsExplorer command, as the Hotkeys list and the toolbar button picker name it. "General" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="GeneralLocateInComputerSelectedTrack" xml:space="preserve">
+    <value>General: Locate Selected Track in Computer Node</value>
+    <comment>The GeneralLocateInComputerSelectedTrack command, as the Hotkeys list and the toolbar button picker name it. "General" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="GeneralReload" xml:space="preserve">
+    <value>General: Refresh</value>
+    <comment>The GeneralReload command, as the Hotkeys list and the toolbar button picker name it. "General" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="GeneralRefreshSmartPlaylist" xml:space="preserve">
+    <value>General: Refresh Auto Playlist</value>
+    <comment>The GeneralRefreshSmartPlaylist command, as the Hotkeys list and the toolbar button picker name it. "General" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="GeneralRestart" xml:space="preserve">
+    <value>General: Restart Kitara</value>
+    <comment>The GeneralRestart command, as the Hotkeys list and the toolbar button picker name it. "General" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="GeneralExitApplication" xml:space="preserve">
+    <value>General: Exit Kitara</value>
+    <comment>The GeneralExitApplication command, as the Hotkeys list and the toolbar button picker name it. "General" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="GeneralActivateAutoShutdown" xml:space="preserve">
+    <value>General: Activate Auto Shutdown</value>
+    <comment>The GeneralActivateAutoShutdown command, as the Hotkeys list and the toolbar button picker name it. "General" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="GeneralToggleSearchScope" xml:space="preserve">
+    <value>General: Toggle Search Entire Library</value>
+    <comment>The GeneralToggleSearchScope command, as the Hotkeys list and the toolbar button picker name it. "General" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="MultiMediaNext" xml:space="preserve">
+    <value>Multimedia: Next</value>
+    <comment>The MultiMediaNext command, as the Hotkeys list and the toolbar button picker name it. "Multimedia" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="MultiMediaPlayPause" xml:space="preserve">
+    <value>Multimedia: Play/Pause</value>
+    <comment>The MultiMediaPlayPause command, as the Hotkeys list and the toolbar button picker name it. "Multimedia" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="MultiMediaPrevious" xml:space="preserve">
+    <value>Multimedia: Previous</value>
+    <comment>The MultiMediaPrevious command, as the Hotkeys list and the toolbar button picker name it. "Multimedia" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="MultiMediaStop" xml:space="preserve">
+    <value>Multimedia: Stop</value>
+    <comment>The MultiMediaStop command, as the Hotkeys list and the toolbar button picker name it. "Multimedia" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="NowPlayingBookmark" xml:space="preserve">
+    <value>Now Playing: Start/End Bookmark</value>
+    <comment>The NowPlayingBookmark command, as the Hotkeys list and the toolbar button picker name it. "Now Playing" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="NowPlayingListClear" xml:space="preserve">
+    <value>Now Playing List: Clear</value>
+    <comment>The NowPlayingListClear command, as the Hotkeys list and the toolbar button picker name it. "Now Playing List" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="NowPlayingListClearBefore" xml:space="preserve">
+    <value>Now Playing List: Clear Before Selected Track</value>
+    <comment>The NowPlayingListClearBefore command, as the Hotkeys list and the toolbar button picker name it. "Now Playing List" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="NowPlayingListSave" xml:space="preserve">
+    <value>Now Playing List: Save</value>
+    <comment>The NowPlayingListSave command, as the Hotkeys list and the toolbar button picker name it. "Now Playing List" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="PlaybackNextTrack" xml:space="preserve">
+    <value>Playback: Next Track</value>
+    <comment>The PlaybackNextTrack command, as the Hotkeys list and the toolbar button picker name it. "Playback" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="PlaybackJumpToRandom" xml:space="preserve">
+    <value>Playback: Play Random Track</value>
+    <comment>The PlaybackJumpToRandom command, as the Hotkeys list and the toolbar button picker name it. "Playback" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="PlaybackNextAlbum" xml:space="preserve">
+    <value>Playback: Next Album</value>
+    <comment>The PlaybackNextAlbum command, as the Hotkeys list and the toolbar button picker name it. "Playback" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="PlaybackPlayPause" xml:space="preserve">
+    <value>Playback: Play/Pause</value>
+    <comment>The PlaybackPlayPause command, as the Hotkeys list and the toolbar button picker name it. "Playback" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="PlaybackPreviousTrack" xml:space="preserve">
+    <value>Playback: Previous Track</value>
+    <comment>The PlaybackPreviousTrack command, as the Hotkeys list and the toolbar button picker name it. "Playback" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="PlaybackPreviousAlbum" xml:space="preserve">
+    <value>Playback: Previous Album</value>
+    <comment>The PlaybackPreviousAlbum command, as the Hotkeys list and the toolbar button picker name it. "Playback" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="PlaybackSkipBack" xml:space="preserve">
+    <value>Playback: Skip Back 5 s</value>
+    <comment>The PlaybackSkipBack command, as the Hotkeys list and the toolbar button picker name it. "Playback" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="PlaybackSkipForward" xml:space="preserve">
+    <value>Playback: Skip Forward 5 s</value>
+    <comment>The PlaybackSkipForward command, as the Hotkeys list and the toolbar button picker name it. "Playback" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="PlaybackMediumSkipBack" xml:space="preserve">
+    <value>Playback: Skip Back 20 s</value>
+    <comment>The PlaybackMediumSkipBack command, as the Hotkeys list and the toolbar button picker name it. "Playback" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="PlaybackMediumSkipForward" xml:space="preserve">
+    <value>Playback: Skip Forward 20 s</value>
+    <comment>The PlaybackMediumSkipForward command, as the Hotkeys list and the toolbar button picker name it. "Playback" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="PlaybackLargeSkipBack" xml:space="preserve">
+    <value>Playback: Skip Back 1 min</value>
+    <comment>The PlaybackLargeSkipBack command, as the Hotkeys list and the toolbar button picker name it. "Playback" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="PlaybackLargeSkipForward" xml:space="preserve">
+    <value>Playback: Skip Forward 1 min</value>
+    <comment>The PlaybackLargeSkipForward command, as the Hotkeys list and the toolbar button picker name it. "Playback" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="PlaybackStop" xml:space="preserve">
+    <value>Playback: Stop</value>
+    <comment>The PlaybackStop command, as the Hotkeys list and the toolbar button picker name it. "Playback" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="PlaybackStopAfterCurrent" xml:space="preserve">
+    <value>Playback: Stop After Current Track</value>
+    <comment>The PlaybackStopAfterCurrent command, as the Hotkeys list and the toolbar button picker name it. "Playback" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="PlaybackPlayNow" xml:space="preserve">
+    <value>Playback: Play Now</value>
+    <comment>The PlaybackPlayNow command, as the Hotkeys list and the toolbar button picker name it. "Playback" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="PlaybackPlayAlbumNow" xml:space="preserve">
+    <value>Playback: Play Album Now</value>
+    <comment>The PlaybackPlayAlbumNow command, as the Hotkeys list and the toolbar button picker name it. "Playback" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="PlaybackPlayNext" xml:space="preserve">
+    <value>Playback: Queue Next</value>
+    <comment>The PlaybackPlayNext command, as the Hotkeys list and the toolbar button picker name it. "Playback" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="PlaybackPlayLast" xml:space="preserve">
+    <value>Playback: Queue Last</value>
+    <comment>The PlaybackPlayLast command, as the Hotkeys list and the toolbar button picker name it. "Playback" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="PlaybackToggleSkip" xml:space="preserve">
+    <value>Playback: Toggle Skip Track</value>
+    <comment>The PlaybackToggleSkip command, as the Hotkeys list and the toolbar button picker name it. "Playback" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="PlaybackStartAutoDj" xml:space="preserve">
+    <value>Playback: Start/Stop Auto-DJ</value>
+    <comment>The PlaybackStartAutoDj command, as the Hotkeys list and the toolbar button picker name it. "Playback" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="PlaybackPlayAllShuffled" xml:space="preserve">
+    <value>Playback: Play Library Shuffled</value>
+    <comment>The PlaybackPlayAllShuffled command, as the Hotkeys list and the toolbar button picker name it. "Playback" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="PlaybackPlayAllInPanelShuffled" xml:space="preserve">
+    <value>Playback: Play Displayed Files Shuffled</value>
+    <comment>The PlaybackPlayAllInPanelShuffled command, as the Hotkeys list and the toolbar button picker name it. "Playback" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="GeneralToggleShuffle" xml:space="preserve">
+    <value>Player: Toggle Shuffle</value>
+    <comment>The GeneralToggleShuffle command, as the Hotkeys list and the toolbar button picker name it. "Player" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="GeneralToggleRepeatMode" xml:space="preserve">
+    <value>Player: Cycle Repeat Mode</value>
+    <comment>The GeneralToggleRepeatMode command, as the Hotkeys list and the toolbar button picker name it. "Player" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="PlaybackToggleReplayGain" xml:space="preserve">
+    <value>Playback: Replay Gain On/Off</value>
+    <comment>The PlaybackToggleReplayGain command, as the Hotkeys list and the toolbar button picker name it. "Playback" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="PlaybackReplayGainAlbum" xml:space="preserve">
+    <value>Playback: Replay Gain Album</value>
+    <comment>The PlaybackReplayGainAlbum command, as the Hotkeys list and the toolbar button picker name it. "Playback" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="PlaybackReplayGainSmart" xml:space="preserve">
+    <value>Playback: Replay Gain Smart</value>
+    <comment>The PlaybackReplayGainSmart command, as the Hotkeys list and the toolbar button picker name it. "Playback" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="PlaybackReplayGainTrack" xml:space="preserve">
+    <value>Playback: Replay Gain Track</value>
+    <comment>The PlaybackReplayGainTrack command, as the Hotkeys list and the toolbar button picker name it. "Playback" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="PlaybackVolumeMute" xml:space="preserve">
+    <value>Player: Toggle Mute</value>
+    <comment>The PlaybackVolumeMute command, as the Hotkeys list and the toolbar button picker name it. "Player" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="PlaybackVolumeDown" xml:space="preserve">
+    <value>Player: Volume Down</value>
+    <comment>The PlaybackVolumeDown command, as the Hotkeys list and the toolbar button picker name it. "Player" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="PlaybackVolumeUp" xml:space="preserve">
+    <value>Player: Volume Up</value>
+    <comment>The PlaybackVolumeUp command, as the Hotkeys list and the toolbar button picker name it. "Player" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="PlaybackTempoDecrease" xml:space="preserve">
+    <value>Player: Decrease Tempo (-10%)</value>
+    <comment>The PlaybackTempoDecrease command, as the Hotkeys list and the toolbar button picker name it. "Player" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="PlaybackTempoIncrease" xml:space="preserve">
+    <value>Player: Increase Tempo (+10%)</value>
+    <comment>The PlaybackTempoIncrease command, as the Hotkeys list and the toolbar button picker name it. "Player" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="PlaybackTempoReset" xml:space="preserve">
+    <value>Player: Reset Tempo</value>
+    <comment>The PlaybackTempoReset command, as the Hotkeys list and the toolbar button picker name it. "Player" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="PlaybackTempoAssignPreset" xml:space="preserve">
+    <value>Player: Tempo Preset: Assign</value>
+    <comment>The PlaybackTempoAssignPreset command, as the Hotkeys list and the toolbar button picker name it. "Player" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="PlaybackTempoUsePreset" xml:space="preserve">
+    <value>Player: Tempo Preset: Use</value>
+    <comment>The PlaybackTempoUsePreset command, as the Hotkeys list and the toolbar button picker name it. "Player" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="GeneralToggleEqualiser" xml:space="preserve">
+    <value>Player: Toggle Equaliser</value>
+    <comment>The GeneralToggleEqualiser command, as the Hotkeys list and the toolbar button picker name it. "Player" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="GeneralToggleDsp" xml:space="preserve">
+    <value>Player: Toggle DSP Effects</value>
+    <comment>The GeneralToggleDsp command, as the Hotkeys list and the toolbar button picker name it. "Player" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="RatingSelectedFilesTickDown" xml:space="preserve">
+    <value>Rate Selected Tracks: Minus 0.5 Stars</value>
+    <comment>The RatingSelectedFilesTickDown command, as the Hotkeys list and the toolbar button picker name it. "Rate Selected Tracks" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="RatingSelectedFilesTickUp" xml:space="preserve">
+    <value>Rate Selected Tracks: Plus 0.5 Stars</value>
+    <comment>The RatingSelectedFilesTickUp command, as the Hotkeys list and the toolbar button picker name it. "Rate Selected Tracks" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="RatingSelectedFilesNone" xml:space="preserve">
+    <value>Rate Selected Tracks: Unrated</value>
+    <comment>The RatingSelectedFilesNone command, as the Hotkeys list and the toolbar button picker name it. "Rate Selected Tracks" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="RatingSelectedFilesToggleLove" xml:space="preserve">
+    <value>Rate Selected Tracks: Love/Unlove (Last.fm)</value>
+    <comment>The RatingSelectedFilesToggleLove command, as the Hotkeys list and the toolbar button picker name it. "Rate Selected Tracks" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="RatingNowPlayingTickDown" xml:space="preserve">
+    <value>Rate Playing Track: Minus 0.5 Stars</value>
+    <comment>The RatingNowPlayingTickDown command, as the Hotkeys list and the toolbar button picker name it. "Rate Playing Track" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="RatingNowPlayingTickUp" xml:space="preserve">
+    <value>Rate Playing Track: Plus 0.5 Stars</value>
+    <comment>The RatingNowPlayingTickUp command, as the Hotkeys list and the toolbar button picker name it. "Rate Playing Track" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="RatingNowPlayingNone" xml:space="preserve">
+    <value>Rate Playing Track: Unrated</value>
+    <comment>The RatingNowPlayingNone command, as the Hotkeys list and the toolbar button picker name it. "Rate Playing Track" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="RatingNowPlayingToggleLove" xml:space="preserve">
+    <value>Rate Playing Track: Love/Unlove (Last.fm)</value>
+    <comment>The RatingNowPlayingToggleLove command, as the Hotkeys list and the toolbar button picker name it. "Rate Playing Track" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="SendToAsxFile" xml:space="preserve">
+    <value>Send To: ASX File</value>
+    <comment>The SendToAsxFile command, as the Hotkeys list and the toolbar button picker name it. "Send To" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="SendToAutoDj" xml:space="preserve">
+    <value>Send To: Auto-DJ</value>
+    <comment>The SendToAutoDj command, as the Hotkeys list and the toolbar button picker name it. "Send To" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="SendToClipboard" xml:space="preserve">
+    <value>Send To: Clipboard (Selected Files)</value>
+    <comment>The SendToClipboard command, as the Hotkeys list and the toolbar button picker name it. "Send To" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="SendToClipboardNowPlaying" xml:space="preserve">
+    <value>Send To: Clipboard (Playing Track)</value>
+    <comment>The SendToClipboardNowPlaying command, as the Hotkeys list and the toolbar button picker name it. "Send To" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="SendToExternalService" xml:space="preserve">
+    <value>Send To: External Application 1 (Selected Files)</value>
+    <comment>The SendToExternalService command, as the Hotkeys list and the toolbar button picker name it. "Send To" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="SendToExternalService2" xml:space="preserve">
+    <value>Send To: External Application 2 (Selected Files)</value>
+    <comment>The SendToExternalService2 command, as the Hotkeys list and the toolbar button picker name it. "Send To" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="SendToExternalService3" xml:space="preserve">
+    <value>Send To: External Application 3 (Selected Files)</value>
+    <comment>The SendToExternalService3 command, as the Hotkeys list and the toolbar button picker name it. "Send To" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="SendToExternalService4" xml:space="preserve">
+    <value>Send To: External Application 4 (Selected Files)</value>
+    <comment>The SendToExternalService4 command, as the Hotkeys list and the toolbar button picker name it. "Send To" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="SendToExternalService5" xml:space="preserve">
+    <value>Send To: External Application 5 (Selected Files)</value>
+    <comment>The SendToExternalService5 command, as the Hotkeys list and the toolbar button picker name it. "Send To" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="SendToExternalService6" xml:space="preserve">
+    <value>Send To: External Application 6 (Selected Files)</value>
+    <comment>The SendToExternalService6 command, as the Hotkeys list and the toolbar button picker name it. "Send To" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="SendToExternalService7" xml:space="preserve">
+    <value>Send To: External Application 7 (Selected Files)</value>
+    <comment>The SendToExternalService7 command, as the Hotkeys list and the toolbar button picker name it. "Send To" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="SendToExternalService8" xml:space="preserve">
+    <value>Send To: External Application 8 (Selected Files)</value>
+    <comment>The SendToExternalService8 command, as the Hotkeys list and the toolbar button picker name it. "Send To" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="SendToExternalServiceNowPlaying" xml:space="preserve">
+    <value>Send To: External Application (Playing Track)</value>
+    <comment>The SendToExternalServiceNowPlaying command, as the Hotkeys list and the toolbar button picker name it. "Send To" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="SendToLibrary" xml:space="preserve">
+    <value>Send To: Library</value>
+    <comment>The SendToLibrary command, as the Hotkeys list and the toolbar button picker name it. "Send To" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="SendToInbox" xml:space="preserve">
+    <value>Send To: Inbox</value>
+    <comment>The SendToInbox command, as the Hotkeys list and the toolbar button picker name it. "Send To" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="SendToOrganisedFolder" xml:space="preserve">
+    <value>Send To: Move to Organised Folder</value>
+    <comment>The SendToOrganisedFolder command, as the Hotkeys list and the toolbar button picker name it. "Send To" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="SendToOrganisedFolderCopy" xml:space="preserve">
+    <value>Send To: Copy to Organised Folder</value>
+    <comment>The SendToOrganisedFolderCopy command, as the Hotkeys list and the toolbar button picker name it. "Send To" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="SendToActiveDevice" xml:space="preserve">
+    <value>Send To: Active Device</value>
+    <comment>The SendToActiveDevice command, as the Hotkeys list and the toolbar button picker name it. "Send To" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="SendToActivePlaylist" xml:space="preserve">
+    <value>Send To: Active Playlist (Selected Files)</value>
+    <comment>The SendToActivePlaylist command, as the Hotkeys list and the toolbar button picker name it. "Send To" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="SendPlayingToActivePlaylist" xml:space="preserve">
+    <value>Send To: Active Playlist (Playing Track)</value>
+    <comment>The SendPlayingToActivePlaylist command, as the Hotkeys list and the toolbar button picker name it. "Send To" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="SendToAudioBooks" xml:space="preserve">
+    <value>Send To: Audiobooks</value>
+    <comment>The SendToAudioBooks command, as the Hotkeys list and the toolbar button picker name it. "Send To" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="SendToPodcasts" xml:space="preserve">
+    <value>Send To: Podcasts</value>
+    <comment>The SendToPodcasts command, as the Hotkeys list and the toolbar button picker name it. "Send To" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="SendToVideo" xml:space="preserve">
+    <value>Send To: Video</value>
+    <comment>The SendToVideo command, as the Hotkeys list and the toolbar button picker name it. "Send To" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="SendToNewPlaylist" xml:space="preserve">
+    <value>Send To: New Playlist</value>
+    <comment>The SendToNewPlaylist command, as the Hotkeys list and the toolbar button picker name it. "Send To" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="SendToExternalAudioEditor" xml:space="preserve">
+    <value>Send To: Audio Editor</value>
+    <comment>The SendToExternalAudioEditor command, as the Hotkeys list and the toolbar button picker name it. "Send To" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="SendToFolderMove" xml:space="preserve">
+    <value>Send To: Folder (Move)</value>
+    <comment>The SendToFolderMove command, as the Hotkeys list and the toolbar button picker name it. "Send To" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="SendToFolderCopy" xml:space="preserve">
+    <value>Send To: Folder (Copy)</value>
+    <comment>The SendToFolderCopy command, as the Hotkeys list and the toolbar button picker name it. "Send To" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="SendToReplaceFileSelectSource" xml:space="preserve">
+    <value>Send To: Replace Selected File with Another</value>
+    <comment>The SendToReplaceFileSelectSource command, as the Hotkeys list and the toolbar button picker name it. "Send To" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="SendToReplaceFileSelectTarget" xml:space="preserve">
+    <value>Send To: Selected File Replaces Another</value>
+    <comment>The SendToReplaceFileSelectTarget command, as the Hotkeys list and the toolbar button picker name it. "Send To" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="SendToPlaylistAdd" xml:space="preserve">
+    <value>Send To: Playlist (Add)</value>
+    <comment>The SendToPlaylistAdd command, as the Hotkeys list and the toolbar button picker name it. "Send To" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="SendToPlaylistRemove" xml:space="preserve">
+    <value>Send To: Playlist (Remove)</value>
+    <comment>The SendToPlaylistRemove command, as the Hotkeys list and the toolbar button picker name it. "Send To" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="FileNewTab" xml:space="preserve">
+    <value>Tabs: New Tab</value>
+    <comment>The FileNewTab command, as the Hotkeys list and the toolbar button picker name it. "Tabs" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="FileCloseTab" xml:space="preserve">
+    <value>Tabs: Close Tab</value>
+    <comment>The FileCloseTab command, as the Hotkeys list and the toolbar button picker name it. "Tabs" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="FileNewPlaylistInTab" xml:space="preserve">
+    <value>Tabs: New Playlist in New Tab</value>
+    <comment>The FileNewPlaylistInTab command, as the Hotkeys list and the toolbar button picker name it. "Tabs" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ToolsTagSearchAndReplace" xml:space="preserve">
+    <value>Tools: Search and Replace</value>
+    <comment>The ToolsTagSearchAndReplace command, as the Hotkeys list and the toolbar button picker name it. "Tools" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ToolsFindArtwork" xml:space="preserve">
+    <value>Tools: Download Artwork</value>
+    <comment>The ToolsFindArtwork command, as the Hotkeys list and the toolbar button picker name it. "Tools" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ToolsAlbumArtworkManager" xml:space="preserve">
+    <value>Tools: Album Artwork Manager</value>
+    <comment>The ToolsAlbumArtworkManager command, as the Hotkeys list and the toolbar button picker name it. "Tools" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ToolsArtistThumbManager" xml:space="preserve">
+    <value>Tools: Artist Thumbnail Manager</value>
+    <comment>The ToolsArtistThumbManager command, as the Hotkeys list and the toolbar button picker name it. "Tools" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ToolsAutoNumber" xml:space="preserve">
+    <value>Tools: Renumber Tracks</value>
+    <comment>The ToolsAutoNumber command, as the Hotkeys list and the toolbar button picker name it. "Tools" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ToolsAutoOrganise" xml:space="preserve">
+    <value>Tools: Organise Files</value>
+    <comment>The ToolsAutoOrganise command, as the Hotkeys list and the toolbar button picker name it. "Tools" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ToolsAutoTagAlbum" xml:space="preserve">
+    <value>Tools: Auto-Tag by Album</value>
+    <comment>The ToolsAutoTagAlbum command, as the Hotkeys list and the toolbar button picker name it. "Tools" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ToolsAutoTagAll" xml:space="preserve">
+    <value>Tools: Auto-Tag by Track - Update Tags</value>
+    <comment>The ToolsAutoTagAll command, as the Hotkeys list and the toolbar button picker name it. "Tools" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ToolsAutoTagMissingTags" xml:space="preserve">
+    <value>Tools: Auto-Tag by Track - Update Missing Tags</value>
+    <comment>The ToolsAutoTagMissingTags command, as the Hotkeys list and the toolbar button picker name it. "Tools" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ToolsAutoTagMissingPictures" xml:space="preserve">
+    <value>Tools: Auto-Tag by Track - Update Missing Artwork</value>
+    <comment>The ToolsAutoTagMissingPictures command, as the Hotkeys list and the toolbar button picker name it. "Tools" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ToolsAutoTagInfer" xml:space="preserve">
+    <value>Tools: Auto-Tag by Track - Infer Tags from File Name</value>
+    <comment>The ToolsAutoTagInfer command, as the Hotkeys list and the toolbar button picker name it. "Tools" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ToolsConvertFormat" xml:space="preserve">
+    <value>Tools: Convert Format</value>
+    <comment>The ToolsConvertFormat command, as the Hotkeys list and the toolbar button picker name it. "Tools" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ToolsLocateMissingFiles" xml:space="preserve">
+    <value>Tools: Locate Missing Files</value>
+    <comment>The ToolsLocateMissingFiles command, as the Hotkeys list and the toolbar button picker name it. "Tools" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ToolsAnalyseVolume" xml:space="preserve">
+    <value>Tools: Analyse Volume</value>
+    <comment>The ToolsAnalyseVolume command, as the Hotkeys list and the toolbar button picker name it. "Tools" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ToolsUndoLevelVolume" xml:space="preserve">
+    <value>Tools: Restore Original Volume</value>
+    <comment>The ToolsUndoLevelVolume command, as the Hotkeys list and the toolbar button picker name it. "Tools" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ToolsRipCd" xml:space="preserve">
+    <value>Tools: Rip CD</value>
+    <comment>The ToolsRipCd command, as the Hotkeys list and the toolbar button picker name it. "Tools" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ToolsSyncPlayCountLastFm" xml:space="preserve">
+    <value>Tools: Sync Play Counts with Last.fm</value>
+    <comment>The ToolsSyncPlayCountLastFm command, as the Hotkeys list and the toolbar button picker name it. "Tools" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="WebDownloadNow" xml:space="preserve">
+    <value>Web: Download/Cancel Download</value>
+    <comment>The WebDownloadNow command, as the Hotkeys list and the toolbar button picker name it. "Web" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="WebOpenLink0SelectedFile" xml:space="preserve">
+    <value>Web: Open Link 1 (Selected Files)</value>
+    <comment>The WebOpenLink0SelectedFile command, as the Hotkeys list and the toolbar button picker name it. "Web" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="WebOpenLink1SelectedFile" xml:space="preserve">
+    <value>Web: Open Link 2 (Selected Files)</value>
+    <comment>The WebOpenLink1SelectedFile command, as the Hotkeys list and the toolbar button picker name it. "Web" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="WebOpenLink2SelectedFile" xml:space="preserve">
+    <value>Web: Open Link 3 (Selected Files)</value>
+    <comment>The WebOpenLink2SelectedFile command, as the Hotkeys list and the toolbar button picker name it. "Web" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="WebOpenLink3SelectedFile" xml:space="preserve">
+    <value>Web: Open Link 4 (Selected Files)</value>
+    <comment>The WebOpenLink3SelectedFile command, as the Hotkeys list and the toolbar button picker name it. "Web" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="WebOpenLink4SelectedFile" xml:space="preserve">
+    <value>Web: Open Link 5 (Selected Files)</value>
+    <comment>The WebOpenLink4SelectedFile command, as the Hotkeys list and the toolbar button picker name it. "Web" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="WebOpenLink5SelectedFile" xml:space="preserve">
+    <value>Web: Open Link 6 (Selected Files)</value>
+    <comment>The WebOpenLink5SelectedFile command, as the Hotkeys list and the toolbar button picker name it. "Web" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="WebOpenLink6SelectedFile" xml:space="preserve">
+    <value>Web: Open Link 7 (Selected Files)</value>
+    <comment>The WebOpenLink6SelectedFile command, as the Hotkeys list and the toolbar button picker name it. "Web" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="WebOpenLink7SelectedFile" xml:space="preserve">
+    <value>Web: Open Link 8 (Selected Files)</value>
+    <comment>The WebOpenLink7SelectedFile command, as the Hotkeys list and the toolbar button picker name it. "Web" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="WebOpenLink8SelectedFile" xml:space="preserve">
+    <value>Web: Open Link 9 (Selected Files)</value>
+    <comment>The WebOpenLink8SelectedFile command, as the Hotkeys list and the toolbar button picker name it. "Web" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="WebOpenLink9SelectedFile" xml:space="preserve">
+    <value>Web: Open Link 10 (Selected Files)</value>
+    <comment>The WebOpenLink9SelectedFile command, as the Hotkeys list and the toolbar button picker name it. "Web" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="WebOpenLink10SelectedFile" xml:space="preserve">
+    <value>Web: Open Link 11 (Selected Files)</value>
+    <comment>The WebOpenLink10SelectedFile command, as the Hotkeys list and the toolbar button picker name it. "Web" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="WebOpenLink11SelectedFile" xml:space="preserve">
+    <value>Web: Open Link 12 (Selected Files)</value>
+    <comment>The WebOpenLink11SelectedFile command, as the Hotkeys list and the toolbar button picker name it. "Web" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="WebOpenLink12SelectedFile" xml:space="preserve">
+    <value>Web: Open Link 13 (Selected Files)</value>
+    <comment>The WebOpenLink12SelectedFile command, as the Hotkeys list and the toolbar button picker name it. "Web" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="WebOpenLink13SelectedFile" xml:space="preserve">
+    <value>Web: Open Link 14 (Selected Files)</value>
+    <comment>The WebOpenLink13SelectedFile command, as the Hotkeys list and the toolbar button picker name it. "Web" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="WebOpenLink14SelectedFile" xml:space="preserve">
+    <value>Web: Open Link 15 (Selected Files)</value>
+    <comment>The WebOpenLink14SelectedFile command, as the Hotkeys list and the toolbar button picker name it. "Web" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ViewApplicationMinimise" xml:space="preserve">
+    <value>View: Minimise/Restore Application</value>
+    <comment>The ViewApplicationMinimise command, as the Hotkeys list and the toolbar button picker name it. "View" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="GeneralShowMainPanel" xml:space="preserve">
+    <value>View: Show Main Player</value>
+    <comment>The GeneralShowMainPanel command, as the Hotkeys list and the toolbar button picker name it. "View" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ViewLayoutArtwork" xml:space="preserve">
+    <value>View: Main Panel Layout: Artwork</value>
+    <comment>The ViewLayoutArtwork command, as the Hotkeys list and the toolbar button picker name it. "View" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ViewLayoutArtists" xml:space="preserve">
+    <value>View: Main Panel Layout: Artists</value>
+    <comment>The ViewLayoutArtists command, as the Hotkeys list and the toolbar button picker name it. "View" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ViewLayoutAlbumAndTracks" xml:space="preserve">
+    <value>View: Main Panel Layout: Album and Tracks</value>
+    <comment>The ViewLayoutAlbumAndTracks command, as the Hotkeys list and the toolbar button picker name it. "View" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ViewLayoutJukebox" xml:space="preserve">
+    <value>View: Main Panel Layout: Jukebox</value>
+    <comment>The ViewLayoutJukebox command, as the Hotkeys list and the toolbar button picker name it. "View" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ViewLayoutTrackDetails" xml:space="preserve">
+    <value>View: Main Panel Layout: Track Details</value>
+    <comment>The ViewLayoutTrackDetails command, as the Hotkeys list and the toolbar button picker name it. "View" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ViewEqualiser" xml:space="preserve">
+    <value>View: Show Equaliser</value>
+    <comment>The ViewEqualiser command, as the Hotkeys list and the toolbar button picker name it. "View" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ViewResetTrackBrowser" xml:space="preserve">
+    <value>View: Show Column Browser</value>
+    <comment>The ViewResetTrackBrowser command, as the Hotkeys list and the toolbar button picker name it. "View" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ViewResetThumbBrowser" xml:space="preserve">
+    <value>View: Show Thumbnail Browser</value>
+    <comment>The ViewResetThumbBrowser command, as the Hotkeys list and the toolbar button picker name it. "View" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ViewLyricsFloating" xml:space="preserve">
+    <value>View: Show Lyrics in Floating Window</value>
+    <comment>The ViewLyricsFloating command, as the Hotkeys list and the toolbar button picker name it. "View" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ViewNowPlayingNotification" xml:space="preserve">
+    <value>View: Show Now Playing Notification</value>
+    <comment>The ViewNowPlayingNotification command, as the Hotkeys list and the toolbar button picker name it. "View" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ViewNowPlayingTrackFinder" xml:space="preserve">
+    <value>View: Show Now Playing Track Finder</value>
+    <comment>The ViewNowPlayingTrackFinder command, as the Hotkeys list and the toolbar button picker name it. "View" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ViewToggleShowHeaderBar" xml:space="preserve">
+    <value>View: Show/Hide Header Bar</value>
+    <comment>The ViewToggleShowHeaderBar command, as the Hotkeys list and the toolbar button picker name it. "View" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ViewToggleLockDown" xml:space="preserve">
+    <value>View: Lock Down/Unlock</value>
+    <comment>The ViewToggleLockDown command, as the Hotkeys list and the toolbar button picker name it. "View" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ViewToggleLeftPanel" xml:space="preserve">
+    <value>View: Show/Hide Left Panel</value>
+    <comment>The ViewToggleLeftPanel command, as the Hotkeys list and the toolbar button picker name it. "View" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ViewToggleLeftMainPanel" xml:space="preserve">
+    <value>View: Show/Hide Left Main Panel</value>
+    <comment>The ViewToggleLeftMainPanel command, as the Hotkeys list and the toolbar button picker name it. "View" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ViewToggleRightMainPanel" xml:space="preserve">
+    <value>View: Show/Hide Right Main Panel</value>
+    <comment>The ViewToggleRightMainPanel command, as the Hotkeys list and the toolbar button picker name it. "View" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ViewToggleRightPanel" xml:space="preserve">
+    <value>View: Show/Hide Right Panel</value>
+    <comment>The ViewToggleRightPanel command, as the Hotkeys list and the toolbar button picker name it. "View" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ViewToggleShowUpcomingTracks" xml:space="preserve">
+    <value>View: Show/Hide Upcoming Tracks</value>
+    <comment>The ViewToggleShowUpcomingTracks command, as the Hotkeys list and the toolbar button picker name it. "View" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ViewToggleVisualiser" xml:space="preserve">
+    <value>View: Show Visualiser</value>
+    <comment>The ViewToggleVisualiser command, as the Hotkeys list and the toolbar button picker name it. "View" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ViewVisualiserToggleFullScreen" xml:space="preserve">
+    <value>View: Show Visualiser Full Screen</value>
+    <comment>The ViewVisualiserToggleFullScreen command, as the Hotkeys list and the toolbar button picker name it. "View" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ViewFilesToEdit" xml:space="preserve">
+    <value>View: Show Tag Manager</value>
+    <comment>The ViewFilesToEdit command, as the Hotkeys list and the toolbar button picker name it. "View" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ViewToggleMiniPlayer" xml:space="preserve">
+    <value>View: Show Mini Player</value>
+    <comment>The ViewToggleMiniPlayer command, as the Hotkeys list and the toolbar button picker name it. "View" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ViewToggleMicroPlayer" xml:space="preserve">
+    <value>View: Show Compact Player</value>
+    <comment>The ViewToggleMicroPlayer command, as the Hotkeys list and the toolbar button picker name it. "View" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ViewJumpList" xml:space="preserve">
+    <value>View: Show Now Playing Assistant</value>
+    <comment>The ViewJumpList command, as the Hotkeys list and the toolbar button picker name it. "View" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ViewDecreaseLyricsFont" xml:space="preserve">
+    <value>View: Decrease Lyrics Font Size</value>
+    <comment>The ViewDecreaseLyricsFont command, as the Hotkeys list and the toolbar button picker name it. "View" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ViewIncreaseLyricsFont" xml:space="preserve">
+    <value>View: Increase Lyrics Font Size</value>
+    <comment>The ViewIncreaseLyricsFont command, as the Hotkeys list and the toolbar button picker name it. "View" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ViewShowFullSizeArtwork" xml:space="preserve">
+    <value>View: Show Full-Size Artwork</value>
+    <comment>The ViewShowFullSizeArtwork command, as the Hotkeys list and the toolbar button picker name it. "View" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ViewPauseArtworkRotation" xml:space="preserve">
+    <value>View: Pause/Resume Artwork Rotation</value>
+    <comment>The ViewPauseArtworkRotation command, as the Hotkeys list and the toolbar button picker name it. "View" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ViewToggleNowPlayingBar" xml:space="preserve">
+    <value>View: Show/Hide Now Playing Bar</value>
+    <comment>The ViewToggleNowPlayingBar command, as the Hotkeys list and the toolbar button picker name it. "View" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="SetMainPanelLayout" xml:space="preserve">
+    <value>View: Set Main Panel Layout</value>
+    <comment>The SetMainPanelLayout command, as the Hotkeys list and the toolbar button picker name it. "View" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="GeneralSetFilter" xml:space="preserve">
+    <value>General: Set Filter</value>
+    <comment>The GeneralSetFilter command, as the Hotkeys list and the toolbar button picker name it. "General" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="GeneralToggleScrobbling" xml:space="preserve">
+    <value>Player: Toggle Scrobbling</value>
+    <comment>The GeneralToggleScrobbling command, as the Hotkeys list and the toolbar button picker name it. "Player" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="RatingNowPlayingToggleBan" xml:space="preserve">
+    <value>Rate Playing Track: Ban/Unban</value>
+    <comment>The RatingNowPlayingToggleBan command, as the Hotkeys list and the toolbar button picker name it. "Rate Playing Track" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="RatingSelectedFilesToggleBan" xml:space="preserve">
+    <value>Rate Selected Tracks: Ban/Unban</value>
+    <comment>The RatingSelectedFilesToggleBan command, as the Hotkeys list and the toolbar button picker name it. "Rate Selected Tracks" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="GeneralLocateFileInPlaylist" xml:space="preserve">
+    <value>General: Show in Playlist</value>
+    <comment>The GeneralLocateFileInPlaylist command, as the Hotkeys list and the toolbar button picker name it. "General" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="GeneralFindSimilarArtist" xml:space="preserve">
+    <value>General: Show Similar Artists</value>
+    <comment>The GeneralFindSimilarArtist command, as the Hotkeys list and the toolbar button picker name it. "General" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="GeneralLocateInComputerNowPlayingTrack" xml:space="preserve">
+    <value>General: Locate Playing Track in File Manager</value>
+    <comment>The GeneralLocateInComputerNowPlayingTrack command, as the Hotkeys list and the toolbar button picker name it. "General" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="LibraryCreateRadioLink" xml:space="preserve">
+    <value>File: New Radio Station</value>
+    <comment>The LibraryCreateRadioLink command, as the Hotkeys list and the toolbar button picker name it. "File" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="LibraryCreatePodcastSubscription" xml:space="preserve">
+    <value>File: New Podcast Subscription</value>
+    <comment>The LibraryCreatePodcastSubscription command, as the Hotkeys list and the toolbar button picker name it. "File" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="WebSearchPodcasts" xml:space="preserve">
+    <value>Web: Search Podcast Directory</value>
+    <comment>The WebSearchPodcasts command, as the Hotkeys list and the toolbar button picker name it. "Web" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ViewApplicationActivate" xml:space="preserve">
+    <value>View: Activate Application</value>
+    <comment>The ViewApplicationActivate command, as the Hotkeys list and the toolbar button picker name it. "View" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="DeviceSafelyRemove" xml:space="preserve">
+    <value>File: Safely Remove Device</value>
+    <comment>The DeviceSafelyRemove command, as the Hotkeys list and the toolbar button picker name it. "File" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ViewSkinsSelect" xml:space="preserve">
+    <value>View: Select Skin</value>
+    <comment>The ViewSkinsSelect command, as the Hotkeys list and the toolbar button picker name it. "View" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ViewSkinsToggleBorder" xml:space="preserve">
+    <value>View: Skinned Window Border</value>
+    <comment>The ViewSkinsToggleBorder command, as the Hotkeys list and the toolbar button picker name it. "View" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="FileCreateLibrary" xml:space="preserve">
+    <value>File: Create New Library</value>
+    <comment>The FileCreateLibrary command, as the Hotkeys list and the toolbar button picker name it. "File" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="FileNewPlaylistFolder" xml:space="preserve">
+    <value>File: New Playlist Folder</value>
+    <comment>The FileNewPlaylistFolder command, as the Hotkeys list and the toolbar button picker name it. "File" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="FileNewPlaylist" xml:space="preserve">
+    <value>File: New Playlist</value>
+    <comment>The FileNewPlaylist command, as the Hotkeys list and the toolbar button picker name it. "File" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="FileNewAutoPlaylist" xml:space="preserve">
+    <value>File: New Auto Playlist</value>
+    <comment>The FileNewAutoPlaylist command, as the Hotkeys list and the toolbar button picker name it. "File" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="FileNewRadioPlaylist" xml:space="preserve">
+    <value>File: New Playlist Mixer</value>
+    <comment>The FileNewRadioPlaylist command, as the Hotkeys list and the toolbar button picker name it. "File" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="FileNewMusicFolder" xml:space="preserve">
+    <value>File: New Web Folder</value>
+    <comment>The FileNewMusicFolder command, as the Hotkeys list and the toolbar button picker name it. "File" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="EditPlaylist" xml:space="preserve">
+    <value>Edit: Edit Playlist</value>
+    <comment>The EditPlaylist command, as the Hotkeys list and the toolbar button picker name it. "Edit" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="PlaylistExport" xml:space="preserve">
+    <value>File: Export Playlist</value>
+    <comment>The PlaylistExport command, as the Hotkeys list and the toolbar button picker name it. "File" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="DeviceSynchronise" xml:space="preserve">
+    <value>File: Synchronise Device</value>
+    <comment>The DeviceSynchronise command, as the Hotkeys list and the toolbar button picker name it. "File" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="DeviceCopyPlaylist" xml:space="preserve">
+    <value>File: Copy Playlist to Device</value>
+    <comment>The DeviceCopyPlaylist command, as the Hotkeys list and the toolbar button picker name it. "File" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="GeneralShowTrackInfo" xml:space="preserve">
+    <value>General: Show Track Information</value>
+    <comment>The GeneralShowTrackInfo command, as the Hotkeys list and the toolbar button picker name it. "General" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="GeneralSelectVolume" xml:space="preserve">
+    <value>General: Select Volume</value>
+    <comment>The GeneralSelectVolume command, as the Hotkeys list and the toolbar button picker name it. "General" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="GeneralShowMiniPlayer" xml:space="preserve">
+    <value>General: Show Mini Player</value>
+    <comment>The GeneralShowMiniPlayer command, as the Hotkeys list and the toolbar button picker name it. "General" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="PlaylistSave" xml:space="preserve">
+    <value>File: Save List as Playlist</value>
+    <comment>The PlaylistSave command, as the Hotkeys list and the toolbar button picker name it. "File" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="PlaylistClear" xml:space="preserve">
+    <value>File: Clear List</value>
+    <comment>The PlaylistClear command, as the Hotkeys list and the toolbar button picker name it. "File" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="PlaylistShuffle" xml:space="preserve">
+    <value>File: Shuffle List</value>
+    <comment>The PlaylistShuffle command, as the Hotkeys list and the toolbar button picker name it. "File" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="PlaylistRestoreOrder" xml:space="preserve">
+    <value>File: Restore Natural Order</value>
+    <comment>The PlaylistRestoreOrder command, as the Hotkeys list and the toolbar button picker name it. "File" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="PlaylistUpdateOrder" xml:space="preserve">
+    <value>File: Update Playlist Order</value>
+    <comment>The PlaylistUpdateOrder command, as the Hotkeys list and the toolbar button picker name it. "File" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ToolsRemoveDuplicates" xml:space="preserve">
+    <value>Tools: Remove Duplicates</value>
+    <comment>The ToolsRemoveDuplicates command, as the Hotkeys list and the toolbar button picker name it. "Tools" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ToolsRemoveDeadLinks" xml:space="preserve">
+    <value>Tools: Remove Dead Links</value>
+    <comment>The ToolsRemoveDeadLinks command, as the Hotkeys list and the toolbar button picker name it. "Tools" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ToolsManageDuplicates" xml:space="preserve">
+    <value>Tools: Manage Duplicates</value>
+    <comment>The ToolsManageDuplicates command, as the Hotkeys list and the toolbar button picker name it. "Tools" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ToolsBurnCd" xml:space="preserve">
+    <value>Tools: Burn Disc</value>
+    <comment>The ToolsBurnCd command, as the Hotkeys list and the toolbar button picker name it. "Tools" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ToolsTagCapitalise" xml:space="preserve">
+    <value>Tools: Capitalise</value>
+    <comment>The ToolsTagCapitalise command, as the Hotkeys list and the toolbar button picker name it. "Tools" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ToolsTagResetPlayCount" xml:space="preserve">
+    <value>Tools: Reset Play Count</value>
+    <comment>The ToolsTagResetPlayCount command, as the Hotkeys list and the toolbar button picker name it. "Tools" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ToolsTagResetSkipCount" xml:space="preserve">
+    <value>Tools: Reset Skip Count</value>
+    <comment>The ToolsTagResetSkipCount command, as the Hotkeys list and the toolbar button picker name it. "Tools" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ToolsSyncLastFmLovedTracks" xml:space="preserve">
+    <value>Tools: Sync Loved Tracks with Last.fm</value>
+    <comment>The ToolsSyncLastFmLovedTracks command, as the Hotkeys list and the toolbar button picker name it. "Tools" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ToolsAutoTagMissingLyrics" xml:space="preserve">
+    <value>Tools: Auto-Tag by Track - Update Missing Lyrics</value>
+    <comment>The ToolsAutoTagMissingLyrics command, as the Hotkeys list and the toolbar button picker name it. "Tools" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="DeviceCopySelectedFiles" xml:space="preserve">
+    <value>File: Copy Selected Files to Device</value>
+    <comment>The DeviceCopySelectedFiles command, as the Hotkeys list and the toolbar button picker name it. "File" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="EditPasteArtistPicture" xml:space="preserve">
+    <value>Edit: Paste Artist Picture</value>
+    <comment>The EditPasteArtistPicture command, as the Hotkeys list and the toolbar button picker name it. "Edit" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="EditPasteAlbumPicture" xml:space="preserve">
+    <value>Edit: Paste Album Cover</value>
+    <comment>The EditPasteAlbumPicture command, as the Hotkeys list and the toolbar button picker name it. "Edit" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="EditRemoveTags" xml:space="preserve">
+    <value>Tools: Remove Tags</value>
+    <comment>The EditRemoveTags command, as the Hotkeys list and the toolbar button picker name it. "Tools" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="PlaybackVolumeGoto" xml:space="preserve">
+    <value>Player: Set Volume</value>
+    <comment>The PlaybackVolumeGoto command, as the Hotkeys list and the toolbar button picker name it. "Player" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ViewToggleVerticalTagEditor" xml:space="preserve">
+    <value>View: Show/Hide Vertical Tag Editor</value>
+    <comment>The ViewToggleVerticalTagEditor command, as the Hotkeys list and the toolbar button picker name it. "View" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ViewToggleAzBar" xml:space="preserve">
+    <value>View: Toggle Show AZ Bar</value>
+    <comment>The ViewToggleAzBar command, as the Hotkeys list and the toolbar button picker name it. "View" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ViewCollapseNodes" xml:space="preserve">
+    <value>View: Collapse All Tree Nodes</value>
+    <comment>The ViewCollapseNodes command, as the Hotkeys list and the toolbar button picker name it. "View" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="GeneralGotoTab1" xml:space="preserve">
+    <value>General: Go to Tab 1</value>
+    <comment>The GeneralGotoTab1 command, as the Hotkeys list and the toolbar button picker name it. "General" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="GeneralGotoTab2" xml:space="preserve">
+    <value>General: Go to Tab 2</value>
+    <comment>The GeneralGotoTab2 command, as the Hotkeys list and the toolbar button picker name it. "General" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="GeneralGotoTab3" xml:space="preserve">
+    <value>General: Go to Tab 3</value>
+    <comment>The GeneralGotoTab3 command, as the Hotkeys list and the toolbar button picker name it. "General" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="GeneralGotoTab4" xml:space="preserve">
+    <value>General: Go to Tab 4</value>
+    <comment>The GeneralGotoTab4 command, as the Hotkeys list and the toolbar button picker name it. "General" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="GeneralGotoTab5" xml:space="preserve">
+    <value>General: Go to Tab 5</value>
+    <comment>The GeneralGotoTab5 command, as the Hotkeys list and the toolbar button picker name it. "General" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="GeneralGotoTab6" xml:space="preserve">
+    <value>General: Go to Tab 6</value>
+    <comment>The GeneralGotoTab6 command, as the Hotkeys list and the toolbar button picker name it. "General" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="GeneralGotoTab7" xml:space="preserve">
+    <value>General: Go to Tab 7</value>
+    <comment>The GeneralGotoTab7 command, as the Hotkeys list and the toolbar button picker name it. "General" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="GeneralGotoTab8" xml:space="preserve">
+    <value>General: Go to Tab 8</value>
+    <comment>The GeneralGotoTab8 command, as the Hotkeys list and the toolbar button picker name it. "General" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="GeneralGotoTab9" xml:space="preserve">
+    <value>General: Go to Tab 9</value>
+    <comment>The GeneralGotoTab9 command, as the Hotkeys list and the toolbar button picker name it. "General" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ViewToolbarSeparator" xml:space="preserve">
+    <value>View: Toolbar Separator</value>
+    <comment>The ViewToolbarSeparator command, as the Hotkeys list and the toolbar button picker name it. "View" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+  <data name="ViewShowFilter" xml:space="preserve">
+    <value>View: Show Library Filter</value>
+    <comment>The ViewShowFilter command, as the Hotkeys list and the toolbar button picker name it. "View" before the colon is its group: translate it the same way in every label of the group.</comment>
+  </data>
+</root>

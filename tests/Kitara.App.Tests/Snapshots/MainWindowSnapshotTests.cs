@@ -6,6 +6,11 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Kitara.App.Controls.TrackList;
+using Kitara.App.Features.Preferences;
+using Kitara.App.Frame;
+using Kitara.App.Localisation;
+using Kitara.App.Theme;
+using Kitara.Settings;
 using Kitara.Tags.Tests;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
@@ -20,17 +25,26 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Kitara.App.Tests.Snapshots;
 
 /// <summary>
-/// Headless snapshots of the main window at 1280x800 (bundled Inter font), against Kitara's own
-/// committed baselines, one set per OS (the caption row is Windows-only). A mismatch or a missing
-/// baseline writes the rendered image to <c>snapshots-actual/</c> in the test output folder, which CI
-/// uploads when the tests fail; to accept it, copy it over the baseline in this folder.
+/// Headless snapshots of the main window at 1280x800, its open <b>Main menu</b> and <b>Quick menu</b>, the header bar with command
+/// buttons, the button editor and the Preferences dialog (bundled Inter font), in Kitara Light and,
+/// for the main window, the menu, the header bar and Preferences, in Kitara Dark, against Kitara's own
+/// committed baselines, one set per OS (macOS's header bar has neither menu control). The main window
+/// (empty and playing), the menu and Preferences are also drawn at render scaling 1.5, 2.0 and 2.5
+/// (names ending <c>-150</c>, <c>-200</c>, <c>-250</c>), which shows they are drawn at the screen's
+/// resolution rather than stretched. Each test checks all its images before failing. A mismatch or a
+/// missing baseline writes the rendered image to <c>snapshots-actual/</c> in the test output folder,
+/// which CI uploads when the tests fail; to accept it, copy it over the baseline in this folder.
 /// </summary>
 public sealed class MainWindowSnapshotTests : PlaybackTestBase
 {
     /// <summary>The largest difference allowed in any colour channel of any pixel.</summary>
     private const int ChannelTolerance = 16;
 
+    /// <summary>The render scalings above 1 that the main views are also drawn at.</summary>
+    private static readonly double[] HigherScalings = [1.5, 2.0, 2.5];
+
     private readonly MainWindowViewModel _viewModel;
+    private readonly List<string> _mismatches = [];
 
     public MainWindowSnapshotTests()
     {
@@ -64,8 +78,9 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
     public void The_empty_main_window_matches_its_baseline()
     {
         var window = ShowWindow();
-        AssertMatchesBaseline(window, "main-window-empty");
+        CheckAtEveryScaling(window, "main-window-empty");
         window.Close();
+        AssertAllMatched();
     }
 
     [AvaloniaFact]
@@ -79,8 +94,9 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
         var time = window.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "TimeText");
         UiWaitUntil(() => time.Text == "0:04 / 0:10", "the time shows 0:04");
 
-        AssertMatchesBaseline(window, "main-window-playing");
+        CheckAtEveryScaling(window, "main-window-playing");
         window.Close();
+        AssertAllMatched();
     }
 
     [AvaloniaFact]
@@ -88,8 +104,9 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
     {
         var window = ShowWindow();
         await FillAsync(window);
-        AssertMatchesBaseline(window, "track-list-filled");
+        Check(window, "track-list-filled");
         window.Close();
+        AssertAllMatched();
     }
 
     [AvaloniaFact]
@@ -106,8 +123,9 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
             window.MouseUp(point, MouseButton.Left, modifiers);
         }
 
-        AssertMatchesBaseline(window, "track-list-selection");
+        Check(window, "track-list-selection");
         window.Close();
+        AssertAllMatched();
     }
 
     [AvaloniaFact]
@@ -121,8 +139,132 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
         var time = window.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "TimeText");
         UiWaitUntil(() => time.Text == "0:01 / 0:03", "the time shows 0:01");
 
-        AssertMatchesBaseline(window, "track-list-playing");
+        Check(window, "track-list-playing");
         window.Close();
+        AssertAllMatched();
+    }
+
+    /// <summary>Clicks the header-bar button named <paramref name="buttonName"/> and gives the items of the menu it opens.</summary>
+    private static IReadOnlyList<MenuItem> OpenMenuOf(Window window, string buttonName)
+    {
+        var button = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == buttonName);
+        var centre = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
+        window.MouseDown(centre, MouseButton.Left);
+        window.MouseUp(centre, MouseButton.Left);
+        Dispatcher.UIThread.RunJobs();
+        return [.. ((MenuFlyout)button.Flyout!).Items.OfType<MenuItem>()];
+    }
+
+    [AvaloniaFact]
+    public void The_open_main_menu_matches_its_baseline()
+    {
+        // The Title button's menu, with Windows's Hotkeys on every OS (macOS has no Title button).
+        var window = new MainWindow { HostOs = HostOs.Windows, DataContext = _viewModel, Width = 1280, Height = 800 };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        var menu = TopLevel.GetTopLevel(OpenMenuOf(window, "TitleButton")[0])!;
+
+        CheckAtEveryScaling(menu, "main-menu");
+        window.Close();
+        AssertAllMatched();
+    }
+
+    [AvaloniaFact]
+    public void The_open_quick_menu_with_its_theme_list_matches_its_baseline()
+    {
+        // The Menu button's menu, with Windows's Hotkeys on every OS (macOS has no Menu button); with
+        // settings and Preferences, so Edit Preferences and Theme show, and Theme's list open.
+        using var settings = SettingsStore.Open(Path.Combine(_folder, "settings"), NullLogger<SettingsStore>.Instance);
+        var window = new MainWindow
+        {
+            HostOs = HostOs.Windows,
+            DataContext = _viewModel,
+            Width = 1280,
+            Height = 800,
+            Settings = settings,
+            Preferences = new PreferencesDialog(new PreferencesContext(settings, new NoExit()), () => []),
+        };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        var items = OpenMenuOf(window, "MenuButton");
+        var menu = TopLevel.GetTopLevel(items[0])!;
+        Check(menu, "quick-menu");
+        CheckInKitaraDark(menu, "quick-menu-dark");
+        var theme = items.Single(i => (string?)i.Header == "Theme");
+        theme.IsSubMenuOpen = true;
+        Dispatcher.UIThread.RunJobs();
+
+        Check(TopLevel.GetTopLevel(theme.Items.OfType<MenuItem>().First())!, "quick-menu-theme");
+        window.Close();
+        AssertAllMatched();
+    }
+
+    [AvaloniaFact]
+    public void The_preferences_dialog_on_each_tab_matches_its_baseline()
+    {
+        using var settings = SettingsStore.Open(Path.Combine(_folder, "settings"), NullLogger<SettingsStore>.Instance);
+        var languages = Languages.For(System.Globalization.CultureInfo.GetCultureInfo("en-GB"), pseudoLocaleListed: false);
+        MainWindow window = null!;
+        window = new MainWindow
+        {
+            DataContext = _viewModel,
+            Width = 1280,
+            Height = 800,
+            Settings = settings,
+            Preferences = new PreferencesDialog(new PreferencesContext(settings, new NoExit()), () =>
+                [new LanguageSection(languages), new ThemeModeSection(), new FontSection(), new HotkeysSection(window.Commands, window.HostOs)]),
+        };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        _ = window.Commands.RunAsync("EditPreferences");
+        Dispatcher.UIThread.RunJobs();
+        var preferences = window.OwnedWindows.OfType<PreferencesWindow>().Single();
+        var tabs = preferences.GetVisualDescendants().OfType<TabControl>().Single(t => t.Name == "Tabs");
+
+        CheckAtEveryScaling(preferences, "preferences-general");
+        tabs.SelectedIndex = 1;
+        Dispatcher.UIThread.RunJobs();
+        CheckAtEveryScaling(preferences, "preferences-layout1");
+        tabs.SelectedIndex = 2;
+        Dispatcher.UIThread.RunJobs();
+        CheckAtEveryScaling(preferences, "preferences-hotkeys");
+        preferences.Close();
+        window.Close();
+        AssertAllMatched();
+    }
+
+    [AvaloniaFact]
+    public void The_header_bar_with_command_buttons_and_its_editor_match_their_baselines()
+    {
+        using var settings = SettingsStore.Open(Path.Combine(_folder, "settings"), NullLogger<SettingsStore>.Instance);
+        settings.Set(HeaderBarSettings.Buttons,
+            [new HeaderButton("PlaybackPlayPause", "Play/Pause"), new HeaderButton(HeaderButton.Separator, ""), new HeaderButton("PlaybackStop", "Stop")]);
+        var window = new MainWindow { DataContext = _viewModel, Width = 1280, Height = 800, Settings = settings };
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+
+        Check(window, "header-bar-buttons");
+        CheckInKitaraDark(window, "header-bar-buttons-dark");
+
+        _ = window.ConfigureToolbarAsync();
+        Dispatcher.UIThread.RunJobs();
+        var editor = window.OwnedWindows.OfType<Kitara.App.Features.Toolbar.ToolbarEditorWindow>().Single();
+        editor.GetVisualDescendants().OfType<ListBox>().Single(l => l.Name == "ButtonList").SelectedIndex = 2;
+        Check(editor, "toolbar-editor");
+        editor.Close();
+        window.Close();
+        AssertAllMatched();
+    }
+
+    private sealed class NoExit : IApplicationExit
+    {
+        public void Exit()
+        {
+        }
+
+        public void Restart()
+        {
+        }
     }
 
     private static RawInputModifiers Command => Host.Os == HostOs.MacOS ? RawInputModifiers.Meta : RawInputModifiers.Control;
@@ -156,7 +298,56 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
         return list;
     }
 
-    private static void AssertMatchesBaseline(Window window, string name)
+    /// <summary>
+    /// Checks <paramref name="topLevel"/> in both Themes at render scaling 1 (<paramref name="name"/>
+    /// and <paramref name="name"/><c>-dark</c>) and at each higher scaling (with <c>-150</c> and the
+    /// like added), then puts scaling 1 back.
+    /// </summary>
+    private void CheckAtEveryScaling(TopLevel topLevel, string name)
+    {
+        Check(topLevel, name);
+        CheckInKitaraDark(topLevel, name + "-dark");
+        try
+        {
+            foreach (var scaling in HigherScalings)
+            {
+                topLevel.SetRenderScaling(scaling);
+                var suffix = "-" + Math.Round(scaling * 100).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                Check(topLevel, name + suffix);
+                CheckInKitaraDark(topLevel, name + "-dark" + suffix);
+            }
+        }
+        finally
+        {
+            topLevel.SetRenderScaling(1);
+            Dispatcher.UIThread.RunJobs();
+        }
+    }
+
+    /// <summary>Fails with every mismatch the test found.</summary>
+    private void AssertAllMatched() =>
+        Assert.True(_mismatches.Count == 0, string.Join(Environment.NewLine, _mismatches));
+
+    /// <summary>
+    /// Switches every window to Kitara Dark, checks <paramref name="topLevel"/> against its baseline
+    /// and switches back, with no awaiting in between: the theme is application-wide.
+    /// </summary>
+    private void CheckInKitaraDark(TopLevel topLevel, string name)
+    {
+        ActiveTheme.Show(Application.Current!.Resources, BuiltInTheme.KitaraDark);
+        try
+        {
+            Check(topLevel, name);
+        }
+        finally
+        {
+            ActiveTheme.Show(Application.Current!.Resources, BuiltInTheme.KitaraLight);
+            Dispatcher.UIThread.RunJobs();
+        }
+    }
+
+    /// <summary>Checks <paramref name="window"/> against its baseline, noting a mismatch for <see cref="AssertAllMatched"/>.</summary>
+    private void Check(TopLevel window, string name)
     {
         Dispatcher.UIThread.RunJobs();
         AvaloniaHeadlessPlatform.ForceRenderTimerTick();
@@ -180,7 +371,7 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
         Directory.CreateDirectory(actualFolder);
         var actualPath = Path.Combine(actualFolder, fileName);
         frame.Save(actualPath, PngBitmapEncoderOptions.Default);
-        Assert.Fail($"{name}: {problem}. The rendered image is at {actualPath}; if it is right, copy it over {baselinePath}.");
+        _mismatches.Add($"{name}: {problem}. The rendered image is at {actualPath}; if it is right, copy it over {baselinePath}.");
     }
 
     private sealed record Pixels(int Width, int Height, byte[] Rgba);

@@ -1,9 +1,10 @@
-<!-- The player bar (basic): a flat light player bar (the PlayerFlat rows of the factory skin,
-     as Kitara Light tokens) with Fluent icons. Sizes come from the UI font's line
+<!-- The player bar (basic): a flat player bar (the PlayerFlat rows of each Theme's skin: light in
+     Kitara Light, near-black in Kitara Dark) with Fluent icons. Sizes come from the UI font's line
      height (Frame/FrameMetrics.cs). The progress bar sits in the middle position,
      under the file name inside the display panel. -->
 <UserControl xmlns="https://github.com/avaloniaui"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:l="using:Kitara.App.Localisation"
              xmlns:local="using:Kitara.App.Features.PlayerBar"
              xmlns:controls="using:Kitara.App.Controls"
              x:Class="Kitara.App.Features.PlayerBar.PlayerBarView"
@@ -13,14 +14,14 @@
           BorderThickness="0,1,0,0" Padding="{DynamicResource K.PlayerBarPadding}">
     <Grid ColumnDefinitions="Auto,Auto,*">
       <Button Grid.Column="0" x:Name="PlayPauseButton" Classes="transport"
-              Command="{Binding PlayPauseCommand}" ToolTip.Tip="Play/Pause">
+              Command="{Binding PlayPauseCommand}" ToolTip.Tip="{x:Static l:Strings.PlayPauseTip}">
         <Panel>
           <controls:Icon x:Name="PlayIcon" Data="{StaticResource Icon.Play}" IsVisible="{Binding !IsPlaying}" />
           <controls:Icon x:Name="PauseIcon" Data="{StaticResource Icon.Pause}" IsVisible="{Binding IsPlaying}" />
         </Panel>
       </Button>
       <Button Grid.Column="1" x:Name="StopButton" Classes="transport"
-              Command="{Binding StopCommand}" ToolTip.Tip="Stop">
+              Command="{Binding StopCommand}" ToolTip.Tip="{x:Static l:Strings.StopTip}">
         <controls:Icon x:Name="StopIcon" Data="{StaticResource Icon.Stop}" />
       </Button>
       <Border Grid.Column="2" x:Name="DisplayPanel" Background="{DynamicResource K.PlayerDisplay}"
@@ -32,7 +33,7 @@
           <TextBlock Grid.Column="1" x:Name="TimeText" Foreground="{DynamicResource K.PlayerDisplayFg}"
                      VerticalAlignment="Center" Margin="{DynamicResource K.TimeTextMargin}" IsVisible="{Binding HasFile}">
             <TextBlock.Text>
-              <MultiBinding StringFormat="{}{0} / {1}">
+              <MultiBinding StringFormat="{x:Static l:Strings.ElapsedOfTotal}">
                 <Binding Path="ElapsedText" />
                 <Binding Path="TotalText" />
               </MultiBinding>
