@@ -37,8 +37,18 @@ namespace Kitara.App.Tests.Snapshots;
 /// </summary>
 public sealed class MainWindowSnapshotTests : PlaybackTestBase
 {
-    /// <summary>The largest difference allowed in any colour channel of any pixel.</summary>
-    private const int ChannelTolerance = 16;
+    /// <summary>The largest difference in any colour channel that any number of pixels may have.</summary>
+    internal const int ChannelTolerance = 16;
+
+    /// <summary>
+    /// How many pixels may differ by more than <see cref="ChannelTolerance"/>, up to
+    /// <see cref="StrayChannelTolerance"/>: each OS has one set of baselines, and its x64 and arm64
+    /// builds draw a few edge pixels of rounded corners differently.
+    /// </summary>
+    internal const int StrayPixels = 16;
+
+    /// <summary>The largest difference allowed in any colour channel of a stray pixel.</summary>
+    internal const int StrayChannelTolerance = 48;
 
     /// <summary>The render scalings above 1 that the main views are also drawn at.</summary>
     private static readonly double[] HigherScalings = [1.5, 2.0, 2.5];
@@ -374,7 +384,7 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
         _mismatches.Add($"{name}: {problem}. The rendered image is at {actualPath}; if it is right, copy it over {baselinePath}.");
     }
 
-    private sealed record Pixels(int Width, int Height, byte[] Rgba);
+    internal sealed record Pixels(int Width, int Height, byte[] Rgba);
 
     private static Pixels ReadPixels(Bitmap bitmap)
     {
@@ -396,22 +406,27 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
         return new Pixels(size.Width, size.Height, bytes);
     }
 
-    private static string? Compare(Pixels actual, Pixels baseline)
+    /// <summary>What is wrong with <paramref name="actual"/>, or null when it matches <paramref name="baseline"/> within the tolerances.</summary>
+    internal static string? Compare(Pixels actual, Pixels baseline)
     {
         if (actual.Width != baseline.Width || actual.Height != baseline.Height)
         {
             return $"the size is {actual.Width}x{actual.Height}, the baseline's {baseline.Width}x{baseline.Height}";
         }
         var different = 0;
+        var largest = 0;
         (int X, int Y)? first = null;
         for (var i = 0; i < actual.Rgba.Length; i += 4)
         {
-            var differs = false;
-            for (var c = 0; c < 3; c++) differs |= Math.Abs(actual.Rgba[i + c] - baseline.Rgba[i + c]) > ChannelTolerance;
-            if (!differs) continue;
+            var difference = 0;
+            for (var c = 0; c < 3; c++) difference = Math.Max(difference, Math.Abs(actual.Rgba[i + c] - baseline.Rgba[i + c]));
+            if (difference <= ChannelTolerance) continue;
             different++;
+            largest = Math.Max(largest, difference);
             first ??= (i / 4 % actual.Width, i / 4 / actual.Width);
         }
-        return different == 0 ? null : $"{different} pixels differ by more than {ChannelTolerance} in a channel, the first at {first}";
+        return different <= StrayPixels && largest <= StrayChannelTolerance
+            ? null
+            : $"{different} pixels differ by more than {ChannelTolerance} in a channel (at most {largest}), the first at {first}";
     }
 }
