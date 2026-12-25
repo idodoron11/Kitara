@@ -41,9 +41,10 @@ public sealed class ToolbarEditorTests : IDisposable
         if (Directory.Exists(_folder)) Directory.Delete(_folder, recursive: true);
     }
 
-    private MainWindow ShowMainWindow()
+    private MainWindow ShowMainWindow(HostOs? os = null)
     {
-        var window = new MainWindow { HostOs = Host.Os, Width = 1280, Height = 800, Settings = _settings };
+        // Not macOS by default: there the header bar, whose menu most tests use, is hidden while empty.
+        var window = new MainWindow { HostOs = os ?? HostOs.Windows, Width = 1280, Height = 800, Settings = _settings };
         window.Show();
         Dispatcher.UIThread.RunJobs();
         _windows.Add(window);
@@ -59,7 +60,21 @@ public sealed class ToolbarEditorTests : IDisposable
         window.MouseDown(point, MouseButton.Right);
         window.MouseUp(point, MouseButton.Right);
         Dispatcher.UIThread.RunJobs();
-        var menu = bar.ContextMenu!;
+        return ClickConfigure(window, bar.ContextMenu!);
+    }
+
+    /// <summary>Right-clicks the middle of the content and clicks "Configure Toolbar…"; returns the editor it opens.</summary>
+    private static ToolbarEditorWindow OpenFromWindowMenu(MainWindow window)
+    {
+        var point = new Point(window.Bounds.Width / 2, window.Bounds.Height / 2);
+        window.MouseDown(point, MouseButton.Right);
+        window.MouseUp(point, MouseButton.Right);
+        Dispatcher.UIThread.RunJobs();
+        return ClickConfigure(window, window.ContextMenu!);
+    }
+
+    private static ToolbarEditorWindow ClickConfigure(MainWindow window, ContextMenu menu)
+    {
         Assert.True(menu.IsOpen);
         var item = menu.Items.OfType<MenuItem>().Single(i => i.Name == "ConfigureToolbarItem");
         Assert.Equal("Configure Toolbar…", item.Header);
@@ -107,6 +122,39 @@ public sealed class ToolbarEditorTests : IDisposable
     {
         Part<TextBox>(window, box).Text = text;
         Dispatcher.UIThread.RunJobs();
+    }
+
+    [AvaloniaTheory]
+    [InlineData(HostOs.Windows)]
+    [InlineData(HostOs.MacOS)]
+    [InlineData(HostOs.Linux)]
+    public void The_windows_context_menu_opens_the_editor(HostOs os)
+    {
+        var window = ShowMainWindow(os);
+
+        Assert.Empty(Rows(OpenFromWindowMenu(window)));
+    }
+
+    [AvaloniaFact]
+    public void On_macOS_saving_the_first_button_shows_the_header_bar_and_removing_the_last_one_hides_it()
+    {
+        var window = ShowMainWindow(HostOs.MacOS);
+        var bar = window.GetVisualDescendants().OfType<HeaderBar>().Single();
+        Assert.False(bar.IsVisible);
+
+        var editor = OpenFromWindowMenu(window);
+        Pick(editor, "Playback: Stop");
+        Press(editor, "AddButton");
+        Press(editor, "SaveButton");
+        Assert.True(bar.IsEffectivelyVisible);
+        Assert.True(bar.Bounds.Height > 0);
+
+        editor = OpenFromWindowMenu(window);
+        Select(editor, 0);
+        Press(editor, "RemoveButton");
+        Press(editor, "SaveButton");
+        Assert.False(bar.IsVisible);
+        Assert.True(_settings.Get(HeaderBarSettings.Visible));
     }
 
     [AvaloniaFact]

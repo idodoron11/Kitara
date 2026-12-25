@@ -72,8 +72,8 @@ public sealed partial class MainWindow : Window
     /// tests pick one). Windows: the client area is extended, Avalonia draws only minimise, maximise
     /// and close, and the header bar with the <b>Menu button</b> and <b>Title button</b> is the
     /// caption row; while the header bar is hidden, the OS draws its own title bar. macOS: the native
-    /// caption bar with traffic lights (dark, because the window is Dark) and the header bar under
-    /// it, with neither button and no <b>Quick menu</b>; the <b>Main menu</b> is the global menu bar
+    /// caption bar with traffic lights (dark, because the window is Dark) and, while it has a command button, the header bar under
+    /// it, with neither menu control and no <b>Quick menu</b>; the <b>Main menu</b> is the global menu bar
     /// and the bundle supplies the name in it. Linux: the window manager's decorations, with the
     /// header bar and its two buttons under them.
     /// </summary>
@@ -93,6 +93,7 @@ public sealed partial class MainWindow : Window
         }
         _headerBar = new HeaderBar(Commands, os == HostOs.MacOS ? [] : [_menuButton, _titleButton]) { Buttons = _headerButtons };
         _headerBar.ConfigureRequested += (_, _) => _ = ConfigureToolbarAsync();
+        _headerBar.ContentChanged += (_, _) => UpdateHeaderBarVisibility();
         DockPanel.SetDock(_headerBar, Dock.Top);
         Frame.Children.Insert(0, _headerBar);
         ShowHeaderBar(_headerBarShown);

@@ -68,8 +68,8 @@ public sealed class HeaderBarWindowTests : IDisposable
         Dispatcher.UIThread.RunJobs();
     }
 
-    /// <summary>Right-clicks the middle of the content and clicks "Show Header Bar" in the window's context menu.</summary>
-    private static void ClickShowHeaderBar(Window window)
+    /// <summary>Right-clicks the middle of the content; returns "Show Header Bar" in the window's context menu.</summary>
+    private static MenuItem OpenWindowMenu(Window window)
     {
         var point = new Point(window.Bounds.Width / 2, window.Bounds.Height / 2);
         window.MouseDown(point, MouseButton.Right);
@@ -79,14 +79,20 @@ public sealed class HeaderBarWindowTests : IDisposable
         Assert.True(menu.IsOpen);
         var item = menu.Items.OfType<MenuItem>().Single(i => i.Name == "ShowHeaderBarItem");
         Assert.Equal("Show Header Bar", item.Header);
+        return item;
+    }
+
+    private static void ClickShowHeaderBar(Window window)
+    {
+        var item = OpenWindowMenu(window);
+        Assert.True(item.IsEnabled);
         item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-        menu.Close();
+        window.ContextMenu!.Close();
         Dispatcher.UIThread.RunJobs();
     }
 
     [AvaloniaTheory]
     [InlineData(HostOs.Windows)]
-    [InlineData(HostOs.MacOS)]
     [InlineData(HostOs.Linux)]
     public void On_a_fresh_install_the_header_bar_shows_with_no_command_buttons(HostOs os)
     {
@@ -97,6 +103,53 @@ public sealed class HeaderBarWindowTests : IDisposable
         Assert.Equal(os == HostOs.Windows, window.ExtendClientAreaToDecorationsHint);
         Assert.Empty(_settings.Get(HeaderBarSettings.Buttons));
         Assert.True(_settings.Get(HeaderBarSettings.Visible));
+    }
+
+    [AvaloniaTheory]
+    [InlineData()]
+    [InlineData(HeaderButton.Separator)]
+    [InlineData(HeaderButton.Separator, "ToolsRipCd")] // ripping has no handler yet
+    public void On_macOS_the_header_bar_is_hidden_while_it_has_no_button_to_show(params string[] commands)
+    {
+        _settings.Set(HeaderBarSettings.Buttons, [.. commands.Select(c => new HeaderButton(c, ""))]);
+        var window = ShowWindow(HostOs.MacOS);
+
+        Assert.False(Bar(window).IsVisible);
+        Assert.False(window.IsHeaderBarShown);
+        Assert.True(_settings.Get(HeaderBarSettings.Visible));
+        var show = OpenWindowMenu(window);
+        Assert.False(show.IsEnabled);
+        Assert.False(show.IsChecked);
+        window.ContextMenu!.Close();
+    }
+
+    [AvaloniaFact]
+    public void On_macOS_a_button_added_while_the_user_hides_the_header_bar_leaves_it_hidden_until_shown_again()
+    {
+        _settings.Set(HeaderBarSettings.Visible, false);
+        var window = ShowWindow(HostOs.MacOS);
+
+        _settings.Set(HeaderBarSettings.Buttons, [new HeaderButton("PlaybackStop", "Stop")]);
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(Bar(window).IsVisible);
+
+        ClickShowHeaderBar(window);
+        Assert.True(Bar(window).IsEffectivelyVisible);
+        Assert.True(_settings.Get(HeaderBarSettings.Visible));
+    }
+
+    [AvaloniaFact]
+    public void On_macOS_the_first_button_starts_where_the_menu_buttons_bars_do_elsewhere()
+    {
+        _settings.Set(HeaderBarSettings.Buttons, [new HeaderButton("PlaybackStop", "Stop")]);
+        var mac = ShowWindow(HostOs.MacOS);
+        var windows = ShowWindow(HostOs.Windows);
+        var glyph = windows.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MenuButton")
+            .GetVisualDescendants().OfType<Kitara.App.Controls.Icon>().Single();
+        double glyphLeft = glyph.TranslatePoint(default, Bar(windows))!.Value.X
+            + glyph.Data!.Bounds.Left * glyph.Bounds.Width / Kitara.App.Controls.Icon.DesignSize;
+
+        Assert.Equal(glyphLeft, Buttons(mac).Single().TranslatePoint(default, Bar(mac))!.Value.X);
     }
 
     [AvaloniaFact]
@@ -124,6 +177,7 @@ public sealed class HeaderBarWindowTests : IDisposable
     {
         var commandKey = os == HostOs.MacOS ? "Cmd" : "Ctrl";
         _settings.Set(HotkeySettings.Keys, [new StoredHotkey("ViewToggleShowHeaderBar", commandKey + "+Alt+H", false)]);
+        _settings.Set(HeaderBarSettings.Buttons, [new HeaderButton("PlaybackStop", "Stop")]); // macOS hides an empty bar
         var window = ShowWindow(os);
         var modifiers = (os == HostOs.MacOS ? RawInputModifiers.Meta : RawInputModifiers.Control) | RawInputModifiers.Alt;
 
@@ -141,6 +195,7 @@ public sealed class HeaderBarWindowTests : IDisposable
     [AvaloniaFact]
     public void The_windows_context_menu_hides_the_header_bar_and_brings_it_back()
     {
+        _settings.Set(HeaderBarSettings.Buttons, [new HeaderButton("PlaybackStop", "Stop")]); // macOS hides an empty bar
         var window = ShowWindow();
 
         ClickShowHeaderBar(window);

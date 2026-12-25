@@ -28,6 +28,7 @@ public sealed record FrameMetrics(double LineHeight)
     public const string MessagePaddingKey = "K.MessagePadding";
     public const string HeaderButtonMarginKey = "K.HeaderButtonMargin";
     public const string HeaderButtonPaddingKey = "K.HeaderButtonPadding";
+    public const string HeaderButtonsInsetKey = "K.HeaderButtonsInset";
     public const string HeaderSeparatorMarginKey = "K.HeaderSeparatorMargin";
     public const string TitleButtonPaddingKey = "K.TitleButtonPadding";
     public const string TitleArrowMarginKey = "K.TitleArrowMargin";
@@ -75,6 +76,9 @@ public sealed record FrameMetrics(double LineHeight)
         // gaps either side of their caption; a separator is a line a gap and a half shorter at each end.
         resources[HeaderButtonMarginKey] = new Thickness(Gap / 2, Gap);
         resources[HeaderButtonPaddingKey] = new Thickness(Gap * 2, 0);
+        // Without a menu button, the first button starts where the menu button's bars do: its padding,
+        // then 5 units into the 20-unit icon grid; less the button's own margin.
+        resources[HeaderButtonsInsetKey] = new Thickness(Gap + IconSize * 5 / 20 - Gap / 2, 0, 0, 0);
         resources[HeaderSeparatorMarginKey] = new Thickness(Gap, Gap * 3 / 2);
         // The Title button's text starts four gaps after the Menu button, as the reference's name
         // starts about 43 px from the window's edge after its 28 px menu button; two gaps end it.
