@@ -13,7 +13,8 @@ namespace Kitara.App.Frame;
 /// button</b> and the <b>Title button</b> (Windows and Linux) and then the user's command buttons.
 /// On Windows it is the caption row, under Avalonia's drawn minimise, maximise and close buttons; on
 /// Linux it sits under the window manager's title bar; on macOS it sits under the native title bar,
-/// with neither menu control (the <b>Main menu</b> is the global menu bar). A button whose
+/// with neither menu control (the <b>Main menu</b> is the global menu bar), and the window hides it
+/// while it has nothing to show (<see cref="HasContent"/>). A button whose
 /// <b>Command</b> has no handler is not shown; a toggle <b>Command</b>'s button shows its "on"
 /// caption while the toggle is on. Its context menu opens the button editor. Dragging its empty part moves the window; double-clicking it maximises or restores.
 /// </summary>
@@ -21,6 +22,7 @@ public sealed class HeaderBar : Border
 {
     private readonly CommandDispatcher _commands;
     private readonly StackPanel _buttons = new() { Name = "HeaderButtons", Orientation = Orientation.Horizontal };
+    private readonly bool _hasMenuControls;
     private IReadOnlyList<HeaderButton> _list = [];
 
     /// <param name="commands">The <b>Commands</b> the buttons run and whose handlers decide which buttons show.</param>
@@ -30,9 +32,12 @@ public sealed class HeaderBar : Border
         ArgumentNullException.ThrowIfNull(commands);
         _commands = commands;
         Name = "HeaderBar";
+        _hasMenuControls = menuControls.Count > 0;
         var dock = new DockPanel { LastChildFill = false };
         dock.Children.AddRange(menuControls);
         dock.Children.Add(_buttons);
+        // With no menu button before them, the buttons start where its bars would.
+        if (!_hasMenuControls) _buttons.Bind(MarginProperty, this.GetResourceObservable(FrameMetrics.HeaderButtonsInsetKey));
         Child = dock;
         Bind(BackgroundProperty, this.GetResourceObservable("K.Caption"));
         Bind(HeightProperty, this.GetResourceObservable(FrameMetrics.CaptionHeightKey));
@@ -44,6 +49,12 @@ public sealed class HeaderBar : Border
 
     /// <summary>Raised when the user asks to configure the buttons (the context menu's "Configure Toolbar…").</summary>
     public event EventHandler? ConfigureRequested;
+
+    /// <summary>Raised when the shown buttons were built again, so <see cref="HasContent"/> may have changed.</summary>
+    public event EventHandler? ContentChanged;
+
+    /// <summary>Whether the bar has anything to use: a menu control or a command button. Separators alone do not count.</summary>
+    public bool HasContent => _hasMenuControls || _buttons.Children.OfType<Button>().Any();
 
     /// <summary>The buttons, in order, as stored; those whose <b>Command</b> has no handler are kept but not shown.</summary>
     public IReadOnlyList<HeaderButton> Buttons
@@ -65,6 +76,7 @@ public sealed class HeaderBar : Border
         {
             _buttons.Children.Add(entry.IsSeparator ? new Border { Classes = { "headerSeparator" } } : MakeButton(entry));
         }
+        ContentChanged?.Invoke(this, EventArgs.Empty);
     }
 
     private Button MakeButton(HeaderButton entry)

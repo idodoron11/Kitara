@@ -97,15 +97,16 @@ public sealed class WindowFrameTests
     }
 
     [AvaloniaFact]
-    public void On_macOS_the_native_decorations_stay_and_the_header_bar_under_them_has_no_menu_button()
+    public void On_macOS_the_native_decorations_stay_and_the_empty_header_bar_is_hidden_with_no_menu_button()
     {
         var window = Show(HostOs.MacOS);
 
         Assert.False(window.ExtendClientAreaToDecorationsHint);
         var header = Part<HeaderBar>(window, "HeaderBar");
         Assert.NotNull(header);
-        Assert.True(header.IsEffectivelyVisible);
-        Assert.Equal(0, header.TranslatePoint(default, window)!.Value.Y);
+        Assert.False(header.IsVisible);
+        // The message bar, which shows here for want of a view model, is the next thing down.
+        Assert.Equal(0, Part<Control>(window, "MessageBar")!.TranslatePoint(default, window)!.Value.Y);
         Assert.Null(Part<Button>(window, "MenuButton"));
         Assert.Null(Part<Button>(window, "TitleButton"));
         Assert.Equal("Kitara", window.Title);

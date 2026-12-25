@@ -381,7 +381,7 @@
   <!-- Header bar -->
   <data name="ConfigureToolbar" xml:space="preserve">
     <value>Configure Toolbar…</value>
-    <comment>Context menu of the header bar (the dark bar at the top of the main window): opens the editor of its command buttons. The "…" says it opens a window.</comment>
+    <comment>Context menus of the main window and of its header bar (the dark bar at the top): opens the editor of its command buttons. The "…" says it opens a window.</comment>
   </data>
   <data name="ShowHeaderBar" xml:space="preserve">
     <value>Show Header Bar</value>
