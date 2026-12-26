@@ -76,6 +76,9 @@ public interface ILibrary : IDisposable
     /// <summary>As the other overload, for many <b>Tracks</b> in one read; a Track the Library does not have is left out.</summary>
     Task<IReadOnlyDictionary<TrackId, FieldValues>> ReadFieldsAsync(IReadOnlyList<TrackId> tracks, IReadOnlyList<FieldCode> fields, CancellationToken cancellationToken = default);
 
+    /// <summary>The <b>Tracks</b> tagged to be kept in sequence when shuffled, in no order.</summary>
+    Task<IReadOnlyList<TrackId>> FindTracksKeptInSequenceAsync(CancellationToken cancellationToken = default);
+
     /// <summary>
     /// The <b>Tracks</b> of the album <paramref name="track"/> is on (<see cref="Album"/>), itself
     /// included, by disc and track number; none when it names no album or the Library does not have it.

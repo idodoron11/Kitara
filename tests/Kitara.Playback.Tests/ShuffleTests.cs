@@ -252,6 +252,22 @@ public sealed class ShuffleTests : IDisposable
     }
 
     [Fact]
+    public async Task Queue_next_and_play_starts_at_once_and_leaves_what_was_queued_and_the_rest_to_play()
+    {
+        await AddAsync([.. Ten, "X1", "Y1", "Z1"]);
+        await _nowPlaying.PlayNowAsync(Tracks(Ten), 0);
+        await ShuffleAsync();
+        await _nowPlaying.QueueNextAsync(Tracks("Z1"));
+
+        await _nowPlaying.QueueNextAndPlayAsync(Tracks("X1", "Y1"));
+
+        Assert.Equal("X1", Playing);
+        var played = await PlayOnAsync();
+        Assert.Equal(["Y1", "Z1"], played[..2]);
+        Assert.Equal(Ten[1..], played[2..].Order());
+    }
+
+    [Fact]
     public async Task Entries_queued_before_shuffle_play_first_and_only_once()
     {
         await AddAsync([.. Ten, "X1"]);

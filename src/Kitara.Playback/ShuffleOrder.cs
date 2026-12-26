@@ -24,11 +24,14 @@ public sealed record ShuffleSettings(ShuffleBy By = ShuffleBy.Track, bool Shuffl
 /// <see cref="EntryList"/>, which keeps it in step with the list, it has no thread of its own.
 /// </summary>
 /// <param name="fieldsOf">Reads the given <b>Fields</b> of each of the given Entries, in order.</param>
-internal sealed class ShuffleOrder(Random random, Func<IReadOnlyList<Entry>, IReadOnlyList<FieldCode>, IReadOnlyList<FieldValues>> fieldsOf)
+/// <param name="keptInSequence">Reads which <b>Tracks</b> are tagged to be kept in sequence.</param>
+internal sealed class ShuffleOrder(
+    Random random,
+    Func<IReadOnlyList<Entry>, IReadOnlyList<FieldCode>, IReadOnlyList<FieldValues>> fieldsOf,
+    Func<IReadOnlyList<TrackId>> keptInSequence)
 {
     private const int PreviousAlbumReach = 250;
 
-    private static readonly FieldCode[] SequenceFields = [FieldCode.KeepTracksInSequence];
     private static readonly FieldCode[] AlbumTrackFields = [.. Album.Fields, FieldCode.DiscNo, FieldCode.TrackNo];
 
     private Entry[] order = []; // replaced, never changed in place: sequences read it later
@@ -198,8 +201,8 @@ internal sealed class ShuffleOrder(Random random, Func<IReadOnlyList<Entry>, IRe
     /// <summary>The Entries whose Tracks are tagged to be kept in sequence; a file outside the <b>Library</b> cannot be.</summary>
     private Entry[] KeptInSequence(IReadOnlyList<Entry> entries)
     {
-        Entry[] tracks = [.. entries.Where(entry => entry.Track is not null)];
-        return [.. tracks.Zip(fieldsOf(tracks, SequenceFields)).Where(pair => pair.Second[FieldCode.KeepTracksInSequence].Boolean == true).Select(pair => pair.First)];
+        var kept = keptInSequence().ToHashSet();
+        return kept.Count == 0 ? [] : [.. entries.Where(entry => entry.Track is { } track && kept.Contains(track))];
     }
 
     /// <summary>The place of the latest Entry before the playing one that is of <paramref name="entry"/>'s album; -1 without one.</summary>
