@@ -30,8 +30,16 @@ else if (args.Length != 1)
 
 var toSound = TimeSpan.FromMilliseconds(300);
 var toRestore = TimeSpan.FromSeconds(1);
-var byTrack = new ShuffleSettings(ShuffleBy.Track);
-var byAlbum = new ShuffleSettings(ShuffleBy.Album);
+(string Name, ShuffleSettings Settings)[] shuffles =
+[
+    ("by Track", new ShuffleSettings(ShuffleBy.Track)),
+    ("by album", new ShuffleSettings(ShuffleBy.Album)),
+    ("higher rated Tracks", new ShuffleSettings(ShuffleBy.Track, Mode: ShuffleMode.HigherRated)),
+    ("higher rated albums", new ShuffleSettings(ShuffleBy.Album, Mode: ShuffleMode.HigherRated)),
+    ("recently added Tracks", new ShuffleSettings(ShuffleBy.Track, Mode: ShuffleMode.RecentlyAdded)),
+    ("recently added albums", new ShuffleSettings(ShuffleBy.Album, Mode: ShuffleMode.RecentlyAdded)),
+    ("by artist", new ShuffleSettings(Mode: ShuffleMode.Artist)),
+];
 
 using var library = SqliteLibrary.Open(Path.GetFullPath(args[0]), new TagReader(), NullLogger<SqliteLibrary>.Instance);
 var view = (await library.ReadTrackListAsync(new TrackListQuery([FieldCode.Title]))).Tracks;
@@ -44,7 +52,7 @@ using (var session = new Session(library))
 {
     await ReportAsync("Play Now, whole view, to sound", toSound, run => session.PlayAsync(
         nowPlaying => nowPlaying.PlayNowAsync(view, (run * 7919) % view.Count)));
-    foreach (var (name, settings) in new[] { ("by Track", byTrack), ("by album", byAlbum) })
+    foreach (var (name, settings) in shuffles)
     {
         session.NowPlaying.SetShuffleSettings(settings);
         await ReportAsync($"Play All Shuffled {name}, to sound", toSound, _ => session.PlayAsync(nowPlaying => nowPlaying.PlayLibraryShuffledAsync()));
@@ -60,6 +68,8 @@ using (var session = new Session(library))
                 return Task.CompletedTask;
             });
         });
+        await ReportAsync($"Play Now with shuffle on {name}, whole view, to sound", toSound, run => session.PlayAsync(
+            nowPlaying => nowPlaying.PlayNowAsync(view, (run * 7919) % view.Count)));
         session.NowPlaying.SetShuffle(false);
     }
 

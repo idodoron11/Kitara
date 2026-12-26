@@ -142,8 +142,10 @@ public sealed partial class SqliteLibrary : ILibrary
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<KeyValuePair<TrackId, string>>> ReadAllPathsAsync(CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<KeyValuePair<TrackId, FieldValues>>> ReadAllFieldsAsync(IReadOnlyList<FieldCode> fields, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(fields);
+        FieldCode[] codes = [.. fields.Distinct()];
         var lastId = await ReadAsync(connection => Convert.ToInt64(Scalar(connection, "SELECT coalesce(max(id), 0) FROM track"), CultureInfo.InvariantCulture), cancellationToken).ConfigureAwait(false);
         var partSize = (lastId + ReadParts) / ReadParts; // of ids, from 0
         var parts = await Task.WhenAll(Enumerable.Range(0, ReadParts).Select(part => ReadAsync(
@@ -151,14 +153,15 @@ public sealed partial class SqliteLibrary : ILibrary
             {
                 using var command = connection.CreateCommand();
                 command.CommandText =
-                    $"SELECT id, {Schema.Column(FieldCode.FilePath)} FROM track " +
+                    $"SELECT id, {Columns(codes)} FROM track " +
                     $"WHERE section = {(int)Section.Music} AND id >= $from AND id < $end ORDER BY id";
                 command.Parameters.AddWithValue("$from", part * partSize);
                 command.Parameters.AddWithValue("$end", (part + 1) * partSize);
                 using var reader = command.ExecuteReader();
-                var paths = new List<KeyValuePair<TrackId, string>>();
-                while (reader.Read()) paths.Add(new(new TrackId(reader.GetInt64(0)), reader.GetString(1)));
-                return paths;
+                var values = new RowValues(codes);
+                var tracks = new List<KeyValuePair<TrackId, FieldValues>>();
+                while (reader.Read()) tracks.Add(new(new TrackId(reader.GetInt64(0)), values.Of(reader)));
+                return tracks;
             },
             cancellationToken))).ConfigureAwait(false);
         return [.. parts.SelectMany(part => part)];
@@ -186,7 +189,7 @@ public sealed partial class SqliteLibrary : ILibrary
         IReadOnlyList<TrackId> tracks, IReadOnlyList<FieldCode> fields, Func<Func<SqliteDataReader, T>> createRead, CancellationToken cancellationToken)
     {
         var partSize = Math.Max(TrackReadChunk, (tracks.Count + ReadParts - 1) / ReadParts);
-        var parts = await Task.WhenAll(tracks.Chunk(partSize).Select(part => ReadAsync(
+        var parts = await Task.WhenAll(tracks.OrderBy(track => track.Value).Chunk(partSize).Select(part => ReadAsync(
             connection =>
             {
                 var read = createRead();

@@ -30,9 +30,9 @@ internal static class Schema
     /// <summary>
     /// The <b>Now Playing list</b>: its <b>Entries</b> in the order of their positions, the places of the
     /// <b>Queued entries</b> in the order they play, and one row for where playback is. An Entry whose <b>Track</b> leaves the <b>Library</b> stays as a file; the index
-    /// finds its rows then.
+    /// finds its rows then. The other index lists the few Tracks tagged to be kept in sequence, for shuffle.
     /// </summary>
-    private const string Version2 =
+    private static string Version2 =>
         """
         CREATE TABLE now_playing_entry (
           position INTEGER PRIMARY KEY,
@@ -52,7 +52,8 @@ internal static class Schema
           elapsed INTEGER NOT NULL,
           state INTEGER NOT NULL
         );
-        """;
+        CREATE INDEX track_kept_in_sequence ON track (id) WHERE @keep = 1;
+        """.Replace("@keep", Column(FieldCode.KeepTracksInSequence), StringComparison.Ordinal);
 
     private static string Version1()
     {

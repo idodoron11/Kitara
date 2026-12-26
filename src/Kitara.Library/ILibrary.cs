@@ -67,8 +67,8 @@ public interface ILibrary : IDisposable
     /// <summary>The file path of each of the <b>Tracks</b>, for playback; a Track the Library does not have is left out.</summary>
     Task<IReadOnlyDictionary<TrackId, string>> FindPathsAsync(IReadOnlyList<TrackId> tracks, CancellationToken cancellationToken = default);
 
-    /// <summary>Every Music <b>Track</b> with the path of its file, in the order they were added.</summary>
-    Task<IReadOnlyList<KeyValuePair<TrackId, string>>> ReadAllPathsAsync(CancellationToken cancellationToken = default);
+    /// <summary>The given stored <b>Fields</b> (not Derived ones) of every Music <b>Track</b>, in the order they were added.</summary>
+    Task<IReadOnlyList<KeyValuePair<TrackId, FieldValues>>> ReadAllFieldsAsync(IReadOnlyList<FieldCode> fields, CancellationToken cancellationToken = default);
 
     /// <summary>
     /// The given stored <b>Fields</b> (not Derived ones) of one <b>Track</b>; no values when the

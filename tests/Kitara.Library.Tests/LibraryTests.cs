@@ -261,17 +261,19 @@ public sealed class LibraryTests : IDisposable
     }
 
     [Fact]
-    public async Task The_paths_of_all_tracks_are_read_in_the_order_they_were_added()
+    public async Task The_fields_of_all_tracks_are_read_in_the_order_they_were_added()
     {
-        Assert.Empty(await Library.ReadAllPathsAsync(TestContext.Current.CancellationToken));
+        FieldCode[] codes = [FieldCode.Title, FieldCode.FilePath];
+        Assert.Empty(await Library.ReadAllFieldsAsync(codes, TestContext.Current.CancellationToken));
         string[] added = [.. new[] { "c", "a", "d", "b", "e", "f" }.Select(name => TaggedMedia.Mp3(_music, name + ".mp3", new TestTags(Title: name)))];
         foreach (var path in added) await Library.ScanAsync([path], TestContext.Current.CancellationToken);
 
-        var paths = await Library.ReadAllPathsAsync(TestContext.Current.CancellationToken);
+        var all = await Library.ReadAllFieldsAsync(codes, TestContext.Current.CancellationToken);
 
-        Assert.Equal(added, paths.Select(track => track.Value));
-        var found = await Library.FindPathsAsync([.. paths.Select(track => track.Key)], TestContext.Current.CancellationToken);
-        Assert.All(paths, track => Assert.Equal(found[track.Key], track.Value));
+        Assert.Equal(added, all.Select(track => track.Value[FieldCode.FilePath].Text));
+        Assert.Equal(["c", "a", "d", "b", "e", "f"], all.Select(track => track.Value[FieldCode.Title].Text));
+        var found = await Library.FindPathsAsync([.. all.Select(track => track.Key)], TestContext.Current.CancellationToken);
+        Assert.All(all, track => Assert.Equal(found[track.Key], track.Value[FieldCode.FilePath].Text));
     }
 
     [Fact]

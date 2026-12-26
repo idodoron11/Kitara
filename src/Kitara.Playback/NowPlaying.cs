@@ -129,14 +129,31 @@ public sealed partial class NowPlaying : INowPlaying
 
         return RunAsync(() =>
         {
-            var entries = CreateEntries(tracks);
-            PlayShuffled([.. entries.OfType<Entry>()], first is { } chosen ? entries[chosen] : null);
+            var read = Wait(_library.ReadFieldsAsync(tracks, [FieldCode.FilePath, .. _shuffle.FieldsNeeded]));
+            Entry? chosen = null;
+            var entries = new List<Entry>(tracks.Count);
+            var fields = new List<FieldValues>(tracks.Count);
+            for (var i = 0; i < tracks.Count; i++)
+            {
+                if (!read.TryGetValue(tracks[i], out var values)) continue;
+                entries.Add(_list.Create(tracks[i], values[FieldCode.FilePath].Text!));
+                fields.Add(values);
+                if (i == first) chosen = entries[^1];
+            }
+
+            PlayShuffled(entries, fields, chosen);
         });
     }
 
     public Task PlayLibraryShuffledAsync() =>
         RunAsync(() =>
-            PlayShuffled([.. Wait(_library.ReadAllPathsAsync()).Select(track => _list.Create(track.Key, track.Value))], first: null));
+        {
+            var library = Wait(_library.ReadAllFieldsAsync([FieldCode.FilePath, .. _shuffle.FieldsNeeded]));
+            PlayShuffled(
+                [.. library.Select(track => _list.Create(track.Key, track.Value[FieldCode.FilePath].Text!))],
+                [.. library.Select(track => track.Value)],
+                first: null);
+        });
 
     public Task PlayFileAsync(string path)
     {
@@ -423,9 +440,10 @@ public sealed partial class NowPlaying : INowPlaying
         StartFirstPlayable(picks);
     }
 
-    private void PlayShuffled(Entry[] entries, Entry? first)
+    /// <param name="fields">The <see cref="ShuffleOrder.FieldsNeeded"/> of each of the entries, read with their paths: a big list starts sooner than with two reads.</param>
+    private void PlayShuffled(IReadOnlyList<Entry> entries, IReadOnlyList<FieldValues> fields, Entry? first)
     {
-        var shuffled = _shuffle.Arrange(entries, first);
+        var shuffled = _shuffle.Arrange(entries, first, fields: fields);
         if (shuffled.Length == 0) return;
         _list.Replace(shuffled, shuffled[0]);
         StartFirstPlayable(_list.PlayingAndFollowing);
