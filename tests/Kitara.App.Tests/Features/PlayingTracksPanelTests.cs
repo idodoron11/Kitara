@@ -429,7 +429,7 @@ public sealed class PlayingTracksPanelTests : PlaybackTestBase
         await _nowPlaying.PlayNowAsync(tracks, 0);
         WaitUntilPlays(panel, 0);
 
-        Click(list, 3);
+        Click(list, 2); // another row than below: two quick clicks on one row are a double-click
         _nowPlaying.Next();
         WaitUntilPlays(panel, 1); // it is off
 
