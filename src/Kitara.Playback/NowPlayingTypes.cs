@@ -66,7 +66,10 @@ public enum RepeatMode
 /// <summary>An immutable picture of the <b>Now Playing list</b> and what plays from it at one moment.</summary>
 /// <param name="Entries">The list, in order. The same object until the list changes.</param>
 /// <param name="Playing">The playing <b>Entry</b> (also while paused, stopped or after it failed); null when there is none.</param>
-/// <param name="Next">The Entry that starts by itself when the playing one ends, or the one Play starts when none plays; null when playback stops there.</param>
+/// <param name="Next">
+/// The Entry that starts by itself when the playing one ends, or the one Play starts when none plays; null when playback stops there.
+/// One the user selected (<see cref="INowPlaying.FollowCursor"/>) may join the list only as it starts.
+/// </param>
 /// <param name="State">What playback is doing; <see cref="PlayerState.NoFile"/> without a playing Entry.</param>
 /// <param name="Duration">The playing Entry's length; zero when unknown.</param>
 /// <param name="Position">Where playback is in it.</param>
@@ -82,6 +85,12 @@ public sealed record NowPlayingSnapshot(
 {
     /// <summary>The <b>Queued entries</b>, in the order they play. The same object until they change.</summary>
     public IReadOnlyList<Entry> Queued { get; init; } = [];
+
+    /// <summary>
+    /// The first <see cref="NowPlaying.UpcomingLimit"/> <b>Upcoming entries</b>, in the order they play.
+    /// They do not wrap with <see cref="RepeatMode.All"/>. The same object until they change.
+    /// </summary>
+    public IReadOnlyList<Entry> Upcoming { get; init; } = [];
 
     public static NowPlayingSnapshot Empty { get; } = new([], null, null, PlayerState.NoFile, TimeSpan.Zero, TimeSpan.Zero, null);
 

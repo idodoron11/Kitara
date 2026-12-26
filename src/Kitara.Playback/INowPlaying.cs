@@ -88,6 +88,27 @@ public interface INowPlaying : IDisposable
     Task<IReadOnlyList<TrackId>> QueueAlbumNextAsync(TrackId track, DuplicateTracks duplicates = DuplicateTracks.Add);
 
     /// <summary>
+    /// Starts <paramref name="entry"/>; when it cannot play, the next that can. The <b>Queued entries</b>
+    /// before it are used up, and all of them when it is not queued. An Entry that is not in the list is ignored.
+    /// </summary>
+    void PlayEntry(EntryId entry);
+
+    /// <summary>
+    /// Has <paramref name="track"/>, which the user selected, play when the playing <b>Entry</b> ends
+    /// and with <see cref="Next"/>: once, after the <b>Queued entries</b> and not while
+    /// <see cref="RepeatMode.One"/> repeats. The list goes on from its first Entry of the Track; without
+    /// one the Track is added at the end. A new list or a jump in it withdraws the selection, and so
+    /// does null. The playing Track is ignored.
+    /// </summary>
+    void FollowCursor(TrackId? track);
+
+    /// <summary>
+    /// Keeps only <paramref name="count"/> <b>Played entries</b>: as each Entry starts, and at once, the
+    /// older ones leave the list, except those still queued. 0, as at first, keeps them all.
+    /// </summary>
+    void SetKeepPlayed(int count);
+
+    /// <summary>
     /// Starts the next <b>Entry</b> that can play; does nothing when there is none after the playing
     /// one, and stops when there is but none can play. With <see cref="RepeatMode.All"/> the first Entry
     /// follows the last; <see cref="RepeatMode.One"/> does not hold it back.

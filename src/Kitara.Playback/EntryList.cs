@@ -19,6 +19,7 @@ internal sealed class EntryList
     private readonly HashSet<EntryId> onceQueued = []; // the Entries that are or were queued
     private int queuedSinceStart; // how many of them, from the first, were queued since the playing Entry started
     private int playing = -1;
+    private Entry? selected; // what the user selected to play next; not in the list, which may hold its Track
     private long lastId;
 
     /// <summary>The Entries in order; a new object after every change.</summary>
@@ -47,13 +48,24 @@ internal sealed class EntryList
 
     /// <summary>
     /// The Entries to try, in order, when the playing one ends: with <see cref="RepeatMode.One"/> it
-    /// comes first itself. Next instead goes through <see cref="Following"/>.
+    /// comes first itself. Next instead goes through <see cref="AfterNext"/>.
     /// </summary>
     public IEnumerable<Entry> AfterEnd =>
         Playing is not { } ended ? Following
         : ended.Id == StopAfter?.Id ? []
         : Repeat == RepeatMode.One ? Following.Prepend(ended)
-        : Following;
+        : AfterNext;
+
+    /// <summary>The Entries to try, in order, with Next: what the user selected when nothing is queued, then <see cref="Following"/>.</summary>
+    public IEnumerable<Entry> AfterNext
+    {
+        get
+        {
+            if (selected is not { } wanted || queued.Length > 0 || wanted.Track == Playing?.Track) return Following;
+            var next = Array.Find(entries, entry => entry.Track == wanted.Track) ?? wanted;
+            return Pass(Upcoming.Where(entry => entry.Id != next.Id).Prepend(next));
+        }
+    }
 
     /// <summary>
     /// The Entries to move on to from the playing one, in order: the Upcoming ones, then with
@@ -170,16 +182,36 @@ internal sealed class EntryList
     }
 
     /// <summary>
-    /// Makes <paramref name="entry"/>, which is in the list, the playing one. Moving on uses up the
-    /// <b>Queued entries</b> up to it, played or passed over; moving back puts those it goes back over at
+    /// Sets the <b>Track</b> the user selected to play next, as a new Entry; null for none. It lasts
+    /// until its Track plays, or the playing Entry moves other than back or to a <b>Queued entry</b>.
+    /// </summary>
+    public void Select(Entry? entry) => selected = entry;
+
+    /// <summary>Removes the first Entries of the list, so that <paramref name="count"/> stay before the playing one; those still queued stay too.</summary>
+    public void KeepPlayed(int count)
+    {
+        var surplus = playing - count;
+        if (surplus <= 0) return;
+        var stillQueued = entries[..surplus].IntersectBy(queued.Select(entry => entry.Id), entry => entry.Id).ToArray();
+        if (stillQueued.Length == surplus) return;
+        entries = [.. stillQueued, .. entries[surplus..]];
+        playing = stillQueued.Length + count;
+        if (StopAfter is { } target && IndexOf(target) < 0) StopAfter = null;
+    }
+
+    /// <summary>
+    /// Makes <paramref name="entry"/> the playing one: one in the list, or the one the user selected,
+    /// which then joins it at the end. Moving on uses up the <b>Queued entries</b> up to it, played or passed over; moving back puts those it goes back over at
     /// the front of the queue again, so they still play next.
     /// </summary>
     /// <param name="goesBack">The user goes back to it; false when it comes after the playing one, also from the end of the list to its start.</param>
     public void MoveTo(Entry entry, bool goesBack = false)
     {
+        var place = Array.FindIndex(queued, other => other.Id == entry.Id);
+        if (entry.Id == selected?.Id) entries = [.. entries, entry];
+        if ((place < 0 && !goesBack) || entry.Track == selected?.Track) selected = null;
         var index = IndexOf(entry);
         if (index == playing) return;
-        var place = Array.FindIndex(queued, other => other.Id == entry.Id);
         if (place >= 0) queued = queued[(place + 1)..];
         else if (!goesBack) queued = [];
         else queued = [.. entries[(index + 1)..(playing + 1)].Where(other => onceQueued.Contains(other.Id)).Except(queued), .. queued];
