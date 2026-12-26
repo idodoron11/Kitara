@@ -41,7 +41,10 @@ public sealed record MenuEntry(
         : MenuItemToggleType.None;
 
     /// <summary>The label, in the current UI language; empty for a separator.</summary>
-    public string Label => Kind == MenuEntryKind.Separator ? "" : MenuLabels.ResourceManager.GetString(LabelKey, MenuLabels.Culture) ?? LabelKey;
+    public string Label => Kind == MenuEntryKind.Separator ? "" : Text ?? MenuLabels.ResourceManager.GetString(LabelKey, MenuLabels.Culture) ?? LabelKey;
+
+    /// <summary>The label when it says more than a fixed text can, such as a <b>Track</b>'s name; null for the one <see cref="LabelKey"/> names.</summary>
+    public string? Text { get; init; }
 
     public static MenuEntry Command(string command) => new(MenuEntryKind.Command, command, command, []);
 
@@ -100,6 +103,9 @@ public static class MainMenu
     /// <summary>View ▸ Import/Export ▸ Undo Settings Load: brings back the <b>Preferences</b> the last load replaced.</summary>
     public const string UndoSettingsLoad = "View.UndoSettingsLoad";
 
+    /// <summary>Edit ▸ Undo ▸ Playing Tracks List: takes back the last change of the <b>Now Playing list</b>.</summary>
+    public const string UndoPlayingTracks = "Edit.UndoPlayingTracks";
+
     private static MenuEntry C(string command) => MenuEntry.Command(command);
 
     private static MenuEntry A(string action) => MenuEntry.Action(action);
@@ -150,7 +156,9 @@ public static class MainMenu
             A("Edit.FindNext"),
             Sep,
             C(CommandNames.EditPreferences),
-            C("EditConfigureCustomTags")),
+            C("EditConfigureCustomTags"),
+            Sub("Menu.Edit.Undo",
+                A(UndoPlayingTracks))),
         Sub("Menu.View",
             A("View.MainPlayer"),
             C("ViewToggleLockDown"),
@@ -281,6 +289,14 @@ public static class MainMenu
 /// <summary>How a menu tree shows now; shared by the <b>Main menu</b> and the <b>Quick menu</b>.</summary>
 public static class MenuTree
 {
+    /// <summary><paramref name="tree"/> with the leaf that runs <paramref name="target"/>, if it has one, as <paramref name="change"/> makes it.</summary>
+    public static IReadOnlyList<MenuEntry> With(IReadOnlyList<MenuEntry> tree, string target, Func<MenuEntry, MenuEntry> change) =>
+    [
+        .. tree.Select(entry => entry.Kind == MenuEntryKind.Submenu ? entry with { Items = With(entry.Items, target, change) }
+            : entry.Target == target ? change(entry)
+            : entry),
+    ];
+
     /// <summary>
     /// <paramref name="tree"/> as it shows now: leaves whose <b>Command</b> or action cannot run now
     /// dropped, then submenus and menus left empty, and separators left at an edge or doubled. Each

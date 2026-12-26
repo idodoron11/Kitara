@@ -12,9 +12,10 @@ namespace Kitara.App.Features.PlayingTracks;
 /// The rows of the Playing Tracks <b>Panel</b>: an <b>Entry</b> each, its title and time over its
 /// artist. The playing Entry has a speaker before its title, with both lines indented by it; the same
 /// <b>Track</b> in another Entry has none. Rows are known by Entry, so selecting one of two Entries of
-/// a Track leaves the other alone. A double-click or Enter runs <see cref="PlayCommand"/>.
+/// a Track leaves the other alone. A double-click or Enter runs <see cref="PlayCommand"/>, Delete
+/// removes the selected Entries, and dragging moves them.
 /// </summary>
-public sealed class PlayingTracksView() : RowsView<EntryId>("PlayingTracksScrollBar")
+public sealed partial class PlayingTracksView() : RowsView<EntryId>("PlayingTracksScrollBar")
 {
     private const string BackgroundKey = "K.PanelListBg";
     private const string ForegroundKey = "K.PanelListFg";
@@ -118,6 +119,7 @@ public sealed class PlayingTracksView() : RowsView<EntryId>("PlayingTracksScroll
         if (change.Property == EntriesProperty)
         {
             read = (0, -1);
+            KeepSelection(change.GetOldValue<IReadOnlyList<Entry>>());
             FindRowsAgain();
         }
         else if (change.Property == TextsProperty)
@@ -204,6 +206,7 @@ public sealed class PlayingTracksView() : RowsView<EntryId>("PlayingTracksScroll
         Text.Draw(context, Brush(foreground), text.Title, new Rect(left, gap, Math.Max(0, titleEnd - left), line), HorizontalAlignment.Left);
         Text.Draw(context, SecondaryBrush(foreground), text.Artist, new Rect(left, gap + line, Math.Max(0, right - left), line), HorizontalAlignment.Left);
         DrawFocusCue(context, row, size, ForegroundKey);
+        DrawDropMark(context, row, size);
     }
 
     private void DrawSpeaker(DrawingContext context, IBrush brush, Point at)

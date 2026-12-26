@@ -15,6 +15,7 @@
                                      PlayingEntry="{Binding PlayingEntry}"
                                      IsSilent="{Binding IsSilent}"
                                      Highlight="{Binding Highlight}"
+                                     ShowsUpcoming="{Binding ShowsUpcoming}"
                                      Texts="{Binding Texts}"
                                      PlayCommand="{Binding PlayCommand}" />
   </DockPanel>

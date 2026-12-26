@@ -5,6 +5,7 @@ using Kitara.App.Commands;
 using Kitara.App.Features.Messages;
 using Kitara.App.Features.NowPlaying;
 using Kitara.App.Features.PlayerBar;
+using Kitara.App.Features.PlayingTracks;
 using Kitara.App.Features.Preferences;
 using Kitara.App.Frame;
 using Kitara.App.Localisation;
@@ -48,7 +49,11 @@ public sealed partial class MainWindow
         Commands.Register(CommandNames.FileScanNewMedia, ScanFolderAsync);
         Commands.Register("GeneralExitApplication", () => ApplicationExit.Exit());
         Commands.Register("GeneralRestart", () => ApplicationExit.Restart());
-        Commands.Register("EditSelectAll", TrackList.SelectAll);
+        Commands.Register("EditSelectAll", () =>
+        {
+            if (PlayingTracks.IsKeyboardFocusWithin) PlayingTracks.SelectAll();
+            else TrackList.SelectAll();
+        });
         Commands.Register(CommandNames.PlaybackPlayPause, () => Run(ViewModel?.PlayerBar.PlayPauseCommand));
         Commands.Register("PlaybackStop", () => Run(ViewModel?.PlayerBar.StopCommand));
         Commands.Register("PlaybackNextTrack", () => Run(ViewModel?.PlayerBar.NextCommand));
@@ -68,6 +73,7 @@ public sealed partial class MainWindow
         Commands.Register("GeneralGotoNowPlayingTrack", PlayingTracks.ScrollToPlaying);
         Commands.RegisterToggle(
             CommandNames.ViewToggleShowUpcomingTracks, () => ViewModel?.PlayingTracks.ToggleShowsUpcoming(), () => ViewModel?.PlayingTracks.ShowsUpcoming == true);
+        RegisterPlayingTracksEditing();
         Commands.Register("ViewApplicationMinimise", ToggleMinimised);
         Commands.Register("ViewToggleShowHeaderBar", () => SetHeaderBarShown(!_headerBarShown));
         // A separator between header-bar buttons: offered in the button editor, it runs nothing.
@@ -94,6 +100,20 @@ public sealed partial class MainWindow
     }
 
     private PlayerBarViewModel? _followedPlayerBar;
+    private PlayingTracksViewModel? _followedPlayingTracks;
+
+    /// <summary>Follows the Playing Tracks <b>Panel</b>'s view model, so the macOS menu bar names the change that Undo takes back.</summary>
+    private void FollowLastChange(PlayingTracksViewModel? playingTracks)
+    {
+        if (_followedPlayingTracks is not null) _followedPlayingTracks.PropertyChanged -= OnPlayingTracksChanged;
+        _followedPlayingTracks = playingTracks;
+        if (playingTracks is not null) playingTracks.PropertyChanged += OnPlayingTracksChanged;
+    }
+
+    private void OnPlayingTracksChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(PlayingTracksViewModel.LastChangeText) && _hostOs == HostOs.MacOS) ShowMacMenu();
+    }
 
     /// <summary>Follows the player bar's view model, so what shows a toggle's state hears of it however it changed.</summary>
     private void FollowToggles(PlayerBarViewModel? playerBar)
@@ -112,6 +132,7 @@ public sealed partial class MainWindow
     {
         base.OnDataContextChanged(e);
         FollowToggles(ViewModel?.PlayerBar);
+        FollowLastChange(ViewModel?.PlayingTracks);
         if (_hostOs == HostOs.MacOS) ShowMacMenu();
     }
 

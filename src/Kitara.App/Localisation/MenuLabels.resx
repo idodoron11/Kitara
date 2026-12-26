@@ -135,6 +135,14 @@
     <value>Configure Custom Tags…</value>
     <comment>An item of the main menu, in Edit. Runs the command the Hotkeys list calls "Edit: Configure Custom / Virtual Tags". The ending "…" means it opens a dialog; keep it.</comment>
   </data>
+  <data name="Menu.Edit.Undo" xml:space="preserve">
+    <value>Undo</value>
+    <comment>A submenu of the main menu, in Edit. Its items each name a kind of change that can be undone.</comment>
+  </data>
+  <data name="Edit.UndoPlayingTracks" xml:space="preserve">
+    <value>Playing Tracks List: No Changes</value>
+    <comment>An item of the main menu, in Edit &gt; Undo, while there is no change of the list of playing tracks to undo. With one it names the change, as in "Playing Tracks List: Add 3".</comment>
+  </data>
   <data name="Menu.View" xml:space="preserve">
     <value>View</value>
     <comment>A menu of the main menu.</comment>
@@ -601,5 +609,29 @@
   <data name="PlayingTracks.ShowUpcoming" xml:space="preserve">
     <value>Show Upcoming Tracks</value>
     <comment>An item of the Playing Tracks panel's context menu, ticked while on: the panel shows only the playing track and those that play after it. Runs the command the Hotkeys list calls "View: Show/Hide Upcoming Tracks".</comment>
+  </data>
+  <data name="PlayingTracks.RemoveFromQueue" xml:space="preserve">
+    <value>Remove from Queue</value>
+    <comment>An item of the Playing Tracks panel's context menu. The selected tracks, which were to play next, become ordinary ones; they stay in the list.</comment>
+  </data>
+  <data name="PlayingTracks.StopAfter" xml:space="preserve">
+    <value>Stop After Track</value>
+    <comment>An item of the Playing Tracks panel's context menu. Playback stops when the selected track ends. Ticked while such a track is set; then it clears that.</comment>
+  </data>
+  <data name="Menu.PlayingTracks.List" xml:space="preserve">
+    <value>List</value>
+    <comment>A submenu of the Playing Tracks panel's context menu: what it holds changes the whole list of playing tracks.</comment>
+  </data>
+  <data name="PlayingTracks.Clear" xml:space="preserve">
+    <value>Clear List</value>
+    <comment>An item of the Playing Tracks panel's context menu. Removes every track from the list. Runs the command the Hotkeys list calls "Now Playing List: Clear".</comment>
+  </data>
+  <data name="PlayingTracks.ClearBefore" xml:space="preserve">
+    <value>Clear List Before Selected</value>
+    <comment>An item of the Playing Tracks panel's context menu. Removes the tracks above the first selected one from the list. Runs the command the Hotkeys list calls "Now Playing List: Clear Before Selected Track".</comment>
+  </data>
+  <data name="PlayingTracks.Remove" xml:space="preserve">
+    <value>Remove</value>
+    <comment>An item of the Playing Tracks panel's context menu. Removes the selected tracks from the list, not from the library or the disk.</comment>
   </data>
 </root>
