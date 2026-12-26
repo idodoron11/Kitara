@@ -70,15 +70,7 @@ public sealed partial class MainWindow
 
     private void ToggleMinimised()
     {
-        if (WindowState == WindowState.Minimized)
-        {
-            WindowState = _stateBeforeMinimise;
-        }
-        else
-        {
-            _stateBeforeMinimise = WindowState;
-            WindowState = WindowState.Minimized;
-        }
+        WindowState = WindowState == WindowState.Minimized ? _stateBeforeMinimise : WindowState.Minimized;
     }
 
     /// <summary>The <b>Hotkeys</b> in effect now.</summary>

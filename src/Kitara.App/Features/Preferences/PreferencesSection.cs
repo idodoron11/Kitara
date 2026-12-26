@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Media;
 using Kitara.Settings;
 
 namespace Kitara.App.Features.Preferences;
@@ -61,15 +62,24 @@ public abstract class PreferencesSection
         return picker;
     }
 
+    /// <summary>A check box for <paramref name="setting"/>; each click is written to <paramref name="edit"/> at once.</summary>
+    protected static CheckBox Check(PreferencesEdit edit, Setting<bool> setting, string text, string name)
+    {
+        ArgumentNullException.ThrowIfNull(edit);
+        var box = new CheckBox { Name = name, Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap }, IsChecked = edit.Get(setting) };
+        box.IsCheckedChanged += (_, _) => edit.Set(setting, box.IsChecked == true);
+        return box;
+    }
+
     /// <summary>
     /// A row of controls after a label. The labels of every row on a page share one column, so
-    /// the controls of stacked sections line up.
+    /// the controls of stacked sections line up. Controls that do not fit beside each other wrap.
     /// </summary>
     protected static Control LabelledRow(string label, params Control[] controls)
     {
         ArgumentNullException.ThrowIfNull(controls);
         var text = new TextBlock { Text = label, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 12, 0) };
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 12 };
+        var row = new WrapPanel { ItemSpacing = 12, LineSpacing = 4 };
         row.Children.AddRange(controls);
         Grid.SetColumn(row, 1);
         return new Grid

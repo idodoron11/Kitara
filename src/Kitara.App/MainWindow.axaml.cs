@@ -161,6 +161,7 @@ public sealed partial class MainWindow : Window
     protected override void OnPropertyChanged(AvaloniaPropertyChangedEventArgs change)
     {
         base.OnPropertyChanged(change);
+        if (change.Property == WindowStateProperty && WindowState != WindowState.Minimized) _stateBeforeMinimise = WindowState;
         if (change.Property == FontSizeProperty || change.Property == FontFamilyProperty) ApplyMetrics();
     }
 
