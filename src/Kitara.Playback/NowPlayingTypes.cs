@@ -63,9 +63,33 @@ public enum RepeatMode
     One,
 }
 
+/// <summary>What the user did to the <b>Now Playing list</b>.</summary>
+public enum ListChangeKind
+{
+    /// <summary>Added <b>Entries</b>.</summary>
+    Add,
+
+    /// <summary>Moved Entries.</summary>
+    Move,
+
+    /// <summary>Removed Entries.</summary>
+    Remove,
+
+    /// <summary>Put another list in its place, or cleared what came before an Entry.</summary>
+    Replace,
+
+    /// <summary>Removed every Entry.</summary>
+    Clear,
+}
+
+/// <summary>A change of the <b>Now Playing list</b> that can be undone.</summary>
+/// <param name="Count">How many <b>Entries</b> were added, moved or removed, or are in the list that took the place of another.</param>
+public sealed record ListChange(ListChangeKind Kind, int Count);
+
 /// <summary>An immutable picture of the <b>Now Playing list</b> and what plays from it at one moment.</summary>
 /// <param name="Entries">The list, in order. The same object until the list changes.</param>
-/// <param name="Playing">The playing <b>Entry</b> (also while paused, stopped or after it failed); null when there is none.</param>
+/// <param name="Playing">The playing <b>Entry</b> (also while paused, stopped or after it failed); null when there is none.
+/// It is not in the list when the user took it out while it plays, until it ends or stops.</param>
 /// <param name="Next">
 /// The Entry that starts by itself when the playing one ends, or the one Play starts when none plays; null when playback stops there.
 /// One the user selected (<see cref="INowPlaying.FollowCursor"/>) may join the list only as it starts.
@@ -111,6 +135,9 @@ public sealed record NowPlayingSnapshot(
 
     /// <summary>The Entry at whose end playback stops: the playing one, or a chosen other; null when none is set.</summary>
     public EntryId? StopAfter { get; init; }
+
+    /// <summary>The user's last change of the list, which <see cref="INowPlaying.Undo"/> takes back; null when there is none.</summary>
+    public ListChange? LastChange { get; init; }
 
     /// <summary>There is a playing Entry that plays, is paused, or can start again (not one that failed).</summary>
     [MemberNotNullWhen(true, nameof(Playing))]

@@ -25,7 +25,7 @@ public static class MenuItems
 
     private static MenuItem Item(MenuEntry entry) => new()
     {
-        Header = entry.Label,
+        Header = entry.Text is { } text ? text.Replace("_", "__", StringComparison.Ordinal) : entry.Label, // a single one marks an access key
         InputGesture = entry.Hotkey?.ToKeyGesture(),
         ToggleType = entry.ToggleType,
         GroupName = entry.Group,

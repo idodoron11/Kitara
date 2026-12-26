@@ -531,6 +531,8 @@ public sealed partial class NowPlaying : INowPlaying
         if (passedOver is null) return; // no candidates
         if (passed > 0) LogPassedOver(_logger, passed, passedOver.Path, passedOver.Message);
         StopAtPlaying(playingFailed, passedOver);
+        TakeStopAfter();
+        Publish();
     }
 
     private void KeepPlayed()
@@ -538,9 +540,10 @@ public sealed partial class NowPlaying : INowPlaying
         if (_keepPlayed > 0) _list.KeepPlayed(_keepPlayed);
     }
 
-    /// <summary>After a pass that found nothing to play: stopped at the list's playing Entry, which can play again unless it failed.</summary>
-    private void StopAtPlaying(PlayerError? playingFailed, PlayerError passedOver)
+    /// <summary>Stops at the list's playing Entry, which can play again unless it failed: after a pass that found nothing to play, or when that Entry is another now.</summary>
+    private void StopAtPlaying(PlayerError? playingFailed = null, PlayerError? passedOver = null)
     {
+        _list.LetGoOfRemoved();
         _player.Stop();
         _followFrom++; // what the player still raises is about files that are over
         var isSame = _playing?.Entry.Id == _list.Playing?.Id;
@@ -552,8 +555,6 @@ public sealed partial class NowPlaying : INowPlaying
             TimeSpan.Zero,
             playingFailed ?? (isSame ? _playerState.LastError : null));
         _passedOver = passedOver;
-        TakeStopAfter();
-        Publish();
     }
 
     /// <summary>Playback stopped by itself: clears stop after, and has Play go on past where it stopped.</summary>
@@ -587,7 +588,12 @@ public sealed partial class NowPlaying : INowPlaying
         _playerState = snapshot;
         if (snapshot.State == PlayerState.Playing) _isResumedPaused = false;
         // A file that fails before the user played it does not start another.
-        if (_stopRequested || _isResumedPaused) Publish();
+        if (_stopRequested && !snapshot.IsPlayingOrPaused && IsPlayingRemoved)
+        {
+            StopAtPlaying();
+            Publish();
+        }
+        else if (_stopRequested || _isResumedPaused) Publish();
         else if (snapshot.HasEnded) GoOnAfterEnd();
         else if (snapshot.LastError is { IsOfOutput: false } error) GoOnAfterBreak(_playing.Entry, error);
         else Publish();
@@ -603,6 +609,7 @@ public sealed partial class NowPlaying : INowPlaying
         }
 
         TakeStopAfter();
+        if (IsPlayingRemoved) StopAtPlaying();
         Publish();
     }
 
@@ -624,6 +631,7 @@ public sealed partial class NowPlaying : INowPlaying
             Repeat = _list.Repeat,
             IsShuffled = _list.IsShuffled,
             StopAfter = _list.StopAfter?.Id,
+            LastChange = _list.LastChange,
         };
         TimePositionSaves();
         Volatile.Write(ref _current, snapshot);

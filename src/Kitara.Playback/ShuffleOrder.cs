@@ -48,7 +48,7 @@ public sealed record ShuffleSettings(
 /// </summary>
 /// <param name="fieldsOf">Reads the given <b>Fields</b> of each of the given Entries, in order.</param>
 /// <param name="keptInSequence">Reads which <b>Tracks</b> are tagged to be kept in sequence.</param>
-internal sealed class ShuffleOrder(
+internal sealed partial class ShuffleOrder(
     Random random,
     Func<IReadOnlyList<Entry>, IReadOnlyList<FieldCode>, IReadOnlyList<FieldValues>> fieldsOf,
     Func<IReadOnlyList<TrackId>> keptInSequence)

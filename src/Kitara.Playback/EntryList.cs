@@ -9,7 +9,7 @@ namespace Kitara.Playback;
 /// one thread and does what it answers.
 /// </summary>
 /// <param name="shuffle">The order that plays instead of the list's while shuffle is on.</param>
-internal sealed class EntryList(ShuffleOrder shuffle)
+internal sealed partial class EntryList(ShuffleOrder shuffle)
 {
     private const int NextAlbumReach = 128;
     private const int PreviousAlbumReach = 250;
@@ -19,18 +19,25 @@ internal sealed class EntryList(ShuffleOrder shuffle)
     private Entry[] queued = []; // in play order; replaced, as entries is
     private readonly HashSet<EntryId> onceQueued = []; // the Entries that are or were queued
     private int queuedSinceStart; // how many of them, from the first, were queued since the playing Entry started
-    private int playing = -1;
+    private int playing = -1; // or where the list goes on from while the playing Entry is outside it
+    private Entry? outside; // the playing Entry when the user took it out of the list while it plays
     private Entry? selected; // what the user selected to play next; not in the list, which may hold its Track
     private long lastId;
 
     /// <summary>The Entries in order; a new object after every change.</summary>
     public IReadOnlyList<Entry> Entries => entries;
 
-    /// <summary>The playing Entry; null when none is.</summary>
-    public Entry? Playing => playing < 0 ? null : entries[playing];
+    /// <summary>The playing Entry; null when none is. It is not in the list when the user took it out while it plays.</summary>
+    public Entry? Playing => outside ?? Place;
 
-    /// <summary>The playing Entry's place in <see cref="Entries"/>; null when none plays.</summary>
-    public int? PlayingIndex => playing < 0 ? null : playing;
+    /// <summary>The playing Entry's place in <see cref="Entries"/>; null when none plays, or it is not in the list.</summary>
+    public int? PlayingIndex => outside is not null || playing < 0 ? null : playing;
+
+    /// <summary>The Entry the list goes on from: the playing one if it is in the list.</summary>
+    private Entry? Place => playing < 0 ? null : entries[playing];
+
+    /// <summary>The playing Entry stopped: when it is not in the list, playback is at <see cref="Place"/> then.</summary>
+    public void LetGoOfRemoved() => outside = null;
 
     /// <summary>The <b>Queued entries</b> in the order they play; a new object after every change.</summary>
     public IReadOnlyList<Entry> Queued => queued;
@@ -87,7 +94,14 @@ internal sealed class EntryList(ShuffleOrder shuffle)
         : queued.Concat(entries.Skip(IndexOf(queued[^1]) + 1).ExceptBy(queued.Select(entry => entry.Id), entry => entry.Id));
 
     /// <summary>The Entries before the playing one, nearest first; when shuffled those that played before it, latest first.</summary>
-    public IEnumerable<Entry> Earlier => IsShuffled ? shuffle.Played : entries.Take(playing).Reverse();
+    public IEnumerable<Entry> Earlier
+    {
+        get
+        {
+            var before = IsShuffled ? shuffle.Played : entries.Take(playing).Reverse();
+            return outside is not null && Place is { } last ? before.Prepend(last) : before;
+        }
+    }
 
     /// <summary>The playing Entry, then those to move on to when it cannot play.</summary>
     public IEnumerable<Entry> PlayingAndFollowing => Pass(Playing is { } entry ? Upcoming.Prepend(entry) : Upcoming);
@@ -173,7 +187,9 @@ internal sealed class EntryList(ShuffleOrder shuffle)
     /// <summary>Replaces every Entry; <paramref name="start"/>, one of the new ones, is the playing Entry.</summary>
     public void Replace(Entry[] newEntries, Entry start)
     {
+        Remember(ListChangeKind.Replace, newEntries.Length);
         entries = newEntries;
+        outside = null;
         StopAfter = null;
         queued = [];
         onceQueued.Clear();
@@ -189,20 +205,24 @@ internal sealed class EntryList(ShuffleOrder shuffle)
     public void SetShuffled(bool on)
     {
         IsShuffled = on;
-        if (on) shuffle.Begin(entries, Playing, queued);
+        ForgetOrderBefore();
+        if (on) shuffle.Begin(entries, Place, queued);
     }
 
     /// <summary>Takes new settings for the random order; what is still to play is ordered again.</summary>
     public void SetShuffleSettings(ShuffleSettings settings)
     {
         shuffle.Settings = settings;
-        if (IsShuffled) shuffle.Rearrange(finishesUnit: queued.Length == 0);
+        if (!IsShuffled) return;
+        ForgetOrderBefore();
+        shuffle.Rearrange(finishesUnit: queued.Length == 0);
     }
 
     /// <summary>Sets or clears (null) <see cref="StopAfter"/>; an Entry that is not in the list changes nothing.</summary>
     public void SetStopAfter(EntryId? id)
     {
         if (id is null) StopAfter = null;
+        else if (Playing?.Id == id) StopAfter = Playing;
         else if (Array.Find(entries, entry => entry.Id == id) is { } entry) StopAfter = entry;
     }
 
@@ -239,7 +259,7 @@ internal sealed class EntryList(ShuffleOrder shuffle)
         if (removed.Count == 0) return;
         playing -= entries.Take(playing).Count(entry => removed.Contains(entry.Id));
         entries = [.. entries.Where(entry => !removed.Contains(entry.Id))];
-        if (StopAfter is { } target && IndexOf(target) < 0) StopAfter = null;
+        ForgetStopAfterIfGone();
     }
 
     /// <summary>
@@ -251,6 +271,8 @@ internal sealed class EntryList(ShuffleOrder shuffle)
     /// <param name="isChosen">The user chose it in the list: when shuffled nothing has played before it any more, and the rest of the order stays.</param>
     public void MoveTo(Entry entry, bool goesBack = false, bool isChosen = false)
     {
+        if (entry.Id == outside?.Id) return;
+        outside = null;
         var place = Array.FindIndex(queued, other => other.Id == entry.Id);
         if (entry.Id == selected?.Id) entries = [.. entries, entry];
         // When shuffled, neither what the user chose in the list nor what they selected uses up what comes before it.
@@ -278,6 +300,7 @@ internal sealed class EntryList(ShuffleOrder shuffle)
     /// </summary>
     public void QueueNext(IReadOnlyList<Entry> added)
     {
+        Remember(ListChangeKind.Add, added.Count);
         if (IsShuffled) queuedSinceStart = queued.Length;
         InsertQueued(added);
     }
@@ -287,6 +310,7 @@ internal sealed class EntryList(ShuffleOrder shuffle)
     {
         var last = queuedSinceStart == 0 ? playing : IndexOf(queued[queuedSinceStart - 1]);
         entries = [.. entries[..(last + 1)], .. added, .. entries[(last + 1)..]];
+        if (last < playing) playing += added.Count; // the last queued one was moved before it
         queued = [.. queued[..queuedSinceStart], .. added, .. queued[queuedSinceStart..]];
         queuedSinceStart += added.Count;
         onceQueued.UnionWith(added.Select(entry => entry.Id));
@@ -298,6 +322,7 @@ internal sealed class EntryList(ShuffleOrder shuffle)
     /// </summary>
     public void QueueFirst(IReadOnlyList<Entry> added)
     {
+        Remember(ListChangeKind.Add, added.Count);
         queuedSinceStart = 0;
         InsertQueued(added);
     }
@@ -305,6 +330,7 @@ internal sealed class EntryList(ShuffleOrder shuffle)
     /// <summary>Appends new Entries to the list, and to the random order when shuffled; they are not queued.</summary>
     public void QueueLast(IReadOnlyList<Entry> added)
     {
+        Remember(ListChangeKind.Add, added.Count);
         entries = [.. entries, .. added];
         if (IsShuffled) shuffle.Append(added);
     }

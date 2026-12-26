@@ -93,6 +93,16 @@ public abstract class RowsView : Control
     /// <summary>A left press on <paramref name="row"/> at <paramref name="x"/> (body coordinates).</summary>
     internal abstract void OnRowPressed(int row, double x, int clickCount, KeyModifiers modifiers);
 
+    /// <summary>The pointer moves to <paramref name="point"/> with the left button held since it was pressed on a row at <paramref name="from"/> (both body coordinates).</summary>
+    internal virtual void OnRowsDragged(Point from, Point point)
+    {
+    }
+
+    /// <summary>The left button pressed on a row is released, or (<paramref name="dropped"/> false) the press ends in another way.</summary>
+    internal virtual void OnRowReleased(bool dropped)
+    {
+    }
+
     /// <summary>A right press on <paramref name="row"/>, before its context menu opens.</summary>
     internal abstract void OnRowRightPressed(int row);
 
@@ -536,6 +546,9 @@ public abstract class RowsView<TKey> : RowsView
         RedrawChanged(change);
         UserSelected?.Invoke(this, EventArgs.Empty);
     }
+
+    /// <summary>Selects nothing. Not the user's doing: it does not raise <see cref="UserSelected"/>.</summary>
+    private protected void SelectNone() => RedrawChanged(Selection.Clear);
 
     /// <summary>Changes the selection and redraws only the visible rows whose selected state changed.</summary>
     private void RedrawChanged(Action change)
