@@ -28,7 +28,8 @@ public sealed partial class NowPlaying : INowPlaying
 
     // Used on Now Playing's thread only.
     private readonly Random _random;
-    private readonly EntryList _list = new();
+    private readonly ShuffleOrder _shuffle;
+    private readonly EntryList _list;
     private readonly NowPlayingSaver _saver;
     private IReadOnlyList<Entry>? _savedEntries; // the list, Queued entries and playing Entry last given to the saver
     private IReadOnlyList<Entry>? _savedQueued;
@@ -45,6 +46,8 @@ public sealed partial class NowPlaying : INowPlaying
     public NowPlaying(IPlayer player, ILibrary library, ILogger<NowPlaying> logger, Random? random = null)
     {
         _random = random ?? Random.Shared;
+        _shuffle = new ShuffleOrder(_random, FieldsOf);
+        _list = new EntryList(_shuffle);
         _player = player;
         _library = library;
         _logger = logger;
@@ -83,6 +86,21 @@ public sealed partial class NowPlaying : INowPlaying
         return RunAsync(() => PlayRandom(tracks));
     }
 
+    public Task PlayShuffledAsync(IReadOnlyList<TrackId> tracks, int? first = null)
+    {
+        ArgumentNullException.ThrowIfNull(tracks);
+        if (first is { } place)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(place, nameof(first));
+            ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(place, tracks.Count, nameof(first));
+        }
+
+        return RunAsync(() => PlayShuffled(tracks, first));
+    }
+
+    public Task PlayLibraryShuffledAsync() =>
+        RunAsync(() => PlayShuffled(Wait(_library.ReadTrackListAsync(new TrackListQuery([]))).Tracks, first: null));
+
     public Task PlayFileAsync(string path)
     {
         ArgumentNullException.ThrowIfNull(path);
@@ -109,7 +127,7 @@ public sealed partial class NowPlaying : INowPlaying
     public Task QueueAlbumNextAsync(TrackId track) => RunAsync(() =>
     {
         var album = Wait(_library.FindAlbumTracksAsync(track));
-        Add(album, entries => _list.QueueAlbumNext(entries, _list.Queued.Count == 0 ? RestOfPlayingAlbum() : 0));
+        Add(album, entries => _list.QueueAlbumNext(entries, _list.Queued.Count == 0 && !_list.IsShuffled ? RestOfPlayingAlbum() : 0));
     });
 
     public void Next() => TryPost(() => Skip(() => _list.Following));
@@ -129,6 +147,24 @@ public sealed partial class NowPlaying : INowPlaying
         _list.Repeat = mode;
         Publish();
     });
+
+    public void SetShuffle(bool on) => TryPost(() =>
+    {
+        if (_list.IsShuffled == on) return;
+        _list.SetShuffled(on);
+        Publish();
+    });
+
+    public void SetShuffleSettings(ShuffleSettings settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        TryPost(() =>
+        {
+            if (_shuffle.Settings == settings) return;
+            _list.SetShuffleSettings(settings);
+            Publish();
+        });
+    }
 
     public void Play() => TryPost(DoPlay);
 
@@ -245,11 +281,29 @@ public sealed partial class NowPlaying : INowPlaying
     {
         Entry[] entries = [.. CreateEntries(tracks).OfType<Entry>()];
         if (entries.Length == 0) return;
+        var playingTrack = _list.Playing?.Track;
+        if (_list.IsShuffled)
+        {
+            var playing = playingTrack is null ? null : Array.Find(entries, entry => entry.Track == playingTrack);
+            _list.Replace(entries, _shuffle.Arrange(entries, first: null, last: playing)[0]);
+            StartFirstPlayable(_list.PlayingAndFollowing);
+            return;
+        }
+
         var picks = entries.ToArray();
         _random.Shuffle(picks);
-        if (_list.Playing?.Track is { } playing && picks[0].Track == playing) (picks[0], picks[^1]) = (picks[^1], picks[0]);
+        if (playingTrack is not null && picks[0].Track == playingTrack) (picks[0], picks[^1]) = (picks[^1], picks[0]);
         _list.Replace(entries, picks[0]);
         StartFirstPlayable(picks);
+    }
+
+    private void PlayShuffled(IReadOnlyList<TrackId> tracks, int? first)
+    {
+        var entries = CreateEntries(tracks);
+        var shuffled = _shuffle.Arrange([.. entries.OfType<Entry>()], first is { } place ? entries[place] : null);
+        if (shuffled.Length == 0) return;
+        _list.Replace(shuffled, shuffled[0]);
+        StartFirstPlayable(_list.PlayingAndFollowing);
     }
 
     /// <summary>A new Entry for each of the <b>Tracks</b>; null for one the Library no longer has.</summary>
@@ -363,13 +417,15 @@ public sealed partial class NowPlaying : INowPlaying
             ? _library.ReadFieldsAsync(track, DisplayFields)
             : _library.ReadFileFieldsAsync(entry.Path)); // a restored Entry comes back without them
 
-    /// <summary>The album of each of <paramref name="entries"/>, in order, read in one go; null for one without.</summary>
-    private Album?[] AlbumsOf(IReadOnlyList<Entry> entries)
+    /// <summary>The <paramref name="fields"/> of each of <paramref name="entries"/>, in order, read in one go (more for a file outside the Library).</summary>
+    private FieldValues[] FieldsOf(IReadOnlyList<Entry> entries, IReadOnlyList<FieldCode> fields)
     {
-        var fields = Wait(_library.ReadFieldsAsync([.. entries.Select(entry => entry.Track).OfType<TrackId>().Distinct()], Album.Fields));
-        return [.. entries.Select(entry =>
-            Album.Of(entry.Track is { } track ? fields.GetValueOrDefault(track, FieldValues.Empty) : FieldsOf(entry)))];
+        var read = Wait(_library.ReadFieldsAsync([.. entries.Select(entry => entry.Track).OfType<TrackId>().Distinct()], fields));
+        return [.. entries.Select(entry => entry.Track is { } track ? read.GetValueOrDefault(track, FieldValues.Empty) : FieldsOf(entry))];
     }
+
+    /// <summary>The album of each of <paramref name="entries"/>, in order; null for one without.</summary>
+    private Album?[] AlbumsOf(IReadOnlyList<Entry> entries) => [.. FieldsOf(entries, Album.Fields).Select(Album.Of)];
 
     private void FollowPlayer(PlayerSnapshot snapshot)
     {
@@ -410,6 +466,7 @@ public sealed partial class NowPlaying : INowPlaying
             Queued = _list.Queued,
             PassedOver = _passedOver,
             Repeat = _list.Repeat,
+            IsShuffled = _list.IsShuffled,
             StopAfter = _list.StopAfter?.Id,
         };
         Volatile.Write(ref _current, snapshot);
