@@ -53,7 +53,7 @@ public sealed class NowPlayingCommandTests : PlaybackTestBase
 
     private async Task PlayAsync(int row, string name)
     {
-        await _viewModel.TrackList.PlayCommand.ExecuteAsync(row);
+        await _nowPlaying.PlayNowAsync(_viewModel.TrackList.Rows.Tracks, row);
         UiWaitUntilPlays(name);
     }
 

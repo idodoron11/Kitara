@@ -4,6 +4,22 @@ using Kitara.Library;
 
 namespace Kitara.Playback;
 
+/// <summary>What <see cref="NowPlaying"/> does with the list saved in the last session, which it reads as it starts.</summary>
+public enum StartUpMode
+{
+    /// <summary>The list comes back, with its playing <b>Entry</b> stopped at its start.</summary>
+    DoNothing,
+
+    /// <summary>The playing Entry opens paused where it was.</summary>
+    ResumePosition,
+
+    /// <summary>The playing Entry goes on where it was: playing if it played then, else paused.</summary>
+    ResumePlayback,
+
+    /// <summary>The list starts empty; the saved one is deleted.</summary>
+    ClearList,
+}
+
 /// <summary>The identity of an <b>Entry</b> in the <b>Now Playing list</b>: it tells two Entries of the same <b>Track</b> apart, and is never reused while Kitara runs.</summary>
 public readonly record struct EntryId(long Value);
 
@@ -20,6 +36,19 @@ public sealed record Entry(EntryId Id, TrackId? Track, string Path, FieldValues?
 /// <summary>The <b>Entry</b> that plays, with the <b>Fields</b> to show for it.</summary>
 /// <param name="Fields">Its <see cref="NowPlaying.DisplayFields"/> (more for a file outside the Library); empty when nothing could be read.</param>
 public sealed record PlayingEntry(Entry Entry, FieldValues Fields);
+
+/// <summary>What queueing does with <b>Tracks</b> that are already in the <b>Now Playing list</b> (as Tracks, or as files opened from outside the <b>Library</b>).</summary>
+public enum DuplicateTracks
+{
+    /// <summary>Adds them again.</summary>
+    Add,
+
+    /// <summary>Adds only the others.</summary>
+    LeaveOut,
+
+    /// <summary>When there are any, adds nothing at all and gives them back, so the user can be asked.</summary>
+    Report,
+}
 
 /// <summary>What plays when a <b>Track</b> or the whole <b>Now Playing list</b> ends.</summary>
 public enum RepeatMode

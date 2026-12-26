@@ -10,10 +10,10 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Kitara.Playback.Tests;
 
 /// <summary>
-/// Queue Next, Queue Last and Queue Album Next through the public interface, with the real player
+/// Queueing and the ways to play now through the public interface, with the real player
 /// and Audio engine over capture output and a real <b>Library</b> in a temporary folder.
 /// </summary>
-public sealed class QueueingTests : IDisposable
+public sealed partial class QueueingTests : IDisposable
 {
     private readonly string _folder = TestMedia.TempFolder();
     private readonly string _music;

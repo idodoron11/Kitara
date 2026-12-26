@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Layout;
 using Kitara.App.Localisation;
 
@@ -60,6 +61,30 @@ public sealed partial class MessageDialog : Window
         dialog.Add(MessageAnswer.No, Strings.No, isCancel: true);
         await dialog.ShowDialog(owner);
         return dialog._answer;
+    }
+
+    /// <summary>
+    /// Asks <paramref name="text"/>, with <paramref name="details"/> under it, over <paramref name="owner"/>
+    /// with Yes (the default, Enter), No, and a check box named <c>OptionBox</c>. Completes with the
+    /// answer and whether the box is ticked; closing the message (Escape) answers Cancel.
+    /// </summary>
+    public static async Task<(MessageAnswer Answer, bool IsOptionTicked)> AskYesNoAsync(Window owner, string text, string details, string option)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        var dialog = new MessageDialog();
+        dialog.MessageText.Text = text;
+        dialog.DetailsText.Text = details;
+        dialog.DetailsText.IsVisible = details.Length > 0;
+        var box = new CheckBox { Name = "OptionBox", Content = option };
+        dialog.Page.Children.Insert(dialog.Page.Children.IndexOf(dialog.Buttons), box);
+        dialog.Add(MessageAnswer.Yes, Strings.Yes, isDefault: true);
+        dialog.Add(MessageAnswer.No, Strings.No);
+        dialog.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape) dialog.Close();
+        };
+        await dialog.ShowDialog(owner);
+        return (dialog._answer, box.IsChecked == true);
     }
 
     /// <summary>Tells <paramref name="text"/> over <paramref name="owner"/> with OK (Enter or Escape), and completes when it closes.</summary>

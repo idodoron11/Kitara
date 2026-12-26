@@ -9,8 +9,9 @@ namespace Kitara.Playback;
 /// raised as <see cref="Changed"/> on that thread, carrying an immutable snapshot. Whatever starts an
 /// <b>Entry</b> passes over those whose file is missing, <b>Not accessible</b> or fails to open
 /// (<see cref="NowPlayingSnapshot.PassedOver"/>), and stops when none is left. The list comes back
-/// from the last session first, before any command runs, with its playing Entry stopped at its start;
-/// every change of it is saved in the open <b>Library</b>.
+/// from the last session first, before any command runs, as the <see cref="StartUpMode"/> says. Every
+/// change of it is saved in the open <b>Library</b>, and so is where playback is: when it starts,
+/// pauses or stops and every 5 s in between, so little is lost when Kitara ends without closing.
 /// </summary>
 public interface INowPlaying : IDisposable
 {
@@ -27,6 +28,20 @@ public interface INowPlaying : IDisposable
     /// </summary>
     /// <param name="tracks">Read later on another thread: do not change it after the call.</param>
     Task PlayNowAsync(IReadOnlyList<TrackId> tracks, int start);
+
+    /// <summary>
+    /// Replaces the list with <paramref name="tracks"/>, in their order, and plays the first that the
+    /// <b>Library</b> still has; does nothing when it has none. Completes once one plays or all failed to.
+    /// </summary>
+    /// <param name="tracks">Read later on another thread: do not change it after the call.</param>
+    Task PlayNowAsync(IReadOnlyList<TrackId> tracks);
+
+    /// <summary>
+    /// Replaces the list with the whole album of <paramref name="track"/>, by disc and track number, and
+    /// plays it from its first Track, or with <paramref name="startAtTrack"/> from <paramref name="track"/>.
+    /// A Track without an album then plays alone; without <paramref name="startAtTrack"/> it changes nothing.
+    /// </summary>
+    Task PlayAlbumNowAsync(TrackId track, bool startAtTrack);
 
     /// <summary>
     /// Replaces the list with <paramref name="tracks"/>, in their order, and plays one picked at random,
@@ -60,13 +75,21 @@ public interface INowPlaying : IDisposable
     /// left out. Nothing starts by itself. Completes once they are in the list.
     /// </summary>
     /// <param name="tracks">Read later on another thread: do not change it after the call.</param>
-    Task QueueNextAsync(IReadOnlyList<TrackId> tracks);
+    /// <returns>With <see cref="DuplicateTracks.Report"/>, those already in the list, when that kept all from being added; else none.</returns>
+    Task<IReadOnlyList<TrackId>> QueueNextAsync(IReadOnlyList<TrackId> tracks, DuplicateTracks duplicates = DuplicateTracks.Add);
+
+    /// <summary>
+    /// Adds <paramref name="tracks"/> as <b>Queued entries</b> directly after the playing Entry and
+    /// starts the first of them that can play; what was queued plays after them. Otherwise as
+    /// <see cref="QueueNextAsync"/>.
+    /// </summary>
+    Task<IReadOnlyList<TrackId>> QueueNextAndPlayAsync(IReadOnlyList<TrackId> tracks, DuplicateTracks duplicates = DuplicateTracks.Add);
 
     /// <summary>
     /// Adds <paramref name="tracks"/>, in their order, at the end of the list. They are ordinary
     /// Entries, not Queued ones; with shuffle on, they play after all others. Otherwise as <see cref="QueueNextAsync"/>.
     /// </summary>
-    Task QueueLastAsync(IReadOnlyList<TrackId> tracks);
+    Task<IReadOnlyList<TrackId>> QueueLastAsync(IReadOnlyList<TrackId> tracks, DuplicateTracks duplicates = DuplicateTracks.Add);
 
     /// <summary>
     /// Adds the whole album of <paramref name="track"/>, by disc and track number, as <b>Queued
@@ -74,7 +97,7 @@ public interface INowPlaying : IDisposable
     /// play first: they become Queued entries before it, where they are. Otherwise the album goes
     /// where <see cref="QueueNextAsync"/> puts Tracks. Does nothing for a Track without an album.
     /// </summary>
-    Task QueueAlbumNextAsync(TrackId track);
+    Task<IReadOnlyList<TrackId>> QueueAlbumNextAsync(TrackId track, DuplicateTracks duplicates = DuplicateTracks.Add);
 
     /// <summary>
     /// Starts the next <b>Entry</b> that can play; does nothing when there is none after the playing

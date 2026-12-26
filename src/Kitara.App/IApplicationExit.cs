@@ -10,4 +10,7 @@ public interface IApplicationExit
     void Exit();
 
     void Restart();
+
+    /// <summary>Whether the windows close now for a restart, which the user has already asked for.</summary>
+    bool IsRestarting => false;
 }

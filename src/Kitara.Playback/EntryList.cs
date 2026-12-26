@@ -233,11 +233,27 @@ internal sealed class EntryList(ShuffleOrder shuffle)
     public void QueueNext(IReadOnlyList<Entry> added)
     {
         if (IsShuffled) queuedSinceStart = queued.Length;
+        InsertQueued(added);
+    }
+
+    /// <summary>Queues and inserts new Entries after those queued since the playing one started.</summary>
+    private void InsertQueued(IReadOnlyList<Entry> added)
+    {
         var last = queuedSinceStart == 0 ? playing : IndexOf(queued[queuedSinceStart - 1]);
         entries = [.. entries[..(last + 1)], .. added, .. entries[(last + 1)..]];
         queued = [.. queued[..queuedSinceStart], .. added, .. queued[queuedSinceStart..]];
         queuedSinceStart += added.Count;
         onceQueued.UnionWith(added.Select(entry => entry.Id));
+    }
+
+    /// <summary>
+    /// Inserts new Entries as <b>Queued entries</b> directly after the playing one, before all that are
+    /// queued: moving to the first of them uses up none of those.
+    /// </summary>
+    public void QueueFirst(IReadOnlyList<Entry> added)
+    {
+        queuedSinceStart = 0;
+        InsertQueued(added);
     }
 
     /// <summary>Appends new Entries to the list, and to the random order when shuffled; they are not queued.</summary>

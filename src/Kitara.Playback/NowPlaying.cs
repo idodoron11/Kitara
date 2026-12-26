@@ -31,20 +31,31 @@ public sealed partial class NowPlaying : INowPlaying
     private readonly ShuffleOrder _shuffle;
     private readonly EntryList _list;
     private readonly NowPlayingSaver _saver;
+    private readonly StartUpMode _startUp;
+    private readonly ITimer _positionSaveTimer;
     private IReadOnlyList<Entry>? _savedEntries; // the list, Queued entries and playing Entry last given to the saver
     private IReadOnlyList<Entry>? _savedQueued;
     private Entry? _savedPlaying;
+    private SavedPlaybackState _savedState;
+    private bool _isSavingPosition; // the timer runs
     private PlayingEntry? _playing;
     private PlayerSnapshot _playerState = PlayerSnapshot.Empty;
     private PlayerError? _passedOver;
     private readonly HashSet<EntryId> _broken = []; // those that failed while they played, since one played to its end or the user moved
     private int _followFrom; // the first of the player's opens that is about the playing Entry
+    private bool _isResumedPaused; // opened paused at start-up and not played since
     private bool _playGoesOn; // stopped by stop after: Play starts the Entry that follows
     private bool _stopRequested; // since the last open: the player may end the file before it hears of the stop
 
     /// <param name="random">What random picks come from; used on Now Playing's thread only.</param>
-    public NowPlaying(IPlayer player, ILibrary library, ILogger<NowPlaying> logger, Random? random = null)
+    /// <param name="startUp">What to do with the saved list.</param>
+    /// <param name="time">What times the saves of the position.</param>
+    public NowPlaying(
+        IPlayer player, ILibrary library, ILogger<NowPlaying> logger,
+        Random? random = null, StartUpMode startUp = StartUpMode.DoNothing, TimeProvider? time = null)
     {
+        _startUp = startUp;
+        _positionSaveTimer = (time ?? TimeProvider.System).CreateTimer(_ => TryPost(Save), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         _random = random ?? Random.Shared;
         _shuffle = new ShuffleOrder(_random, FieldsOf);
         _list = new EntryList(_shuffle);
@@ -65,6 +76,9 @@ public sealed partial class NowPlaying : INowPlaying
     /// <summary>How far an <b>Entry</b> must have played for <see cref="Previous"/> to start it again instead of going back.</summary>
     public static TimeSpan RestartThreshold { get; } = TimeSpan.FromSeconds(20);
 
+    /// <summary>How often the position is saved while an <b>Entry</b> plays or is paused.</summary>
+    public static TimeSpan PositionSaveInterval { get; } = TimeSpan.FromSeconds(5);
+
     /// <summary>The <see cref="RestartThreshold"/> with <see cref="RepeatMode.One"/>.</summary>
     public static TimeSpan RepeatOneRestartThreshold { get; } = TimeSpan.FromSeconds(1);
 
@@ -79,6 +93,20 @@ public sealed partial class NowPlaying : INowPlaying
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(start, tracks.Count);
         return RunAsync(() => PlayTracks(tracks, start));
     }
+
+    public Task PlayNowAsync(IReadOnlyList<TrackId> tracks)
+    {
+        ArgumentNullException.ThrowIfNull(tracks);
+        return RunAsync(() => PlayFirst(tracks));
+    }
+
+    public Task PlayAlbumNowAsync(TrackId track, bool startAtTrack) => RunAsync(() =>
+    {
+        var album = Wait(_library.FindAlbumTracksAsync(track));
+        if (!startAtTrack) PlayFirst(album);
+        else if (album.Count == 0) PlayTracks([track], 0);
+        else PlayTracks(album, album.ToList().IndexOf(track));
+    });
 
     public Task PlayRandomAsync(IReadOnlyList<TrackId> tracks)
     {
@@ -112,23 +140,33 @@ public sealed partial class NowPlaying : INowPlaying
         });
     }
 
-    public Task QueueNextAsync(IReadOnlyList<TrackId> tracks)
+    public Task<IReadOnlyList<TrackId>> QueueNextAsync(IReadOnlyList<TrackId> tracks, DuplicateTracks duplicates = DuplicateTracks.Add)
     {
         ArgumentNullException.ThrowIfNull(tracks);
-        return RunAsync(() => Add(tracks, _list.QueueNext));
+        return RunAsync(() => Add(tracks, duplicates, _list.QueueNext), whenFailed: []);
     }
 
-    public Task QueueLastAsync(IReadOnlyList<TrackId> tracks)
+    public Task<IReadOnlyList<TrackId>> QueueNextAndPlayAsync(IReadOnlyList<TrackId> tracks, DuplicateTracks duplicates = DuplicateTracks.Add)
     {
         ArgumentNullException.ThrowIfNull(tracks);
-        return RunAsync(() => Add(tracks, _list.QueueLast));
+        return RunAsync(() => Add(tracks, duplicates, entries =>
+        {
+            _list.QueueFirst(entries);
+            Skip(() => _list.StartingAt(entries[0]));
+        }), whenFailed: []);
     }
 
-    public Task QueueAlbumNextAsync(TrackId track) => RunAsync(() =>
+    public Task<IReadOnlyList<TrackId>> QueueLastAsync(IReadOnlyList<TrackId> tracks, DuplicateTracks duplicates = DuplicateTracks.Add)
+    {
+        ArgumentNullException.ThrowIfNull(tracks);
+        return RunAsync(() => Add(tracks, duplicates, _list.QueueLast), whenFailed: []);
+    }
+
+    public Task<IReadOnlyList<TrackId>> QueueAlbumNextAsync(TrackId track, DuplicateTracks duplicates = DuplicateTracks.Add) => RunAsync(() =>
     {
         var album = Wait(_library.FindAlbumTracksAsync(track));
-        Add(album, entries => _list.QueueAlbumNext(entries, _list.Queued.Count == 0 && !_list.IsShuffled ? RestOfPlayingAlbum() : 0));
-    });
+        return Add(album, duplicates, entries => _list.QueueAlbumNext(entries, _list.Queued.Count == 0 && !_list.IsShuffled ? RestOfPlayingAlbum() : 0));
+    }, whenFailed: []);
 
     public void Next() => TryPost(() => Skip(() => _list.Following));
 
@@ -194,6 +232,7 @@ public sealed partial class NowPlaying : INowPlaying
     {
         if (_queue.IsAddingCompleted) return;
         _player.Changed -= OnPlayerChanged;
+        _positionSaveTimer.Dispose();
         _queue.CompleteAdding();
         if (Thread.CurrentThread != _thread) _thread.Join();
     }
@@ -226,40 +265,96 @@ public sealed partial class NowPlaying : INowPlaying
         _saver.WaitUntilSaved();
     }
 
-    /// <summary>Brings back the list saved in the Library; its playing <b>Entry</b> is stopped at its start.</summary>
+    /// <summary>Brings back the list saved in the Library, or deletes it, as the start-up mode says.</summary>
     private void Restore()
     {
+        if (_startUp == StartUpMode.ClearList)
+        {
+            _saver.StartFrom(entries: null, queued: [], SavedPlayback.None);
+            Save();
+            return;
+        }
+
         var saved = Wait(_library.ReadNowPlayingAsync());
         if (saved.Entries.Count == 0) return;
         Entry[] entries = [.. saved.Entries.Select(entry => _list.Create(entry.Track, entry.Path))];
         Entry[] queued = [.. saved.Queued.Where(place => place >= 0 && place < entries.Length).Select(place => entries[place])];
         _list.Restore(entries, saved.Playback.PlayingIndex, saved.Playback.PlayingPath, queued);
         _saver.StartFrom(_list.Entries, _list.Queued, saved.Playback);
-        (_savedEntries, _savedQueued, _savedPlaying) = (_list.Entries, _list.Queued, _list.Playing);
+        (_savedEntries, _savedQueued, _savedPlaying, _savedState) = (_list.Entries, _list.Queued, _list.Playing, saved.Playback.State);
         if (_list.Playing is { } entry)
         {
             _playing = new PlayingEntry(entry, FieldsOf(entry));
             _playerState = _playerState with { State = PlayerState.Stopped, Path = entry.Path, Duration = _playing.Fields[FieldCode.FileDuration].Time ?? TimeSpan.Zero };
+            if (_startUp is StartUpMode.ResumePosition or StartUpMode.ResumePlayback && saved.Playback.Position > TimeSpan.Zero)
+            {
+                OpenPaused(entry, saved.Playback.Position);
+            }
         }
 
         Publish();
+        if (_isResumedPaused && _startUp == StartUpMode.ResumePlayback && saved.Playback.State == SavedPlaybackState.Playing) _player.Play();
+    }
+
+    /// <summary>
+    /// Opens the playing <paramref name="entry"/> paused at <paramref name="position"/>. When it cannot
+    /// open or wait there, it stays stopped at its start, with no error: Play tries it again.
+    /// </summary>
+    private void OpenPaused(Entry entry, TimeSpan position)
+    {
+        if (new FileCheck().FindError(entry.Path) is not null) return;
+        var opened = Wait(_player.OpenPausedAsync(entry.Path, position));
+        if (opened.State != PlayerState.Paused)
+        {
+            _followFrom = opened.OpenId + 1; // what the player raises about it is of no interest
+            return;
+        }
+
+        _followFrom = opened.OpenId;
+        _playerState = opened;
+        _isResumedPaused = true;
+    }
+
+    private void PlayFirst(IReadOnlyList<TrackId> tracks)
+    {
+        Entry[] entries = [.. CreateEntries(tracks).OfType<Entry>()];
+        if (entries.Length > 0) ReplaceAndStart(entries, entries[0]);
     }
 
     private void PlayTracks(IReadOnlyList<TrackId> tracks, int start)
     {
         var entries = CreateEntries(tracks);
         if (entries[start] is not { } first) return;
-        _list.Replace([.. entries.OfType<Entry>()], first);
+        ReplaceAndStart([.. entries.OfType<Entry>()], first);
+    }
+
+    /// <summary>Replaces the list with <paramref name="entries"/> and starts <paramref name="first"/>, one of them.</summary>
+    private void ReplaceAndStart(Entry[] entries, Entry first)
+    {
+        _list.Replace(entries, first);
         StartFirstPlayable(_list.PlayingAndFollowing);
     }
 
-    /// <summary>Gives new Entries for <paramref name="tracks"/> to <paramref name="add"/>, which puts them in the list, and raises the change.</summary>
-    private void Add(IReadOnlyList<TrackId> tracks, Action<IReadOnlyList<Entry>> add)
+    /// <summary>
+    /// Gives new Entries for <paramref name="tracks"/> to <paramref name="add"/>, which puts them in the
+    /// list, and raises the change. Gives back what <see cref="DuplicateTracks.Report"/> asks for.
+    /// </summary>
+    private IReadOnlyList<TrackId> Add(IReadOnlyList<TrackId> tracks, DuplicateTracks duplicates, Action<IReadOnlyList<Entry>> add)
     {
         Entry[] entries = [.. CreateEntries(tracks).OfType<Entry>()];
-        if (entries.Length == 0) return;
+        if (duplicates != DuplicateTracks.Add)
+        {
+            var tracksInList = _list.Entries.Select(entry => entry.Track).OfType<TrackId>().ToHashSet();
+            var filesInList = _list.Entries.Where(entry => entry.Track is null).Select(entry => entry.Path).ToHashSet(PathKey.Comparer);
+            var found = entries.ToLookup(entry => tracksInList.Contains(entry.Track!.Value) || filesInList.Contains(entry.Path));
+            if (duplicates == DuplicateTracks.Report && found[true].Any()) return [.. found[true].Select(entry => entry.Track!.Value)];
+            entries = [.. found[false]];
+        }
+
+        if (entries.Length == 0) return [];
         add(entries);
         Publish();
+        return [];
     }
 
     /// <summary>How many Entries directly after the playing one are on its album; asked while nothing is queued.</summary>
@@ -369,7 +464,7 @@ public sealed partial class NowPlaying : INowPlaying
                     _list.MoveTo(entry, goesBack);
                     _playing = new PlayingEntry(entry, fields);
                     _passedOver = passedOver;
-                    _stopRequested = false;
+                    _stopRequested = _isResumedPaused = false;
                     _playGoesOn = false;
                     _playerState = opened;
                     Publish();
@@ -432,7 +527,9 @@ public sealed partial class NowPlaying : INowPlaying
         // What the player raised before the last open came back is about another Entry, or already published.
         if (_playing is null || snapshot.OpenId < _followFrom || ReferenceEquals(snapshot, _playerState)) return;
         _playerState = snapshot;
-        if (_stopRequested) Publish();
+        if (snapshot.State == PlayerState.Playing) _isResumedPaused = false;
+        // A file that fails before the user played it does not start another.
+        if (_stopRequested || _isResumedPaused) Publish();
         else if (snapshot.HasEnded) GoOnAfterEnd();
         else if (snapshot.LastError is { IsOfOutput: false } error) GoOnAfterBreak(_playing.Entry, error);
         else Publish();
@@ -469,22 +566,39 @@ public sealed partial class NowPlaying : INowPlaying
             IsShuffled = _list.IsShuffled,
             StopAfter = _list.StopAfter?.Id,
         };
+        TimePositionSaves();
         Volatile.Write(ref _current, snapshot);
         Changed?.Invoke(this, snapshot);
-        if (!ReferenceEquals(_list.Entries, _savedEntries) || !ReferenceEquals(_list.Queued, _savedQueued) || !ReferenceEquals(_list.Playing, _savedPlaying)) Save();
+        if (!ReferenceEquals(_list.Entries, _savedEntries) || !ReferenceEquals(_list.Queued, _savedQueued)
+            || !ReferenceEquals(_list.Playing, _savedPlaying) || PlaybackNow().State != _savedState) Save();
+    }
+
+    /// <summary>Runs the timer of the position saves while there is a position that can change.</summary>
+    private void TimePositionSaves()
+    {
+        if (_playerState.IsPlayingOrPaused == _isSavingPosition) return;
+        _isSavingPosition = !_isSavingPosition;
+        var interval = _isSavingPosition ? PositionSaveInterval : Timeout.InfiniteTimeSpan;
+        _positionSaveTimer.Change(interval, interval);
     }
 
     /// <summary>Has the list and where playback is saved; the Library writes them on its own thread.</summary>
     private void Save()
     {
-        (_savedEntries, _savedQueued, _savedPlaying) = (_list.Entries, _list.Queued, _list.Playing);
+        var playback = PlaybackNow();
+        (_savedEntries, _savedQueued, _savedPlaying, _savedState) = (_list.Entries, _list.Queued, _list.Playing, playback.State);
+        _saver.Save(_list.Entries, _list.Queued, playback);
+    }
+
+    private SavedPlayback PlaybackNow()
+    {
         var (state, position) = _playerState.State switch
         {
             PlayerState.Playing when !_stopRequested => (SavedPlaybackState.Playing, _playerState.Position),
             PlayerState.Paused when !_stopRequested => (SavedPlaybackState.Paused, _playerState.Position),
             _ => (SavedPlaybackState.Stopped, TimeSpan.Zero),
         };
-        _saver.Save(_list.Entries, _list.Queued, new SavedPlayback(_list.PlayingIndex, _list.Playing?.Path, position, state));
+        return new SavedPlayback(_list.PlayingIndex, _list.Playing?.Path, position, state);
     }
 
     /// <summary>Waits for the Library or the player: this thread takes one command at a time, so nothing overtakes it.</summary>
@@ -496,15 +610,23 @@ public sealed partial class NowPlaying : INowPlaying
     private void OnPlayerChanged(object? sender, PlayerSnapshot snapshot) => TryPost(() => FollowPlayer(snapshot));
 
     /// <summary>Queues <paramref name="command"/>; the task completes once it has run (or failed, which is logged), or at once after Dispose.</summary>
-    private Task RunAsync(Action command)
+    private Task RunAsync(Action command) => RunAsync(() =>
     {
-        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        command();
+        return true;
+    }, whenFailed: false);
+
+    /// <summary>As the other overload, with what <paramref name="command"/> gives, or <paramref name="whenFailed"/> when it did not finish.</summary>
+    private Task<T> RunAsync<T>(Func<T> command, T whenFailed)
+    {
+        var done = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
         if (!TryPost(() =>
             {
-                try { command(); }
-                finally { done.SetResult(); }
+                var result = whenFailed;
+                try { result = command(); }
+                finally { done.SetResult(result); }
             }))
-            done.SetResult();
+            done.SetResult(whenFailed);
         return done.Task;
     }
 
