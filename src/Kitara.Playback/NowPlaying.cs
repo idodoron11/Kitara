@@ -16,6 +16,9 @@ public sealed partial class NowPlaying : INowPlaying
     /// <summary>The name of Now Playing's own thread, where commands run and events are raised.</summary>
     public const string ThreadName = "kitara-now-playing";
 
+    /// <summary>How many Entries at a time are asked for their album: most albums end within one read.</summary>
+    private const int AlbumReadChunk = 100;
+
     private readonly IPlayer _player;
     private readonly ILibrary _library;
     private readonly ILogger<NowPlaying> _logger;
@@ -29,7 +32,8 @@ public sealed partial class NowPlaying : INowPlaying
     private readonly NowPlayingSaver _saver;
     private readonly StartUpMode _startUp;
     private readonly ITimer _positionSaveTimer;
-    private IReadOnlyList<Entry>? _savedEntries; // the list and playing Entry last given to the saver
+    private IReadOnlyList<Entry>? _savedEntries; // the list, Queued entries and playing Entry last given to the saver
+    private IReadOnlyList<Entry>? _savedQueued;
     private Entry? _savedPlaying;
     private SavedPlaybackState _savedState;
     private bool _isSavingPosition; // the timer runs
@@ -54,7 +58,7 @@ public sealed partial class NowPlaying : INowPlaying
         _library = library;
         _logger = logger;
         _saver = new NowPlayingSaver(library, logger);
-        _savedEntries = _list.Entries;
+        (_savedEntries, _savedQueued) = (_list.Entries, _list.Queued);
         _player.Changed += OnPlayerChanged;
         _queue.Add(Restore); // before any command
         _thread = new Thread(Run) { IsBackground = true, Name = ThreadName };
@@ -98,6 +102,24 @@ public sealed partial class NowPlaying : INowPlaying
             StartFirstPlayable(_list.PlayingAndUpcoming);
         });
     }
+
+    public Task QueueNextAsync(IReadOnlyList<TrackId> tracks)
+    {
+        ArgumentNullException.ThrowIfNull(tracks);
+        return RunAsync(() => Add(tracks, _list.QueueNext));
+    }
+
+    public Task QueueLastAsync(IReadOnlyList<TrackId> tracks)
+    {
+        ArgumentNullException.ThrowIfNull(tracks);
+        return RunAsync(() => Add(tracks, _list.QueueLast));
+    }
+
+    public Task QueueAlbumNextAsync(TrackId track) => RunAsync(() =>
+    {
+        var album = Wait(_library.FindAlbumTracksAsync(track));
+        Add(album, entries => _list.QueueAlbumNext(entries, _list.Queued.Count == 0 ? RestOfPlayingAlbum() : 0));
+    });
 
     public void Next() => TryPost(() => StartFirstPlayable(_list.Upcoming));
 
@@ -165,16 +187,18 @@ public sealed partial class NowPlaying : INowPlaying
     {
         if (_startUp == StartUpMode.ClearList)
         {
-            _saver.StartFrom(entries: null, SavedPlayback.None);
+            _saver.StartFrom(entries: null, queued: [], SavedPlayback.None);
             Save();
             return;
         }
 
         var saved = Wait(_library.ReadNowPlayingAsync());
         if (saved.Entries.Count == 0) return;
-        _list.Restore([.. saved.Entries.Select(entry => _list.Create(entry.Track, entry.Path))], saved.Playback.PlayingIndex, saved.Playback.PlayingPath);
-        _saver.StartFrom(_list.Entries, saved.Playback);
-        (_savedEntries, _savedPlaying, _savedState) = (_list.Entries, _list.Playing, saved.Playback.State);
+        Entry[] entries = [.. saved.Entries.Select(entry => _list.Create(entry.Track, entry.Path))];
+        Entry[] queued = [.. saved.Queued.Where(place => place >= 0 && place < entries.Length).Select(place => entries[place])];
+        _list.Restore(entries, saved.Playback.PlayingIndex, saved.Playback.PlayingPath, queued);
+        _saver.StartFrom(_list.Entries, _list.Queued, saved.Playback);
+        (_savedEntries, _savedQueued, _savedPlaying, _savedState) = (_list.Entries, _list.Queued, _list.Playing, saved.Playback.State);
         if (_list.Playing is { } entry)
         {
             _playing = new PlayingEntry(entry, FieldsOf(entry));
@@ -216,6 +240,30 @@ public sealed partial class NowPlaying : INowPlaying
         StartFirstPlayable(_list.PlayingAndUpcoming);
     }
 
+    /// <summary>Gives new Entries for <paramref name="tracks"/> to <paramref name="add"/>, which puts them in the list, and raises the change.</summary>
+    private void Add(IReadOnlyList<TrackId> tracks, Action<IReadOnlyList<Entry>> add)
+    {
+        Entry[] entries = [.. CreateEntries(tracks).OfType<Entry>()];
+        if (entries.Length == 0) return;
+        add(entries);
+        Publish();
+    }
+
+    /// <summary>How many Entries directly after the playing one are on its album; asked while nothing is queued.</summary>
+    private int RestOfPlayingAlbum()
+    {
+        if (_list.Playing is not { } playing || AlbumsOf([playing])[0] is not { } album) return 0;
+        var count = 0;
+        foreach (var chunk in _list.Upcoming.Chunk(AlbumReadChunk))
+        {
+            var same = AlbumsOf(chunk).TakeWhile(other => other == album).Count();
+            count += same;
+            if (same < chunk.Length) break;
+        }
+
+        return count;
+    }
+
     private void PlayRandom(IReadOnlyList<TrackId> tracks)
     {
         Entry[] entries = [.. CreateEntries(tracks).OfType<Entry>()];
@@ -242,7 +290,7 @@ public sealed partial class NowPlaying : INowPlaying
     private void DoPlay()
     {
         if (!IsStopped) _player.Play();
-        else if (_list.Playing is not null && _playerState.LastError is null) StartFirstPlayable(_list.PlayingAndUpcoming); // from the start
+        else if (_playerState.LastError is null) StartFirstPlayable(_list.PlayingAndUpcoming); // from the start
     }
 
     /// <summary>
@@ -337,12 +385,14 @@ public sealed partial class NowPlaying : INowPlaying
         var snapshot = new NowPlayingSnapshot(
             _list.Entries, _playing, _list.AfterPlaying, _playerState.State, _playerState.Duration, _playerState.Position, _playerState.LastError)
         {
+            Queued = _list.Queued,
             PassedOver = _passedOver,
         };
         TimePositionSaves();
         Volatile.Write(ref _current, snapshot);
         Changed?.Invoke(this, snapshot);
-        if (!ReferenceEquals(_list.Entries, _savedEntries) || !ReferenceEquals(_list.Playing, _savedPlaying) || PlaybackNow().State != _savedState) Save();
+        if (!ReferenceEquals(_list.Entries, _savedEntries) || !ReferenceEquals(_list.Queued, _savedQueued)
+            || !ReferenceEquals(_list.Playing, _savedPlaying) || PlaybackNow().State != _savedState) Save();
     }
 
     /// <summary>Runs the timer of the position saves while there is a position that can change.</summary>
@@ -358,8 +408,8 @@ public sealed partial class NowPlaying : INowPlaying
     private void Save()
     {
         var playback = PlaybackNow();
-        (_savedEntries, _savedPlaying, _savedState) = (_list.Entries, _list.Playing, playback.State);
-        _saver.Save(_list.Entries, playback);
+        (_savedEntries, _savedQueued, _savedPlaying, _savedState) = (_list.Entries, _list.Queued, _list.Playing, playback.State);
+        _saver.Save(_list.Entries, _list.Queued, playback);
     }
 
     private SavedPlayback PlaybackNow()

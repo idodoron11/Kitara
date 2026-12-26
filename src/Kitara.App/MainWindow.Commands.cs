@@ -55,12 +55,13 @@ public sealed partial class MainWindow
         {
             Commands.Register(name, () => ViewModel?.PlayerBar.Skip(TimeSpan.FromSeconds(seconds)));
         }
-        NowPlayingCommands.Register(Commands, () => ViewModel);
+        NowPlayingCommands.Register(Commands, () => ViewModel, () => TrackList.SelectedTracks);
         Commands.Register("ViewApplicationMinimise", ToggleMinimised);
         Commands.Register("ViewToggleShowHeaderBar", () => SetHeaderBarShown(!_headerBarShown));
         // A separator between header-bar buttons: offered in the button editor, it runs nothing.
         Commands.Register(HeaderButton.Separator, () => { });
         _menuActions[MainMenu.AddFilesToLibrary] = AddFilesAsync;
+        _menuActions[TrackListMenu.QueueAlbumNext] = () => NowPlayingCommands.QueueAlbumNextAsync(() => ViewModel, () => TrackList.SelectedTracks);
 
         static void Run(System.Windows.Input.ICommand? command)
         {

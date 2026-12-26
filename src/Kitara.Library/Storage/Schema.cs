@@ -28,8 +28,8 @@ internal static class Schema
     public static string Column(FieldCode code) => "f" + (int)code;
 
     /// <summary>
-    /// The <b>Now Playing list</b>: its <b>Entries</b> by their place in it, and one row for where
-    /// playback is. An Entry whose <b>Track</b> leaves the <b>Library</b> stays as a file; the index
+    /// The <b>Now Playing list</b>: its <b>Entries</b> by their place in it, the places of the
+    /// <b>Queued entries</b> in the order they play, and one row for where playback is. An Entry whose <b>Track</b> leaves the <b>Library</b> stays as a file; the index
     /// finds its rows then.
     /// </summary>
     private const string Version2 =
@@ -41,6 +41,10 @@ internal static class Schema
           cue_track INTEGER
         );
         CREATE INDEX now_playing_entry_track ON now_playing_entry (track);
+        CREATE TABLE now_playing_queued (
+          position INTEGER PRIMARY KEY,
+          entry INTEGER NOT NULL
+        );
         CREATE TABLE now_playing_playback (
           id INTEGER PRIMARY KEY CHECK (id = 1),
           playing INTEGER,

@@ -4,13 +4,14 @@ namespace Kitara.Library.Storage;
 
 /// <summary>
 /// The <b>Now Playing list</b> in <c>library.db</c> (ADR 0004): <c>now_playing_entry</c>, one row per
-/// <b>Entry</b> keyed by its place from 0, and <c>now_playing_playback</c>, one row at most.
+/// <b>Entry</b> keyed by its place from 0; <c>now_playing_queued</c>, the places of the <b>Queued
+/// entries</b> in the order they play; and <c>now_playing_playback</c>, one row at most.
 /// </summary>
 internal static class NowPlayingTables
 {
     public static SavedNowPlaying Read(SqliteConnection connection, CancellationToken cancellationToken)
     {
-        using var transaction = connection.BeginTransaction(deferred: true); // one moment for both tables
+        using var transaction = connection.BeginTransaction(deferred: true); // one moment for every table
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
 
@@ -28,6 +29,13 @@ internal static class NowPlayingTables
             }
         }
 
+        var queued = new List<int>();
+        command.CommandText = "SELECT entry FROM now_playing_queued ORDER BY position";
+        using (var reader = command.ExecuteReader())
+        {
+            while (reader.Read()) queued.Add(reader.GetInt32(0));
+        }
+
         command.CommandText = "SELECT playing, playing_path, elapsed, state FROM now_playing_playback";
         using (var reader = command.ExecuteReader())
         {
@@ -38,7 +46,7 @@ internal static class NowPlayingTables
                     TimeSpan.FromTicks(reader.GetInt64(2)),
                     (SavedPlaybackState)reader.GetInt32(3))
                 : SavedPlayback.None;
-            return new SavedNowPlaying(entries, playback);
+            return new SavedNowPlaying(entries, playback) { Queued = queued };
         }
     }
 
@@ -76,9 +84,38 @@ internal static class NowPlayingTables
             }
         }
 
+        ReplaceQueued(connection, nowPlaying.Queued, transaction);
         WritePlayback(connection, nowPlaying.Playback, transaction);
         transaction.Commit();
         return nowPlaying.Entries.Count;
+    }
+
+    /// <summary>Replaces the saved <b>Queued entries</b> and the playback row; returns how many are queued.</summary>
+    public static int WriteQueued(SqliteConnection connection, IReadOnlyList<int> queued, SavedPlayback playback)
+    {
+        using var transaction = connection.BeginTransaction();
+        ReplaceQueued(connection, queued, transaction);
+        WritePlayback(connection, playback, transaction);
+        transaction.Commit();
+        return queued.Count;
+    }
+
+    private static void ReplaceQueued(SqliteConnection connection, IReadOnlyList<int> queued, SqliteTransaction transaction)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "DELETE FROM now_playing_queued";
+        command.ExecuteNonQuery();
+
+        command.CommandText = "INSERT INTO now_playing_queued (position, entry) VALUES ($position, $entry)";
+        var position = command.Parameters.Add("$position", SqliteType.Integer);
+        var entry = command.Parameters.Add("$entry", SqliteType.Integer);
+        for (var i = 0; i < queued.Count; i++)
+        {
+            position.Value = i;
+            entry.Value = queued[i];
+            command.ExecuteNonQuery();
+        }
     }
 
     /// <summary>Writes only the playback row; returns how many rows it wrote.</summary>

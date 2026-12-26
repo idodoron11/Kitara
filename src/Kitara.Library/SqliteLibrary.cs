@@ -26,7 +26,7 @@ public sealed partial class SqliteLibrary : ILibrary
     private const int ScanBatchSize = 100;
     private const int StatusOk = 0;
 
-    /// <summary>How many Track ids one read of paths names.</summary>
+    /// <summary>How many Track ids one read names.</summary>
     private const int TrackReadChunk = 5_000;
 
     private readonly string connectionString;
@@ -158,16 +158,7 @@ public sealed partial class SqliteLibrary : ILibrary
             connection =>
             {
                 var found = new Dictionary<TrackId, FieldValues>(tracks.Count);
-                ReadTracks(connection, tracks, string.Join(", ", fields.Select(Schema.Column)), (track, reader) =>
-                {
-                    var values = new FieldValues.Builder();
-                    for (var i = 0; i < fields.Count; i++)
-                    {
-                        values.SetList(fields[i], ListValues.Split(ColumnValues.FromColumn(FieldRegistry.Get(fields[i]).DataType, reader.GetValue(i + 1))));
-                    }
-
-                    found[track] = values.Build();
-                }, cancellationToken);
+                ReadTracks(connection, tracks, Columns(fields), (track, reader) => found[track] = FieldsOf(reader, fields), cancellationToken);
                 return found;
             },
             cancellationToken);
@@ -187,6 +178,47 @@ public sealed partial class SqliteLibrary : ILibrary
             using var reader = command.ExecuteReader();
             while (reader.Read()) row(new TrackId(reader.GetInt64(0)), reader);
         }
+    }
+
+    private static string Columns(IReadOnlyList<FieldCode> fields) => string.Join(", ", fields.Select(Schema.Column));
+
+    /// <summary>The values of <paramref name="fields"/> in the current row, whose columns follow the id, column 0.</summary>
+    private static FieldValues FieldsOf(SqliteDataReader reader, IReadOnlyList<FieldCode> fields)
+    {
+        var values = new FieldValues.Builder();
+        for (var i = 0; i < fields.Count; i++)
+        {
+            values.SetList(fields[i], ListValues.Split(ColumnValues.FromColumn(FieldRegistry.Get(fields[i]).DataType, reader.GetValue(i + 1))));
+        }
+
+        return values.Build();
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<TrackId>> FindAlbumTracksAsync(TrackId track, CancellationToken cancellationToken = default)
+    {
+        var fields = await ReadFieldsAsync(track, Album.Fields, cancellationToken).ConfigureAwait(false);
+        if (Album.Of(fields) is not { } album) return [];
+        return await ReadAsync<IReadOnlyList<TrackId>>(
+            connection =>
+            {
+                // The database picks the Tracks with the album's name; Album decides which are of the same album.
+                connection.CreateCollation("ANY_CASE", (x, y) => string.Compare(x, y, StringComparison.OrdinalIgnoreCase));
+                using var command = connection.CreateCommand();
+                command.CommandText =
+                    $"SELECT id, {Columns(Album.Fields)} FROM track WHERE {Schema.Column(FieldCode.Album)} = $name COLLATE ANY_CASE " +
+                    $"ORDER BY {Schema.Column(FieldCode.DiscNo)}, {Schema.Column(FieldCode.TrackNo)}, {Schema.Column(FieldCode.FilePath)}";
+                command.Parameters.AddWithValue("$name", fields[FieldCode.Album].Text);
+                using var reader = command.ExecuteReader();
+                var tracks = new List<TrackId>();
+                while (reader.Read())
+                {
+                    if (Album.Of(FieldsOf(reader, Album.Fields)) == album) tracks.Add(new TrackId(reader.GetInt64(0)));
+                }
+
+                return tracks;
+            },
+            cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -221,6 +253,14 @@ public sealed partial class SqliteLibrary : ILibrary
     {
         ArgumentNullException.ThrowIfNull(nowPlaying);
         return writer.RunAsync(connection => NowPlayingTables.Write(connection, nowPlaying));
+    }
+
+    /// <inheritdoc />
+    public Task SaveQueuedAsync(IReadOnlyList<int> queued, SavedPlayback playback)
+    {
+        ArgumentNullException.ThrowIfNull(queued);
+        ArgumentNullException.ThrowIfNull(playback);
+        return writer.RunAsync(connection => NowPlayingTables.WriteQueued(connection, queued, playback));
     }
 
     /// <inheritdoc />

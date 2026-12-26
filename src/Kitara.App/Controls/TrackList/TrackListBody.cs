@@ -91,9 +91,10 @@ internal sealed class TrackListBody : Control
     {
         base.OnPointerPressed(e);
         var point = e.GetCurrentPoint(this);
-        if (!point.Properties.IsLeftButtonPressed) return;
         var row = owner.RowAt(point.Position.Y);
         if (row < 0 || row >= (owner.Rows?.Count ?? 0)) return;
+        if (point.Properties.PointerUpdateKind == PointerUpdateKind.RightButtonPressed) owner.OnRowRightPressed(row);
+        if (!point.Properties.IsLeftButtonPressed) return;
         e.Handled = true;
         owner.OnRowPressed(row, point.Position.X, e.ClickCount, e.KeyModifiers);
     }

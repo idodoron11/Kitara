@@ -9,11 +9,20 @@ namespace Kitara.App.Controls.TrackList;
 /// </summary>
 internal sealed class TrackSelection
 {
-    private readonly HashSet<TrackId> tracks = [];
+    private HashSet<TrackId> tracks = [];
     private bool all;
 
     /// <summary>Whether <paramref name="track"/> is selected.</summary>
     public bool Contains(TrackId track) => all != tracks.Contains(track);
+
+    /// <summary>Whether every Track is selected, with none taken out.</summary>
+    public bool IsAll => all && tracks.Count == 0;
+
+    /// <summary>Whether nothing is selected.</summary>
+    public bool IsEmpty => !all && tracks.Count == 0;
+
+    /// <summary>A selection of the same Tracks that later changes to this one do not touch.</summary>
+    public TrackSelection Copy() => new() { all = all, tracks = [.. tracks] };
 
     /// <summary>Selects <paramref name="track"/> alone.</summary>
     public void SelectOnly(TrackId track)
