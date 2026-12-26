@@ -4,8 +4,8 @@ namespace Kitara.Library.Storage;
 
 /// <summary>
 /// The <b>Now Playing list</b> in <c>library.db</c> (ADR 0004): <c>now_playing_entry</c>, one row per
-/// <b>Entry</b> keyed by its place from 0; <c>now_playing_queued</c>, the places of the <b>Queued
-/// entries</b> in the order they play; and <c>now_playing_playback</c>, one row at most.
+/// <b>Entry</b> keyed by an ascending position, from 0 but with gaps where Entries were removed;
+/// <c>now_playing_queued</c>, the places of the <b>Queued entries</b> among those rows in the order they play; and <c>now_playing_playback</c>, one row at most.
 /// </summary>
 internal static class NowPlayingTables
 {
@@ -98,6 +98,36 @@ internal static class NowPlayingTables
         WritePlayback(connection, playback, transaction);
         transaction.Commit();
         return queued.Count;
+    }
+
+    /// <summary>Removes the <b>Entries</b> at the places <paramref name="removed"/>, ascending, and replaces the saved <b>Queued entries</b> and the playback row; returns how many it removed.</summary>
+    public static int Remove(SqliteConnection connection, IReadOnlyList<int> removed, IReadOnlyList<int> queued, SavedPlayback playback)
+    {
+        using var transaction = connection.BeginTransaction();
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        var positions = new List<long>(removed.Count);
+        command.CommandText = "SELECT position FROM now_playing_entry ORDER BY position";
+        using (var reader = command.ExecuteReader())
+        {
+            for (var place = 0; positions.Count < removed.Count && reader.Read(); place++)
+            {
+                if (place == removed[positions.Count]) positions.Add(reader.GetInt64(0));
+            }
+        }
+
+        command.CommandText = "DELETE FROM now_playing_entry WHERE position = $position";
+        var position = command.Parameters.Add("$position", SqliteType.Integer);
+        foreach (var value in positions)
+        {
+            position.Value = value;
+            command.ExecuteNonQuery();
+        }
+
+        ReplaceQueued(connection, queued, transaction);
+        WritePlayback(connection, playback, transaction);
+        transaction.Commit();
+        return positions.Count;
     }
 
     private static void ReplaceQueued(SqliteConnection connection, IReadOnlyList<int> queued, SqliteTransaction transaction)

@@ -67,17 +67,21 @@ using (var session = new Session(library))
 }
 
 await ReportAsync("Restore at start-up, to the list and its Entry paused", toRestore, _ => Session.RestoreAsync(library, view.Count));
+
+using (var session = new Session(library)) await session.PlayAsync(nowPlaying => nowPlaying.PlayNowAsync(view, 10));
+await ReportAsync("Next, until saved", target: null, _ => Session.NextUntilSavedAsync(library, keepPlayed: 0));
+await ReportAsync("Next with the last 10 kept, until saved", target: null, _ => Session.NextUntilSavedAsync(library, keepPlayed: 10));
 return 0;
 
-async Task ReportAsync(string action, TimeSpan target, Func<int, Task<TimeSpan>> run)
+async Task ReportAsync(string action, TimeSpan? target, Func<int, Task<TimeSpan>> run)
 {
     var first = (await run(0)).TotalMilliseconds;
     var times = new List<double>();
     for (var i = 1; i <= runs; i++) times.Add((await run(i)).TotalMilliseconds);
     times.Sort();
     var median = (times[(times.Count - 1) / 2] + times[times.Count / 2]) / 2;
-    var verdict = median > target.TotalMilliseconds ? " **MISSED**" : "";
+    var verdict = median > target?.TotalMilliseconds ? " **MISSED**" : "";
     Console.WriteLine(string.Create(
         CultureInfo.InvariantCulture,
-        $"| {action} | {first:0} ms | {median:0} ms{verdict} | {times[0]:0} ms | {times[^1]:0} ms | {target.TotalMilliseconds:0} ms |"));
+        $"| {action} | {first:0} ms | {median:0} ms{verdict} | {times[0]:0} ms | {times[^1]:0} ms | {(target is { } most ? $"{most.TotalMilliseconds:0} ms" : "none")} |"));
 }

@@ -74,6 +74,23 @@ internal sealed class Session : IDisposable
         return time;
     }
 
+    /// <summary>The time from Next, in the restored list, until what it changed is saved, which closing Now Playing waits for.</summary>
+    public static async Task<TimeSpan> NextUntilSavedAsync(ILibrary library, int keepPlayed)
+    {
+        using var session = new Session(library);
+        session.NowPlaying.SetKeepPlayed(keepPlayed);
+        await session.NowPlaying.QueueLastAsync([]);
+        var before = session.NowPlaying.Current.Entries.Count;
+        await Task.Delay(1000); // the start-up's own saves
+        GC.Collect();
+        var clock = Stopwatch.StartNew();
+        session.NowPlaying.Next();
+        session.NowPlaying.Dispose();
+        var time = clock.Elapsed;
+        if (session.NowPlaying.Current.Entries.Count != (keepPlayed > 0 ? before - 1 : before)) throw new InvalidOperationException("The list has the wrong length.");
+        return time;
+    }
+
     public void Dispose()
     {
         NowPlaying.Dispose(); // saves the list first

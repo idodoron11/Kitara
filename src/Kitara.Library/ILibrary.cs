@@ -111,6 +111,14 @@ public interface ILibrary : IDisposable
     /// <param name="queued">As <see cref="SavedNowPlaying.Queued"/>. Read later on another thread: do not change it after the call.</param>
     Task SaveQueuedAsync(IReadOnlyList<int> queued, SavedPlayback playback);
 
+    /// <summary>
+    /// Removes <b>Entries</b> from the saved <b>Now Playing list</b>, without writing those that stay, and
+    /// saves the <b>Queued entries</b> and where playback is in what is left. Runs on the Library's writer thread.
+    /// </summary>
+    /// <param name="removed">Their places in the saved list, ascending. Read later on another thread: do not change it after the call.</param>
+    /// <param name="queued">As for <see cref="SaveQueuedAsync"/>, by the places after the removal.</param>
+    Task SaveRemovedAsync(IReadOnlyList<int> removed, IReadOnlyList<int> queued, SavedPlayback playback);
+
     /// <summary>Saves only where playback is in the saved <b>Now Playing list</b>. Runs on the Library's writer thread.</summary>
     Task SavePlaybackAsync(SavedPlayback playback);
 }

@@ -167,6 +167,31 @@ public sealed class NowPlayingStorageTests : IDisposable
     }
 
     [Fact]
+    public async Task Entries_can_be_removed_from_the_saved_list_again_and_again()
+    {
+        Reopen();
+        SavedEntry[] entries = [.. "abcdefg".Select(letter => new SavedEntry(null, "/" + letter))];
+        await _library!.SaveNowPlayingAsync(new SavedNowPlaying(entries, SavedPlayback.None) { Queued = [5, 4] });
+
+        var playback = new SavedPlayback(2, "/e", TimeSpan.FromSeconds(1), SavedPlaybackState.Playing);
+        await _library.SaveRemovedAsync([0, 3], queued: [3, 2], playback);
+
+        var saved = await ReadAsync();
+        Assert.Equal(["/b", "/c", "/e", "/f", "/g"], saved.Entries.Select(entry => entry.Path));
+        Assert.Equal([3, 2], saved.Queued);
+        Assert.Equal(playback, saved.Playback);
+
+        await _library.SaveRemovedAsync([0, 2, 4], queued: [], SavedPlayback.None); // places as the list is now
+        saved = await ReadAsync();
+        Assert.Equal(["/c", "/f"], saved.Entries.Select(entry => entry.Path));
+        Assert.Empty(saved.Queued);
+        Assert.Equal(SavedPlayback.None, saved.Playback);
+
+        await _library.SaveNowPlayingAsync(new SavedNowPlaying(entries, SavedPlayback.None));
+        Assert.Equal(entries, (await ReadAsync()).Entries);
+    }
+
+    [Fact]
     public async Task The_queued_entries_come_back_in_play_order_and_can_be_saved_without_the_list()
     {
         Reopen();

@@ -298,6 +298,15 @@ public sealed partial class SqliteLibrary : ILibrary
     }
 
     /// <inheritdoc />
+    public Task SaveRemovedAsync(IReadOnlyList<int> removed, IReadOnlyList<int> queued, SavedPlayback playback)
+    {
+        ArgumentNullException.ThrowIfNull(removed);
+        ArgumentNullException.ThrowIfNull(queued);
+        ArgumentNullException.ThrowIfNull(playback);
+        return writer.RunAsync(connection => NowPlayingTables.Remove(connection, removed, queued, playback));
+    }
+
+    /// <inheritdoc />
     public Task SavePlaybackAsync(SavedPlayback playback)
     {
         ArgumentNullException.ThrowIfNull(playback);

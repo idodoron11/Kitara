@@ -133,6 +133,8 @@ public sealed class NowPlayingRestartTests : IDisposable
 
     private string Mp3(string title) => Path.Combine(_music, title + ".mp3");
 
+    private static int IndexIn(NowPlayingSnapshot snapshot, Entry entry) => snapshot.Entries.ToList().IndexOf(entry);
+
     private static string? Title(NowPlayingSnapshot snapshot) => snapshot.Playing?.Fields[FieldCode.Title].Text;
 
     [Fact]
@@ -438,6 +440,73 @@ public sealed class NowPlayingRestartTests : IDisposable
 
         await session.WaitUntilSavedAsync(SavedPlaybackState.Playing, 2);
         Assert.Equal([new SavedEntry(null, "A mark")], (await session.Library.ReadNowPlayingAsync(TestContext.Current.CancellationToken)).Entries);
+    }
+
+    [Fact]
+    public async Task Played_entries_that_leave_the_list_are_removed_from_the_saved_one_without_writing_the_others()
+    {
+        var session = Start(time: new FakeTime());
+        await session.NowPlaying.PlayNowAsync(await AddTracksAsync("One", "Two", "Three", "Four"), 0);
+        session.NowPlaying.SetKeepPlayed(1);
+        session.NowPlaying.Next();
+        session.Recorder.WaitFor(s => s.State == PlayerState.Playing && s.Playing!.Entry == s.Entries[1]);
+        session.NowPlaying.Pause();
+        await session.WaitUntilSavedAsync(SavedPlaybackState.Paused, 0);
+        await session.Library.SaveNowPlayingAsync(new SavedNowPlaying([new(null, "a"), new(null, "b"), new(null, "c"), new(null, "d")], SavedPlayback.None));
+
+        session.NowPlaying.Next();
+
+        await session.WaitUntilSavedAsync(SavedPlaybackState.Playing, 0);
+        var saved = await session.Library.ReadNowPlayingAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(["b", "c", "d"], saved.Entries.Select(entry => entry.Path));
+        Assert.Equal(1, saved.Playback.PlayingIndex);
+    }
+
+    [Fact]
+    public async Task A_list_without_its_older_played_entries_comes_back_with_what_is_queued()
+    {
+        var first = Start();
+        var tracks = await AddTracksAsync("One", "Two", "Three", "Four", "Five");
+        first.NowPlaying.SetKeepPlayed(1);
+        await first.NowPlaying.PlayNowAsync(tracks, 0);
+        await first.NowPlaying.QueueNextAsync([tracks[0], tracks[1], tracks[2]]);
+        for (var i = 0; i < 2; i++) first.NowPlaying.Next();
+        await first.NowPlaying.PlayRandomAsync([]); // both have run
+        var before = first.Now;
+        Assert.Equal(6 + 1, before.Entries.Count);
+        Assert.Single(before.Queued);
+
+        var now = Start().Restored();
+
+        Assert.Equal(before.Entries.Select(entry => entry.Path), now.Entries.Select(entry => entry.Path));
+        Assert.Equal(IndexIn(before, before.Playing!.Entry), IndexIn(now, now.Playing!.Entry));
+        Assert.Equal(IndexIn(before, before.Queued[0]), IndexIn(now, Assert.Single(now.Queued)));
+    }
+
+    [Fact]
+    public async Task Playing_does_not_wait_until_the_list_is_saved()
+    {
+        var session = Start();
+        var tracks = await AddTracksAsync("One", "Two");
+        using var writing = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        session.Library.Changed += (_, _) => // raised on the Library's writer thread, which it holds
+        {
+            writing.Set();
+            release.Wait(TimeSpan.FromSeconds(20));
+        };
+        TaggedMedia.Mp3(_music, "Three.mp3", new TestTags(Title: "Three"));
+        var adding = session.Library.ScanAsync([_music], TestContext.Current.CancellationToken);
+        Assert.True(writing.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+
+        await session.NowPlaying.PlayNowAsync(tracks, 0);
+        session.NowPlaying.Next();
+        session.Recorder.WaitFor(s => s.State == PlayerState.Playing && s.Playing!.Entry.Track == tracks[1]);
+
+        Assert.Empty((await session.Library.ReadNowPlayingAsync(TestContext.Current.CancellationToken)).Entries);
+        release.Set();
+        await adding;
+        await session.WaitUntilSavedAsync(SavedPlaybackState.Playing, 0);
     }
 
     [Fact]

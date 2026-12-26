@@ -28,7 +28,7 @@ internal static class Schema
     public static string Column(FieldCode code) => "f" + (int)code;
 
     /// <summary>
-    /// The <b>Now Playing list</b>: its <b>Entries</b> by their place in it, the places of the
+    /// The <b>Now Playing list</b>: its <b>Entries</b> in the order of their positions, the places of the
     /// <b>Queued entries</b> in the order they play, and one row for where playback is. An Entry whose <b>Track</b> leaves the <b>Library</b> stays as a file; the index
     /// finds its rows then.
     /// </summary>
