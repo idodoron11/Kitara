@@ -61,6 +61,9 @@ public sealed class TrackListRows
     /// <summary>The <b>Track</b> in <paramref name="row"/>.</summary>
     public TrackId TrackAt(int row) => list.TrackAt(row);
 
+    /// <summary>Whether the <b>Track</b> in <paramref name="row"/> names an album; the list must have been read with that field.</summary>
+    public bool HasAlbum(int row) => !list.Value(row, FieldCode.Album).IsEmpty;
+
     /// <summary>The text of the cell in <paramref name="row"/> and <paramref name="column"/>; "" for a column with no field.</summary>
     public string Text(int row, int column) =>
         pools[column] is { } pool ? texts[column][pool.RankAt(row)] : "";

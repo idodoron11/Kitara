@@ -138,4 +138,39 @@ public sealed partial class NowPlayingTests
 
         Assert.Equal(expected is null ? [] : [expected], StartedBy(_nowPlaying.NextAlbum));
     }
+
+    [Fact]
+    public async Task Repeat_one_keeps_the_queued_entries_waiting_until_the_user_moves_on()
+    {
+        var tracks = await AddTracksAsync("One", "Two", "Three");
+        await _nowPlaying.PlayNowAsync([tracks[0], tracks[1]], 0);
+        await _nowPlaying.QueueNextAsync([tracks[2]]);
+        _nowPlaying.SetRepeat(RepeatMode.One);
+
+        PlayOut(() => Started().Length == 2, "One has started again");
+        Assert.Equal(["One", "One"], Started());
+        Assert.Single(_nowPlaying.Current.Queued);
+
+        _nowPlaying.Next();
+        _recorder.WaitFor(s => Plays(s, "Three"));
+    }
+
+    [Fact]
+    public async Task Starting_the_list_again_does_not_queue_its_once_queued_entries_again()
+    {
+        var tracks = await AddTracksAsync("One", "Two", "Three");
+        await _nowPlaying.PlayNowAsync([tracks[0], tracks[1]], 0);
+        await _nowPlaying.QueueNextAsync([tracks[2]]);
+        _nowPlaying.SetRepeat(RepeatMode.All);
+
+        foreach (var title in new[] { "Three", "Two", "One" })
+        {
+            _recorder.Clear();
+            _nowPlaying.Next();
+            _recorder.WaitFor(s => Plays(s, title));
+        }
+
+        Assert.Empty(_nowPlaying.Current.Queued);
+        Assert.Equal("Three.mp3", Path.GetFileName(_nowPlaying.Current.Next!.Path)); // in list order now
+    }
 }

@@ -28,9 +28,11 @@ public enum MenuEntryKind
 /// the <b>Command</b> or action it runs, or "Menu." and the path of a submenu.
 /// <see cref="IsChecked"/> is true for the <see cref="MenuEntryKind.Choice"/> in effect and for a
 /// toggle <b>Command</b> (<see cref="IsToggle"/>) that is on: every menu shows a check mark then.
+/// <see cref="IsEnabled"/> is false for an item that shows but cannot run now.
 /// </summary>
 public sealed record MenuEntry(
-    MenuEntryKind Kind, string LabelKey, string? Target, IReadOnlyList<MenuEntry> Items, Hotkey? Hotkey = null, bool IsChecked = false, bool IsToggle = false)
+    MenuEntryKind Kind, string LabelKey, string? Target, IReadOnlyList<MenuEntry> Items, Hotkey? Hotkey = null,
+    bool IsChecked = false, bool IsToggle = false, bool IsEnabled = true)
 {
     /// <summary>The check mark a menu item for this entry can have, on every OS.</summary>
     public MenuItemToggleType ToggleType =>

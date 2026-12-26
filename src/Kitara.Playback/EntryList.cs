@@ -15,6 +15,9 @@ internal sealed class EntryList
     private const int AlbumReadChunk = 1_000;
 
     private Entry[] entries = []; // replaced, never changed in place: snapshots hold it
+    private Entry[] queued = []; // in play order; replaced, as entries is
+    private readonly HashSet<EntryId> onceQueued = []; // the Entries that are or were queued
+    private int queuedSinceStart; // how many of them, from the first, were queued since the playing Entry started
     private int playing = -1;
     private long lastId;
 
@@ -27,6 +30,9 @@ internal sealed class EntryList
     /// <summary>The playing Entry's place in <see cref="Entries"/>; null when none plays.</summary>
     public int? PlayingIndex => playing < 0 ? null : playing;
 
+    /// <summary>The <b>Queued entries</b> in the order they play; a new object after every change.</summary>
+    public IReadOnlyList<Entry> Queued => queued;
+
     /// <summary>What starts by itself when an Entry ends.</summary>
     public RepeatMode Repeat { get; set; }
 
@@ -36,7 +42,7 @@ internal sealed class EntryList
     /// </summary>
     public Entry? StopAfter { get; private set; }
 
-    /// <summary>Which Entry starts by itself when the playing one ends; null when playback ends with it.</summary>
+    /// <summary>Which Entry starts by itself when the playing one ends (the first to play when none is); null when playback ends with it.</summary>
     public Entry? AfterPlaying => AfterEnd.FirstOrDefault();
 
     /// <summary>
@@ -51,25 +57,34 @@ internal sealed class EntryList
 
     /// <summary>
     /// The Entries to move on to from the playing one, in order: the Upcoming ones, then with
-    /// <see cref="RepeatMode.All"/> the list from its first Entry through the playing one.
+    /// <see cref="RepeatMode.All"/> the rest of the list from its first Entry.
     /// </summary>
-    public IEnumerable<Entry> Following => From(playing + 1);
+    public IEnumerable<Entry> Following => Pass(Upcoming);
 
-    /// <summary>The <b>Upcoming entries</b>, in the order they would play. Like every sequence here, it stays as it is when the list changes.</summary>
-    public IEnumerable<Entry> Upcoming => entries.Skip(playing + 1);
+    /// <summary>
+    /// The <b>Upcoming entries</b>, in the order they would play: the <b>Queued entries</b>, then the list
+    /// after the last of them. Like every sequence here, it stays as it is when the list changes.
+    /// </summary>
+    public IEnumerable<Entry> Upcoming => queued.Length == 0
+        ? entries.Skip(playing + 1)
+        : queued.Concat(entries.Skip(IndexOf(queued[^1]) + 1).ExceptBy(queued.Select(entry => entry.Id), entry => entry.Id));
 
     /// <summary>The Entries before the playing one, nearest first.</summary>
     public IEnumerable<Entry> Earlier => entries.Take(playing).Reverse();
 
     /// <summary>The playing Entry, then those to move on to when it cannot play.</summary>
-    public IEnumerable<Entry> PlayingAndFollowing => From(Math.Max(playing, 0));
+    public IEnumerable<Entry> PlayingAndFollowing => Pass(Playing is { } entry ? Upcoming.Prepend(entry) : Upcoming);
 
-    /// <summary><paramref name="entry"/>, which is in the list, then the Entries to move on to when it cannot play.</summary>
-    public IEnumerable<Entry> StartingAt(Entry entry) => From(IndexOf(entry));
+    /// <summary>
+    /// <paramref name="entry"/>, which is in the list, then the Entries to move on to when it cannot play:
+    /// after an <b>Upcoming entry</b> in the order they would play, after an earlier one in list order.
+    /// </summary>
+    public IEnumerable<Entry> StartingAt(Entry entry) =>
+        Pass((Upcoming.Any(other => other.Id == entry.Id) ? Upcoming : entries).SkipWhile(other => other.Id != entry.Id));
 
-    /// <summary>The Entries from <paramref name="index"/> on; with <see cref="RepeatMode.All"/>, those before it come after the last.</summary>
-    private IEnumerable<Entry> From(int index) =>
-        Through(StopAfter, Repeat == RepeatMode.All ? entries.Skip(index).Concat(entries.Take(index)) : entries.Skip(index));
+    /// <summary>One pass over what plays: <paramref name="order"/>, then with <see cref="RepeatMode.All"/> the rest of the list from its first Entry; no further than <see cref="StopAfter"/>.</summary>
+    private IEnumerable<Entry> Pass(IEnumerable<Entry> order) =>
+        Through(StopAfter, Repeat == RepeatMode.All ? order.UnionBy(entries, entry => entry.Id) : order);
 
     /// <summary><paramref name="sequence"/>, ending with <paramref name="last"/> when it holds it.</summary>
     private static IEnumerable<Entry> Through(Entry? last, IEnumerable<Entry> sequence)
@@ -124,6 +139,10 @@ internal sealed class EntryList
     {
         entries = newEntries;
         StopAfter = null;
+        queued = [];
+        onceQueued.Clear();
+        queuedSinceStart = 0;
+        playing = -1;
         MoveTo(start);
     }
 
@@ -135,19 +154,70 @@ internal sealed class EntryList
     }
 
     /// <summary>
-    /// Takes a saved list. The playing Entry is the one at <paramref name="savedIndex"/> if it still has
+    /// Takes a saved list with its <b>Queued entries</b>. The playing Entry is the one at <paramref name="savedIndex"/> if it still has
     /// <paramref name="savedPath"/>, else the first with that path, else none.
     /// </summary>
-    public void Restore(Entry[] savedEntries, int? savedIndex, string? savedPath)
+    public void Restore(Entry[] savedEntries, int? savedIndex, string? savedPath, Entry[] savedQueued)
     {
         entries = savedEntries;
         playing = savedIndex is { } index && index >= 0 && index < entries.Length && entries[index].Path == savedPath
             ? index
             : Array.FindIndex(entries, entry => entry.Path == savedPath);
+        queued = [.. savedQueued.Where(entry => entry != Playing)];
+        onceQueued.UnionWith(queued.Select(entry => entry.Id));
+        // Going back from the playing Entry must not lose it to what is queued after it.
+        if (queued.Length > 0 && Playing is { } current) onceQueued.Add(current.Id);
     }
 
-    /// <summary>Makes <paramref name="entry"/>, which is in the list, the playing one.</summary>
-    public void MoveTo(Entry entry) => playing = IndexOf(entry);
+    /// <summary>
+    /// Makes <paramref name="entry"/>, which is in the list, the playing one. Moving on uses up the
+    /// <b>Queued entries</b> up to it, played or passed over; moving back puts those it goes back over at
+    /// the front of the queue again, so they still play next.
+    /// </summary>
+    /// <param name="goesBack">The user goes back to it; false when it comes after the playing one, also from the end of the list to its start.</param>
+    public void MoveTo(Entry entry, bool goesBack = false)
+    {
+        var index = IndexOf(entry);
+        if (index == playing) return;
+        var place = Array.FindIndex(queued, other => other.Id == entry.Id);
+        if (place >= 0) queued = queued[(place + 1)..];
+        else if (!goesBack) queued = [];
+        else queued = [.. entries[(index + 1)..(playing + 1)].Where(other => onceQueued.Contains(other.Id)).Except(queued), .. queued];
+        queuedSinceStart = 0;
+        playing = index;
+    }
+
+    /// <summary>
+    /// Inserts new Entries as <b>Queued entries</b> after the playing one and all that were queued since
+    /// it started, so several go in the order they were queued. They play before any queued earlier.
+    /// </summary>
+    public void QueueNext(IReadOnlyList<Entry> added)
+    {
+        var last = queuedSinceStart == 0 ? playing : IndexOf(queued[queuedSinceStart - 1]);
+        entries = [.. entries[..(last + 1)], .. added, .. entries[(last + 1)..]];
+        queued = [.. queued[..queuedSinceStart], .. added, .. queued[queuedSinceStart..]];
+        queuedSinceStart += added.Count;
+        onceQueued.UnionWith(added.Select(entry => entry.Id));
+    }
+
+    /// <summary>Appends new Entries to the list; they are not queued.</summary>
+    public void QueueLast(IReadOnlyList<Entry> added) => entries = [.. entries, .. added];
+
+    /// <summary>
+    /// As <see cref="QueueNext"/>, but with nothing queued yet, the <paramref name="playFirst"/> Entries
+    /// after the playing one become <b>Queued entries</b> before the new ones, where they are.
+    /// </summary>
+    public void QueueAlbumNext(IReadOnlyList<Entry> added, int playFirst)
+    {
+        if (queued.Length == 0)
+        {
+            queued = entries[(playing + 1)..(playing + 1 + playFirst)];
+            queuedSinceStart = playFirst;
+            onceQueued.UnionWith(queued.Select(entry => entry.Id));
+        }
+
+        QueueNext(added);
+    }
 
     private int IndexOf(Entry entry) => Array.FindIndex(entries, other => other.Id == entry.Id);
 }

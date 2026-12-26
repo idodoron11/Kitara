@@ -34,8 +34,13 @@ public sealed partial class PlayerBarViewModel : NowPlayingViewModel
     public partial string DisplayName { get; private set; } = "";
 
     [ObservableProperty]
-    [NotifyCanExecuteChangedFor(nameof(PlayPauseCommand), nameof(StopCommand), nameof(SeekCommand))]
+    [NotifyCanExecuteChangedFor(nameof(StopCommand), nameof(SeekCommand))]
     public partial bool HasFile { get; private set; }
+
+    /// <summary>Whether play/pause has something to act on: the playing Entry, or a list to start.</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(PlayPauseCommand))]
+    public partial bool CanPlay { get; private set; }
 
     /// <summary>There is a playing <b>Entry</b> to move on from, also one that cannot play.</summary>
     [ObservableProperty]
@@ -78,7 +83,7 @@ public sealed partial class PlayerBarViewModel : NowPlayingViewModel
     [RelayCommand]
     private void CycleRepeat() => _preferences.CycleRepeat();
 
-    [RelayCommand(CanExecute = nameof(HasFile))]
+    [RelayCommand(CanExecute = nameof(CanPlay))]
     private void PlayPause() => NowPlaying.TogglePlayPause();
 
     [RelayCommand(CanExecute = nameof(HasFile))]
@@ -139,6 +144,7 @@ public sealed partial class PlayerBarViewModel : NowPlayingViewModel
         }
 
         HasFile = hasFile;
+        CanPlay = snapshot.CanPlay;
         HasEntry = snapshot.Playing is not null;
         IsPlaying = snapshot.State == PlayerState.Playing;
         Repeat = snapshot.Repeat;

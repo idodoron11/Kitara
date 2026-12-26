@@ -263,4 +263,36 @@ public sealed class NowPlayingRestartTests : IDisposable
         Assert.Equal([tracks[1], tracks[0]], now.Entries.Select(entry => entry.Track!.Value));
         Assert.Equal("One", Title(now));
     }
+
+    [Fact]
+    public async Task The_queued_entries_come_back_in_play_order_without_those_that_have_played()
+    {
+        var first = Start();
+        var tracks = await AddTracksAsync("A", "B", "W", "X", "Y");
+        var (a, b, w, x, y) = (tracks[0], tracks[1], tracks[2], tracks[3], tracks[4]);
+        await first.NowPlaying.PlayNowAsync([a, b], 0);
+        await first.NowPlaying.QueueNextAsync([x, y]);
+        first.NowPlaying.Next();
+        first.Recorder.WaitFor(s => s.State == PlayerState.Playing && Title(s) == "X");
+        await first.NowPlaying.QueueNextAsync([w]);
+
+        var second = Start();
+
+        var now = second.Restored();
+        Assert.Equal("X", Title(now));
+        Assert.Equal([a, x, w, y, b], now.Entries.Select(entry => entry.Track!.Value));
+        Assert.Equal([now.Entries[2], now.Entries[3]], now.Queued);
+        Assert.Equal(now.Entries[2], now.Next);
+
+        // Moving on changes only what is queued, which is saved too.
+        second.NowPlaying.Next();
+        second.Recorder.WaitFor(s => s.State == PlayerState.Playing && Title(s) == "W");
+        var third = Start();
+        Assert.Equal([y], third.Restored().Queued.Select(entry => entry.Track!.Value));
+
+        // Going back from the restored Entry keeps it before what is queued after it.
+        third.NowPlaying.Previous();
+        third.Recorder.WaitFor(s => s.State == PlayerState.Playing && Title(s) == "X");
+        Assert.Equal([w, y], third.Now.Queued.Select(entry => entry.Track!.Value));
+    }
 }

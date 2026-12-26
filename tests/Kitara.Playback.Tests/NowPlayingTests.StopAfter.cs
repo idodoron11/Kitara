@@ -210,4 +210,18 @@ public sealed partial class NowPlayingTests
 
         Assert.Equal(["One", "Two"], Started());
     }
+
+    [Fact]
+    public async Task After_a_stop_play_goes_on_with_the_queued_entries()
+    {
+        var tracks = await AddTracksAsync("One", "Two", "Three");
+        await _nowPlaying.PlayNowAsync([tracks[0], tracks[1]], 0);
+        await _nowPlaying.QueueNextAsync([tracks[2]]);
+        _nowPlaying.ToggleStopAfterCurrent();
+        PlayOutUntilStopped();
+        Assert.Single(_nowPlaying.Current.Queued);
+
+        _nowPlaying.Play();
+        _recorder.WaitFor(s => Plays(s, "Three"));
+    }
 }

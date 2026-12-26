@@ -50,6 +50,8 @@ public static class CommandNames
 {
     public const string EditPreferences = nameof(EditPreferences);
     public const string FileScanNewMedia = nameof(FileScanNewMedia);
+    public const string PlaybackPlayLast = nameof(PlaybackPlayLast);
+    public const string PlaybackPlayNext = nameof(PlaybackPlayNext);
     public const string PlaybackPlayPause = nameof(PlaybackPlayPause);
     public const string ViewJumpList = nameof(ViewJumpList);
     public const string ViewToggleMicroPlayer = nameof(ViewToggleMicroPlayer);
@@ -153,8 +155,8 @@ public static class CommandCatalogue
         C("PlaybackStopAfterCurrent", CommandGroup.Playback, F.Global | F.Toggle),
         C("PlaybackPlayNow", CommandGroup.Playback),
         C("PlaybackPlayAlbumNow", CommandGroup.Playback),
-        C("PlaybackPlayNext", CommandGroup.Playback),
-        C("PlaybackPlayLast", CommandGroup.Playback),
+        C(CommandNames.PlaybackPlayNext, CommandGroup.Playback),
+        C(CommandNames.PlaybackPlayLast, CommandGroup.Playback),
         C("PlaybackToggleSkip", CommandGroup.Playback),
         C("PlaybackStartAutoDj", CommandGroup.Playback, F.Global),
         C("PlaybackPlayAllShuffled", CommandGroup.Playback, F.Global),
