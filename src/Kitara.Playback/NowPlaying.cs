@@ -36,7 +36,9 @@ public sealed partial class NowPlaying : INowPlaying
     private PlayingEntry? _playing;
     private PlayerSnapshot _playerState = PlayerSnapshot.Empty;
     private PlayerError? _passedOver;
+    private readonly HashSet<EntryId> _broken = []; // those that failed while they played, since one played to its end or the user moved
     private int _followFrom; // the first of the player's opens that is about the playing Entry
+    private bool _playGoesOn; // stopped by stop after: Play starts the Entry that follows
     private bool _stopRequested; // since the last open: the player may end the file before it hears of the stop
 
     /// <param name="random">What random picks come from; used on Now Playing's thread only.</param>
@@ -59,6 +61,9 @@ public sealed partial class NowPlaying : INowPlaying
 
     /// <summary>How far an <b>Entry</b> must have played for <see cref="Previous"/> to start it again instead of going back.</summary>
     public static TimeSpan RestartThreshold { get; } = TimeSpan.FromSeconds(20);
+
+    /// <summary>The <see cref="RestartThreshold"/> with <see cref="RepeatMode.One"/>.</summary>
+    public static TimeSpan RepeatOneRestartThreshold { get; } = TimeSpan.FromSeconds(1);
 
     public NowPlayingSnapshot Current => Volatile.Read(ref _current);
 
@@ -85,7 +90,7 @@ public sealed partial class NowPlaying : INowPlaying
         {
             var entry = _list.Create(track: null, path, Wait(_library.ReadFileFieldsAsync(path)));
             _list.Replace([entry], entry);
-            StartFirstPlayable(_list.PlayingAndUpcoming);
+            StartFirstPlayable(_list.PlayingAndFollowing);
         });
     }
 
@@ -107,14 +112,23 @@ public sealed partial class NowPlaying : INowPlaying
         Add(album, entries => _list.QueueAlbumNext(entries, _list.Queued.Count == 0 ? RestOfPlayingAlbum() : 0));
     });
 
-    public void Next() => TryPost(() => StartFirstPlayable(_list.Upcoming));
+    public void Next() => TryPost(() => Skip(() => _list.Following));
 
-    public void Previous() => TryPost(() => StartFirstPlayable(
-        IsPlaying && _playerState.Position > RestartThreshold ? _list.PlayingAndUpcoming : _list.Earlier));
+    public void Previous() => TryPost(() => Skip(() => IsPastRestartThreshold ? _list.PlayingAndFollowing : _list.Earlier, goesBack: true));
 
-    public void NextAlbum() => TryPost(() => StartFrom(_list.FindNextAlbum(AlbumsOf)));
+    public void NextAlbum() => TryPost(() => Skip(() => StartingAt(_list.FindNextAlbum(AlbumsOf))));
 
-    public void PreviousAlbum() => TryPost(() => StartFrom(_list.FindPreviousAlbum(AlbumsOf)));
+    public void PreviousAlbum() => TryPost(() =>
+    {
+        if (_list.Repeat != RepeatMode.One) Skip(() => StartingAt(_list.FindPreviousAlbum(AlbumsOf)), goesBack: true);
+    });
+
+    public void SetRepeat(RepeatMode mode) => TryPost(() =>
+    {
+        if (_list.Repeat == mode) return;
+        _list.Repeat = mode;
+        Publish();
+    });
 
     public void Play() => TryPost(DoPlay);
 
@@ -130,7 +144,13 @@ public sealed partial class NowPlaying : INowPlaying
     {
         _stopRequested = true;
         _player.Stop();
+        SetStopAfterNow(null);
     });
+
+    public void ToggleStopAfterCurrent() => TryPost(() =>
+        SetStopAfterNow(_list.StopAfter is null ? EntriesToPlay().FirstOrDefault()?.Id : null));
+
+    public void SetStopAfter(EntryId? entry) => TryPost(() => SetStopAfterNow(entry));
 
     public void Seek(TimeSpan position) => TryPost(() => _player.Seek(position));
 
@@ -145,6 +165,9 @@ public sealed partial class NowPlaying : INowPlaying
     // ------------------------------------------------------------------ Now Playing's thread
 
     private bool IsPlaying => !_stopRequested && _playerState.State == PlayerState.Playing;
+
+    private bool IsPastRestartThreshold =>
+        IsPlaying && _playerState.Position > (_list.Repeat == RepeatMode.One ? RepeatOneRestartThreshold : RestartThreshold);
 
     private bool IsStopped => _stopRequested || _playerState.State is PlayerState.Stopped or PlayerState.NoFile;
 
@@ -191,7 +214,7 @@ public sealed partial class NowPlaying : INowPlaying
         var entries = CreateEntries(tracks);
         if (entries[start] is not { } first) return;
         _list.Replace([.. entries.OfType<Entry>()], first);
-        StartFirstPlayable(_list.PlayingAndUpcoming);
+        StartFirstPlayable(_list.PlayingAndFollowing);
     }
 
     /// <summary>Gives new Entries for <paramref name="tracks"/> to <paramref name="add"/>, which puts them in the list, and raises the change.</summary>
@@ -236,16 +259,33 @@ public sealed partial class NowPlaying : INowPlaying
         return [.. tracks.Select(track => paths.TryGetValue(track, out var path) ? _list.Create(track, path) : null)];
     }
 
-    private void StartFrom(Entry? entry)
+    private IEnumerable<Entry> StartingAt(Entry? entry) => entry is null ? [] : _list.StartingAt(entry);
+
+    /// <summary>Moves to the first of the <paramref name="candidates"/> that can play because the user asks for it.</summary>
+    /// <param name="goesBack">As for <see cref="EntryList.MoveTo"/>.</param>
+    private void Skip(Func<IEnumerable<Entry>> candidates, bool goesBack = false)
     {
-        if (entry is not null) StartFirstPlayable(_list.StartingAt(entry));
+        _broken.Clear();
+        SetStopAfterNow(null);
+        StartFirstPlayable(candidates(), goesBack: goesBack);
+    }
+
+    private void SetStopAfterNow(EntryId? entry)
+    {
+        var before = _list.StopAfter;
+        _list.SetStopAfter(entry);
+        if (_list.StopAfter?.Id != before?.Id) Publish();
     }
 
     private void DoPlay()
     {
         if (!IsStopped) _player.Play();
-        else if (_playerState.LastError is null) StartFirstPlayable(_list.PlayingAndUpcoming); // from the start
+        else if (_playGoesOn || _playerState.LastError is null) StartFirstPlayable(EntriesToPlay());
     }
+
+    /// <summary>What Play tries while stopped: the playing Entry from its start (or the first to play), or after a stop that was asked for at its end, what follows it (if anything).</summary>
+    private IEnumerable<Entry> EntriesToPlay() =>
+        _playGoesOn && _list.Following.Any() ? _list.Following : _list.PlayingAndFollowing;
 
     /// <summary>
     /// Starts the first of <paramref name="candidates"/> that can play and makes it the playing
@@ -254,7 +294,8 @@ public sealed partial class NowPlaying : INowPlaying
     /// A failed output stops at the Entry it failed with: the others would fail too.
     /// </summary>
     /// <param name="passedOver">Why the playing Entry stopped playing, when that is what starts another.</param>
-    private void StartFirstPlayable(IEnumerable<Entry> candidates, PlayerError? passedOver = null)
+    /// <param name="goesBack">As for <see cref="EntryList.MoveTo"/>.</param>
+    private void StartFirstPlayable(IEnumerable<Entry> candidates, PlayerError? passedOver = null, bool goesBack = false)
     {
         var files = new FileCheck();
         PlayerError? playingFailed = null;
@@ -271,10 +312,11 @@ public sealed partial class NowPlaying : INowPlaying
                 if (error is null || error.IsOfOutput)
                 {
                     if (passed > 0) LogPassedOver(_logger, passed, passedOver!.Path, passedOver.Message);
-                    _list.MoveTo(entry);
+                    _list.MoveTo(entry, goesBack);
                     _playing = new PlayingEntry(entry, fields);
                     _passedOver = passedOver;
                     _stopRequested = false;
+                    _playGoesOn = false;
                     _playerState = opened;
                     Publish();
                     return;
@@ -305,7 +347,15 @@ public sealed partial class NowPlaying : INowPlaying
             TimeSpan.Zero,
             playingFailed ?? (isSame ? _playerState.LastError : null));
         _passedOver = passedOver;
+        TakeStopAfter();
         Publish();
+    }
+
+    /// <summary>Playback stopped by itself: clears stop after, and has Play go on past where it stopped.</summary>
+    private void TakeStopAfter()
+    {
+        _playGoesOn = _list.StopAfter is not null;
+        _list.SetStopAfter(null);
     }
 
     private FieldValues FieldsOf(Entry entry) =>
@@ -327,9 +377,29 @@ public sealed partial class NowPlaying : INowPlaying
         if (_playing is null || snapshot.OpenId < _followFrom || ReferenceEquals(snapshot, _playerState)) return;
         _playerState = snapshot;
         if (_stopRequested) Publish();
-        else if (snapshot.HasEnded && _list.AfterPlaying is not null) StartFirstPlayable(_list.Upcoming);
-        else if (snapshot.LastError is { IsOfOutput: false } error) StartFirstPlayable(_list.Upcoming, error);
+        else if (snapshot.HasEnded) GoOnAfterEnd();
+        else if (snapshot.LastError is { IsOfOutput: false } error) GoOnAfterBreak(_playing.Entry, error);
         else Publish();
+    }
+
+    private void GoOnAfterEnd()
+    {
+        _broken.Clear();
+        if (_list.AfterPlaying is not null)
+        {
+            StartFirstPlayable(_list.AfterEnd);
+            return;
+        }
+
+        TakeStopAfter();
+        Publish();
+    }
+
+    /// <summary>Goes on after <paramref name="broken"/> failed while it played. An Entry that did so is not tried again on the way, or repeating a list of such files would never stop.</summary>
+    private void GoOnAfterBreak(Entry broken, PlayerError error)
+    {
+        _broken.Add(broken.Id);
+        StartFirstPlayable(_list.AfterEnd.Where(entry => !_broken.Contains(entry.Id)), error);
     }
 
     private void Publish()
@@ -339,6 +409,8 @@ public sealed partial class NowPlaying : INowPlaying
         {
             Queued = _list.Queued,
             PassedOver = _passedOver,
+            Repeat = _list.Repeat,
+            StopAfter = _list.StopAfter?.Id,
         };
         Volatile.Write(ref _current, snapshot);
         Changed?.Invoke(this, snapshot);

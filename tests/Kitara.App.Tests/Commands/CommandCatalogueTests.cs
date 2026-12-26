@@ -93,10 +93,10 @@ public sealed class CommandCatalogueTests
     }
 
     [Fact]
-    public void Exactly_the_six_toggle_commands_are_marked_as_toggles()
+    public void Exactly_the_seven_toggle_commands_are_marked_as_toggles()
     {
         Assert.Equal(
-            ["GeneralToggleDsp", "GeneralToggleEqualiser", "GeneralToggleRepeatMode", "GeneralToggleShuffle", "PlaybackToggleReplayGain", "ViewToggleShowUpcomingTracks"],
+            ["GeneralToggleDsp", "GeneralToggleEqualiser", "GeneralToggleRepeatMode", "GeneralToggleShuffle", "PlaybackStopAfterCurrent", "PlaybackToggleReplayGain", "ViewToggleShowUpcomingTracks"],
             CommandCatalogue.All.Where(c => c.IsToggle).Select(c => c.Name).Order(StringComparer.Ordinal));
     }
 

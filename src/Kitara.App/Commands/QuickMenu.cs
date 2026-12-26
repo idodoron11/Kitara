@@ -38,11 +38,12 @@ public static class QuickMenu
     /// </summary>
     public static IReadOnlyList<MenuEntry> Build(
         Func<string, bool> isCommandVisible,
+        Func<string, bool?> isCommandOn,
         Func<string, bool> isActionVisible,
         ThemeMode? modeInEffect,
         IReadOnlyList<HotkeyBinding> hotkeys) =>
         MenuTree.Prune(
-            Tree, isCommandVisible, isActionVisible,
+            Tree, isCommandVisible, isCommandOn, isActionVisible,
             action => modeInEffect is { } mode && action == ThemeAction(mode),
             hotkeys);
 }

@@ -82,7 +82,7 @@ public sealed partial class App : Application
                 return;
             }
 
-            var viewModel = new MainWindowViewModel(modules.NowPlaying, modules.Library);
+            var viewModel = new MainWindowViewModel(modules.NowPlaying, modules.Library, settings);
             viewModel.Message.ShowSettingsRecoveries(settings.Recoveries);
             var exit = new DesktopApplicationExit(desktop);
             MainWindow mainWindow = null!;
