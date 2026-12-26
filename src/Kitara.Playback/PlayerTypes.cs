@@ -20,7 +20,11 @@ public enum PlayerState
 /// <param name="Error">The typed error from Audio.</param>
 /// <param name="Path">The file it happened with.</param>
 /// <param name="Message">A human-readable detail.</param>
-public sealed record PlayerError(AudioError Error, string Path, string Message);
+public sealed record PlayerError(AudioError Error, string Path, string Message)
+{
+    /// <summary>The output failed, not the file: another file would fail the same way.</summary>
+    public bool IsOfOutput => Error is AudioError.NoOutputDevice or AudioError.DeviceLost or AudioError.OutputFailed;
+}
 
 /// <summary>An immutable picture of the player at one moment.</summary>
 /// <param name="State">What the player is doing.</param>

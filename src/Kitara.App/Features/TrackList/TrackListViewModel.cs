@@ -73,6 +73,10 @@ public sealed partial class TrackListViewModel : ObservableObject, IDisposable
         return row >= 0 && row < tracks.Count ? nowPlaying.PlayNowAsync(tracks, row) : Task.CompletedTask;
     }
 
+    /// <summary>Fills the <b>Now Playing list</b> with every <b>Track</b> in the view and plays a random one.</summary>
+    [RelayCommand]
+    private Task PlayRandomAsync() => nowPlaying.PlayRandomAsync(Rows.Tracks);
+
     // Raised on Now Playing's thread.
     private void OnNowPlayingChanged(object? sender, NowPlayingSnapshot snapshot) =>
         Dispatcher.UIThread.Post(() =>

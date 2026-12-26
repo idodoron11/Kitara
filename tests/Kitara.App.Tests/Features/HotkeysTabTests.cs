@@ -116,16 +116,12 @@ public sealed class HotkeysTabTests : IDisposable
     }
 
     [AvaloniaFact]
-    public void The_mouse_side_buttons_default_to_previous_and_next_track_and_run_their_command_once_it_has_a_handler()
+    public void The_mouse_side_buttons_default_to_previous_and_next_track_and_run_their_command()
     {
         Assert.Equal("PlaybackPreviousTrack", HotkeySettings.MouseXButton1.Default);
         Assert.Equal("PlaybackNextTrack", HotkeySettings.MouseXButton2.Default);
         var window = ShowMainWindow();
 
-        ClickMouse(window, MouseButton.XButton1);
-        Assert.Empty(_ran); // no handler yet
-
-        window.Commands.Register("PlaybackPreviousTrack", () => { });
         ClickMouse(window, MouseButton.XButton1);
         ClickMouse(window, MouseButton.XButton2);
         _settings.Set(HotkeySettings.MouseXButton2, "PlaybackStop");

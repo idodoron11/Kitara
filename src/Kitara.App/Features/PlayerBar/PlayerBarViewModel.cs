@@ -10,7 +10,7 @@ namespace Kitara.App.Features.PlayerBar;
 
 /// <summary>
 /// The player bar in its basic form: the playing <b>Entry</b>'s name, elapsed and total time, the progress bar
-/// and the play/pause, stop, next and seek commands. UI-thread-only (see <see cref="NowPlayingViewModel"/>).
+/// and the previous, play/pause, next, stop and seek commands. UI-thread-only (see <see cref="NowPlayingViewModel"/>).
 /// </summary>
 public sealed partial class PlayerBarViewModel : NowPlayingViewModel
 {
@@ -29,6 +29,11 @@ public sealed partial class PlayerBarViewModel : NowPlayingViewModel
     [ObservableProperty]
     [NotifyCanExecuteChangedFor(nameof(PlayPauseCommand), nameof(StopCommand), nameof(SeekCommand))]
     public partial bool HasFile { get; private set; }
+
+    /// <summary>There is a playing <b>Entry</b> to move on from, also one that cannot play.</summary>
+    [ObservableProperty]
+    [NotifyCanExecuteChangedFor(nameof(PreviousCommand), nameof(NextCommand))]
+    public partial bool HasEntry { get; private set; }
 
     [ObservableProperty]
     public partial bool IsPlaying { get; private set; }
@@ -51,8 +56,12 @@ public sealed partial class PlayerBarViewModel : NowPlayingViewModel
     [RelayCommand(CanExecute = nameof(HasFile))]
     private void Stop() => NowPlaying.Stop();
 
+    /// <summary>Starts the Entry again or goes back to an earlier one; does nothing at the first.</summary>
+    [RelayCommand(CanExecute = nameof(HasEntry))]
+    private void Previous() => NowPlaying.Previous();
+
     /// <summary>Starts the next Entry; does nothing when there is none.</summary>
-    [RelayCommand]
+    [RelayCommand(CanExecute = nameof(HasEntry))]
     private void Next() => NowPlaying.Next();
 
     /// <summary>Seeks to a fraction (0 to 1) of the track.</summary>
@@ -102,6 +111,7 @@ public sealed partial class PlayerBarViewModel : NowPlayingViewModel
         }
 
         HasFile = hasFile;
+        HasEntry = snapshot.Playing is not null;
         IsPlaying = snapshot.State == PlayerState.Playing;
         ElapsedText = hasFile ? FormatTime(snapshot.Position) : "";
         TotalText = hasFile ? FormatTime(snapshot.Duration) : "";
