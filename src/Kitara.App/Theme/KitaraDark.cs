@@ -50,6 +50,18 @@ public static class KitaraDark
         Token("K.ListStar", "#B6B6B6", "Panel.StarRating.Default", SkinColumn.Fg),
         Token("K.ListStarEmpty", "#414141", "Panel.StarRating.Default", SkinColumn.Fg2),
 
+        // A panel at the side: its header, its rows and the line between it and the content.
+        Token("K.PanelHeaderBg", "#202020", "HeaderBar", SkinColumn.Bg),
+        Token("K.PanelHeaderFg", "#C8C8C8", "HeaderBar", SkinColumn.Fg),
+        Token("K.PanelBorder", "#292929", "Panel.Body.Default", SkinColumn.Bdr),
+        Token("K.PanelListBg", "#252525", "NowPlayingList[TrackDetail].Default", SkinColumn.Bg),
+        Token("K.PanelListFg", "#B6B6B6", "NowPlayingList[TrackDetail].Default", SkinColumn.Fg),
+        Token("K.PanelListSelectionBg", "#1BA1E2", "NowPlayingList[TrackDetail].Highlight", SkinColumn.Bg),
+        Token("K.PanelListSelectionFg", "#F5F5F5", "NowPlayingList[TrackDetail].Highlight", SkinColumn.Fg),
+        Token("K.PanelListHoverBg", "#363636", "NowPlayingList[TrackDetail].Lowlight", SkinColumn.Bg),
+        // The playing row's text, when the user wants it coloured.
+        Token("K.PlayingFg", "#1BA1E2", "PlayerFlat.ProgressBar", SkinColumn.Fg),
+
         // The non-modal message bar: the highlighted panel body, which has no border colour; the
         // border takes the bar's own colour.
         Token("K.MessageBg", "#1BA1E2", "Panel.Body.Highlight", SkinColumn.Bg),

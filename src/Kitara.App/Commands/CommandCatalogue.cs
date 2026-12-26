@@ -58,6 +58,7 @@ public static class CommandNames
     public const string PlaybackPlayPause = nameof(PlaybackPlayPause);
     public const string ViewJumpList = nameof(ViewJumpList);
     public const string ViewToggleMicroPlayer = nameof(ViewToggleMicroPlayer);
+    public const string ViewToggleShowUpcomingTracks = nameof(ViewToggleShowUpcomingTracks);
     public const string ViewToggleMiniPlayer = nameof(ViewToggleMiniPlayer);
 }
 
@@ -254,7 +255,7 @@ public static class CommandCatalogue
         C("ViewToggleLeftMainPanel", CommandGroup.View),
         C("ViewToggleRightMainPanel", CommandGroup.View),
         C("ViewToggleRightPanel", CommandGroup.View),
-        C("ViewToggleShowUpcomingTracks", CommandGroup.View, F.Toggle),
+        C(CommandNames.ViewToggleShowUpcomingTracks, CommandGroup.View, F.Toggle),
         C("ViewToggleVisualiser", CommandGroup.View, F.Global),
         C("ViewVisualiserToggleFullScreen", CommandGroup.View, F.Global),
         C("ViewFilesToEdit", CommandGroup.View),

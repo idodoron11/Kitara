@@ -44,6 +44,7 @@ public sealed partial class NowPlaying : INowPlaying
     private readonly HashSet<EntryId> _broken = []; // those that failed while they played, since one played to its end or the user moved
     private int _followFrom; // the first of the player's opens that is about the playing Entry
     private bool _isResumedPaused; // opened paused at start-up and not played since
+    private int _keepPlayed; // 0: all
     private bool _playGoesOn; // stopped by stop after: Play starts the Entry that follows
     private bool _stopRequested; // since the last open: the player may end the file before it hears of the stop
 
@@ -72,6 +73,9 @@ public sealed partial class NowPlaying : INowPlaying
 
     /// <summary>The <b>Fields</b> read for the playing <b>Entry</b> when it is a <b>Track</b>: its name and, for when it is not open, its length.</summary>
     public static IReadOnlyList<FieldCode> DisplayFields { get; } = [FieldCode.Title, FieldCode.Artist, FieldCode.Album, FieldCode.FileDuration];
+
+    /// <summary>How many <b>Upcoming entries</b> a snapshot holds at most.</summary>
+    public const int UpcomingLimit = 100;
 
     /// <summary>How far an <b>Entry</b> must have played for <see cref="Previous"/> to start it again instead of going back.</summary>
     public static TimeSpan RestartThreshold { get; } = TimeSpan.FromSeconds(20);
@@ -176,7 +180,29 @@ public sealed partial class NowPlaying : INowPlaying
         return Add(album, duplicates, entries => _list.QueueAlbumNext(entries, _list.Queued.Count == 0 && !_list.IsShuffled ? RestOfPlayingAlbum() : 0));
     }, whenFailed: []);
 
-    public void Next() => TryPost(() => Skip(() => _list.Following));
+    public void PlayEntry(EntryId entry) => TryPost(() =>
+    {
+        if (_list.Entries.FirstOrDefault(other => other.Id == entry) is { } chosen) Skip(() => _list.Choosing(chosen), isChosen: true);
+    });
+
+    public void FollowCursor(TrackId? track) => TryPost(() =>
+    {
+        _list.Select(track is { } selected ? CreateEntries([selected])[0] : null);
+        Publish();
+    });
+
+    public void SetKeepPlayed(int count)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
+        TryPost(() =>
+        {
+            _keepPlayed = count;
+            KeepPlayed();
+            if (!ReferenceEquals(_list.Entries, _current.Entries)) Publish();
+        });
+    }
+
+    public void Next() => TryPost(() => Skip(() => _list.AfterNext));
 
     public void Previous() => TryPost(() => Skip(() => IsPastRestartThreshold ? _list.PlayingAndFollowing : _list.Earlier, goesBack: true));
 
@@ -419,11 +445,12 @@ public sealed partial class NowPlaying : INowPlaying
 
     /// <summary>Moves to the first of the <paramref name="candidates"/> that can play because the user asks for it.</summary>
     /// <param name="goesBack">As for <see cref="EntryList.MoveTo"/>.</param>
-    private void Skip(Func<IEnumerable<Entry>> candidates, bool goesBack = false)
+    /// <param name="isChosen">As for <see cref="EntryList.MoveTo"/>.</param>
+    private void Skip(Func<IEnumerable<Entry>> candidates, bool goesBack = false, bool isChosen = false)
     {
         _broken.Clear();
         SetStopAfterNow(null);
-        StartFirstPlayable(candidates(), goesBack: goesBack);
+        StartFirstPlayable(candidates(), goesBack: goesBack, isChosen: isChosen);
     }
 
     private void SetStopAfterNow(EntryId? entry)
@@ -451,7 +478,8 @@ public sealed partial class NowPlaying : INowPlaying
     /// </summary>
     /// <param name="passedOver">Why the playing Entry stopped playing, when that is what starts another.</param>
     /// <param name="goesBack">As for <see cref="EntryList.MoveTo"/>.</param>
-    private void StartFirstPlayable(IEnumerable<Entry> candidates, PlayerError? passedOver = null, bool goesBack = false)
+    /// <param name="isChosen">As for <see cref="EntryList.MoveTo"/>.</param>
+    private void StartFirstPlayable(IEnumerable<Entry> candidates, PlayerError? passedOver = null, bool goesBack = false, bool isChosen = false)
     {
         var files = new FileCheck();
         PlayerError? playingFailed = null;
@@ -468,7 +496,8 @@ public sealed partial class NowPlaying : INowPlaying
                 if (error is null || error.IsOfOutput)
                 {
                     if (passed > 0) LogPassedOver(_logger, passed, passedOver!.Path, passedOver.Message);
-                    _list.MoveTo(entry, goesBack);
+                    _list.MoveTo(entry, goesBack, isChosen);
+                    KeepPlayed();
                     _playing = new PlayingEntry(entry, fields);
                     _passedOver = passedOver;
                     _stopRequested = _isResumedPaused = false;
@@ -487,6 +516,11 @@ public sealed partial class NowPlaying : INowPlaying
         if (passedOver is null) return; // no candidates
         if (passed > 0) LogPassedOver(_logger, passed, passedOver.Path, passedOver.Message);
         StopAtPlaying(playingFailed, passedOver);
+    }
+
+    private void KeepPlayed()
+    {
+        if (_keepPlayed > 0) _list.KeepPlayed(_keepPlayed);
     }
 
     /// <summary>After a pass that found nothing to play: stopped at the list's playing Entry, which can play again unless it failed.</summary>
@@ -514,10 +548,12 @@ public sealed partial class NowPlaying : INowPlaying
         _list.SetStopAfter(null);
     }
 
-    private FieldValues FieldsOf(Entry entry) =>
-        entry.FileFields ?? Wait(entry.Track is { } track
-            ? _library.ReadFieldsAsync(track, DisplayFields)
-            : _library.ReadFileFieldsAsync(entry.Path)); // a restored Entry comes back without them
+    private FieldValues FieldsOf(Entry entry)
+    {
+        if (entry.FileFields is { } fields) return fields;
+        if (entry.Track is { } track && Wait(_library.ReadFieldsAsync([track], DisplayFields)).TryGetValue(track, out var found)) return found;
+        return Wait(_library.ReadFileFieldsAsync(entry.Path)); // a file from the last session, or a Track that left the Library
+    }
 
     /// <summary>The <paramref name="fields"/> of each of <paramref name="entries"/>, in order, read in one go (more for a file outside the Library).</summary>
     private FieldValues[] FieldsOf(IReadOnlyList<Entry> entries, IReadOnlyList<FieldCode> fields)
@@ -568,6 +604,7 @@ public sealed partial class NowPlaying : INowPlaying
             _list.Entries, _playing, _list.AfterPlaying, _playerState.State, _playerState.Duration, _playerState.Position, _playerState.LastError)
         {
             Queued = _list.Queued,
+            Upcoming = UpcomingNow(),
             PassedOver = _passedOver,
             Repeat = _list.Repeat,
             IsShuffled = _list.IsShuffled,
@@ -578,6 +615,13 @@ public sealed partial class NowPlaying : INowPlaying
         Changed?.Invoke(this, snapshot);
         if (!ReferenceEquals(_list.Entries, _savedEntries) || !ReferenceEquals(_list.Queued, _savedQueued)
             || !ReferenceEquals(_list.Playing, _savedPlaying) || PlaybackNow().State != _savedState) Save();
+    }
+
+    /// <summary>The first <b>Upcoming entries</b>: the same object as in the last snapshot while they are the same.</summary>
+    private IReadOnlyList<Entry> UpcomingNow()
+    {
+        Entry[] upcoming = [.. _list.Upcoming.Take(UpcomingLimit)];
+        return upcoming.SequenceEqual(_current.Upcoming, ReferenceEqualityComparer.Instance) ? _current.Upcoming : upcoming;
     }
 
     /// <summary>Runs the timer of the position saves while there is a position that can change.</summary>
