@@ -578,4 +578,179 @@ public sealed class NowPlayingTests : IDisposable
 
         Assert.Equal("Two.mp3", Path.GetFileName(_recorder.WaitFor(s => Plays(s, "One")).PassedOver!.Path));
     }
+
+    /// <summary>
+    /// Adds a Track per name, which gives its title and its album: "A1" is the first of album A;
+    /// a name without a letter first has no album. Returns the Tracks by name.
+    /// </summary>
+    private async Task<Dictionary<string, TrackId>> AddAlbumsAsync(params string[] names)
+    {
+        foreach (var name in names)
+        {
+            TaggedMedia.Mp3(_music, name + ".mp3", new TestTags(
+                Title: name, Artist: "Artist", Album: char.IsLetter(name[0]) ? name[..1] : null, TrackNo: uint.Parse(name[^1..], System.Globalization.CultureInfo.InvariantCulture)));
+        }
+
+        var tracks = await ScanAsync();
+        var fields = await _library.ReadFieldsAsync(tracks, [FieldCode.Title], TestContext.Current.CancellationToken);
+        return tracks.ToDictionary(track => fields[track][FieldCode.Title].Text!);
+    }
+
+    private async Task PlayListAsync(Dictionary<string, TrackId> tracks, IReadOnlyList<string> list, int start)
+    {
+        await _nowPlaying.PlayNowAsync([.. list.Select(name => tracks[name])], start);
+        _recorder.Clear();
+    }
+
+    /// <summary>Runs <paramref name="command"/> and gives the titles it started.</summary>
+    private string[] StartedBy(Action command)
+    {
+        command();
+        _nowPlaying.Dispose(); // runs what is queued
+        return Started();
+    }
+
+    [Fact]
+    public async Task Next_album_starts_the_first_upcoming_entry_of_another_album()
+    {
+        var tracks = await AddAlbumsAsync("A1", "A2", "B1", "B2", "11");
+        await PlayListAsync(tracks, ["A1", "A2", "11", "B1", "B2"], 0);
+
+        Assert.Equal(["B1"], StartedBy(_nowPlaying.NextAlbum)); // an Entry without an album is passed over
+    }
+
+    [Fact]
+    public async Task Next_album_without_another_album_does_nothing()
+    {
+        var tracks = await AddAlbumsAsync("A1", "A2", "B1");
+        await PlayListAsync(tracks, ["B1", "A1", "A2"], 1);
+
+        Assert.Empty(StartedBy(_nowPlaying.NextAlbum));
+        Assert.Equal(PlayerState.Playing, _nowPlaying.Current.State);
+        Assert.Equal("A1", Title(_nowPlaying.Current));
+    }
+
+    [Theory]
+    [InlineData(127, true)]
+    [InlineData(128, false)]
+    public async Task Next_album_looks_at_128_upcoming_entries(int sameAlbum, bool found)
+    {
+        var tracks = await AddAlbumsAsync("A1", "A2", "B1");
+        await PlayListAsync(tracks, ["A1", .. Enumerable.Repeat("A2", sameAlbum), "B1"], 0);
+
+        Assert.Equal(found ? ["B1"] : [], StartedBy(_nowPlaying.NextAlbum));
+    }
+
+    [Fact]
+    public async Task Previous_album_starts_the_first_entry_of_the_album_before()
+    {
+        var tracks = await AddAlbumsAsync("A1", "A2", "A3", "B1", "B2");
+        await PlayListAsync(tracks, ["A1", "A2", "A3", "B1", "B2"], 4);
+
+        Assert.Equal(["A1"], StartedBy(_nowPlaying.PreviousAlbum));
+    }
+
+    [Fact]
+    public async Task Previous_album_starts_that_albums_first_entry_even_when_another_album_is_between()
+    {
+        var tracks = await AddAlbumsAsync("A1", "A2", "B1", "C1");
+        await PlayListAsync(tracks, ["B1", "A1", "C1", "A2", "C1"], 4);
+
+        Assert.Equal(["A1"], StartedBy(_nowPlaying.PreviousAlbum));
+    }
+
+    [Fact]
+    public async Task Previous_album_does_nothing_in_the_first_album()
+    {
+        var tracks = await AddAlbumsAsync("A1", "A2", "B1");
+        await PlayListAsync(tracks, ["A1", "A2", "B1"], 1);
+
+        Assert.Empty(StartedBy(_nowPlaying.PreviousAlbum));
+    }
+
+    [Theory]
+    [InlineData(249, true)]
+    [InlineData(250, false)]
+    public async Task Previous_album_looks_at_250_earlier_entries(int sameAlbum, bool found)
+    {
+        var tracks = await AddAlbumsAsync("A1", "A2", "B1");
+        await PlayListAsync(tracks, ["A1", "A2", .. Enumerable.Repeat("B1", sameAlbum + 1)], sameAlbum + 2);
+
+        Assert.Equal(found ? ["A1"] : [], StartedBy(_nowPlaying.PreviousAlbum));
+    }
+
+    [Fact]
+    public async Task Albums_of_the_same_name_by_different_album_artists_are_different_albums()
+    {
+        foreach (var artist in new[] { "First", "Second" })
+        {
+            TaggedMedia.Mp3(_music, artist + ".mp3", new TestTags(Title: artist, Artist: "Guest", Album: "Hits", AlbumArtist: artist));
+        }
+
+        await _nowPlaying.PlayNowAsync(await ScanAsync(), 0);
+        var other = Title(_nowPlaying.Current) == "First" ? "Second" : "First";
+        _recorder.Clear();
+
+        Assert.Equal([other], StartedBy(_nowPlaying.NextAlbum));
+    }
+
+    [Fact]
+    public async Task Next_album_passes_over_its_entries_that_cannot_play()
+    {
+        var tracks = await AddAlbumsAsync("A1", "B1", "B2");
+        Lose("B1");
+        await PlayListAsync(tracks, ["A1", "B1", "B2"], 0);
+
+        Assert.Equal(["B2"], StartedBy(_nowPlaying.NextAlbum));
+    }
+
+    [Fact]
+    public async Task Play_random_fills_the_list_with_the_tracks_in_order_and_starts_one_the_random_numbers_pick()
+    {
+        var tracks = await AddTracksAsync("One", "Two", "Three", "Four", "Five");
+
+        async Task<List<string>> PicksAsync(int seed)
+        {
+            using var nowPlaying = new NowPlaying(_player, _library, NullLogger<NowPlaying>.Instance, new Random(seed));
+            var picks = new List<string>();
+            for (var i = 0; i < 30; i++)
+            {
+                await nowPlaying.PlayRandomAsync(tracks);
+                Assert.Equal(PlayerState.Playing, nowPlaying.Current.State);
+                Assert.Equal(tracks, nowPlaying.Current.Entries.Select(entry => entry.Track!.Value));
+                picks.Add(Title(nowPlaying.Current)!);
+            }
+
+            return picks;
+        }
+
+        var picks = await PicksAsync(1);
+        Assert.Equal(5, picks.Distinct().Count());
+        Assert.All(picks.Zip(picks.Skip(1)), pair => Assert.NotEqual(pair.First, pair.Second)); // always a jump
+        Assert.Equal(picks, await PicksAsync(1));
+        Assert.NotEqual(picks, await PicksAsync(2));
+    }
+
+    [Fact]
+    public async Task Play_random_picks_again_until_a_track_can_play()
+    {
+        var tracks = await AddTracksAsync("One", "Two", "Three", "Four", "Five");
+        foreach (var title in new[] { "Two", "Three", "Four", "Five" }) Lose(title);
+
+        await _nowPlaying.PlayRandomAsync(tracks);
+
+        Assert.True(Plays(_nowPlaying.Current, "One"));
+    }
+
+    [Fact]
+    public async Task Play_random_without_tracks_changes_nothing()
+    {
+        await _nowPlaying.PlayNowAsync(await AddTracksAsync("One"), 0);
+
+        await _nowPlaying.PlayRandomAsync([]);
+        await _nowPlaying.PlayRandomAsync([new TrackId(long.MaxValue)]);
+
+        Assert.True(Plays(_nowPlaying.Current, "One"));
+        Assert.Single(_nowPlaying.Current.Entries);
+    }
 }

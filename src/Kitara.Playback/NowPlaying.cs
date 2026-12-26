@@ -23,6 +23,7 @@ public sealed partial class NowPlaying : INowPlaying
     private NowPlayingSnapshot _current = NowPlayingSnapshot.Empty;
 
     // Used on Now Playing's thread only.
+    private readonly Random _random;
     private readonly EntryList _list = new();
     private PlayingEntry? _playing;
     private PlayerSnapshot _playerState = PlayerSnapshot.Empty;
@@ -30,8 +31,10 @@ public sealed partial class NowPlaying : INowPlaying
     private int _followFrom; // the first of the player's opens that is about the playing Entry
     private bool _stopRequested; // since the last open: the player may end the file before it hears of the stop
 
-    public NowPlaying(IPlayer player, ILibrary library, ILogger<NowPlaying> logger)
+    /// <param name="random">What random picks come from; used on Now Playing's thread only.</param>
+    public NowPlaying(IPlayer player, ILibrary library, ILogger<NowPlaying> logger, Random? random = null)
     {
+        _random = random ?? Random.Shared;
         _player = player;
         _library = library;
         _logger = logger;
@@ -58,6 +61,12 @@ public sealed partial class NowPlaying : INowPlaying
         return RunAsync(() => PlayTracks(tracks, start));
     }
 
+    public Task PlayRandomAsync(IReadOnlyList<TrackId> tracks)
+    {
+        ArgumentNullException.ThrowIfNull(tracks);
+        return RunAsync(() => PlayRandom(tracks));
+    }
+
     public Task PlayFileAsync(string path)
     {
         ArgumentNullException.ThrowIfNull(path);
@@ -73,6 +82,10 @@ public sealed partial class NowPlaying : INowPlaying
 
     public void Previous() => TryPost(() => StartFirstPlayable(
         IsPlaying && _playerState.Position > RestartThreshold ? _list.PlayingAndUpcoming : _list.Earlier));
+
+    public void NextAlbum() => TryPost(() => StartFrom(_list.FindNextAlbum(AlbumsOf)));
+
+    public void PreviousAlbum() => TryPost(() => StartFrom(_list.FindPreviousAlbum(AlbumsOf)));
 
     public void Play() => TryPost(DoPlay);
 
@@ -123,19 +136,33 @@ public sealed partial class NowPlaying : INowPlaying
 
     private void PlayTracks(IReadOnlyList<TrackId> tracks, int start)
     {
-        var paths = Wait(_library.FindPathsAsync(tracks));
-        if (!paths.ContainsKey(tracks[start])) return;
-        var entries = new List<Entry>(tracks.Count);
-        Entry? first = null;
-        for (var i = 0; i < tracks.Count; i++)
-        {
-            if (!paths.TryGetValue(tracks[i], out var path)) continue;
-            entries.Add(_list.Create(tracks[i], path));
-            if (i == start) first = entries[^1];
-        }
-
-        _list.Replace([.. entries], first!);
+        var entries = CreateEntries(tracks);
+        if (entries[start] is not { } first) return;
+        _list.Replace([.. entries.OfType<Entry>()], first);
         StartFirstPlayable(_list.PlayingAndUpcoming);
+    }
+
+    private void PlayRandom(IReadOnlyList<TrackId> tracks)
+    {
+        Entry[] entries = [.. CreateEntries(tracks).OfType<Entry>()];
+        if (entries.Length == 0) return;
+        var picks = entries.ToArray();
+        _random.Shuffle(picks);
+        if (_list.Playing?.Track is { } playing && picks[0].Track == playing) (picks[0], picks[^1]) = (picks[^1], picks[0]);
+        _list.Replace(entries, picks[0]);
+        StartFirstPlayable(picks);
+    }
+
+    /// <summary>A new Entry for each of the <b>Tracks</b>; null for one the Library no longer has.</summary>
+    private Entry?[] CreateEntries(IReadOnlyList<TrackId> tracks)
+    {
+        var paths = Wait(_library.FindPathsAsync(tracks));
+        return [.. tracks.Select(track => paths.TryGetValue(track, out var path) ? _list.Create(track, path) : null)];
+    }
+
+    private void StartFrom(Entry? entry)
+    {
+        if (entry is not null) StartFirstPlayable(_list.StartingAt(entry));
     }
 
     private void DoPlay()
@@ -207,6 +234,14 @@ public sealed partial class NowPlaying : INowPlaying
 
     private FieldValues FieldsOf(Entry entry) =>
         entry.FileFields ?? (entry.Track is { } track ? Wait(_library.ReadFieldsAsync(track, DisplayFields)) : FieldValues.Empty);
+
+    /// <summary>The album of each of <paramref name="entries"/>, in order, read in one go; null for one without.</summary>
+    private Album?[] AlbumsOf(IReadOnlyList<Entry> entries)
+    {
+        var fields = Wait(_library.ReadFieldsAsync([.. entries.Select(entry => entry.Track).OfType<TrackId>().Distinct()], Album.Fields));
+        return [.. entries.Select(entry =>
+            Album.Of(entry.FileFields ?? (entry.Track is { } track ? fields.GetValueOrDefault(track, FieldValues.Empty) : FieldValues.Empty)))];
+    }
 
     private void FollowPlayer(PlayerSnapshot snapshot)
     {

@@ -27,7 +27,7 @@ public sealed partial class SqliteLibrary : ILibrary
     private const int StatusOk = 0;
 
     /// <summary>How many Track ids one read of paths names.</summary>
-    private const int PathReadChunk = 5_000;
+    private const int TrackReadChunk = 5_000;
 
     private readonly string connectionString;
     private readonly WriterThread writer;
@@ -139,45 +139,54 @@ public sealed partial class SqliteLibrary : ILibrary
             connection =>
             {
                 var paths = new Dictionary<TrackId, string>(tracks.Count);
-                foreach (var chunk in tracks.Chunk(PathReadChunk))
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    using var command = connection.CreateCommand();
-                    command.CommandText =
-                        $"SELECT id, {Schema.Column(FieldCode.FilePath)} FROM track " +
-                        $"WHERE id IN ({string.Join(",", chunk.Select(track => track.Value.ToString(CultureInfo.InvariantCulture)))})";
-                    using var reader = command.ExecuteReader();
-                    while (reader.Read()) paths[new TrackId(reader.GetInt64(0))] = reader.GetString(1);
-                }
-
+                ReadTracks(connection, tracks, Schema.Column(FieldCode.FilePath), (track, reader) => paths[track] = reader.GetString(1), cancellationToken);
                 return paths;
             },
             cancellationToken);
     }
 
     /// <inheritdoc />
-    public Task<FieldValues> ReadFieldsAsync(TrackId track, IReadOnlyList<FieldCode> fields, CancellationToken cancellationToken = default)
+    public async Task<FieldValues> ReadFieldsAsync(TrackId track, IReadOnlyList<FieldCode> fields, CancellationToken cancellationToken = default) =>
+        (await ReadFieldsAsync([track], fields, cancellationToken).ConfigureAwait(false)).GetValueOrDefault(track, FieldValues.Empty);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyDictionary<TrackId, FieldValues>> ReadFieldsAsync(IReadOnlyList<TrackId> tracks, IReadOnlyList<FieldCode> fields, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(tracks);
         ArgumentNullException.ThrowIfNull(fields);
-        return ReadAsync(
+        return ReadAsync<IReadOnlyDictionary<TrackId, FieldValues>>(
             connection =>
             {
-                using var command = connection.CreateCommand();
-                command.CommandText = $"SELECT {string.Join(", ", fields.Select(Schema.Column))} FROM track WHERE id = $id";
-                command.Parameters.AddWithValue("$id", track.Value);
-                using var reader = command.ExecuteReader();
-                var values = new FieldValues.Builder();
-                if (reader.Read())
+                var found = new Dictionary<TrackId, FieldValues>(tracks.Count);
+                ReadTracks(connection, tracks, string.Join(", ", fields.Select(Schema.Column)), (track, reader) =>
                 {
+                    var values = new FieldValues.Builder();
                     for (var i = 0; i < fields.Count; i++)
                     {
-                        values.SetList(fields[i], ListValues.Split(ColumnValues.FromColumn(FieldRegistry.Get(fields[i]).DataType, reader.GetValue(i))));
+                        values.SetList(fields[i], ListValues.Split(ColumnValues.FromColumn(FieldRegistry.Get(fields[i]).DataType, reader.GetValue(i + 1))));
                     }
-                }
 
-                return values.Build();
+                    found[track] = values.Build();
+                }, cancellationToken);
+                return found;
             },
             cancellationToken);
+    }
+
+    /// <summary>Reads <paramref name="columns"/> (after the id, column 0) of each of the <b>Tracks</b> the Library has, in no order.</summary>
+    private static void ReadTracks(
+        SqliteConnection connection, IReadOnlyList<TrackId> tracks, string columns, Action<TrackId, SqliteDataReader> row, CancellationToken cancellationToken)
+    {
+        foreach (var chunk in tracks.Chunk(TrackReadChunk))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            using var command = connection.CreateCommand();
+            command.CommandText =
+                $"SELECT id, {columns} FROM track " +
+                $"WHERE id IN ({string.Join(",", chunk.Select(track => track.Value.ToString(CultureInfo.InvariantCulture)))})";
+            using var reader = command.ExecuteReader();
+            while (reader.Read()) row(new TrackId(reader.GetInt64(0)), reader);
+        }
     }
 
     /// <inheritdoc />

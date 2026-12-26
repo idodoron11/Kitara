@@ -27,6 +27,14 @@ public interface INowPlaying : IDisposable
     Task PlayNowAsync(IReadOnlyList<TrackId> tracks, int start);
 
     /// <summary>
+    /// Replaces the list with <paramref name="tracks"/>, in their order, and plays one picked at random,
+    /// another than the <b>Track</b> that plays now if it can. Does nothing when the Library has none
+    /// of them. Completes once one plays or all failed to.
+    /// </summary>
+    /// <param name="tracks">Read later on another thread: do not change it after the call.</param>
+    Task PlayRandomAsync(IReadOnlyList<TrackId> tracks);
+
+    /// <summary>
     /// Replaces the list with the one file at <paramref name="path"/> and plays it, without adding it
     /// to the Library. Completes once it plays or failed to.
     /// </summary>
@@ -44,6 +52,19 @@ public interface INowPlaying : IDisposable
     /// nothing at the first Entry.
     /// </summary>
     void Previous();
+
+    /// <summary>
+    /// Starts the first of the next 128 <b>Upcoming entries</b> that is of another album than the
+    /// playing one; does nothing when there is none. Entries without an album do not count.
+    /// </summary>
+    void NextAlbum();
+
+    /// <summary>
+    /// Goes back to the album before: finds the nearest of the 250 Entries before the playing one that
+    /// is of another album, and starts the list's first Entry of that album. Does nothing when there
+    /// is none. Entries without an album do not count.
+    /// </summary>
+    void PreviousAlbum();
 
     /// <summary>Resumes when paused; starts the playing Entry from its start when stopped.</summary>
     void Play();
