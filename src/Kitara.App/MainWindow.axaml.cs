@@ -46,6 +46,7 @@ public sealed partial class MainWindow : Window
         ToolTip.SetTip(_titleButton, Strings.TitleButtonTip);
         RegisterCommands();
         ContextMenu = WindowContextMenu();
+        TrackList.ContextRequested += OpenTrackListMenu;
         ApplyMetrics();
         HostOs = Host.Os;
         LocalHotkeys.Attach(this, Commands, Hotkeys, () => HostOs);

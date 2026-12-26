@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Kitara.App.Commands;
+using Kitara.App.Features.NowPlaying;
 using Kitara.App.Features.Preferences;
 using Kitara.App.Frame;
 
@@ -59,6 +60,9 @@ public sealed partial class MainWindow
         // A separator between header-bar buttons: offered in the button editor, it runs nothing.
         Commands.Register(HeaderButton.Separator, () => { });
         _menuActions[MainMenu.AddFilesToLibrary] = AddFilesAsync;
+        var nowPlaying = new NowPlayingCommands(() => ViewModel?.NowPlaying, () => TrackList.SelectedTracks);
+        nowPlaying.Register(Commands);
+        _menuActions[TrackListMenu.QueueAlbumNext] = nowPlaying.QueueAlbumNextAsync;
 
         static void Run(System.Windows.Input.ICommand? command)
         {

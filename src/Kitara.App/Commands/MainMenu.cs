@@ -25,10 +25,11 @@ public enum MenuEntryKind
 /// One entry of a menu: a <b>Command</b> or menu-only action leaf with the <b>Hotkey</b> it shows,
 /// a submenu, or a separator. <see cref="LabelKey"/> names its label in the menu labels resource:
 /// the <b>Command</b> or action it runs, or "Menu." and the path of a submenu.
-/// <see cref="IsChecked"/> is true for the <see cref="MenuEntryKind.Choice"/> in effect.
+/// <see cref="IsChecked"/> is true for the <see cref="MenuEntryKind.Choice"/> in effect;
+/// <see cref="IsEnabled"/> is false for an item that shows but cannot run now.
 /// </summary>
 public sealed record MenuEntry(
-    MenuEntryKind Kind, string LabelKey, string? Target, IReadOnlyList<MenuEntry> Items, Hotkey? Hotkey = null, bool IsChecked = false)
+    MenuEntryKind Kind, string LabelKey, string? Target, IReadOnlyList<MenuEntry> Items, Hotkey? Hotkey = null, bool IsChecked = false, bool IsEnabled = true)
 {
     /// <summary>The label, in the current UI language; empty for a separator.</summary>
     public string Label => Kind == MenuEntryKind.Separator ? "" : MenuLabels.ResourceManager.GetString(LabelKey, MenuLabels.Culture) ?? LabelKey;

@@ -156,6 +156,16 @@ public sealed class TrackListView : Control
     /// <summary>Whether the <b>Track</b> in <paramref name="row"/> is selected.</summary>
     internal bool IsSelected(int row) => Rows is { } rows && row >= 0 && row < rows.Count && selection.Contains(rows.TrackAt(row));
 
+    /// <summary>The selected <b>Tracks</b> in view order, as they are now.</summary>
+    public SelectedTracks SelectedTracks => Rows is { } rows ? new SelectedTracks(rows, selection) : SelectedTracks.None;
+
+    /// <summary>Whether <paramref name="point"/> (this control's coordinates) is on a row, not on the header, the scroll bar or below the rows.</summary>
+    internal bool IsOnRow(Point point) =>
+        body.Bounds.Contains(point) && RowAt(point.Y - body.Bounds.Y) is var row && row >= 0 && row < (Rows?.Count ?? 0);
+
+    /// <summary>Where a menu asked for by key opens: at the focused row, or at the top of the rows when it is out of view.</summary>
+    internal Rect MenuAnchor => focusRow >= 0 && body.Bounds.Contains(RowBounds(focusRow)) ? RowBounds(focusRow) : body.Bounds.WithHeight(0);
+
     /// <summary>Where <paramref name="row"/> is drawn, in this control's coordinates (it may lie outside the view).</summary>
     public Rect RowBounds(int row) =>
         new(body.Bounds.X, body.Bounds.Y + (row * RowHeight) - VerticalOffset, body.Bounds.Width, RowHeight);
@@ -276,6 +286,23 @@ public sealed class TrackListView : Control
         });
         SetFocus(rows, row);
         if (clickCount == 2) Activate(row);
+    }
+
+    /// <summary>
+    /// A right press on <paramref name="row"/>, before its context menu opens: a selected row keeps
+    /// the selection, so the menu acts on all of it; any other row is selected alone.
+    /// </summary>
+    internal void OnRowRightPressed(int row)
+    {
+        if (Rows is not { } rows) return;
+        Focus();
+        if (!IsSelected(row))
+        {
+            ChangeSelection(rows, () => selection.SelectOnly(rows.TrackAt(row)));
+            SetAnchor(rows, row);
+        }
+
+        SetFocus(rows, row);
     }
 
     /// <summary>

@@ -27,6 +27,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         TrackList = new TrackListViewModel(library, nowPlaying, Scanner);
     }
 
+    /// <summary>What plays, for the window's Now Playing <b>Commands</b>.</summary>
+    public INowPlaying NowPlaying => nowPlaying;
+
     public PlayerBarViewModel PlayerBar { get; }
 
     /// <summary>The non-modal message naming why a file could not be opened or played.</summary>
