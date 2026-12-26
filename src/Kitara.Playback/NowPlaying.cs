@@ -32,6 +32,7 @@ public sealed partial class NowPlaying : INowPlaying
     private PlayingEntry? _playing;
     private PlayerSnapshot _playerState = PlayerSnapshot.Empty;
     private PlayerError? _passedOver;
+    private readonly HashSet<EntryId> _broken = []; // those that failed while they played, since one played to its end or the user moved
     private int _followFrom; // the first of the player's opens that is about the playing Entry
     private bool _stopRequested; // since the last open: the player may end the file before it hears of the stop
 
@@ -55,6 +56,9 @@ public sealed partial class NowPlaying : INowPlaying
 
     /// <summary>How far an <b>Entry</b> must have played for <see cref="Previous"/> to start it again instead of going back.</summary>
     public static TimeSpan RestartThreshold { get; } = TimeSpan.FromSeconds(20);
+
+    /// <summary>The <see cref="RestartThreshold"/> with <see cref="RepeatMode.One"/>.</summary>
+    public static TimeSpan RepeatOneRestartThreshold { get; } = TimeSpan.FromSeconds(1);
 
     public NowPlayingSnapshot Current => Volatile.Read(ref _current);
 
@@ -81,18 +85,27 @@ public sealed partial class NowPlaying : INowPlaying
         {
             var entry = _list.Create(track: null, path, Wait(_library.ReadFileFieldsAsync(path)));
             _list.Replace([entry], entry);
-            StartFirstPlayable(_list.PlayingAndUpcoming);
+            StartFirstPlayable(_list.PlayingAndFollowing);
         });
     }
 
-    public void Next() => TryPost(() => StartFirstPlayable(_list.Upcoming));
+    public void Next() => TryPost(() => Skip(() => _list.Following));
 
-    public void Previous() => TryPost(() => StartFirstPlayable(
-        IsPlaying && _playerState.Position > RestartThreshold ? _list.PlayingAndUpcoming : _list.Earlier));
+    public void Previous() => TryPost(() => Skip(() => IsPastRestartThreshold ? _list.PlayingAndFollowing : _list.Earlier));
 
-    public void NextAlbum() => TryPost(() => StartFrom(_list.FindNextAlbum(AlbumsOf)));
+    public void NextAlbum() => TryPost(() => Skip(() => StartingAt(_list.FindNextAlbum(AlbumsOf))));
 
-    public void PreviousAlbum() => TryPost(() => StartFrom(_list.FindPreviousAlbum(AlbumsOf)));
+    public void PreviousAlbum() => TryPost(() =>
+    {
+        if (_list.Repeat != RepeatMode.One) Skip(() => StartingAt(_list.FindPreviousAlbum(AlbumsOf)));
+    });
+
+    public void SetRepeat(RepeatMode mode) => TryPost(() =>
+    {
+        if (_list.Repeat == mode) return;
+        _list.Repeat = mode;
+        Publish();
+    });
 
     public void Play() => TryPost(DoPlay);
 
@@ -123,6 +136,9 @@ public sealed partial class NowPlaying : INowPlaying
     // ------------------------------------------------------------------ Now Playing's thread
 
     private bool IsPlaying => !_stopRequested && _playerState.State == PlayerState.Playing;
+
+    private bool IsPastRestartThreshold =>
+        IsPlaying && _playerState.Position > (_list.Repeat == RepeatMode.One ? RepeatOneRestartThreshold : RestartThreshold);
 
     private bool IsStopped => _stopRequested || _playerState.State is PlayerState.Stopped or PlayerState.NoFile;
 
@@ -167,7 +183,7 @@ public sealed partial class NowPlaying : INowPlaying
         var entries = CreateEntries(tracks);
         if (entries[start] is not { } first) return;
         _list.Replace([.. entries.OfType<Entry>()], first);
-        StartFirstPlayable(_list.PlayingAndUpcoming);
+        StartFirstPlayable(_list.PlayingAndFollowing);
     }
 
     private void PlayRandom(IReadOnlyList<TrackId> tracks)
@@ -188,15 +204,19 @@ public sealed partial class NowPlaying : INowPlaying
         return [.. tracks.Select(track => paths.TryGetValue(track, out var path) ? _list.Create(track, path) : null)];
     }
 
-    private void StartFrom(Entry? entry)
+    private IEnumerable<Entry> StartingAt(Entry? entry) => entry is null ? [] : _list.StartingAt(entry);
+
+    /// <summary>Moves to the first of the <paramref name="candidates"/> that can play because the user asks for it.</summary>
+    private void Skip(Func<IEnumerable<Entry>> candidates)
     {
-        if (entry is not null) StartFirstPlayable(_list.StartingAt(entry));
+        _broken.Clear();
+        StartFirstPlayable(candidates());
     }
 
     private void DoPlay()
     {
         if (!IsStopped) _player.Play();
-        else if (_list.Playing is not null && _playerState.LastError is null) StartFirstPlayable(_list.PlayingAndUpcoming); // from the start
+        else if (_list.Playing is not null && _playerState.LastError is null) StartFirstPlayable(_list.PlayingAndFollowing); // from the start
     }
 
     /// <summary>
@@ -279,9 +299,23 @@ public sealed partial class NowPlaying : INowPlaying
         if (_playing is null || snapshot.OpenId < _followFrom || ReferenceEquals(snapshot, _playerState)) return;
         _playerState = snapshot;
         if (_stopRequested) Publish();
-        else if (snapshot.HasEnded && _list.AfterPlaying is not null) StartFirstPlayable(_list.Upcoming);
-        else if (snapshot.LastError is { IsOfOutput: false } error) StartFirstPlayable(_list.Upcoming, error);
+        else if (snapshot.HasEnded) GoOnAfterEnd();
+        else if (snapshot.LastError is { IsOfOutput: false } error) GoOnAfterBreak(_playing.Entry, error);
         else Publish();
+    }
+
+    private void GoOnAfterEnd()
+    {
+        _broken.Clear();
+        if (_list.AfterPlaying is not null) StartFirstPlayable(_list.AfterEnd);
+        else Publish();
+    }
+
+    /// <summary>Goes on after <paramref name="broken"/> failed while it played. An Entry that did so is not tried again on the way, or repeating a list of such files would never stop.</summary>
+    private void GoOnAfterBreak(Entry broken, PlayerError error)
+    {
+        _broken.Add(broken.Id);
+        StartFirstPlayable(_list.AfterEnd.Where(entry => !_broken.Contains(entry.Id)), error);
     }
 
     private void Publish()
@@ -290,6 +324,7 @@ public sealed partial class NowPlaying : INowPlaying
             _list.Entries, _playing, _list.AfterPlaying, _playerState.State, _playerState.Duration, _playerState.Position, _playerState.LastError)
         {
             PassedOver = _passedOver,
+            Repeat = _list.Repeat,
         };
         Volatile.Write(ref _current, snapshot);
         Changed?.Invoke(this, snapshot);

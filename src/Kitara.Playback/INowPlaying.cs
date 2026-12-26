@@ -44,12 +44,14 @@ public interface INowPlaying : IDisposable
 
     /// <summary>
     /// Starts the next <b>Entry</b> that can play; does nothing when there is none after the playing
-    /// one, and stops when there is but none can play.
+    /// one, and stops when there is but none can play. With <see cref="RepeatMode.All"/> the first Entry
+    /// follows the last; <see cref="RepeatMode.One"/> does not hold it back.
     /// </summary>
     void Next();
 
     /// <summary>
-    /// Starts the playing Entry again when it plays and is past <see cref="NowPlaying.RestartThreshold"/>;
+    /// Starts the playing Entry again when it plays and is past <see cref="NowPlaying.RestartThreshold"/>
+    /// (<see cref="NowPlaying.RepeatOneRestartThreshold"/> with <see cref="RepeatMode.One"/>);
     /// otherwise (also while paused or stopped) starts the nearest earlier one that can play. Does
     /// nothing at the first Entry.
     /// </summary>
@@ -57,16 +59,20 @@ public interface INowPlaying : IDisposable
 
     /// <summary>
     /// Starts the first of the next 128 <b>Upcoming entries</b> that is of another album than the
-    /// playing one; does nothing when there is none. Entries without an album do not count.
+    /// playing one (from the list's first after its last with <see cref="RepeatMode.All"/>); does nothing
+    /// when there is none. Entries without an album do not count.
     /// </summary>
     void NextAlbum();
 
     /// <summary>
     /// Goes back to the album before: finds the nearest of the 250 Entries before the playing one that
     /// is of another album, and starts the list's first Entry of that album. Does nothing when there
-    /// is none. Entries without an album do not count.
+    /// is none, or with <see cref="RepeatMode.One"/>. Entries without an album do not count.
     /// </summary>
     void PreviousAlbum();
+
+    /// <summary>Sets what plays when a <b>Track</b> or the list ends (off at first); what plays now goes on.</summary>
+    void SetRepeat(RepeatMode mode);
 
     /// <summary>Resumes when paused; starts the playing Entry from its start when stopped.</summary>
     void Play();

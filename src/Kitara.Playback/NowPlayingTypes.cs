@@ -21,6 +21,19 @@ public sealed record Entry(EntryId Id, TrackId? Track, string Path, FieldValues?
 /// <param name="Fields">Its <see cref="NowPlaying.DisplayFields"/> (more for a file outside the Library); empty when nothing could be read.</param>
 public sealed record PlayingEntry(Entry Entry, FieldValues Fields);
 
+/// <summary>What plays when a <b>Track</b> or the whole <b>Now Playing list</b> ends.</summary>
+public enum RepeatMode
+{
+    /// <summary>The next <b>Entry</b>; playback stops at the end of the list.</summary>
+    Off,
+
+    /// <summary>The next Entry; the first one follows the last.</summary>
+    All,
+
+    /// <summary>The same Entry again. Next and Previous still move.</summary>
+    One,
+}
+
 /// <summary>An immutable picture of the <b>Now Playing list</b> and what plays from it at one moment.</summary>
 /// <param name="Entries">The list, in order. The same object until the list changes.</param>
 /// <param name="Playing">The playing <b>Entry</b> (also while paused, stopped or after it failed); null when there is none.</param>
@@ -45,6 +58,9 @@ public sealed record NowPlayingSnapshot(
     /// null when none was.
     /// </summary>
     public PlayerError? PassedOver { get; init; }
+
+    /// <summary>What plays when the playing Entry or the list ends.</summary>
+    public RepeatMode Repeat { get; init; }
 
     /// <summary>There is a playing Entry that plays, is paused, or can start again (not one that failed).</summary>
     [MemberNotNullWhen(true, nameof(Playing))]

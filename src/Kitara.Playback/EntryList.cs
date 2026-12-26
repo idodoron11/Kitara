@@ -27,8 +27,23 @@ internal sealed class EntryList
     /// <summary>The playing Entry's place in <see cref="Entries"/>; null when none plays.</summary>
     public int? PlayingIndex => playing < 0 ? null : playing;
 
-    /// <summary>Which Entry plays after the playing one; null when playback ends with it.</summary>
-    public Entry? AfterPlaying => Upcoming.FirstOrDefault();
+    /// <summary>What starts by itself when an Entry ends.</summary>
+    public RepeatMode Repeat { get; set; }
+
+    /// <summary>Which Entry starts by itself when the playing one ends; null when playback ends with it.</summary>
+    public Entry? AfterPlaying => AfterEnd.FirstOrDefault();
+
+    /// <summary>
+    /// The Entries to try, in order, when the playing one ends: with <see cref="RepeatMode.One"/> it
+    /// comes first itself. Next instead goes through <see cref="Following"/>.
+    /// </summary>
+    public IEnumerable<Entry> AfterEnd => Repeat == RepeatMode.One && Playing is { } repeated ? Following.Prepend(repeated) : Following;
+
+    /// <summary>
+    /// The Entries to move on to from the playing one, in order: the Upcoming ones, then with
+    /// <see cref="RepeatMode.All"/> the list from its first Entry through the playing one.
+    /// </summary>
+    public IEnumerable<Entry> Following => From(playing + 1);
 
     /// <summary>The <b>Upcoming entries</b>, in the order they would play. Like every sequence here, it stays as it is when the list changes.</summary>
     public IEnumerable<Entry> Upcoming => entries.Skip(playing + 1);
@@ -36,16 +51,20 @@ internal sealed class EntryList
     /// <summary>The Entries before the playing one, nearest first.</summary>
     public IEnumerable<Entry> Earlier => entries.Take(playing).Reverse();
 
-    /// <summary>The playing Entry, then the Upcoming ones.</summary>
-    public IEnumerable<Entry> PlayingAndUpcoming => entries.Skip(Math.Max(playing, 0));
+    /// <summary>The playing Entry, then those to move on to when it cannot play.</summary>
+    public IEnumerable<Entry> PlayingAndFollowing => From(Math.Max(playing, 0));
 
-    /// <summary><paramref name="entry"/>, which is in the list, and the Entries after it in the order they would play.</summary>
-    public IEnumerable<Entry> StartingAt(Entry entry) => entries.SkipWhile(other => other.Id != entry.Id);
+    /// <summary><paramref name="entry"/>, which is in the list, then the Entries to move on to when it cannot play.</summary>
+    public IEnumerable<Entry> StartingAt(Entry entry) => From(IndexOf(entry));
 
-    /// <summary>The first <b>Upcoming entry</b> of another album than the playing one, among the next 128; null without one.</summary>
+    /// <summary>The Entries from <paramref name="index"/> on; with <see cref="RepeatMode.All"/>, those before it come after the last.</summary>
+    private IEnumerable<Entry> From(int index) =>
+        Repeat == RepeatMode.All ? entries.Skip(index).Concat(entries.Take(index)) : entries.Skip(index);
+
+    /// <summary>The first Entry of another album than the playing one, among the 128 that follow it; null without one.</summary>
     /// <param name="albumsOf">Reads the album of each of the given Entries, in order; null for one without.</param>
     public Entry? FindNextAlbum(Func<IReadOnlyList<Entry>, IReadOnlyList<Album?>> albumsOf) =>
-        FindAnotherAlbum(Upcoming.Take(NextAlbumReach), albumsOf)?.Entry;
+        FindAnotherAlbum(Following.Take(NextAlbumReach), albumsOf)?.Entry;
 
     /// <summary>
     /// The list's first Entry of the album before: that of the nearest of the 250 Entries before the
@@ -100,5 +119,7 @@ internal sealed class EntryList
     }
 
     /// <summary>Makes <paramref name="entry"/>, which is in the list, the playing one.</summary>
-    public void MoveTo(Entry entry) => playing = Array.FindIndex(entries, other => other.Id == entry.Id);
+    public void MoveTo(Entry entry) => playing = IndexOf(entry);
+
+    private int IndexOf(Entry entry) => Array.FindIndex(entries, other => other.Id == entry.Id);
 }
