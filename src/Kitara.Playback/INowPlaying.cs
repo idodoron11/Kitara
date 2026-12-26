@@ -6,7 +6,9 @@ namespace Kitara.Playback;
 /// What Kitara plays: the <b>Now Playing list</b> and the transport over it. It alone tells the
 /// single-file player which file to open, so everything that plays or shows what plays goes through
 /// it. Every command is queued to Now Playing's own thread and returns at once; every change is
-/// raised as <see cref="Changed"/> on that thread, carrying an immutable snapshot.
+/// raised as <see cref="Changed"/> on that thread, carrying an immutable snapshot. The list comes
+/// back from the last session first, before any command runs, with its playing <b>Entry</b> stopped at
+/// its start; every change of it is saved in the open <b>Library</b>.
 /// </summary>
 public interface INowPlaying : IDisposable
 {
