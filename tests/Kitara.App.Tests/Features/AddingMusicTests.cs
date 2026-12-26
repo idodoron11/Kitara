@@ -34,7 +34,7 @@ public sealed class AddingMusicTests : PlaybackTestBase
 
     public AddingMusicTests()
     {
-        _viewModel = new MainWindowViewModel(_player, _library);
+        _viewModel = new MainWindowViewModel(_nowPlaying, _library);
         _music = Directory.CreateDirectory(Path.Combine(_folder, "music")).FullName;
     }
 

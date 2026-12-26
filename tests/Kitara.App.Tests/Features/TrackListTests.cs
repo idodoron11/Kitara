@@ -29,7 +29,7 @@ public sealed class TrackListTests : PlaybackTestBase
 
     public TrackListTests()
     {
-        _viewModel = new MainWindowViewModel(_player, _library);
+        _viewModel = new MainWindowViewModel(_nowPlaying, _library);
         _music = Directory.CreateDirectory(Path.Combine(_folder, "music")).FullName;
     }
 
@@ -126,6 +126,8 @@ public sealed class TrackListTests : PlaybackTestBase
         Assert.Equal(expected, _player.Current.Path);
         UiWaitUntil(() => _capture.Drain(new float[4800 * 2]) > 0, "the output receives the track's audio");
         Assert.Equal("Artist - Title 001", Part<TextBlock>(window, "DisplayNameText").Text);
+        Assert.Equal(list.Rows!.Tracks, _nowPlaying.Current.Entries.Select(entry => entry.Track!.Value)); // the whole view
+        Assert.Equal(_nowPlaying.Current.Entries[1], _nowPlaying.Current.Playing!.Entry);
         window.Close();
     }
 

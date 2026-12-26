@@ -44,6 +44,7 @@ public sealed partial class MainWindow
         Commands.Register("EditSelectAll", TrackList.SelectAll);
         Commands.Register(CommandNames.PlaybackPlayPause, () => Run(ViewModel?.PlayerBar.PlayPauseCommand));
         Commands.Register("PlaybackStop", () => Run(ViewModel?.PlayerBar.StopCommand));
+        Commands.Register("PlaybackNextTrack", () => Run(ViewModel?.PlayerBar.NextCommand));
         foreach (var (name, seconds) in new[]
         {
             ("PlaybackSkipBack", -5), ("PlaybackSkipForward", 5),

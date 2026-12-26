@@ -45,7 +45,7 @@ public sealed partial class App : Application
     /// <summary>
     /// The composition root: hand-written, no container. It opens the settings, which it saves at exit
     /// once every window has closed, and shows Kitara in the language they hold. It builds Audio (shared output on the default device), Playback,
-    /// the <b>Library</b> in the default folder (created on first start) and the view models, and
+    /// the <b>Library</b> in the default folder (created on first start), Now Playing and the view models, and
     /// disposes them in reverse order at exit. When the Library cannot be
     /// opened (another Kitara holds it, or it is unreadable) it shows only the reason and exits.
     /// </summary>
@@ -84,7 +84,8 @@ public sealed partial class App : Application
             var output = new DeviceAudioOutput();
             var engine = new AudioEngine(output, LoggerFactory.CreateLogger<AudioEngine>());
             var player = new Player(engine, LoggerFactory.CreateLogger<Player>());
-            var viewModel = new MainWindowViewModel(player, library);
+            var nowPlaying = new NowPlaying(player, library, LoggerFactory.CreateLogger<NowPlaying>());
+            var viewModel = new MainWindowViewModel(nowPlaying, library);
             viewModel.Message.ShowSettingsRecoveries(settings.Recoveries);
             var exit = new DesktopApplicationExit(desktop);
             MainWindow mainWindow = null!;
@@ -109,6 +110,7 @@ public sealed partial class App : Application
             desktop.Exit += (_, _) =>
             {
                 viewModel.Dispose();
+                nowPlaying.Dispose(); // before the Library and the player it uses
                 library.Dispose();
                 player.Dispose();
                 engine.Dispose();

@@ -13,7 +13,7 @@ public sealed class SettingsRecoveryMessageTests : PlaybackTestBase
     public void Settings_that_read_cleanly_show_no_message()
     {
         using var settings = OpenSettings();
-        using var viewModel = new MainWindowViewModel(_player, _library);
+        using var viewModel = new MainWindowViewModel(_nowPlaying, _library);
 
         viewModel.Message.ShowSettingsRecoveries(settings.Recoveries);
 
@@ -28,7 +28,7 @@ public sealed class SettingsRecoveryMessageTests : PlaybackTestBase
         File.WriteAllText(Path.Combine(SettingsFolder, SettingsStore.PreferencesFileName + ".bak"), "{ \"schemaVersion\": 1 }");
 
         using var reopened = OpenSettings();
-        using var viewModel = new MainWindowViewModel(_player, _library);
+        using var viewModel = new MainWindowViewModel(_nowPlaying, _library);
         viewModel.Message.ShowSettingsRecoveries(reopened.Recoveries);
 
         Assert.True(viewModel.Message.IsVisible);
@@ -43,7 +43,7 @@ public sealed class SettingsRecoveryMessageTests : PlaybackTestBase
         File.WriteAllText(Path.Combine(SettingsFolder, SettingsStore.UiStateFileName), "damaged");
 
         using var settings = OpenSettings();
-        using var viewModel = new MainWindowViewModel(_player, _library);
+        using var viewModel = new MainWindowViewModel(_nowPlaying, _library);
         viewModel.Message.ShowSettingsRecoveries(settings.Recoveries);
 
         Assert.Equal(

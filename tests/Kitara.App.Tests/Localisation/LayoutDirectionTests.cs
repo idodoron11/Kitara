@@ -20,7 +20,7 @@ public sealed class LayoutDirectionTests : PlaybackTestBase
     public void The_main_window_is_laid_out_left_to_right(string language)
     {
         using var culture = UiCulture.Use(language);
-        using var viewModel = new MainWindowViewModel(_player, _library);
+        using var viewModel = new MainWindowViewModel(_nowPlaying, _library);
         var window = new MainWindow { DataContext = viewModel };
         window.Show();
         Dispatcher.UIThread.RunJobs();

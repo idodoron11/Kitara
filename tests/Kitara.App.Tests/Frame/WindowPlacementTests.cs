@@ -232,7 +232,7 @@ public sealed class WindowPlacementTests : PlaybackTestBase
         var window = new MainWindow
         {
             HostOs = HostOs.Windows,
-            DataContext = new MainWindowViewModel(_player, _library),
+            DataContext = new MainWindowViewModel(_nowPlaying, _library),
             Settings = settings,
             ScreenList = _screens,
         };

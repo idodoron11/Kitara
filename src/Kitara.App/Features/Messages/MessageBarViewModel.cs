@@ -12,15 +12,15 @@ namespace Kitara.App.Features.Messages;
 /// The window's non-modal message: it names what went wrong when a file cannot be opened or
 /// played, until the owner dismisses it or another file starts playing; and it shows how a
 /// <b>Scan</b> is going, with Cancel, and what it did. A playback error wins over the scan's text
-/// until it is dismissed. UI-thread-only (see <see cref="PlayerViewModel"/>).
+/// until it is dismissed. UI-thread-only (see <see cref="NowPlayingViewModel"/>).
 /// </summary>
-public sealed partial class MessageBarViewModel : PlayerViewModel, IScanMessages
+public sealed partial class MessageBarViewModel : NowPlayingViewModel, IScanMessages
 {
     private PlayerError? _shown;
     private bool _showingError;
     private Action? _cancel;
 
-    public MessageBarViewModel(IPlayer player) : base(player) => Apply(player.Current);
+    public MessageBarViewModel(INowPlaying nowPlaying) : base(nowPlaying) => Apply(nowPlaying.Current);
 
     /// <summary>The message; empty when none is shown.</summary>
     [ObservableProperty]
@@ -115,7 +115,7 @@ public sealed partial class MessageBarViewModel : PlayerViewModel, IScanMessages
         };
     }
 
-    protected override void Apply(PlayerSnapshot snapshot)
+    protected override void Apply(NowPlayingSnapshot snapshot)
     {
         if (snapshot.LastError is { } error)
         {

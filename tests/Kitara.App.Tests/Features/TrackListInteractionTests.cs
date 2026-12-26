@@ -28,7 +28,7 @@ public sealed class TrackListInteractionTests : PlaybackTestBase
 
     public TrackListInteractionTests()
     {
-        _viewModel = new MainWindowViewModel(_player, _library);
+        _viewModel = new MainWindowViewModel(_nowPlaying, _library);
         _music = Directory.CreateDirectory(Path.Combine(_folder, "music")).FullName;
     }
 
@@ -282,6 +282,7 @@ public sealed class TrackListInteractionTests : PlaybackTestBase
 
         UiWaitUntil(() => _player.Current.State == PlayerState.Playing, "the focused track plays");
         Assert.Equal(Path.Combine(_music, "001.mp3"), _player.Current.Path);
+        UiWaitUntil(() => _nowPlaying.Current.Entries.Count == 3, "the Now Playing list holds the whole view");
         UiWaitUntil(() => _capture.Drain(new float[4800 * 2]) > 0, "the output receives the track's audio");
         window.Close();
     }
@@ -416,6 +417,31 @@ public sealed class TrackListInteractionTests : PlaybackTestBase
         _viewModel.PlayerBar.StopCommand.Execute(null);
         UiWaitUntil(() => list.PlayingTrack is null, "stop clears the marker");
         Assert.Equal(0, Marker(2));
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task The_player_bar_and_the_marker_follow_the_list_to_the_next_track_and_to_a_file_outside_the_library()
+    {
+        var window = ShowWindow();
+        var list = await ShowMp3sAsync(window, 3);
+        await _viewModel.TrackList.PlayCommand.ExecuteAsync(0);
+        UiWaitUntil(() => list.PlayingTrack == list.Rows!.TrackAt(0), "row 0 is marked playing");
+
+        UiWaitUntil(() =>
+        {
+            while (_capture.Drain(new float[4800 * 2]) > 0) { }
+            return list.PlayingTrack == list.Rows!.TrackAt(1);
+        }, "the marker moves on when the track ends");
+        Assert.Equal("Artist - Title 001", _viewModel.PlayerBar.DisplayName);
+
+        await window.Commands.RunAsync("PlaybackNextTrack");
+        UiWaitUntil(() => list.PlayingTrack == list.Rows!.TrackAt(2), "the marker moves on with Next");
+        Assert.Equal("Artist - Title 002", _viewModel.PlayerBar.DisplayName);
+
+        await _viewModel.OpenCommand.ExecuteAsync(TaggedMedia.Mp3(_folder, "outside.mp3", new TestTags(Title: "Outside", Artist: "Someone")));
+        UiWaitUntil(() => list.PlayingTrack is null, "no row plays");
+        Assert.Equal("Someone - Outside", _viewModel.PlayerBar.DisplayName);
         window.Close();
     }
 

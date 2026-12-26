@@ -30,7 +30,7 @@ public sealed class ScanMessageTests : PlaybackTestBase
     {
         _music = Directory.CreateDirectory(Path.Combine(_folder, "music")).FullName;
         _gatedLibrary = SqliteLibrary.Open(Path.Combine(_folder, "gated-library"), _reader, NullLogger<SqliteLibrary>.Instance);
-        _viewModel = new MainWindowViewModel(_player, _gatedLibrary);
+        _viewModel = new MainWindowViewModel(_nowPlaying, _gatedLibrary);
     }
 
     public override void Dispose()

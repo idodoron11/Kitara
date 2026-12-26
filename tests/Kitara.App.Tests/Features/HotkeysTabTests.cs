@@ -126,7 +126,6 @@ public sealed class HotkeysTabTests : IDisposable
         Assert.Empty(_ran); // no handler yet
 
         window.Commands.Register("PlaybackPreviousTrack", () => { });
-        window.Commands.Register("PlaybackNextTrack", () => { });
         ClickMouse(window, MouseButton.XButton1);
         ClickMouse(window, MouseButton.XButton2);
         _settings.Set(HotkeySettings.MouseXButton2, "PlaybackStop");

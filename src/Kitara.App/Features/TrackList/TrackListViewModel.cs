@@ -11,30 +11,28 @@ namespace Kitara.App.Features.TrackList;
 /// <summary>
 /// The track list's state: one immutable <see cref="TrackListRows"/> snapshot of the
 /// <b>Library</b>, re-read off the UI thread whenever the Library changes and swapped in whole
-/// (no view model per row). Adds music (a <b>Scan</b>), plays a row, and names the playing
+/// (no view model per row). Adds music (a <b>Scan</b>), plays from a row, and names the playing
 /// <b>Track</b> for the Status column's marker. UI-thread-only; disposed by its creator.
 /// </summary>
 public sealed partial class TrackListViewModel : ObservableObject, IDisposable
 {
     private readonly ILibrary library;
-    private readonly IPlayer player;
-    private readonly IPlayingTrackDisplay playerBar;
+    private readonly INowPlaying nowPlaying;
     private readonly IMusicScans scanner;
     private readonly TrackListQuery query;
-    private (TrackId Track, string Path)? opened;
     private bool refreshing;
     private bool refreshPending;
     private bool disposed;
 
-    public TrackListViewModel(ILibrary library, IPlayer player, IPlayingTrackDisplay playerBar, IMusicScans scanner)
+    public TrackListViewModel(ILibrary library, INowPlaying nowPlaying, IMusicScans scanner)
     {
         this.library = library;
-        this.player = player;
-        this.playerBar = playerBar;
+        this.nowPlaying = nowPlaying;
         this.scanner = scanner;
         query = new TrackListQuery([.. Columns.Select(c => c.Field).OfType<FieldCode>()]);
         library.Changed += OnLibraryChanged;
-        player.Changed += OnPlayerChanged;
+        nowPlaying.Changed += OnNowPlayingChanged;
+        ShowPlaying(nowPlaying.Current);
         Refresh();
     }
 
@@ -50,8 +48,8 @@ public sealed partial class TrackListViewModel : ObservableObject, IDisposable
     public bool IsEmpty => Rows.Count == 0;
 
     /// <summary>
-    /// The <b>Track</b> this list asked to play while it plays or is paused; null once it stops or
-    /// anything else plays.
+    /// The playing <b>Entry</b>'s <b>Track</b> while it plays or is paused; null when stopped or when
+    /// a file outside the Library plays.
     /// </summary>
     [ObservableProperty]
     public partial TrackId? PlayingTrack { get; private set; }
@@ -60,46 +58,30 @@ public sealed partial class TrackListViewModel : ObservableObject, IDisposable
     {
         disposed = true;
         library.Changed -= OnLibraryChanged;
-        player.Changed -= OnPlayerChanged;
+        nowPlaying.Changed -= OnNowPlayingChanged;
     }
 
     /// <summary>Adds the folders (scanned recursively) and files to the Library; the message bar shows the <b>Scan</b>.</summary>
     [RelayCommand(AllowConcurrentExecutions = true)]
     private Task AddAsync(IReadOnlyList<string> paths) => scanner.ScanAsync(paths);
 
-    /// <summary>Plays the <b>Track</b> in <paramref name="row"/>, replacing what plays; the player bar shows "Artist - Title".</summary>
+    /// <summary>Fills the <b>Now Playing list</b> with every <b>Track</b> in the view and plays the one in <paramref name="row"/>.</summary>
     [RelayCommand]
-    private async Task PlayAsync(int row)
+    private Task PlayAsync(int row)
     {
-        var rows = Rows;
-        if (row < 0 || row >= rows.Count) return;
-        var track = rows.TrackAt(row);
-        var path = (await library.FindPathsAsync([track])).GetValueOrDefault(track);
-        if (path is null || disposed) return;
-        opened = (track, path);
-        playerBar.ShowTrack(path, TextOf(rows, row, FieldCode.Artist), TextOf(rows, row, FieldCode.Title));
-        await player.OpenAsync(path);
+        var tracks = Rows.Tracks;
+        return row >= 0 && row < tracks.Count ? nowPlaying.PlayNowAsync(tracks, row) : Task.CompletedTask;
     }
 
-    private string TextOf(TrackListRows rows, int row, FieldCode field)
-    {
-        for (var c = 0; c < Columns.Count; c++)
-        {
-            if (Columns[c].Field == field) return rows.Text(row, c);
-        }
-
-        return "";
-    }
-
-    // Raised on Playback's thread.
-    private void OnPlayerChanged(object? sender, PlayerSnapshot snapshot) =>
+    // Raised on Now Playing's thread.
+    private void OnNowPlayingChanged(object? sender, NowPlayingSnapshot snapshot) =>
         Dispatcher.UIThread.Post(() =>
         {
             if (!disposed) ShowPlaying(snapshot);
         });
 
-    private void ShowPlaying(PlayerSnapshot snapshot) =>
-        PlayingTrack = opened is { } track && snapshot.IsPlayingOrPaused && snapshot.Path == track.Path ? track.Track : null;
+    private void ShowPlaying(NowPlayingSnapshot snapshot) =>
+        PlayingTrack = snapshot.IsPlayingOrPaused ? snapshot.Playing?.Entry.Track : null;
 
     // Raised on the Library's writer thread.
     private void OnLibraryChanged(object? sender, LibraryChange change) => Dispatcher.UIThread.Post(Refresh);

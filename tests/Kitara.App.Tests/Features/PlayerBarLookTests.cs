@@ -21,7 +21,7 @@ public sealed class PlayerBarLookTests : PlaybackTestBase
 
     public PlayerBarLookTests()
     {
-        _viewModel = new MainWindowViewModel(_player, _library);
+        _viewModel = new MainWindowViewModel(_nowPlaying, _library);
     }
 
     public override void Dispose()
