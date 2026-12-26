@@ -589,6 +589,7 @@ public sealed class MenuAndHotkeyTests : PlaybackTestBase
             [
                 "EditSelectAll", "EditPreferences", "FileScanNewMedia", "FileOpenUrl", "GeneralGotoNowPlayingTrack", "GeneralRestart", "GeneralExitApplication",
                 "MultiMediaNext", "MultiMediaPlayPause", "MultiMediaPrevious", "MultiMediaStop",
+                "NowPlayingListClear", "NowPlayingListClearBefore",
                 "PlaybackNextTrack", "PlaybackJumpToRandom", "PlaybackNextAlbum", "PlaybackPlayPause", "PlaybackPreviousTrack", "PlaybackPreviousAlbum",
                 "PlaybackSkipBack", "PlaybackSkipForward", "PlaybackMediumSkipBack",
                 "PlaybackMediumSkipForward", "PlaybackLargeSkipBack", "PlaybackLargeSkipForward", "PlaybackStop", "PlaybackStopAfterCurrent",

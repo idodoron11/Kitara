@@ -36,6 +36,7 @@ public static class MacMainMenu
                     Gesture = entry.Hotkey?.ToKeyGesture(),
                     ToggleType = entry.ToggleType,
                     IsChecked = entry.IsChecked,
+                    IsEnabled = entry.IsEnabled,
                 };
                 item.Click += (_, _) => _ = run(entry);
                 return item;

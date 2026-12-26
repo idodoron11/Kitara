@@ -178,6 +178,44 @@ public interface INowPlaying : IDisposable
     void SetStopAfter(EntryId? entry);
 
     /// <summary>
+    /// Takes <paramref name="entries"/> out of the list. When the playing one is among them and plays
+    /// or is paused, the next starts at once, or playback stops when there is none; while stopped the
+    /// Entry before it is the playing one then (with <paramref name="inUpcoming"/> the one after it).
+    /// </summary>
+    /// <param name="inUpcoming">The user sees the <b>Upcoming entries</b> only.</param>
+    void Remove(IReadOnlyCollection<EntryId> entries, bool inUpcoming = false);
+
+    /// <summary>
+    /// Moves <paramref name="entries"/>, together and in the order they have, to after
+    /// <paramref name="after"/>, or to the start for null. With shuffle off they play where they are put,
+    /// so one put among the <b>Queued entries</b> is queued too, and one put behind an ordinary Entry is
+    /// not any more. The playing Entry plays on. Nothing happens when <paramref name="after"/> left the list.
+    /// </summary>
+    /// <param name="inUpcoming">
+    /// Moves them in the order they play, which starts after the playing Entry, also with shuffle on;
+    /// otherwise shuffle keeps its order.
+    /// </param>
+    void Move(IReadOnlyCollection<EntryId> entries, EntryId? after, bool inUpcoming = false);
+
+    /// <summary>Makes <b>Queued entries</b> among <paramref name="entries"/> ordinary ones, where they are; with shuffle on they play after all others. It is not undone.</summary>
+    void RemoveFromQueue(IReadOnlyCollection<EntryId> entries);
+
+    /// <summary>Takes every Entry out of the list. What plays or is paused goes on to its end.</summary>
+    void Clear();
+
+    /// <summary>Takes out all that are in the list before the first of <paramref name="entries"/>. Otherwise as <see cref="Clear"/>.</summary>
+    void ClearBefore(IReadOnlyCollection<EntryId> entries);
+
+    /// <summary>
+    /// Brings the list back as it was before the user's last change
+    /// (<see cref="NowPlayingSnapshot.LastChange"/>): one that added, moved, removed or replaced
+    /// Entries. The playing Entry plays on, at its place in that list; when it is not in it, that of an
+    /// Entry with the same file, and else outside it, and the list goes on from where it was. Entries that
+    /// come back are not queued. A second time does nothing.
+    /// </summary>
+    void Undo();
+
+    /// <summary>
     /// Resumes when paused; starts the playing Entry from its start when stopped (the first to play
     /// when there is none), or the one after it when playback stopped at its end because of
     /// <see cref="NowPlayingSnapshot.StopAfter"/>.

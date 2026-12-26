@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Kitara.App.Commands;
 using Kitara.Settings;
 
 namespace Kitara.App;
@@ -11,6 +12,23 @@ public sealed partial class MainWindow
     private const double MinContentWidth = 200;
 
     private ColumnDefinition PlayingTracksColumn => Columns.ColumnDefinitions[2];
+
+    /// <summary>The <b>Commands</b> and menu-only actions that change the <b>Now Playing list</b>, on what the Panel has selected.</summary>
+    private void RegisterPlayingTracksEditing()
+    {
+        Commands.Register(CommandNames.NowPlayingListClear, () => ViewModel?.PlayingTracks.Clear());
+        Commands.Register(CommandNames.NowPlayingListClearBefore, PlayingTracks.ClearBeforeSelected);
+        Run(PlayingTracksMenu.RemoveFromQueue, PlayingTracks.RemoveSelectedFromQueue);
+        Run(PlayingTracksMenu.StopAfter, PlayingTracks.ToggleStopAfterSelected);
+        Run(PlayingTracksMenu.Remove, PlayingTracks.RemoveSelected);
+        Run(MainMenu.UndoPlayingTracks, () => ViewModel?.PlayingTracks.Undo());
+
+        void Run(string action, Action run) => _menuActions[action] = () =>
+        {
+            run();
+            return Task.CompletedTask;
+        };
+    }
 
     /// <summary>Keeps room for the content beside the column however wide the window is, and remembers a width the user drags it to.</summary>
     private void SetUpPlayingTracksColumn()

@@ -59,6 +59,14 @@ internal sealed class RowSelection<TKey>
         keys.Clear();
     }
 
+    /// <summary>After <see cref="SelectAll"/>: has only those of <paramref name="rows"/> selected that are now, not what the list holds later.</summary>
+    public void Settle(IEnumerable<TKey> rows)
+    {
+        if (!all) return;
+        keys = [.. rows.Where(Contains)];
+        all = false;
+    }
+
     /// <summary>Selects nothing.</summary>
     public void Clear()
     {

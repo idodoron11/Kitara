@@ -42,7 +42,10 @@ public sealed partial class MainWindow
 
     /// <summary>The main menu as it shows now, with the <b>Hotkeys</b> in effect.</summary>
     private IReadOnlyList<MenuEntry> BuildMenu() =>
-        MainMenu.Build(Commands.IsVisible, Commands.IsOn, IsActionShown, IsActionChecked, Hotkeys());
+        MenuTree.With(MainMenu.Build(Commands.IsVisible, Commands.IsOn, IsActionShown, IsActionChecked, Hotkeys()), MainMenu.UndoPlayingTracks, WithLastChange);
+
+    /// <summary>The item that undoes the last change of the <b>Now Playing list</b>: it names the change, and is disabled without one.</summary>
+    private MenuEntry WithLastChange(MenuEntry item) => item with { Text = ViewModel?.PlayingTracks.LastChangeText, IsEnabled = ViewModel?.PlayingTracks.LastChangeText is not null };
 
     /// <summary>Whether the menu-only action is the choice in effect of its set.</summary>
     private bool IsActionChecked(string action) =>
@@ -113,7 +116,7 @@ public sealed partial class MainWindow
             menu.PlacementRect = PlayingTracks.MenuAnchor;
         }
 
-        foreach (var item in MenuItems.Build(PlayingTracksMenu.Build(Commands.IsVisible, Commands.IsOn, IsActionShown, Hotkeys()), RunAsync)) menu.Items.Add(item);
+        foreach (var item in MenuItems.Build(PlayingTracksMenu.Build(Commands.IsVisible, Commands.IsOn, IsActionShown, PlayingTracks.SelectionForMenu(), Hotkeys()), RunAsync)) menu.Items.Add(item);
         menu.Open(PlayingTracks);
         e.Handled = true;
     }

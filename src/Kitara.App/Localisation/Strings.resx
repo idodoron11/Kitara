@@ -486,6 +486,26 @@
     <value>Upcoming Tracks</value>
     <comment>Header of the same panel while it lists only the playing track and those that play after it.</comment>
   </data>
+  <data name="UndoListAdd" xml:space="preserve">
+    <value>Playing Tracks List: Add {count, number}</value>
+    <comment>An item of the main menu, in Edit &gt; Undo, that undoes the last change of the list of playing tracks. {count} is how many tracks were added.</comment>
+  </data>
+  <data name="UndoListMove" xml:space="preserve">
+    <value>Playing Tracks List: Move {count, number}</value>
+    <comment>An item of the main menu, in Edit &gt; Undo, that undoes the last change of the list of playing tracks. {count} is how many tracks were moved.</comment>
+  </data>
+  <data name="UndoListRemove" xml:space="preserve">
+    <value>Playing Tracks List: Remove {count, number}</value>
+    <comment>An item of the main menu, in Edit &gt; Undo, that undoes the last change of the list of playing tracks. {count} is how many tracks were removed.</comment>
+  </data>
+  <data name="UndoListReplace" xml:space="preserve">
+    <value>Playing Tracks List: Reset List: {count, number}</value>
+    <comment>An item of the main menu, in Edit &gt; Undo, that undoes the last change of the list of playing tracks. The change put another list in its place; {count} is how many tracks that has.</comment>
+  </data>
+  <data name="UndoListClear" xml:space="preserve">
+    <value>Playing Tracks List: Clear List</value>
+    <comment>An item of the main menu, in Edit &gt; Undo, that undoes the last change of the list of playing tracks. The change removed every track.</comment>
+  </data>
 
   <!-- Closing -->
   <data name="CloseKitaraQuestion" xml:space="preserve">

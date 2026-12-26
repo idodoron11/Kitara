@@ -19,6 +19,7 @@ internal sealed class RowsBody : Control
     private readonly RowsView owner;
     private readonly Strip strip = new();
     private readonly List<RowControl> pool = [];
+    private Point? pressedAt; // where the left button is held on a row since
 
     public RowsBody(RowsView owner)
     {
@@ -97,6 +98,7 @@ internal sealed class RowsBody : Control
         if (point.Properties.PointerUpdateKind == PointerUpdateKind.RightButtonPressed) owner.OnRowRightPressed(row);
         if (!point.Properties.IsLeftButtonPressed) return;
         e.Handled = true;
+        pressedAt = point.Position;
         owner.OnRowPressed(row, point.Position.X, e.ClickCount, e.KeyModifiers);
     }
 
@@ -104,6 +106,26 @@ internal sealed class RowsBody : Control
     {
         base.OnPointerMoved(e);
         owner.PointerAt(e.GetPosition(this).Y);
+        if (pressedAt is { } from) owner.OnRowsDragged(from, e.GetPosition(this));
+    }
+
+    protected override void OnPointerReleased(PointerReleasedEventArgs e)
+    {
+        base.OnPointerReleased(e);
+        if (e.InitialPressMouseButton == MouseButton.Left) Release(dropped: true);
+    }
+
+    protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
+    {
+        base.OnPointerCaptureLost(e);
+        Release(dropped: false);
+    }
+
+    private void Release(bool dropped)
+    {
+        if (pressedAt is null) return;
+        pressedAt = null;
+        owner.OnRowReleased(dropped);
     }
 
     protected override void OnPointerExited(PointerEventArgs e)

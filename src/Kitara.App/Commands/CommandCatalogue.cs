@@ -50,6 +50,8 @@ public static class CommandNames
 {
     public const string EditPreferences = nameof(EditPreferences);
     public const string FileScanNewMedia = nameof(FileScanNewMedia);
+    public const string NowPlayingListClear = nameof(NowPlayingListClear);
+    public const string NowPlayingListClearBefore = nameof(NowPlayingListClearBefore);
     public const string PlaybackPlayAlbumNow = nameof(PlaybackPlayAlbumNow);
     public const string PlaybackPlayAllInPanelShuffled = nameof(PlaybackPlayAllInPanelShuffled);
     public const string PlaybackPlayLast = nameof(PlaybackPlayLast);
@@ -140,8 +142,8 @@ public static class CommandCatalogue
         C("MultiMediaPrevious", CommandGroup.Multimedia, F.Global),
         C("MultiMediaStop", CommandGroup.Multimedia, F.Global),
         C("NowPlayingBookmark", CommandGroup.NowPlayingList, F.Global),
-        C("NowPlayingListClear", CommandGroup.NowPlayingList),
-        C("NowPlayingListClearBefore", CommandGroup.NowPlayingList),
+        C(CommandNames.NowPlayingListClear, CommandGroup.NowPlayingList),
+        C(CommandNames.NowPlayingListClearBefore, CommandGroup.NowPlayingList),
         C("NowPlayingListSave", CommandGroup.NowPlayingList),
         C("PlaybackNextTrack", CommandGroup.Playback, F.Global),
         C("PlaybackJumpToRandom", CommandGroup.Playback, F.Global),
