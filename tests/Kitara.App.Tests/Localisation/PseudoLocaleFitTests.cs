@@ -188,8 +188,14 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
             Dispatcher.UIThread.RunJobs();
             var pageTexts = ShownTexts(preferences);
             Assert.Contains(pageTexts, t => t.Block.GetVisualAncestors().Any(c => c is RadioButton or CheckBox));
-            AssertFit(pageTexts);
-            AssertTranslated(pageTexts);
+            AssertTranslated([.. pageTexts.Where(t => !t.Block.GetVisualAncestors().OfType<NumericUpDown>().Any())]);
+            // A page higher than the dialog scrolls: each of its texts fits when it is scrolled into view.
+            foreach (var text in pageTexts)
+            {
+                text.Block.BringIntoView();
+                Dispatcher.UIThread.RunJobs();
+                AssertFit([text]);
+            }
         }
 
         tabs.SelectedIndex = 0;

@@ -587,13 +587,13 @@ public sealed class MenuAndHotkeyTests : PlaybackTestBase
 
         Assert.Equal(
             [
-                "EditSelectAll", "EditPreferences", "FileScanNewMedia", "FileOpenUrl", "GeneralRestart", "GeneralExitApplication",
+                "EditSelectAll", "EditPreferences", "FileScanNewMedia", "FileOpenUrl", "GeneralGotoNowPlayingTrack", "GeneralRestart", "GeneralExitApplication",
                 "MultiMediaNext", "MultiMediaPlayPause", "MultiMediaPrevious", "MultiMediaStop",
                 "PlaybackNextTrack", "PlaybackJumpToRandom", "PlaybackNextAlbum", "PlaybackPlayPause", "PlaybackPreviousTrack", "PlaybackPreviousAlbum",
                 "PlaybackSkipBack", "PlaybackSkipForward", "PlaybackMediumSkipBack",
                 "PlaybackMediumSkipForward", "PlaybackLargeSkipBack", "PlaybackLargeSkipForward", "PlaybackStop", "PlaybackStopAfterCurrent",
                 "PlaybackPlayNow", "PlaybackPlayAlbumNow", "PlaybackPlayNext", "PlaybackPlayLast", "PlaybackPlayAllShuffled", "PlaybackPlayAllInPanelShuffled", "GeneralToggleShuffle", "GeneralToggleRepeatMode",
-                "ViewApplicationMinimise", "ViewToggleShowHeaderBar", "ViewToolbarSeparator",
+                "ViewApplicationMinimise", "ViewToggleShowHeaderBar", "ViewToggleShowUpcomingTracks", "ViewToolbarSeparator",
             ],
             window.Commands.Visible.Select(c => c.Name));
         window.Close();
