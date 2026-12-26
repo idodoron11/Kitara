@@ -27,6 +27,9 @@ internal sealed class EntryList
     /// <summary>The playing Entry; null when none is.</summary>
     public Entry? Playing => playing < 0 ? null : entries[playing];
 
+    /// <summary>The playing Entry's place in <see cref="Entries"/>; null when none plays.</summary>
+    public int? PlayingIndex => playing < 0 ? null : playing;
+
     /// <summary>The <b>Queued entries</b> in the order they play; a new object after every change.</summary>
     public IReadOnlyList<Entry> Queued => queued;
 
@@ -101,6 +104,22 @@ internal sealed class EntryList
         queuedSinceStart = 0;
         playing = -1;
         MoveTo(start);
+    }
+
+    /// <summary>
+    /// Takes a saved list with its <b>Queued entries</b>. The playing Entry is the one at <paramref name="savedIndex"/> if it still has
+    /// <paramref name="savedPath"/>, else the first with that path, else none.
+    /// </summary>
+    public void Restore(Entry[] savedEntries, int? savedIndex, string? savedPath, Entry[] savedQueued)
+    {
+        entries = savedEntries;
+        playing = savedIndex is { } index && index >= 0 && index < entries.Length && entries[index].Path == savedPath
+            ? index
+            : Array.FindIndex(entries, entry => entry.Path == savedPath);
+        queued = [.. savedQueued.Where(entry => entry != Playing)];
+        onceQueued.UnionWith(queued.Select(entry => entry.Id));
+        // Going back from the playing Entry must not lose it to what is queued after it.
+        if (queued.Length > 0 && Playing is { } current) onceQueued.Add(current.Id);
     }
 
     /// <summary>

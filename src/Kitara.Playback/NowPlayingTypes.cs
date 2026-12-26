@@ -13,7 +13,7 @@ public readonly record struct EntryId(long Value);
 /// <param name="Path">The file it plays.</param>
 /// <param name="FileFields">
 /// The <b>Fields</b> of a file outside the Library, read from its tags when it was added; null for a
-/// Track, whose Fields the Library holds.
+/// Track, whose Fields the Library holds, and for a file that came back from the last session.
 /// </param>
 public sealed record Entry(EntryId Id, TrackId? Track, string Path, FieldValues? FileFields = null);
 

@@ -13,9 +13,7 @@ using Kitara.App.Theme;
 using Kitara.Audio;
 using Kitara.Library;
 using Kitara.Platform;
-using Kitara.Playback;
 using Kitara.Settings;
-using Kitara.Tags;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -43,10 +41,10 @@ public sealed partial class App : Application
     }
 
     /// <summary>
-    /// The composition root: hand-written, no container. It opens the settings, which it saves at exit
-    /// once every window has closed, and shows Kitara in the language they hold. It builds Audio (shared output on the default device), Playback,
-    /// the <b>Library</b> in the default folder (created on first start), Now Playing and the view models, and
-    /// disposes them in reverse order at exit. When the Library cannot be
+    /// The composition root: hand-written, no container. It opens the settings
+    /// and shows Kitara in the language they hold. It opens the <see cref="KitaraModules"/> (shared output on the default device,
+    /// the <b>Library</b> in the default folder) and builds the view models over them. At exit, once every window has
+    /// closed and stored its UI state, it disposes what uses the modules, then the modules in their exit order, the settings last. When the Library cannot be
     /// opened (another Kitara holds it, or it is unreadable) it shows only the reason and exits.
     /// </summary>
     public override void OnFrameworkInitializationCompleted()
@@ -56,36 +54,35 @@ public sealed partial class App : Application
             var logger = LoggerFactory.CreateLogger<App>();
             LoadFFmpeg(logger);
             var settings = SettingsStore.Open(Folders.Settings, LoggerFactory.CreateLogger<SettingsStore>());
-            desktop.Exit += (_, _) => settings.Dispose(); // after every window has closed and stored its UI state
             // Before any window reads a string; a language change takes effect at the next start.
             var languages = Languages.ForThisProcess();
             CultureInfo.DefaultThreadCurrentUICulture = CultureInfo.CurrentUICulture = languages.UiCultureFor(settings);
             // Before any window shows, so the first frame is already in the chosen Theme.
             var theme = new ActiveTheme(Resources, settings, new PlatformSystemTheme(PlatformSettings));
-            desktop.Exit += (_, _) => theme.Dispose();
             var font = new BaseFont(Resources, settings);
-            desktop.Exit += (_, _) => font.Dispose();
-            SqliteLibrary library;
+            KitaraModules modules;
             try
             {
                 // The Library's lock keeps a second Kitara out; it only says so and exits. Passing
                 // its files to the running Kitara is milestone 15's.
-                library = SqliteLibrary.Open(LibraryFolderToOpen(), new TagReader(), LoggerFactory.CreateLogger<SqliteLibrary>(), probe: new FFmpegAudioProbe());
+                modules = KitaraModules.Open(settings, LibraryFolderToOpen(), () => new DeviceAudioOutput(), LoggerFactory);
             }
             catch (LibraryOpenException ex)
             {
                 LogLibraryNotOpened(logger, ex.Failure, ex);
                 desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown; // the window's exit request sets the exit code
                 desktop.MainWindow = StartupFailure.CreateWindow(ex, desktop.Shutdown);
+                desktop.Exit += (_, _) =>
+                {
+                    font.Dispose();
+                    theme.Dispose();
+                    settings.Dispose();
+                };
                 base.OnFrameworkInitializationCompleted();
                 return;
             }
 
-            var output = new DeviceAudioOutput();
-            var engine = new AudioEngine(output, LoggerFactory.CreateLogger<AudioEngine>());
-            var player = new Player(engine, LoggerFactory.CreateLogger<Player>());
-            var nowPlaying = new NowPlaying(player, library, LoggerFactory.CreateLogger<NowPlaying>());
-            var viewModel = new MainWindowViewModel(nowPlaying, library);
+            var viewModel = new MainWindowViewModel(modules.NowPlaying, modules.Library);
             viewModel.Message.ShowSettingsRecoveries(settings.Recoveries);
             var exit = new DesktopApplicationExit(desktop);
             MainWindow mainWindow = null!;
@@ -110,12 +107,10 @@ public sealed partial class App : Application
             desktop.Exit += (_, _) =>
             {
                 viewModel.Dispose();
-                nowPlaying.Dispose(); // before the Library and the player it uses
-                library.Dispose();
-                player.Dispose();
-                engine.Dispose();
-                output.Dispose();
-                exit.StartAgainIfRestarting(); // last: the new Kitara needs the Library free
+                font.Dispose();
+                theme.Dispose();
+                modules.Dispose();
+                exit.StartAgainIfRestarting(); // last: the new Kitara needs the Library free and the settings saved
             };
         }
 

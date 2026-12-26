@@ -87,4 +87,24 @@ public interface ILibrary : IDisposable
     /// Library; a file without a title has none. No values when the file cannot be read.
     /// </summary>
     Task<FieldValues> ReadFileFieldsAsync(string path, CancellationToken cancellationToken = default);
+
+    /// <summary>The <b>Now Playing list</b> last saved in this Library; empty in a new one.</summary>
+    Task<SavedNowPlaying> ReadNowPlayingAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Saves the <b>Now Playing list</b> with where playback is in it, replacing the saved one. Runs on
+    /// the Library's writer thread. An <b>Entry</b> whose <b>Track</b> the Library does not have is kept as a file.
+    /// </summary>
+    /// <param name="nowPlaying">Read later on another thread: do not change it after the call.</param>
+    Task SaveNowPlayingAsync(SavedNowPlaying nowPlaying);
+
+    /// <summary>
+    /// Saves only the <b>Queued entries</b> of the saved <b>Now Playing list</b> and where playback is in
+    /// it. Runs on the Library's writer thread.
+    /// </summary>
+    /// <param name="queued">As <see cref="SavedNowPlaying.Queued"/>. Read later on another thread: do not change it after the call.</param>
+    Task SaveQueuedAsync(IReadOnlyList<int> queued, SavedPlayback playback);
+
+    /// <summary>Saves only where playback is in the saved <b>Now Playing list</b>. Runs on the Library's writer thread.</summary>
+    Task SavePlaybackAsync(SavedPlayback playback);
 }
