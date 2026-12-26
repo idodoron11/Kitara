@@ -2,6 +2,7 @@ using Kitara.Audio;
 using Kitara.Audio.Tests;
 using Kitara.Fields;
 using Kitara.Library;
+using Kitara.Settings.Tests;
 using Kitara.Tags;
 using Kitara.Tags.Tests;
 using Microsoft.Data.Sqlite;
@@ -34,12 +35,12 @@ public sealed class NowPlayingRestartTests : IDisposable
         private readonly AudioEngine _engine;
         private readonly Player _player;
 
-        public Session(string libraryFolder)
+        public Session(string libraryFolder, StartUpMode startUp, TimeProvider? time)
         {
             Library = SqliteLibrary.Open(libraryFolder, new TagReader(), NullLogger<SqliteLibrary>.Instance);
             _engine = new AudioEngine(_capture, NullLogger<AudioEngine>.Instance);
             _player = new Player(_engine, NullLogger<Player>.Instance);
-            NowPlaying = new NowPlaying(_player, Library, NullLogger<NowPlaying>.Instance);
+            NowPlaying = new NowPlaying(_player, Library, NullLogger<NowPlaying>.Instance, startUp: startUp, time: time);
             Recorder = new NowPlayingRecorder(NowPlaying);
         }
 
@@ -66,6 +67,32 @@ public sealed class NowPlayingRestartTests : IDisposable
             return Now;
         }
 
+        /// <summary>Waits until the Library holds what playback was doing.</summary>
+        public async Task WaitUntilSavedAsync(SavedPlaybackState state, double seconds)
+        {
+            var deadline = DateTime.UtcNow.AddSeconds(10);
+            while ((await Library.ReadNowPlayingAsync(TestContext.Current.CancellationToken)).Playback is var saved
+                && (saved.State, saved.Position) != (state, TimeSpan.FromSeconds(seconds)))
+            {
+                Assert.True(DateTime.UtcNow < deadline, $"{state} at {seconds} s was not saved; {saved} is");
+                await Task.Delay(1, TestContext.Current.CancellationToken);
+            }
+        }
+
+        /// <summary>Seeks, and waits until it is there.</summary>
+        public void SeekTo(double seconds)
+        {
+            NowPlaying.Seek(TimeSpan.FromSeconds(seconds));
+            Recorder.WaitFor(s => s.Position == TimeSpan.FromSeconds(seconds));
+        }
+
+        /// <summary>Ends as a killed process does: nothing more reaches the Library.</summary>
+        public void Crash()
+        {
+            Library.Dispose();
+            Dispose();
+        }
+
         public void Dispose()
         {
             Recorder.Dispose();
@@ -78,10 +105,18 @@ public sealed class NowPlayingRestartTests : IDisposable
     }
 
     /// <summary>Closes the running session, then starts the next one over the Library in the folder.</summary>
-    private Session Start(string library = "library")
+    private Session Start(string library = "library", StartUpMode startUp = StartUpMode.DoNothing, TimeProvider? time = null)
     {
         _session?.Dispose();
-        return _session = new Session(Path.Combine(_folder, library));
+        return _session = new Session(Path.Combine(_folder, library), startUp, time);
+    }
+
+    /// <summary>Ends the running session without a clean exit, then starts the next one.</summary>
+    private Session StartAfterCrash(StartUpMode startUp)
+    {
+        _session!.Crash();
+        _session = null;
+        return Start(startUp: startUp);
     }
 
     /// <summary>Adds an MP3 of 3 s per title to the running session's Library.</summary>
@@ -262,6 +297,166 @@ public sealed class NowPlayingRestartTests : IDisposable
         var now = Start().Restored();
         Assert.Equal([tracks[1], tracks[0]], now.Entries.Select(entry => entry.Track!.Value));
         Assert.Equal("One", Title(now));
+    }
+
+    [Fact]
+    public async Task Resume_position_opens_the_last_entry_paused_where_it_was_and_play_goes_on_from_there()
+    {
+        var first = Start();
+        await first.NowPlaying.PlayNowAsync(await AddTracksAsync("One", "Two"), 1);
+        first.SeekTo(2);
+
+        var second = Start(startUp: StartUpMode.ResumePosition);
+
+        var now = second.Restored();
+        Assert.Equal((PlayerState.Paused, TimeSpan.FromSeconds(2), "Two"), (now.State, now.Position, Title(now)));
+        Assert.Equal(3, now.Duration.TotalSeconds, 0.2);
+        Assert.Equal(2, now.Entries.Count);
+        Assert.DoesNotContain(second.Recorder.Seen, seen => seen.Snapshot.State == PlayerState.Playing);
+
+        second.NowPlaying.TogglePlayPause();
+        second.Recorder.WaitFor(s => s.State == PlayerState.Playing && s.Position == TimeSpan.FromSeconds(2));
+    }
+
+    [Fact]
+    public async Task Resume_playback_plays_on_when_kitara_was_playing_at_exit()
+    {
+        var first = Start();
+        await first.NowPlaying.PlayNowAsync(await AddTracksAsync("One", "Two"), 1);
+        first.SeekTo(2);
+
+        var second = Start(startUp: StartUpMode.ResumePlayback);
+
+        var playing = second.Recorder.WaitFor(s => s.State == PlayerState.Playing);
+        Assert.Equal((TimeSpan.FromSeconds(2), "Two"), (playing.Position, Title(playing)));
+    }
+
+    [Fact]
+    public async Task Resume_playback_stays_paused_when_kitara_was_paused_at_exit()
+    {
+        var first = Start();
+        await first.NowPlaying.PlayNowAsync(await AddTracksAsync("One", "Two"), 1);
+        first.NowPlaying.Pause();
+        first.SeekTo(2);
+
+        var second = Start(startUp: StartUpMode.ResumePlayback);
+
+        var now = second.Restored();
+        Assert.Equal((PlayerState.Paused, TimeSpan.FromSeconds(2), "Two"), (now.State, now.Position, Title(now)));
+        await second.NowPlaying.PlayRandomAsync([]); // whatever start-up asked for has run
+        Assert.DoesNotContain(second.Recorder.Seen, seen => seen.Snapshot.State == PlayerState.Playing);
+    }
+
+    [Theory]
+    [InlineData("One", 0)] // it had not started
+    [InlineData("One", 60)] // the file became shorter
+    [InlineData("Missing", 2)]
+    [InlineData("Broken", 2)]
+    public async Task Playback_starts_stopped_when_the_position_cannot_be_restored(string file, double seconds)
+    {
+        var first = Start();
+        await AddTracksAsync("One");
+        await File.WriteAllTextAsync(Mp3("Broken"), "not music", TestContext.Current.CancellationToken);
+        await first.Library.SaveNowPlayingAsync(new SavedNowPlaying(
+            [new(null, Mp3(file)), new(null, Mp3("One"))],
+            new SavedPlayback(0, Mp3(file), TimeSpan.FromSeconds(seconds), SavedPlaybackState.Playing)));
+
+        var second = Start(startUp: StartUpMode.ResumePlayback);
+
+        var now = second.Restored();
+        await second.NowPlaying.PlayRandomAsync([]);
+        Assert.Equal((PlayerState.Stopped, TimeSpan.Zero, Mp3(file)), (second.Now.State, second.Now.Position, second.Now.Playing?.Entry.Path));
+        Assert.True(now.HasPlayableEntry); // Play tries it again
+        Assert.DoesNotContain(second.Recorder.Seen, seen => seen.Snapshot.State == PlayerState.Playing);
+    }
+
+    [Fact]
+    public async Task Clearing_the_list_starts_with_an_empty_one_and_the_old_one_is_gone_for_good()
+    {
+        var first = Start();
+        await first.NowPlaying.PlayNowAsync(await AddTracksAsync("One", "Two"), 1);
+        first.SeekTo(2);
+
+        var second = Start(startUp: StartUpMode.ClearList);
+        await second.NowPlaying.PlayRandomAsync([]);
+        Assert.Empty(second.Now.Entries);
+        Assert.Equal((PlayerState.NoFile, null), (second.Now.State, second.Now.Playing));
+
+        var third = Start(startUp: StartUpMode.ResumePlayback);
+        await third.NowPlaying.PlayRandomAsync([]);
+        Assert.Empty(third.Now.Entries);
+        Assert.Equal(SavedPlayback.None, (await third.Library.ReadNowPlayingAsync(TestContext.Current.CancellationToken)).Playback);
+    }
+
+    [Fact]
+    public async Task The_position_is_saved_every_5_seconds_while_playing()
+    {
+        var time = new FakeTime();
+        var session = Start(time: time);
+        await session.NowPlaying.PlayNowAsync(await AddTracksAsync("One"), 0);
+        await session.WaitUntilSavedAsync(SavedPlaybackState.Playing, 0);
+
+        session.SeekTo(1);
+        time.Advance(TimeSpan.FromSeconds(4.9));
+        await session.NowPlaying.PlayRandomAsync([]); // a save asked for by now would be on its way
+        await session.Library.SaveNowPlayingAsync(await session.Library.ReadNowPlayingAsync(TestContext.Current.CancellationToken)); // and written
+        await session.WaitUntilSavedAsync(SavedPlaybackState.Playing, 0);
+        time.Advance(TimeSpan.FromSeconds(0.1));
+        await session.WaitUntilSavedAsync(SavedPlaybackState.Playing, 1);
+
+        session.SeekTo(2);
+        time.Advance(TimeSpan.FromSeconds(5));
+        await session.WaitUntilSavedAsync(SavedPlaybackState.Playing, 2);
+    }
+
+    [Fact]
+    public async Task Pausing_playing_on_and_stopping_are_saved_at_once()
+    {
+        var session = Start(time: new FakeTime()); // whose time stands still
+        await session.NowPlaying.PlayNowAsync(await AddTracksAsync("One"), 0);
+        session.SeekTo(2);
+
+        session.NowPlaying.Pause();
+        await session.WaitUntilSavedAsync(SavedPlaybackState.Paused, 2);
+        session.NowPlaying.Play();
+        await session.WaitUntilSavedAsync(SavedPlaybackState.Playing, 2);
+        session.NowPlaying.Stop();
+        await session.WaitUntilSavedAsync(SavedPlaybackState.Stopped, 0);
+    }
+
+    [Fact]
+    public async Task A_position_save_leaves_the_saved_entries_as_they_are()
+    {
+        var time = new FakeTime();
+        var session = Start(time: time);
+        await session.NowPlaying.PlayNowAsync(await AddTracksAsync("One"), 0);
+        await session.WaitUntilSavedAsync(SavedPlaybackState.Playing, 0);
+        await session.Library.SaveNowPlayingAsync(new SavedNowPlaying([new(null, "A mark")], SavedPlayback.None));
+
+        session.SeekTo(2);
+        time.Advance(NowPlaying.PositionSaveInterval);
+
+        await session.WaitUntilSavedAsync(SavedPlaybackState.Playing, 2);
+        Assert.Equal([new SavedEntry(null, "A mark")], (await session.Library.ReadNowPlayingAsync(TestContext.Current.CancellationToken)).Entries);
+    }
+
+    [Fact]
+    public async Task After_a_crash_playback_resumes_from_the_last_position_save()
+    {
+        var time = new FakeTime();
+        var first = Start(time: time);
+        await first.NowPlaying.PlayNowAsync(await AddTracksAsync("One", "Two"), 1);
+        first.SeekTo(1);
+        time.Advance(NowPlaying.PositionSaveInterval);
+        await first.WaitUntilSavedAsync(SavedPlaybackState.Playing, 1);
+        first.SeekTo(2); // never saved
+
+        var second = StartAfterCrash(StartUpMode.ResumePlayback);
+
+        var playing = second.Recorder.WaitFor(s => s.State == PlayerState.Playing);
+        Assert.Equal((TimeSpan.FromSeconds(1), "Two"), (playing.Position, Title(playing)));
+        Assert.Equal(2, playing.Entries.Count);
+        Assert.InRange(NowPlaying.PositionSaveInterval, TimeSpan.Zero, TimeSpan.FromSeconds(5));
     }
 
     [Fact]

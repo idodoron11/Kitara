@@ -1,3 +1,4 @@
+using Kitara.App.Features.Startup;
 using Kitara.Audio;
 using Kitara.Library;
 using Kitara.Playback;
@@ -30,7 +31,7 @@ public sealed partial class KitaraModules : IDisposable
         _output = output;
         _engine = new AudioEngine(output, loggers.CreateLogger<AudioEngine>());
         _player = new Player(_engine, loggers.CreateLogger<Player>());
-        _nowPlaying = new NowPlaying(_player, library, loggers.CreateLogger<NowPlaying>());
+        _nowPlaying = new NowPlaying(_player, library, loggers.CreateLogger<NowPlaying>(), startUp: StartAndCloseSettings.StartUpModeOf(settings));
     }
 
     public ILibrary Library => _library;

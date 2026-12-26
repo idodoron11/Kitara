@@ -134,7 +134,7 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
             DataContext = viewModel,
             Settings = settings,
             Preferences = new PreferencesDialog(new PreferencesContext(settings, exit), () =>
-                [new LanguageSection(languages), new ThemeModeSection(), new FontSection(), new HotkeysSection(window.Commands, window.HostOs)]),
+                [new LanguageSection(languages), new ThemeModeSection(), new FontSection(), new HotkeysSection(window.Commands, window.HostOs), new OnStartupSection(), new NowPlayingSection(), new ConfirmCloseSection()]),
         };
         window.Show();
         Dispatcher.UIThread.RunJobs();
@@ -178,6 +178,18 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
         AssertTranslated([.. hotkeyTexts.Where(t => !keys.Contains(t.Text))]);
         preferences.KeyRelease(Key.S, HotkeyModifier, PhysicalKey.None, null);
         Dispatcher.UIThread.RunJobs();
+
+        // Player and Now Playing.
+        foreach (var tab in new[] { 3, 4 })
+        {
+            tabs.SelectedIndex = tab;
+            Dispatcher.UIThread.RunJobs();
+            var pageTexts = ShownTexts(preferences);
+            Assert.Contains(pageTexts, t => t.Block.GetVisualAncestors().Any(c => c is RadioButton or CheckBox));
+            AssertFit(pageTexts);
+            AssertTranslated(pageTexts);
+        }
+
         tabs.SelectedIndex = 0;
         Dispatcher.UIThread.RunJobs();
 

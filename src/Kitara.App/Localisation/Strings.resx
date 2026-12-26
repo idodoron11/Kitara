@@ -295,6 +295,36 @@
     <value>Language:</value>
     <comment>Preferences dialog, General tab: label of the list that picks the language Kitara is shown in.</comment>
   </data>
+  <data name="ConfirmCloseWhilePlaying" xml:space="preserve">
+    <value>Confirm closing Kitara when a track is still playing</value>
+    <comment>Preferences dialog, General tab: check box. While it is ticked, closing Kitara during playback asks "Close Kitara?" first. "Kitara" is the product name.</comment>
+  </data>
+  <data name="OnStartupLabel" xml:space="preserve">
+    <value>On startup:</value>
+    <comment>Preferences dialog, Player tab: label of three choices for what happens when Kitara starts: Do nothing, Resume playback, Resume position.</comment>
+  </data>
+  <data name="OnStartupDoNothing" xml:space="preserve">
+    <value>Do nothing</value>
+    <comment>Preferences dialog, Player tab, after "On startup:": the last track is ready to play from its start.</comment>
+  </data>
+  <data name="OnStartupResumePlayback" xml:space="preserve">
+    <value>Resume playback</value>
+    <comment>Preferences dialog, Player tab, after "On startup:": the last track goes on playing where it was when Kitara closed, or stays paused if it was paused.</comment>
+  </data>
+  <data name="OnStartupResumePosition" xml:space="preserve">
+    <value>Resume position</value>
+    <comment>Preferences dialog, Player tab, after "On startup:": the last track is opened where it was when Kitara closed, but paused.</comment>
+  </data>
+  <data name="ClearListOnRestart" xml:space="preserve">
+    <value>Clear playing tracks list and current playing track on restart</value>
+    <comment>Preferences dialog, Now Playing tab: check box. While it is ticked, Kitara starts with an empty list of playing tracks.</comment>
+  </data>
+
+  <!-- Closing -->
+  <data name="CloseKitaraQuestion" xml:space="preserve">
+    <value>Close Kitara?</value>
+    <comment>Question with Yes and No when Kitara is closed while a track plays, if the user chose to be asked. "Kitara" is the product name.</comment>
+  </data>
 
   <!-- Message box buttons -->
   <data name="Yes" xml:space="preserve">

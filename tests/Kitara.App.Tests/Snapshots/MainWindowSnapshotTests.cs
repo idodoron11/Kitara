@@ -230,7 +230,7 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
             Height = 800,
             Settings = settings,
             Preferences = new PreferencesDialog(new PreferencesContext(settings, new NoExit()), () =>
-                [new LanguageSection(languages), new ThemeModeSection(), new FontSection(), new HotkeysSection(window.Commands, window.HostOs)]),
+                [new LanguageSection(languages), new ThemeModeSection(), new FontSection(), new HotkeysSection(window.Commands, window.HostOs), new OnStartupSection(), new NowPlayingSection(), new ConfirmCloseSection()]),
         };
         window.Show();
         Dispatcher.UIThread.RunJobs();
@@ -246,6 +246,12 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
         tabs.SelectedIndex = 2;
         Dispatcher.UIThread.RunJobs();
         CheckAtEveryScaling(preferences, "preferences-hotkeys");
+        tabs.SelectedIndex = 3;
+        Dispatcher.UIThread.RunJobs();
+        CheckAtEveryScaling(preferences, "preferences-player");
+        tabs.SelectedIndex = 4;
+        Dispatcher.UIThread.RunJobs();
+        CheckAtEveryScaling(preferences, "preferences-now-playing");
         preferences.Close();
         window.Close();
         AssertAllMatched();

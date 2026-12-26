@@ -9,8 +9,9 @@ namespace Kitara.Playback;
 /// raised as <see cref="Changed"/> on that thread, carrying an immutable snapshot. Whatever starts an
 /// <b>Entry</b> passes over those whose file is missing, <b>Not accessible</b> or fails to open
 /// (<see cref="NowPlayingSnapshot.PassedOver"/>), and stops when none is left. The list comes back
-/// from the last session first, before any command runs, with its playing Entry stopped at its start;
-/// every change of it is saved in the open <b>Library</b>.
+/// from the last session first, before any command runs, as the <see cref="StartUpMode"/> says. Every
+/// change of it is saved in the open <b>Library</b>, and so is where playback is: when it starts,
+/// pauses or stops and every 5 s in between, so little is lost when Kitara ends without closing.
 /// </summary>
 public interface INowPlaying : IDisposable
 {
