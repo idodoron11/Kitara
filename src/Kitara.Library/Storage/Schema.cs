@@ -8,7 +8,7 @@ namespace Kitara.Library.Storage;
 /// with the version kept in <c>PRAGMA user_version</c>. Version 1 is generated from the field
 /// registry: a wide <c>track</c> table with one column per stored <b>Field</b> (never Derived),
 /// named <c>f</c> + <b>Field code</b>, and the <c>track_value</c> side table for
-/// <b>Multi-value fields</b>.
+/// <b>Multi-value fields</b>. Version 2 adds the <b>Now Playing list</b> (ADR 0004).
 /// </summary>
 internal static class Schema
 {
@@ -19,13 +19,36 @@ internal static class Schema
         [.. FieldRegistry.All.Where(f => f.Code != FieldCode.None && f.StorageClass != StorageClass.Derived)];
 
     /// <summary>The scripts, in order: script <c>i</c> upgrades version <c>i</c> to <c>i + 1</c>.</summary>
-    public static IReadOnlyList<string> Scripts { get; } = [Version1()];
+    public static IReadOnlyList<string> Scripts { get; } = [Version1(), Version2];
 
     /// <summary>The newest schema version, the one this build writes.</summary>
     public static int Version => Scripts.Count;
 
     /// <summary>The column of a stored field.</summary>
     public static string Column(FieldCode code) => "f" + (int)code;
+
+    /// <summary>
+    /// The <b>Now Playing list</b>: its <b>Entries</b> by their place in it, and one row for where
+    /// playback is. An Entry whose <b>Track</b> leaves the <b>Library</b> stays as a file; the index
+    /// finds its rows then.
+    /// </summary>
+    private const string Version2 =
+        """
+        CREATE TABLE now_playing_entry (
+          position INTEGER PRIMARY KEY,
+          track INTEGER REFERENCES track (id) ON DELETE SET NULL,
+          path TEXT NOT NULL,
+          cue_track INTEGER
+        );
+        CREATE INDEX now_playing_entry_track ON now_playing_entry (track);
+        CREATE TABLE now_playing_playback (
+          id INTEGER PRIMARY KEY CHECK (id = 1),
+          playing INTEGER,
+          playing_path TEXT,
+          elapsed INTEGER NOT NULL,
+          state INTEGER NOT NULL
+        );
+        """;
 
     private static string Version1()
     {

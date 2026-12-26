@@ -212,6 +212,24 @@ public sealed partial class SqliteLibrary : ILibrary
             cancellationToken);
     }
 
+    /// <inheritdoc />
+    public Task<SavedNowPlaying> ReadNowPlayingAsync(CancellationToken cancellationToken = default) =>
+        ReadAsync(connection => NowPlayingTables.Read(connection, cancellationToken), cancellationToken);
+
+    /// <inheritdoc />
+    public Task SaveNowPlayingAsync(SavedNowPlaying nowPlaying)
+    {
+        ArgumentNullException.ThrowIfNull(nowPlaying);
+        return writer.RunAsync(connection => NowPlayingTables.Write(connection, nowPlaying));
+    }
+
+    /// <inheritdoc />
+    public Task SavePlaybackAsync(SavedPlayback playback)
+    {
+        ArgumentNullException.ThrowIfNull(playback);
+        return writer.RunAsync(connection => NowPlayingTables.WritePlayback(connection, playback));
+    }
+
     /// <summary>
     /// Finishes queued writes, waits for running reads, closes the database and releases the
     /// Library's lock. Calls made after

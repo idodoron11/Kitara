@@ -1,0 +1,266 @@
+using Kitara.Audio;
+using Kitara.Audio.Tests;
+using Kitara.Fields;
+using Kitara.Library;
+using Kitara.Tags;
+using Kitara.Tags.Tests;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Kitara.Playback.Tests;
+
+/// <summary>
+/// The <b>Now Playing list</b> across restarts: each session is a real <b>Library</b>, player and
+/// Now Playing over the same folder, closed in the order Kitara closes them.
+/// </summary>
+public sealed class NowPlayingRestartTests : IDisposable
+{
+    private readonly string _folder = TestMedia.TempFolder();
+    private readonly string _music;
+    private Session? _session;
+
+    public NowPlayingRestartTests() => _music = Directory.CreateDirectory(Path.Combine(_folder, "music")).FullName;
+
+    public void Dispose()
+    {
+        _session?.Dispose();
+        SqliteConnection.ClearAllPools();
+        Directory.Delete(_folder, recursive: true);
+    }
+
+    private sealed class Session : IDisposable
+    {
+        private readonly CaptureAudioOutput _capture = new();
+        private readonly AudioEngine _engine;
+        private readonly Player _player;
+
+        public Session(string libraryFolder)
+        {
+            Library = SqliteLibrary.Open(libraryFolder, new TagReader(), NullLogger<SqliteLibrary>.Instance);
+            _engine = new AudioEngine(_capture, NullLogger<AudioEngine>.Instance);
+            _player = new Player(_engine, NullLogger<Player>.Instance);
+            NowPlaying = new NowPlaying(_player, Library, NullLogger<NowPlaying>.Instance);
+            Recorder = new NowPlayingRecorder(NowPlaying);
+        }
+
+        public SqliteLibrary Library { get; }
+
+        public NowPlaying NowPlaying { get; }
+
+        public NowPlayingRecorder Recorder { get; }
+
+        public NowPlayingSnapshot Now => NowPlaying.Current;
+
+        public string? PlayerPath => _player.Current.Path;
+
+        /// <summary>Waits until the saved list is back.</summary>
+        public NowPlayingSnapshot Restored()
+        {
+            var deadline = DateTime.UtcNow.AddSeconds(10);
+            while (Now.Entries.Count == 0)
+            {
+                Assert.True(DateTime.UtcNow < deadline, "the list was not restored");
+                Thread.Sleep(1);
+            }
+
+            return Now;
+        }
+
+        public void Dispose()
+        {
+            Recorder.Dispose();
+            NowPlaying.Dispose();
+            _player.Dispose();
+            _engine.Dispose();
+            _capture.Dispose();
+            Library.Dispose();
+        }
+    }
+
+    /// <summary>Closes the running session, then starts the next one over the Library in the folder.</summary>
+    private Session Start(string library = "library")
+    {
+        _session?.Dispose();
+        return _session = new Session(Path.Combine(_folder, library));
+    }
+
+    /// <summary>Adds an MP3 of 3 s per title to the running session's Library.</summary>
+    private async Task<IReadOnlyList<TrackId>> AddTracksAsync(params string[] titles)
+    {
+        for (var i = 0; i < titles.Length; i++)
+        {
+            TaggedMedia.Mp3(_music, titles[i] + ".mp3", new TestTags(Title: titles[i], Artist: "Artist", Album: "Album", TrackNo: (uint)(i + 1)));
+        }
+
+        await _session!.Library.ScanAsync([_music], TestContext.Current.CancellationToken);
+        return (await _session.Library.ReadTrackListAsync(new TrackListQuery([FieldCode.Title]), TestContext.Current.CancellationToken)).Tracks;
+    }
+
+    private string Mp3(string title) => Path.Combine(_music, title + ".mp3");
+
+    private static string? Title(NowPlayingSnapshot snapshot) => snapshot.Playing?.Fields[FieldCode.Title].Text;
+
+    [Fact]
+    public async Task The_list_comes_back_with_the_last_entry_stopped_at_its_start_and_play_starts_it()
+    {
+        var first = Start();
+        var tracks = await AddTracksAsync("One", "Two", "Three");
+        await first.NowPlaying.PlayNowAsync([tracks[1], tracks[2], tracks[1], tracks[0]], 2); // the second "Two"
+        first.NowPlaying.Seek(TimeSpan.FromSeconds(2));
+        first.Recorder.WaitFor(s => s.Position == TimeSpan.FromSeconds(2));
+
+        var second = Start();
+
+        var now = second.Restored();
+        Assert.Equal([tracks[1], tracks[2], tracks[1], tracks[0]], now.Entries.Select(entry => entry.Track!.Value));
+        Assert.Equal([Mp3("Two"), Mp3("Three"), Mp3("Two"), Mp3("One")], now.Entries.Select(entry => entry.Path));
+        Assert.Equal(now.Entries[2], now.Playing!.Entry);
+        Assert.Equal("Two", Title(now));
+        Assert.Equal("Artist", now.Playing.Fields[FieldCode.Artist].Text);
+        Assert.Equal(PlayerState.Stopped, now.State);
+        Assert.Equal(TimeSpan.Zero, now.Position);
+        Assert.Equal(3, now.Duration.TotalSeconds, 0.2);
+        Assert.True(now.HasPlayableEntry);
+        Assert.Equal(now.Entries[3], now.Next);
+        Assert.Null(second.PlayerPath); // nothing is opened before Play
+
+        second.NowPlaying.Play();
+
+        var playing = second.Recorder.WaitFor(s => s.State == PlayerState.Playing);
+        Assert.Equal(now.Entries[2], playing.Playing!.Entry);
+        Assert.Equal(TimeSpan.Zero, playing.Position);
+    }
+
+    [Fact]
+    public async Task What_playback_was_doing_at_exit_is_saved()
+    {
+        var first = Start();
+        var tracks = await AddTracksAsync("One", "Two");
+        await first.NowPlaying.PlayNowAsync(tracks, 1);
+        first.NowPlaying.Pause();
+        first.Recorder.WaitFor(s => s.State == PlayerState.Paused);
+        first.NowPlaying.Seek(TimeSpan.FromSeconds(2));
+        first.Recorder.WaitFor(s => s.Position == TimeSpan.FromSeconds(2));
+        first.Dispose();
+        _session = null;
+
+        using (var library = SqliteLibrary.Open(Path.Combine(_folder, "library"), new TagReader(), NullLogger<SqliteLibrary>.Instance))
+        {
+            Assert.Equal(
+                new SavedPlayback(1, Mp3("Two"), TimeSpan.FromSeconds(2), SavedPlaybackState.Paused),
+                (await library.ReadNowPlayingAsync(TestContext.Current.CancellationToken)).Playback);
+        }
+    }
+
+    [Fact]
+    public async Task The_entry_that_next_moved_to_is_the_current_one_after_a_restart()
+    {
+        var first = Start();
+        await first.NowPlaying.PlayNowAsync(await AddTracksAsync("One", "Two", "Three"), 0);
+        first.NowPlaying.Next();
+        first.Recorder.WaitFor(s => s.State == PlayerState.Playing && Title(s) == "Two");
+
+        Assert.Equal("Two", Title(Start().Restored()));
+    }
+
+    [Fact]
+    public async Task A_file_outside_the_library_comes_back_by_its_path_with_its_own_tags()
+    {
+        var path = TaggedMedia.Mp3(_folder, "outside.mp3", new TestTags(Title: "Outside", Artist: "Someone"));
+        await Start().NowPlaying.PlayFileAsync(path);
+
+        var second = Start();
+
+        var now = second.Restored();
+        var entry = Assert.Single(now.Entries);
+        Assert.Null(entry.Track);
+        Assert.Equal(path, entry.Path);
+        Assert.Equal(entry, now.Playing!.Entry);
+        Assert.Equal("Outside", Title(now));
+        Assert.Equal("Someone", now.Playing.Fields[FieldCode.Artist].Text);
+        Assert.Equal(3, now.Duration.TotalSeconds, 0.2);
+    }
+
+    [Fact]
+    public async Task Album_jumps_know_the_albums_of_restored_files_outside_the_library()
+    {
+        string[] paths =
+        [
+            TaggedMedia.Mp3(_folder, "a1.mp3", new TestTags(Title: "A1", Artist: "Artist", Album: "A")),
+            TaggedMedia.Mp3(_folder, "a2.mp3", new TestTags(Title: "A2", Artist: "Artist", Album: "A")),
+            TaggedMedia.Mp3(_folder, "b1.mp3", new TestTags(Title: "B1", Artist: "Artist", Album: "B")),
+        ];
+        await Start().Library.SaveNowPlayingAsync(new SavedNowPlaying(
+            [.. paths.Select(path => new SavedEntry(null, path))],
+            new SavedPlayback(0, paths[0], TimeSpan.Zero, SavedPlaybackState.Stopped)));
+        var second = Start();
+        second.Restored();
+
+        second.NowPlaying.NextAlbum();
+        second.Recorder.WaitFor(s => s.State == PlayerState.Playing && Title(s) == "B1");
+        second.NowPlaying.PreviousAlbum();
+        second.Recorder.WaitFor(s => s.State == PlayerState.Playing && Title(s) == "A1");
+    }
+
+    [Theory]
+    [InlineData(1, "B", 1)] // still there
+    [InlineData(0, "B", 1)] // the place holds another file: the first Entry with that file
+    [InlineData(9, "B", 1)] // the place is gone
+    [InlineData(2, "X", null)] // no Entry has that file
+    [InlineData(null, null, null)]
+    public async Task The_playing_entry_is_the_saved_one_if_its_path_matches_else_the_first_with_that_path_else_none(int? index, string? path, int? expected)
+    {
+        await Start().Library.SaveNowPlayingAsync(new SavedNowPlaying(
+            [new(null, "A"), new(null, "B"), new(null, "C"), new(null, "B")],
+            new SavedPlayback(index, path, TimeSpan.FromSeconds(1), SavedPlaybackState.Playing)));
+
+        var now = Start().Restored();
+
+        Assert.Equal(4, now.Entries.Count);
+        Assert.Equal(expected is { } i ? now.Entries[i] : null, now.Playing?.Entry);
+        Assert.Equal(expected is null ? PlayerState.NoFile : PlayerState.Stopped, now.State);
+    }
+
+    [Fact]
+    public async Task Each_library_has_its_own_list()
+    {
+        var first = Start("first");
+        await first.NowPlaying.PlayNowAsync(await AddTracksAsync("One", "Two"), 0);
+        var other = Start("second");
+        Assert.Empty((await other.Library.ReadNowPlayingAsync(TestContext.Current.CancellationToken)).Entries);
+        await other.NowPlaying.PlayFileAsync(Mp3("Two"));
+
+        Assert.Equal([Mp3("One"), Mp3("Two")], Start("first").Restored().Entries.Select(entry => entry.Path));
+        Assert.Equal([Mp3("Two")], Start("second").Restored().Entries.Select(entry => entry.Path));
+    }
+
+    [Fact]
+    public async Task Playback_does_not_wait_for_the_list_to_be_saved_and_the_newest_list_is_the_one_kept()
+    {
+        var first = Start();
+        var tracks = await AddTracksAsync("One", "Two");
+        TaggedMedia.Mp3(_music, "Three.mp3", new TestTags(Title: "Three"));
+        using var writing = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        first.Library.Changed += (_, _) => // raised on the Library's writer thread, which it holds
+        {
+            writing.Set();
+            release.Wait(TimeSpan.FromSeconds(20));
+        };
+        var scan = first.Library.ScanAsync([_music], TestContext.Current.CancellationToken);
+        Assert.True(writing.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+
+        await first.NowPlaying.PlayNowAsync(tracks, 0);
+        await first.NowPlaying.PlayNowAsync([tracks[1]], 0);
+        await first.NowPlaying.PlayNowAsync([tracks[1], tracks[0]], 1);
+
+        Assert.Equal(PlayerState.Playing, first.Now.State);
+        Assert.Empty((await first.Library.ReadNowPlayingAsync(TestContext.Current.CancellationToken)).Entries);
+        release.Set();
+        await scan;
+
+        var now = Start().Restored();
+        Assert.Equal([tracks[1], tracks[0]], now.Entries.Select(entry => entry.Track!.Value));
+        Assert.Equal("One", Title(now));
+    }
+}
