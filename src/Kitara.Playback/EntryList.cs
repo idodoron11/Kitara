@@ -152,6 +152,16 @@ internal sealed class EntryList
         onceQueued.UnionWith(added.Select(entry => entry.Id));
     }
 
+    /// <summary>
+    /// Inserts new Entries as <b>Queued entries</b> directly after the playing one, before all that are
+    /// queued: moving to the first of them uses up none of those.
+    /// </summary>
+    public void QueueFirst(IReadOnlyList<Entry> added)
+    {
+        queuedSinceStart = 0;
+        QueueNext(added);
+    }
+
     /// <summary>Appends new Entries to the list; they are not queued.</summary>
     public void QueueLast(IReadOnlyList<Entry> added) => entries = [.. entries, .. added];
 

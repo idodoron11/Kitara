@@ -21,6 +21,19 @@ public sealed record Entry(EntryId Id, TrackId? Track, string Path, FieldValues?
 /// <param name="Fields">Its <see cref="NowPlaying.DisplayFields"/> (more for a file outside the Library); empty when nothing could be read.</param>
 public sealed record PlayingEntry(Entry Entry, FieldValues Fields);
 
+/// <summary>What queueing does with <b>Tracks</b> that are already in the <b>Now Playing list</b> (as Tracks, or as files opened from outside the <b>Library</b>).</summary>
+public enum DuplicateTracks
+{
+    /// <summary>Adds them again.</summary>
+    Add,
+
+    /// <summary>Adds only the others.</summary>
+    LeaveOut,
+
+    /// <summary>When there are any, adds nothing at all and gives them back, so the user can be asked.</summary>
+    Report,
+}
+
 /// <summary>An immutable picture of the <b>Now Playing list</b> and what plays from it at one moment.</summary>
 /// <param name="Entries">The list, in order. The same object until the list changes.</param>
 /// <param name="Playing">The playing <b>Entry</b> (also while paused, stopped or after it failed); null when there is none.</param>

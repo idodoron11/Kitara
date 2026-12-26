@@ -5,7 +5,7 @@ namespace Kitara.Library;
 /// and macOS, respecting it on Linux. The <c>path_key</c> column holds a path's key, so uniqueness
 /// and lookups follow the same rule.
 /// </summary>
-internal static class PathKey
+public static class PathKey
 {
     private static readonly bool IgnoresCase = !OperatingSystem.IsLinux();
 

@@ -72,6 +72,20 @@ public sealed partial class NowPlaying : INowPlaying
         return RunAsync(() => PlayTracks(tracks, start));
     }
 
+    public Task PlayNowAsync(IReadOnlyList<TrackId> tracks)
+    {
+        ArgumentNullException.ThrowIfNull(tracks);
+        return RunAsync(() => PlayFirst(tracks));
+    }
+
+    public Task PlayAlbumNowAsync(TrackId track, bool startAtTrack) => RunAsync(() =>
+    {
+        var album = Wait(_library.FindAlbumTracksAsync(track));
+        if (!startAtTrack) PlayFirst(album);
+        else if (album.Count == 0) PlayTracks([track], 0);
+        else PlayTracks(album, album.ToList().IndexOf(track));
+    });
+
     public Task PlayRandomAsync(IReadOnlyList<TrackId> tracks)
     {
         ArgumentNullException.ThrowIfNull(tracks);
@@ -89,23 +103,33 @@ public sealed partial class NowPlaying : INowPlaying
         });
     }
 
-    public Task QueueNextAsync(IReadOnlyList<TrackId> tracks)
+    public Task<IReadOnlyList<TrackId>> QueueNextAsync(IReadOnlyList<TrackId> tracks, DuplicateTracks duplicates = DuplicateTracks.Add)
     {
         ArgumentNullException.ThrowIfNull(tracks);
-        return RunAsync(() => Add(tracks, _list.QueueNext));
+        return RunAsync(() => Add(tracks, duplicates, _list.QueueNext), whenFailed: []);
     }
 
-    public Task QueueLastAsync(IReadOnlyList<TrackId> tracks)
+    public Task<IReadOnlyList<TrackId>> QueueNextAndPlayAsync(IReadOnlyList<TrackId> tracks, DuplicateTracks duplicates = DuplicateTracks.Add)
     {
         ArgumentNullException.ThrowIfNull(tracks);
-        return RunAsync(() => Add(tracks, _list.QueueLast));
+        return RunAsync(() => Add(tracks, duplicates, entries =>
+        {
+            _list.QueueFirst(entries);
+            StartFrom(entries[0]);
+        }), whenFailed: []);
     }
 
-    public Task QueueAlbumNextAsync(TrackId track) => RunAsync(() =>
+    public Task<IReadOnlyList<TrackId>> QueueLastAsync(IReadOnlyList<TrackId> tracks, DuplicateTracks duplicates = DuplicateTracks.Add)
+    {
+        ArgumentNullException.ThrowIfNull(tracks);
+        return RunAsync(() => Add(tracks, duplicates, _list.QueueLast), whenFailed: []);
+    }
+
+    public Task<IReadOnlyList<TrackId>> QueueAlbumNextAsync(TrackId track, DuplicateTracks duplicates = DuplicateTracks.Add) => RunAsync(() =>
     {
         var album = Wait(_library.FindAlbumTracksAsync(track));
-        Add(album, entries => _list.QueueAlbumNext(entries, _list.Queued.Count == 0 ? RestOfPlayingAlbum() : 0));
-    });
+        return Add(album, duplicates, entries => _list.QueueAlbumNext(entries, _list.Queued.Count == 0 ? RestOfPlayingAlbum() : 0));
+    }, whenFailed: []);
 
     public void Next() => TryPost(() => StartFirstPlayable(_list.Upcoming));
 
@@ -186,21 +210,46 @@ public sealed partial class NowPlaying : INowPlaying
         Publish();
     }
 
+    private void PlayFirst(IReadOnlyList<TrackId> tracks)
+    {
+        Entry[] entries = [.. CreateEntries(tracks).OfType<Entry>()];
+        if (entries.Length > 0) ReplaceAndStart(entries, entries[0]);
+    }
+
     private void PlayTracks(IReadOnlyList<TrackId> tracks, int start)
     {
         var entries = CreateEntries(tracks);
         if (entries[start] is not { } first) return;
-        _list.Replace([.. entries.OfType<Entry>()], first);
+        ReplaceAndStart([.. entries.OfType<Entry>()], first);
+    }
+
+    /// <summary>Replaces the list with <paramref name="entries"/> and starts <paramref name="first"/>, one of them.</summary>
+    private void ReplaceAndStart(Entry[] entries, Entry first)
+    {
+        _list.Replace(entries, first);
         StartFirstPlayable(_list.PlayingAndUpcoming);
     }
 
-    /// <summary>Gives new Entries for <paramref name="tracks"/> to <paramref name="add"/>, which puts them in the list, and raises the change.</summary>
-    private void Add(IReadOnlyList<TrackId> tracks, Action<IReadOnlyList<Entry>> add)
+    /// <summary>
+    /// Gives new Entries for <paramref name="tracks"/> to <paramref name="add"/>, which puts them in the
+    /// list, and raises the change. Gives back what <see cref="DuplicateTracks.Report"/> asks for.
+    /// </summary>
+    private IReadOnlyList<TrackId> Add(IReadOnlyList<TrackId> tracks, DuplicateTracks duplicates, Action<IReadOnlyList<Entry>> add)
     {
         Entry[] entries = [.. CreateEntries(tracks).OfType<Entry>()];
-        if (entries.Length == 0) return;
+        if (duplicates != DuplicateTracks.Add)
+        {
+            var tracksInList = _list.Entries.Select(entry => entry.Track).OfType<TrackId>().ToHashSet();
+            var filesInList = _list.Entries.Where(entry => entry.Track is null).Select(entry => entry.Path).ToHashSet(PathKey.Comparer);
+            var found = entries.ToLookup(entry => tracksInList.Contains(entry.Track!.Value) || filesInList.Contains(entry.Path));
+            if (duplicates == DuplicateTracks.Report && found[true].Any()) return [.. found[true].Select(entry => entry.Track!.Value)];
+            entries = [.. found[false]];
+        }
+
+        if (entries.Length == 0) return [];
         add(entries);
         Publish();
+        return [];
     }
 
     /// <summary>How many Entries directly after the playing one are on its album; asked while nothing is queued.</summary>
@@ -367,15 +416,23 @@ public sealed partial class NowPlaying : INowPlaying
     private void OnPlayerChanged(object? sender, PlayerSnapshot snapshot) => TryPost(() => FollowPlayer(snapshot));
 
     /// <summary>Queues <paramref name="command"/>; the task completes once it has run (or failed, which is logged), or at once after Dispose.</summary>
-    private Task RunAsync(Action command)
+    private Task RunAsync(Action command) => RunAsync(() =>
     {
-        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        command();
+        return true;
+    }, whenFailed: false);
+
+    /// <summary>As the other overload, with what <paramref name="command"/> gives, or <paramref name="whenFailed"/> when it did not finish.</summary>
+    private Task<T> RunAsync<T>(Func<T> command, T whenFailed)
+    {
+        var done = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
         if (!TryPost(() =>
             {
-                try { command(); }
-                finally { done.SetResult(); }
+                var result = whenFailed;
+                try { result = command(); }
+                finally { done.SetResult(result); }
             }))
-            done.SetResult();
+            done.SetResult(whenFailed);
         return done.Task;
     }
 
