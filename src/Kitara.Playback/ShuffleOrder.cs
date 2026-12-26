@@ -1,0 +1,219 @@
+using Kitara.Fields;
+using Kitara.Library;
+
+namespace Kitara.Playback;
+
+/// <summary>What shuffle picks at random.</summary>
+public enum ShuffleBy
+{
+    /// <summary>Single <b>Tracks</b>, and as one the Tracks of an album that are tagged to be kept in sequence.</summary>
+    Track,
+
+    /// <summary>Whole albums.</summary>
+    Album,
+}
+
+/// <summary>How shuffle orders the <b>Now Playing list</b>.</summary>
+/// <param name="By">What it picks.</param>
+/// <param name="ShuffleAlbumTracks">With <see cref="ShuffleBy.Album"/>: an album's Tracks play together in random order, not by disc and track number.</param>
+public sealed record ShuffleSettings(ShuffleBy By = ShuffleBy.Track, bool ShuffleAlbumTracks = false);
+
+/// <summary>
+/// The random order that plays while shuffle is on: the <b>Entries</b> that played, the playing one and
+/// those still to play. <b>Queued entries</b> are in it only once they played. Like
+/// <see cref="EntryList"/>, which keeps it in step with the list, it has no thread of its own.
+/// </summary>
+/// <param name="fieldsOf">Reads the given <b>Fields</b> of each of the given Entries, in order.</param>
+/// <param name="keptInSequence">Reads which <b>Tracks</b> are tagged to be kept in sequence.</param>
+internal sealed class ShuffleOrder(
+    Random random,
+    Func<IReadOnlyList<Entry>, IReadOnlyList<FieldCode>, IReadOnlyList<FieldValues>> fieldsOf,
+    Func<IReadOnlyList<TrackId>> keptInSequence)
+{
+    private const int PreviousAlbumReach = 250;
+
+    private static readonly FieldCode[] AlbumTrackFields = [.. Album.Fields, FieldCode.DiscNo, FieldCode.TrackNo];
+
+    private Entry[] order = []; // replaced, never changed in place: sequences read it later
+    private int place = -1; // the playing Entry's in it; -1 when none plays
+    private Entry[]? nextRound;
+    private IReadOnlyList<Entry>? nextRoundOf; // the list it was made for
+
+    /// <summary>Used by the next order that is made; see <see cref="Rearrange"/>.</summary>
+    public ShuffleSettings Settings { get; set; } = new();
+
+    /// <summary>The Entries still to play, in order.</summary>
+    public IEnumerable<Entry> ToPlay => order.Skip(place + 1);
+
+    /// <summary>The Entries that played before the playing one, latest first.</summary>
+    public IEnumerable<Entry> Played => order.Take(Math.Max(place, 0)).Reverse();
+
+    /// <summary>
+    /// Makes a new order of <paramref name="entries"/>, in which nothing has played before
+    /// <paramref name="playing"/>. With nothing queued, the rest of its album or sequence plays first.
+    /// </summary>
+    public void Begin(IReadOnlyList<Entry> entries, Entry? playing, IReadOnlyList<Entry> queued)
+    {
+        var waiting = queued.Select(entry => entry.Id).ToHashSet();
+        order = Arrange([.. entries.Where(entry => !waiting.Contains(entry.Id))], playing, finishesUnit: queued.Count == 0);
+        place = playing is null ? -1 : 0;
+        nextRound = null;
+    }
+
+    /// <summary>Orders the Entries still to play again, for new <see cref="Settings"/>.</summary>
+    /// <param name="finishesUnit">As for <see cref="Arrange"/>.</param>
+    public void Rearrange(bool finishesUnit)
+    {
+        var playing = place < 0 ? null : order[place];
+        order = [.. order.Take(place), .. Arrange([.. order.Skip(Math.Max(place, 0)).DistinctBy(entry => entry.Id)], playing, finishesUnit)];
+        nextRound = null;
+    }
+
+    /// <summary>Adds Entries that are new in the list; they play after all others.</summary>
+    public void Append(IReadOnlyList<Entry> added) => order = [.. order, .. added];
+
+    /// <summary>
+    /// The order that follows when this one has run out: all of <paramref name="entries"/>, the list. It stays the same
+    /// until it begins or the list changes. When it can, it begins with another album, sequence or
+    /// Track than this one ends with.
+    /// </summary>
+    public IReadOnlyList<Entry> NextRound(IReadOnlyList<Entry> entries)
+    {
+        if (nextRound is null || !ReferenceEquals(entries, nextRoundOf))
+        {
+            nextRound = Arrange(entries, first: null, last: place < 0 ? null : order[place]);
+            nextRoundOf = entries;
+        }
+
+        return nextRound;
+    }
+
+    /// <summary>Whether the playing <paramref name="entry"/> plays again because this order ran out and the next begins with it.</summary>
+    public bool BeginsAgainWith(Entry entry) => place == order.Length - 1 && nextRound is [var first, ..] && first.Id == entry.Id;
+
+    /// <summary>
+    /// Moves on to <paramref name="entry"/>: one still to play, one of the next round, or a <b>Queued
+    /// entry</b>. Those it passes over do not play any more in this round.
+    /// </summary>
+    public void MoveOnTo(Entry entry)
+    {
+        var played = order[..(place + 1)];
+        if (IndexOf(entry, order, place + 1) is >= 0 and var next)
+        {
+            if (next > place + 1) order = [.. played, .. order[next..]];
+        }
+        else if (nextRound is not null && IndexOf(entry, nextRound, 0) is >= 0 and var start)
+        {
+            played = played[^Math.Min(played.Length, nextRound.Length)..]; // or repeating a list would keep ever more
+            order = [.. played, .. nextRound[start..]];
+            nextRound = null;
+        }
+        else
+        {
+            order = [.. played, entry, .. ToPlay];
+        }
+
+        place = played.Length;
+    }
+
+    /// <summary>
+    /// Goes back to <paramref name="entry"/>: one that played, or another of an album that played, which
+    /// then takes the place of the album's latest. What it goes back over plays again after it, in the
+    /// same order, except for those <paramref name="isQueued"/> holds for: they leave the order. An
+    /// Entry of neither kind follows the playing one, and uses up nothing.
+    /// </summary>
+    /// <returns>Those that left it, in the order they played.</returns>
+    public Entry[] GoBackTo(Entry entry, Func<Entry, bool> isQueued)
+    {
+        var hasPlayed = true;
+        var target = place <= 0 ? -1 : Array.FindLastIndex(order, place - 1, other => other.Id == entry.Id);
+        if (target < 0)
+        {
+            hasPlayed = false;
+            target = LatestOfAlbum(entry) is >= 0 and var latest ? latest : place + 1;
+        }
+
+        var over = order[(hasPlayed ? target + 1 : target)..(place + 1)];
+        var toPlay = hasPlayed ? ToPlay : ToPlay.Where(other => other.Id != entry.Id);
+        var left = over.Where(isQueued).ToArray();
+        order = [.. order[..target], entry, .. over.Except(left), .. toPlay];
+        place = target;
+        return left;
+    }
+
+    /// <summary>
+    /// <paramref name="entries"/> in the random order the <see cref="Settings"/> ask for: albums, sequences
+    /// or single Entries at random, each by disc and track number or shuffled itself.
+    /// </summary>
+    /// <param name="first">One of the entries, which comes first whatever the numbers say.</param>
+    /// <param name="finishesUnit">What comes after <paramref name="first"/> in its album or sequence follows it directly.</param>
+    /// <param name="last">Its album, sequence or Track does not come first, if there is another.</param>
+    public Entry[] Arrange(IReadOnlyList<Entry> entries, Entry? first, bool finishesUnit = true, Entry? last = null)
+    {
+        var units = UnitsOf(entries);
+        var shufflesTracks = Settings is { By: ShuffleBy.Album, ShuffleAlbumTracks: true };
+        if (shufflesTracks)
+        {
+            foreach (var unit in units) random.Shuffle(unit);
+        }
+
+        Entry[] beginning = [];
+        if (first is not null && UnitWith(first) is >= 0 and var index)
+        {
+            var unit = units[index];
+            var at = IndexOf(first, unit, 0);
+            Entry[] others = [.. unit[..at], .. unit[(at + 1)..]];
+            (beginning, units[index]) =
+                !finishesUnit ? ([first], others)
+                : shufflesTracks ? ([first, .. others], [])
+                : (unit[at..], unit[..at]);
+        }
+
+        random.Shuffle(units);
+        if (last is not null && units.Length > 1 && UnitWith(last) == 0)
+        {
+            var other = random.Next(1, units.Length);
+            (units[0], units[other]) = (units[other], units[0]);
+        }
+
+        return [.. beginning, .. units.SelectMany(unit => unit)];
+
+        int UnitWith(Entry entry) => Array.FindIndex(units, unit => IndexOf(entry, unit, 0) >= 0);
+    }
+
+    /// <summary>What is picked as one, each by disc and track number (those without come first, then as they are listed).</summary>
+    private Entry[][] UnitsOf(IReadOnlyList<Entry> entries)
+    {
+        var grouped = Settings.By == ShuffleBy.Album ? entries : KeptInSequence(entries);
+        if (grouped.Count == 0) return [.. entries.Select(entry => new[] { entry })];
+
+        var fields = grouped.Zip(fieldsOf(grouped, AlbumTrackFields)).ToDictionary(pair => pair.First.Id, pair => pair.Second);
+        return
+        [
+            .. entries
+                .GroupBy(entry => fields.TryGetValue(entry.Id, out var values) && Album.Of(values) is { } album ? album : (object)entry.Id)
+                .Select(unit => unit.OrderBy(entry => NumberOf(entry, FieldCode.DiscNo)).ThenBy(entry => NumberOf(entry, FieldCode.TrackNo)).ToArray()),
+        ];
+
+        double NumberOf(Entry entry, FieldCode field) => fields.GetValueOrDefault(entry.Id)?[field].Number ?? 0;
+    }
+
+    /// <summary>The Entries whose Tracks are tagged to be kept in sequence; a file outside the <b>Library</b> cannot be.</summary>
+    private Entry[] KeptInSequence(IReadOnlyList<Entry> entries)
+    {
+        var kept = keptInSequence().ToHashSet();
+        return kept.Count == 0 ? [] : [.. entries.Where(entry => entry.Track is { } track && kept.Contains(track))];
+    }
+
+    /// <summary>The place of the latest Entry before the playing one that is of <paramref name="entry"/>'s album; -1 without one.</summary>
+    private int LatestOfAlbum(Entry entry)
+    {
+        Entry[] played = [.. Played.Take(PreviousAlbumReach)];
+        if (played.Length == 0) return -1;
+        var albums = fieldsOf([entry, .. played], Album.Fields).Select(Album.Of).ToArray();
+        return albums[0] is { } album && Array.IndexOf(albums, album, 1) is >= 0 and var found ? place - found : -1;
+    }
+
+    private static int IndexOf(Entry entry, Entry[] entries, int from) =>
+        from >= entries.Length ? -1 : Array.FindIndex(entries, from, other => other.Id == entry.Id);
+}

@@ -195,6 +195,20 @@ public sealed partial class SqliteLibrary : ILibrary
     }
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<TrackId>> FindTracksKeptInSequenceAsync(CancellationToken cancellationToken = default) =>
+        ReadAsync<IReadOnlyList<TrackId>>(
+            connection =>
+            {
+                using var command = connection.CreateCommand();
+                command.CommandText = $"SELECT id FROM track WHERE {Schema.Column(FieldCode.KeepTracksInSequence)} = 1";
+                using var reader = command.ExecuteReader();
+                var tracks = new List<TrackId>();
+                while (reader.Read()) tracks.Add(new TrackId(reader.GetInt64(0)));
+                return tracks;
+            },
+            cancellationToken);
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<TrackId>> FindAlbumTracksAsync(TrackId track, CancellationToken cancellationToken = default)
     {
         var fields = await ReadFieldsAsync(track, Album.Fields, cancellationToken).ConfigureAwait(false);

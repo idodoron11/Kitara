@@ -94,6 +94,12 @@ public sealed record NowPlayingSnapshot(
     /// <summary>What plays when the playing Entry or the list ends.</summary>
     public RepeatMode Repeat { get; init; }
 
+    /// <summary>
+    /// The Entries play in random order; the list keeps its own. Queued entries still play first, in
+    /// their order.
+    /// </summary>
+    public bool IsShuffled { get; init; }
+
     /// <summary>The Entry at whose end playback stops: the playing one, or a chosen other; null when none is set.</summary>
     public EntryId? StopAfter { get; init; }
 
