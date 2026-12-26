@@ -141,6 +141,28 @@ internal sealed class ShuffleOrder(
         place = played.Length;
     }
 
+    /// <summary>Moves on to <paramref name="entry"/>, any in the list, ahead of all still to play, which stay in their order without it.</summary>
+    /// <param name="forgetsPlayed">Nothing has played before it any more.</param>
+    public void JumpTo(Entry entry, bool forgetsPlayed)
+    {
+        Entry[] played = forgetsPlayed ? [] : order[..(place + 1)];
+        order = [.. played, entry, .. ToPlay.Where(other => other.Id != entry.Id)];
+        place = played.Length;
+        nextRound = null;
+    }
+
+    /// <summary>Forgets the Entries that played longest ago, so that <paramref name="count"/> stay before the playing one.</summary>
+    /// <returns>Those that are not in the order any more: none that plays again.</returns>
+    public Entry[] ForgetPlayed(int count)
+    {
+        var surplus = place - count;
+        if (surplus <= 0) return [];
+        var forgotten = order[..surplus];
+        order = order[surplus..];
+        place = count;
+        return [.. forgotten.Except(order)];
+    }
+
     /// <summary>
     /// Goes back to <paramref name="entry"/>: one that played, or another of an album that played, which
     /// then takes the place of the album's latest. What it goes back over plays again after it, in the

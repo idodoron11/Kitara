@@ -47,6 +47,8 @@ public sealed partial class MainWindow : Window
         RegisterCommands();
         ContextMenu = WindowContextMenu();
         TrackList.ContextRequested += OpenTrackListMenu;
+        PlayingTracks.ContextRequested += OpenPlayingTracksMenu;
+        SetUpPlayingTracksColumn();
         ApplyMetrics();
         HostOs = Host.Os;
         LocalHotkeys.Attach(this, Commands, Hotkeys, () => HostOs);
@@ -61,11 +63,11 @@ public sealed partial class MainWindow : Window
 
     private MainWindowViewModel? ViewModel => DataContext as MainWindowViewModel;
 
-    /// <summary>What the track list pokes while it scrolls (the composition root gives Platform's); does nothing by default.</summary>
+    /// <summary>What the lists poke while they scroll (the composition root gives Platform's); does nothing by default.</summary>
     public IScrollWake ScrollWake
     {
         get => TrackList.Wake;
-        init => TrackList.Wake = value;
+        init => TrackList.Wake = PlayingTracks.Wake = value;
     }
 
     /// <summary>
@@ -130,6 +132,7 @@ public sealed partial class MainWindow : Window
             RegisterThemeActions();
             ShowHeaderButtons(value.Get(HeaderBarSettings.Buttons));
             ShowHeaderBar(value.Get(HeaderBarSettings.Visible));
+            PlayingTracksColumn.Width = new GridLength(value.Get(UiStateSettings.PlayingTracksWidth));
             ShowMacMenu();
         }
     }
@@ -156,6 +159,7 @@ public sealed partial class MainWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         if (_settings is not null) _settings.Changed -= OnSettingsChanged;
+        StorePlayingTracksWidth(); // also what the splitter's keys changed
         FollowToggles(null);
         base.OnClosed(e);
     }

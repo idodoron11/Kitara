@@ -188,4 +188,40 @@ public sealed partial class ShuffleTests
 
         Assert.True(ends.Count > 1);
     }
+
+    [Fact]
+    public async Task The_upcoming_entries_follow_the_mode_as_it_changes_and_are_what_plays()
+    {
+        var tracks = await FillArtistsAsync();
+        await _nowPlaying.PlayNowAsync(tracks, 7);
+        await ShuffleAsync();
+        var before = _nowPlaying.Current.Upcoming;
+
+        foreach (var settings in new[]
+        {
+            new ShuffleSettings(Mode: ShuffleMode.HigherRated),
+            new ShuffleSettings(Mode: ShuffleMode.RecentlyAdded),
+            new ShuffleSettings(Mode: ShuffleMode.Artist, SameArtistBias: 1),
+        })
+        {
+            _nowPlaying.SetShuffleSettings(settings);
+            await SettleAsync();
+            var upcoming = _nowPlaying.Current.Upcoming;
+            Assert.NotEqual(before, upcoming);
+            Assert.Equal(NowPlaying.UpcomingLimit, upcoming.Count);
+            before = upcoming;
+            for (var i = 0; i < 3; i++)
+            {
+                _nowPlaying.Next();
+                await SettleAsync();
+                Assert.Equal(upcoming[i], _nowPlaying.Current.Playing!.Entry);
+            }
+        }
+
+        // The artist that plays goes on with its other Tracks.
+        var artist = ArtistOf(_nowPlaying.Current.Playing!.Entry);
+        Assert.All(_nowPlaying.Current.Upcoming.Take(30), entry => Assert.Equal(artist, ArtistOf(entry)));
+
+        long ArtistOf(Entry entry) => (entry.Track!.Value.Value - tracks[0].Value) % 30;
+    }
 }

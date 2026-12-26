@@ -103,6 +103,21 @@ public sealed partial class MainWindow
         e.Handled = true;
     }
 
+    /// <summary>Opens the Playing Tracks <b>Panel</b>'s context menu: at the pointer, or at the focused row when a key asks for it.</summary>
+    private void OpenPlayingTracksMenu(object? sender, ContextRequestedEventArgs e)
+    {
+        var menu = new ContextMenu();
+        if (!e.TryGetPosition(PlayingTracks, out _))
+        {
+            menu.Placement = PlacementMode.BottomEdgeAlignedLeft;
+            menu.PlacementRect = PlayingTracks.MenuAnchor;
+        }
+
+        foreach (var item in MenuItems.Build(PlayingTracksMenu.Build(Commands.IsVisible, Commands.IsOn, IsActionShown, Hotkeys()), RunAsync)) menu.Items.Add(item);
+        menu.Open(PlayingTracks);
+        e.Handled = true;
+    }
+
     /// <summary>
     /// A button's menu, built afresh each time just before it opens, so it shows what works now.
     /// Items added in the flyout's Opening event are not shown, so the filling comes first. It drops

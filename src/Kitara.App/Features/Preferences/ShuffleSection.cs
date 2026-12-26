@@ -1,4 +1,3 @@
-using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
@@ -19,7 +18,7 @@ public sealed class ShuffleSection() : PreferencesSection(PreferencesTab.NowPlay
 
         RadioButton Choice(ShuffleMode mode, string text, string name)
         {
-            var choice = new RadioButton { Name = name, Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap }, GroupName = "ShuffleMode", IsChecked = edit.Get(NowPlayingSettings.ShuffleMode) == mode };
+            var choice = new RadioButton { Name = name, Content = Wrapped(text), GroupName = "ShuffleMode", IsChecked = edit.Get(NowPlayingSettings.ShuffleMode) == mode };
             choice.IsCheckedChanged += (_, _) =>
             {
                 if (choice.IsChecked == true) edit.Set(NowPlayingSettings.ShuffleMode, mode);
@@ -46,11 +45,11 @@ public sealed class ShuffleSection() : PreferencesSection(PreferencesTab.NowPlay
         artist.IsCheckedChanged += (_, _) => bias.IsEnabled = artist.IsChecked == true;
 
         var albumTracks = Check(edit, NowPlayingSettings.ShuffleAlbumTracks, Strings.ShuffleAlbumTracks, "ShuffleAlbumTracks");
-        albumTracks.Margin = new Thickness(16, 0, 0, 0);
+        albumTracks.Margin = Indent;
         var byAlbum = new CheckBox
         {
             Name = "ShuffleSelectByAlbum",
-            Content = new TextBlock { Text = Strings.ShuffleSelectByAlbum, TextWrapping = TextWrapping.Wrap },
+            Content = Wrapped(Strings.ShuffleSelectByAlbum),
             IsChecked = edit.Get(NowPlayingSettings.ShuffleBy) == ShuffleBy.Album,
         };
         albumTracks.IsEnabled = byAlbum.IsChecked == true;

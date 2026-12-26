@@ -20,6 +20,7 @@ internal sealed class EntryList(ShuffleOrder shuffle)
     private readonly HashSet<EntryId> onceQueued = []; // the Entries that are or were queued
     private int queuedSinceStart; // how many of them, from the first, were queued since the playing Entry started
     private int playing = -1;
+    private Entry? selected; // what the user selected to play next; not in the list, which may hold its Track
     private long lastId;
 
     /// <summary>The Entries in order; a new object after every change.</summary>
@@ -51,13 +52,24 @@ internal sealed class EntryList(ShuffleOrder shuffle)
 
     /// <summary>
     /// The Entries to try, in order, when the playing one ends: with <see cref="RepeatMode.One"/> it
-    /// comes first itself. Next instead goes through <see cref="Following"/>.
+    /// comes first itself. Next instead goes through <see cref="AfterNext"/>.
     /// </summary>
     public IEnumerable<Entry> AfterEnd =>
         Playing is not { } ended ? Following
         : ended.Id == StopAfter?.Id ? []
         : Repeat == RepeatMode.One ? Following.Prepend(ended)
-        : Following;
+        : AfterNext;
+
+    /// <summary>The Entries to try, in order, with Next: what the user selected when nothing is queued, then <see cref="Following"/>.</summary>
+    public IEnumerable<Entry> AfterNext
+    {
+        get
+        {
+            if (selected is not { } wanted || queued.Length > 0 || wanted.Track == Playing?.Track) return Following;
+            var next = Array.Find(entries, entry => entry.Track == wanted.Track) ?? wanted;
+            return Pass(Upcoming.Where(entry => entry.Id != next.Id).Prepend(next));
+        }
+    }
 
     /// <summary>
     /// The Entries to move on to from the playing one, in order: the Upcoming ones, then with
@@ -89,6 +101,13 @@ internal sealed class EntryList(ShuffleOrder shuffle)
         Upcoming.Any(other => other.Id == entry.Id) ? Upcoming.SkipWhile(other => other.Id != entry.Id)
         : IsShuffled ? Upcoming.Prepend(entry)
         : entries.SkipWhile(other => other.Id != entry.Id));
+
+    /// <summary>
+    /// <paramref name="entry"/>, which the user chose in the list, then the Entries to move on to when it
+    /// cannot play: as <see cref="StartingAt"/>, but when shuffled all others that are left.
+    /// </summary>
+    public IEnumerable<Entry> Choosing(Entry entry) =>
+        IsShuffled ? Pass(Upcoming.Where(other => other.Id != entry.Id).Prepend(entry)) : StartingAt(entry);
 
     /// <summary>
     /// One pass over what plays: <paramref name="order"/>, then with <see cref="RepeatMode.All"/> the rest of the
@@ -204,21 +223,48 @@ internal sealed class EntryList(ShuffleOrder shuffle)
     }
 
     /// <summary>
-    /// Makes <paramref name="entry"/>, which is in the list, the playing one. Moving on uses up the
-    /// <b>Queued entries</b> up to it, played or passed over; moving back puts those it goes back over at
+    /// Sets the <b>Track</b> the user selected to play next, as a new Entry; null for none. It lasts
+    /// until its Track plays, or the playing Entry moves other than back or to a <b>Queued entry</b>.
+    /// </summary>
+    public void Select(Entry? entry) => selected = entry;
+
+    /// <summary>
+    /// Removes Entries from the start of the list, so that <paramref name="count"/> stay before the playing
+    /// one; when shuffled those that played longest ago, wherever they are. Those still queued stay.
+    /// </summary>
+    public void KeepPlayed(int count)
+    {
+        var played = IsShuffled ? shuffle.ForgetPlayed(count) : entries[..Math.Max(0, playing - count)];
+        var removed = played.Except(queued).Select(entry => entry.Id).ToHashSet();
+        if (removed.Count == 0) return;
+        playing -= entries.Take(playing).Count(entry => removed.Contains(entry.Id));
+        entries = [.. entries.Where(entry => !removed.Contains(entry.Id))];
+        if (StopAfter is { } target && IndexOf(target) < 0) StopAfter = null;
+    }
+
+    /// <summary>
+    /// Makes <paramref name="entry"/> the playing one: one in the list, or the one the user selected,
+    /// which then joins it at the end. Moving on uses up the <b>Queued entries</b> up to it, played or passed over; moving back puts those it goes back over at
     /// the front of the queue again, so they still play next.
     /// </summary>
     /// <param name="goesBack">The user goes back to it; false when it comes after the playing one, also from the end of the list to its start.</param>
-    public void MoveTo(Entry entry, bool goesBack = false)
+    /// <param name="isChosen">The user chose it in the list: when shuffled nothing has played before it any more, and the rest of the order stays.</param>
+    public void MoveTo(Entry entry, bool goesBack = false, bool isChosen = false)
     {
+        var place = Array.FindIndex(queued, other => other.Id == entry.Id);
+        if (entry.Id == selected?.Id) entries = [.. entries, entry];
+        // When shuffled, neither what the user chose in the list nor what they selected uses up what comes before it.
+        var jumps = isChosen || (place < 0 && !goesBack && selected is not null && entry.Track == selected.Track);
+        if ((place < 0 && !goesBack) || entry.Track == selected?.Track) selected = null;
         var index = IndexOf(entry);
-        if (index == playing && !(IsShuffled && shuffle.BeginsAgainWith(entry))) return;
         Entry[] goneBackOver = [];
-        if (IsShuffled && goesBack) goneBackOver = shuffle.GoBackTo(entry, other => onceQueued.Contains(other.Id));
+        if (jumps && IsShuffled) shuffle.JumpTo(entry, forgetsPlayed: isChosen);
+        else if (index == playing && !(IsShuffled && shuffle.BeginsAgainWith(entry))) return;
+        else if (IsShuffled && goesBack) goneBackOver = shuffle.GoBackTo(entry, other => onceQueued.Contains(other.Id));
         else if (IsShuffled) shuffle.MoveOnTo(entry);
         else if (goesBack) goneBackOver = [.. entries[(index + 1)..(playing + 1)].Where(other => onceQueued.Contains(other.Id))];
+        if (jumps && index == playing) return;
 
-        var place = Array.FindIndex(queued, other => other.Id == entry.Id);
         var stillQueued = place >= 0 ? queued[(place + 1)..] : goesBack ? queued : [];
         queued = [.. goneBackOver.Except(stillQueued), .. stillQueued];
         queuedSinceStart = 0;

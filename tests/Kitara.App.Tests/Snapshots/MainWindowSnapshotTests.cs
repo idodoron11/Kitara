@@ -6,6 +6,7 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Kitara.App.Controls.TrackList;
+using Kitara.App.Features.PlayingTracks;
 using Kitara.App.Features.Preferences;
 using Kitara.App.Frame;
 using Kitara.App.Localisation;
@@ -129,6 +130,27 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
     }
 
     [AvaloniaFact]
+    public async Task The_playing_tracks_with_one_playing_and_one_selected_match_their_baselines()
+    {
+        var window = ShowWindow();
+        await FillAsync(window);
+        await _nowPlaying.PlayNowAsync(_viewModel.TrackList.Rows.Tracks, 2);
+        var panel = window.GetVisualDescendants().OfType<PlayingTracksView>().Single();
+        UiWaitUntil(() => _viewModel.PlayerBar.IsPlaying && panel.Entries.Count > 2 && panel.PlayingEntry == panel.Entries[2].Id && panel.Texts!.Of(panel.Entries[^1]).Title != "", "row 2 plays");
+        _viewModel.PlayerBar.SeekCommand.Execute(0.4);
+        var time = window.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "TimeText");
+        UiWaitUntil(() => time.Text == "0:01 / 0:03", "the time shows 0:01");
+        var point = panel.TranslatePoint(panel.RowBounds(4).Center, window)!.Value;
+        window.MouseDown(point, MouseButton.Left);
+        window.MouseUp(point, MouseButton.Left);
+        window.MouseMove(new Point(400, 700)); // no hover
+
+        CheckAtEveryScaling(window, "playing-tracks");
+        window.Close();
+        AssertAllMatched();
+    }
+
+    [AvaloniaFact]
     public async Task The_track_list_with_a_track_playing_matches_its_baseline()
     {
         var window = ShowWindow();
@@ -236,7 +258,7 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
             Height = 800,
             Settings = settings,
             Preferences = new PreferencesDialog(new PreferencesContext(settings, new NoExit()), () =>
-                [new LanguageSection(languages), new ThemeModeSection(), new FontSection(), new HotkeysSection(window.Commands, window.HostOs), new OnStartupSection(), new NowPlayingSection(window.Commands), new ShuffleSection(), new ConfirmCloseSection()]),
+                [new LanguageSection(languages), new ThemeModeSection(), new FontSection(), new HotkeysSection(window.Commands, window.HostOs), new OnStartupSection(), new NowPlayingSection(window.Commands), new ShuffleSection(), new PlaybackSection(), new ConfirmCloseSection()]),
         };
         window.Show();
         Dispatcher.UIThread.RunJobs();
@@ -269,6 +291,9 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
         CheckInKitaraDark(preferences, "preferences-shuffle-dark");
         preferences.GetVisualDescendants().OfType<RadioButton>().Single(b => b.Name == "ShuffleRandom").IsChecked = true;
         preferences.GetVisualDescendants().OfType<CheckBox>().Single(b => b.Name == "ShuffleSelectByAlbum").IsChecked = false;
+        preferences.GetVisualDescendants().OfType<RadioButton>().Single(c => c.Name == "MainPanelHighlightColourText").BringIntoView();
+        Check(preferences, "preferences-now-playing-end");
+        CheckInKitaraDark(preferences, "preferences-now-playing-end-dark");
         preferences.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "DoubleClickWhenPlaying").SelectedIndex = 0; // closes without asking
         preferences.Close();
         window.Close();

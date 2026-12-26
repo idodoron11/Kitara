@@ -71,6 +71,33 @@ public abstract class PreferencesSection
         return box;
     }
 
+    /// <summary>One radio button per choice for <paramref name="setting"/>, under each other and indented; each pick is written to <paramref name="edit"/> at once.</summary>
+    /// <param name="group">Tells them apart from other radio buttons in the dialog.</param>
+    protected static StackPanel Radios<T>(PreferencesEdit edit, Setting<T> setting, IEnumerable<(T Value, string Name)> choices, Func<T, string> textOf, string group)
+    {
+        ArgumentNullException.ThrowIfNull(edit);
+        ArgumentNullException.ThrowIfNull(choices);
+        ArgumentNullException.ThrowIfNull(textOf);
+        var panel = new StackPanel { Spacing = 2, Margin = Indent };
+        foreach (var (value, name) in choices)
+        {
+            var choice = new RadioButton { Name = name, Content = Wrapped(textOf(value)), GroupName = group, IsChecked = EqualityComparer<T>.Default.Equals(edit.Get(setting), value) };
+            choice.IsCheckedChanged += (_, _) =>
+            {
+                if (choice.IsChecked == true) edit.Set(setting, value);
+            };
+            panel.Children.Add(choice);
+        }
+
+        return panel;
+    }
+
+    /// <summary>How far what belongs under a control or label is set in.</summary>
+    protected static Thickness Indent => new(16, 0, 0, 0);
+
+    /// <summary>A text that wraps when the page is too narrow for it.</summary>
+    protected static TextBlock Wrapped(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap };
+
     /// <summary>
     /// A row of controls after a label. The labels of every row on a page share one column, so
     /// the controls of stacked sections line up. Controls that do not fit beside each other wrap.

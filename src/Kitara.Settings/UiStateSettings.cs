@@ -8,7 +8,7 @@ public sealed record WindowSize(double Width, double Height);
 /// <summary>A window's top-left corner in screen pixels, as the OS places windows.</summary>
 public sealed record WindowPosition(int X, int Y);
 
-/// <summary>The <b>UI state</b> Kitara remembers: what its windows looked like when they were last closed.</summary>
+/// <summary>The <b>UI state</b> Kitara remembers: what its windows and panels looked like when they were last used.</summary>
 public static class UiStateSettings
 {
     /// <summary>
@@ -41,6 +41,14 @@ public static class UiStateSettings
     /// </summary>
     public static readonly Setting<WindowPosition?> ToolbarEditorWindowPosition =
         Setting.UiState<WindowPosition?>("window.toolbarEditor.position", null, SettingsJson.Default.WindowPosition);
+
+    /// <summary>The width of the Playing Tracks panel, in device-independent pixels. <b>Default</b>: 250.</summary>
+    public static readonly Setting<double> PlayingTracksWidth =
+        Setting.UiState("panel.playingTracks.width", 250.0, SettingsJson.Default.Double);
+
+    /// <summary>Whether the Playing Tracks panel shows only what plays now and next. <b>Default</b>: no.</summary>
+    public static readonly Setting<bool> PlayingTracksShowUpcoming =
+        Setting.UiState("panel.playingTracks.showUpcoming", false, SettingsJson.Default.Boolean);
 }
 
 /// <summary>The source-generated serialisers of the values Kitara's settings hold (no reflection).</summary>
@@ -48,4 +56,5 @@ public static class UiStateSettings
 [JsonSerializable(typeof(WindowSize))]
 [JsonSerializable(typeof(WindowPosition))]
 [JsonSerializable(typeof(bool))]
+[JsonSerializable(typeof(double))]
 internal sealed partial class SettingsJson : JsonSerializerContext;

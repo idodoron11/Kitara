@@ -605,4 +605,9 @@
     <value>Play Shuffled</value>
     <comment>An item of the track list's context menu (right-click on tracks). Plays the listed tracks in random order. Runs the command the Hotkeys list calls "Playback: Play Displayed Files Shuffled".</comment>
   </data>
+  <!-- The context menu of the Playing Tracks panel. -->
+  <data name="PlayingTracks.ShowUpcoming" xml:space="preserve">
+    <value>Show Upcoming Tracks</value>
+    <comment>An item of the Playing Tracks panel's context menu, ticked while on: the panel shows only the playing track and those that play after it. Runs the command the Hotkeys list calls "View: Show/Hide Upcoming Tracks".</comment>
+  </data>
 </root>

@@ -134,7 +134,7 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
             DataContext = viewModel,
             Settings = settings,
             Preferences = new PreferencesDialog(new PreferencesContext(settings, exit), () =>
-                [new LanguageSection(languages), new ThemeModeSection(), new FontSection(), new HotkeysSection(window.Commands, window.HostOs), new OnStartupSection(), new NowPlayingSection(window.Commands), new ShuffleSection(), new ConfirmCloseSection()]),
+                [new LanguageSection(languages), new ThemeModeSection(), new FontSection(), new HotkeysSection(window.Commands, window.HostOs), new OnStartupSection(), new NowPlayingSection(window.Commands), new ShuffleSection(), new PlaybackSection(), new ConfirmCloseSection()]),
         };
         window.Show();
         Dispatcher.UIThread.RunJobs();
@@ -179,9 +179,7 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
         preferences.KeyRelease(Key.S, HotkeyModifier, PhysicalKey.None, null);
         Dispatcher.UIThread.RunJobs();
 
-        // Player and Now Playing, with the note about Queue Next; high enough to show all of a page that scrolls.
-        var height = preferences.Height;
-        preferences.Height = 1600;
+        // Player and Now Playing, with the note about Queue Next.
         foreach (var tab in new[] { 3, 4 })
         {
             tabs.SelectedIndex = tab;
@@ -190,11 +188,15 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
             Dispatcher.UIThread.RunJobs();
             var pageTexts = ShownTexts(preferences);
             Assert.Contains(pageTexts, t => t.Block.GetVisualAncestors().Any(c => c is RadioButton or CheckBox));
-            AssertFit(pageTexts);
-            AssertTranslated(pageTexts);
+            AssertTranslated([.. pageTexts.Where(t => !t.Block.GetVisualAncestors().OfType<NumericUpDown>().Any())]);
+            // A page higher than the dialog scrolls: each of its texts fits when it is scrolled into view.
+            foreach (var text in pageTexts)
+            {
+                text.Block.BringIntoView();
+                Dispatcher.UIThread.RunJobs();
+                AssertFit([text]);
+            }
         }
-
-        preferences.Height = height;
 
         tabs.SelectedIndex = 0;
         Dispatcher.UIThread.RunJobs();

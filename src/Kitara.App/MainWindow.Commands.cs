@@ -64,6 +64,10 @@ public sealed partial class MainWindow
         var playActions = new PlayActions(() => ViewModel, () => Settings, () => TrackList.SelectedTracks, AskAboutDuplicatesAsync);
         NowPlayingCommands.Register(Commands, () => ViewModel, playActions);
         TrackList.ActivateCommand = new AsyncRelayCommand(() => Commands.RunAsync(playActions.DoubleClickCommand()));
+        TrackList.UserSelected += (_, _) => ViewModel?.OnUserSelected(() => TrackList.SelectedTracks.First);
+        Commands.Register("GeneralGotoNowPlayingTrack", PlayingTracks.ScrollToPlaying);
+        Commands.RegisterToggle(
+            CommandNames.ViewToggleShowUpcomingTracks, () => ViewModel?.PlayingTracks.ToggleShowsUpcoming(), () => ViewModel?.PlayingTracks.ShowsUpcoming == true);
         Commands.Register("ViewApplicationMinimise", ToggleMinimised);
         Commands.Register("ViewToggleShowHeaderBar", () => SetHeaderBarShown(!_headerBarShown));
         // A separator between header-bar buttons: offered in the button editor, it runs nothing.

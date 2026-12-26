@@ -65,6 +65,16 @@ internal sealed class CellText
             0,
             1);
 
+    /// <summary>The whole pixels that <paramref name="text"/> needs to be drawn untrimmed.</summary>
+    public double WidthOf(string text)
+    {
+        if (text.Length == 0) return 0;
+        var width = table.Build(text, size, int.MaxValue, Baseline) is { } run
+            ? run.Width
+            : LayoutOf(text, short.MaxValue, Brushes.Black).WidthIncludingTrailingWhitespace;
+        return Math.Ceiling(width);
+    }
+
     /// <summary>Draws <paramref name="text"/> in <paramref name="cell"/>, centred vertically, trimmed to its width.</summary>
     public void Draw(DrawingContext context, IBrush brush, string text, Rect cell, HorizontalAlignment alignment)
     {

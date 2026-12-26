@@ -440,6 +440,52 @@
     <value>Shuffle album tracks</value>
     <comment>Preferences dialog, Now Playing tab, shuffle settings: check box under "Select by album": the tracks of each album play in random order too.</comment>
   </data>
+  <data name="KeepPlayedTracks" xml:space="preserve">
+    <value>Prune played tracks: keep only the last</value>
+    <comment>Preferences dialog, Now Playing tab: check box, followed by a box with a number and then by the text of KeepPlayedTracksUnit. While it is ticked, played tracks above the playing one leave the list, except the last so many.</comment>
+  </data>
+  <data name="KeepPlayedTracksUnit" xml:space="preserve">
+    <value>tracks</value>
+    <comment>Preferences dialog, Now Playing tab: follows the number in "Prune played tracks: keep only the last 5 tracks".</comment>
+  </data>
+  <data name="PlaybackHeader" xml:space="preserve">
+    <value>Playback</value>
+    <comment>Preferences dialog, Now Playing tab: heading over settings of how playback goes on.</comment>
+  </data>
+  <data name="PlaybackFollowsCursor" xml:space="preserve">
+    <value>Playback follows cursor</value>
+    <comment>Preferences dialog, Now Playing tab: check box. While it is ticked, the track the user selects in the main panel plays after the current one.</comment>
+  </data>
+  <data name="HighlightInPlayingTracksLabel" xml:space="preserve">
+    <value>Highlight playing track in the Playing Tracks panel:</value>
+    <comment>Preferences dialog, Now Playing tab: label over three choices: No highlight, Select track, Color text.</comment>
+  </data>
+  <data name="HighlightInMainPanelLabel" xml:space="preserve">
+    <value>Highlight playing track in the main panel:</value>
+    <comment>Preferences dialog, Now Playing tab: label over three choices: No highlight, Select track, Color text.</comment>
+  </data>
+  <data name="HighlightNone" xml:space="preserve">
+    <value>No highlight</value>
+    <comment>Preferences dialog, Now Playing tab, how the playing track is highlighted: not at all. A small speaker marks its row all the same.</comment>
+  </data>
+  <data name="HighlightSelectTrack" xml:space="preserve">
+    <value>Select track</value>
+    <comment>Preferences dialog, Now Playing tab, how the playing track is highlighted: its row is selected when it starts to play.</comment>
+  </data>
+  <data name="HighlightColourText" xml:space="preserve">
+    <value>Color text</value>
+    <comment>Preferences dialog, Now Playing tab, how the playing track is highlighted: the text of its row has another color.</comment>
+  </data>
+
+  <!-- The Playing Tracks panel -->
+  <data name="PlayingTracksTitle" xml:space="preserve">
+    <value>Playing Tracks</value>
+    <comment>Header of the panel at the right that lists the tracks that play one after another, the playing one among them.</comment>
+  </data>
+  <data name="UpcomingTracksTitle" xml:space="preserve">
+    <value>Upcoming Tracks</value>
+    <comment>Header of the same panel while it lists only the playing track and those that play after it.</comment>
+  </data>
 
   <!-- Closing -->
   <data name="CloseKitaraQuestion" xml:space="preserve">
