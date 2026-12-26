@@ -26,6 +26,8 @@ public sealed partial class NowPlaying : INowPlaying
     private readonly EntryList _list = new();
     private PlayingEntry? _playing;
     private PlayerSnapshot _playerState = PlayerSnapshot.Empty;
+    private PlayerError? _passedOver;
+    private int _followFrom; // the first of the player's opens that is about the playing Entry
     private bool _stopRequested; // since the last open: the player may end the file before it hears of the stop
 
     public NowPlaying(IPlayer player, ILibrary library, ILogger<NowPlaying> logger)
@@ -40,6 +42,9 @@ public sealed partial class NowPlaying : INowPlaying
 
     /// <summary>The <b>Fields</b> read for the playing <b>Entry</b> when it is a <b>Track</b>.</summary>
     public static IReadOnlyList<FieldCode> DisplayFields { get; } = [FieldCode.Title, FieldCode.Artist, FieldCode.Album];
+
+    /// <summary>How far an <b>Entry</b> must have played for <see cref="Previous"/> to start it again instead of going back.</summary>
+    public static TimeSpan RestartThreshold { get; } = TimeSpan.FromSeconds(20);
 
     public NowPlayingSnapshot Current => Volatile.Read(ref _current);
 
@@ -60,11 +65,14 @@ public sealed partial class NowPlaying : INowPlaying
         {
             var entry = _list.Create(track: null, path, Wait(_library.ReadFileFieldsAsync(path)));
             _list.Replace([entry], entry);
-            OpenPlaying();
+            StartFirstPlayable(_list.PlayingAndUpcoming);
         });
     }
 
-    public void Next() => TryPost(PlayNext);
+    public void Next() => TryPost(() => StartFirstPlayable(_list.Upcoming));
+
+    public void Previous() => TryPost(() => StartFirstPlayable(
+        IsPlaying && _playerState.Position > RestartThreshold ? _list.PlayingAndUpcoming : _list.Earlier));
 
     public void Play() => TryPost(DoPlay);
 
@@ -93,6 +101,8 @@ public sealed partial class NowPlaying : INowPlaying
     }
 
     // ------------------------------------------------------------------ Now Playing's thread
+
+    private bool IsPlaying => !_stopRequested && _playerState.State == PlayerState.Playing;
 
     private bool IsStopped => _stopRequested || _playerState.State is PlayerState.Stopped or PlayerState.NoFile;
 
@@ -125,29 +135,73 @@ public sealed partial class NowPlaying : INowPlaying
         }
 
         _list.Replace([.. entries], first!);
-        OpenPlaying();
-    }
-
-    private void PlayNext()
-    {
-        if (_list.AfterPlaying is not { } next) return;
-        _list.MoveTo(next);
-        OpenPlaying();
+        StartFirstPlayable(_list.PlayingAndUpcoming);
     }
 
     private void DoPlay()
     {
         if (!IsStopped) _player.Play();
-        else if (_list.Playing is not null && _playerState.LastError is null) OpenPlaying(); // from the start
+        else if (_list.Playing is not null && _playerState.LastError is null) StartFirstPlayable(_list.PlayingAndUpcoming); // from the start
     }
 
-    /// <summary>Opens the list's playing Entry in the player, which starts it, and raises the change.</summary>
-    private void OpenPlaying()
+    /// <summary>
+    /// Starts the first of <paramref name="candidates"/> that can play and makes it the playing
+    /// <b>Entry</b>; does nothing without any. Entries whose file is missing, <b>Not accessible</b> or
+    /// fails to open are passed over. When none can play, playback stops and the playing Entry stays.
+    /// A failed output stops at the Entry it failed with: the others would fail too.
+    /// </summary>
+    /// <param name="passedOver">Why the playing Entry stopped playing, when that is what starts another.</param>
+    private void StartFirstPlayable(IEnumerable<Entry> candidates, PlayerError? passedOver = null)
     {
-        var entry = _list.Playing!;
-        _playing = new PlayingEntry(entry, FieldsOf(entry));
-        _stopRequested = false;
-        _playerState = Wait(_player.OpenAsync(entry.Path));
+        var files = new FileCheck();
+        PlayerError? playingFailed = null;
+        var passed = 0;
+        foreach (var entry in candidates)
+        {
+            var error = files.FindError(entry.Path);
+            if (error is null)
+            {
+                var fields = FieldsOf(entry);
+                var opened = Wait(_player.OpenAsync(entry.Path));
+                _followFrom = opened.OpenId;
+                error = opened.LastError;
+                if (error is null || error.IsOfOutput)
+                {
+                    if (passed > 0) LogPassedOver(_logger, passed, passedOver!.Path, passedOver.Message);
+                    _list.MoveTo(entry);
+                    _playing = new PlayingEntry(entry, fields);
+                    _passedOver = passedOver;
+                    _stopRequested = false;
+                    _playerState = opened;
+                    Publish();
+                    return;
+                }
+            }
+
+            passed++;
+            passedOver = error;
+            if (entry.Id == _list.Playing?.Id) playingFailed = error;
+        }
+
+        if (passedOver is null) return; // no candidates
+        if (passed > 0) LogPassedOver(_logger, passed, passedOver.Path, passedOver.Message);
+        StopAtPlaying(playingFailed, passedOver);
+    }
+
+    /// <summary>After a pass that found nothing to play: stopped at the list's playing Entry, which can play again unless it failed.</summary>
+    private void StopAtPlaying(PlayerError? playingFailed, PlayerError passedOver)
+    {
+        _player.Stop();
+        _followFrom++; // what the player still raises is about files that are over
+        var isSame = _playing?.Entry.Id == _list.Playing?.Id;
+        if (!isSame) _playing = _list.Playing is { } playing ? new PlayingEntry(playing, FieldsOf(playing)) : null;
+        _playerState = new PlayerSnapshot(
+            _playing is null ? PlayerState.NoFile : PlayerState.Stopped,
+            _playing?.Entry.Path,
+            isSame ? _playerState.Duration : TimeSpan.Zero,
+            TimeSpan.Zero,
+            playingFailed ?? (isSame ? _playerState.LastError : null));
+        _passedOver = passedOver;
         Publish();
     }
 
@@ -157,16 +211,21 @@ public sealed partial class NowPlaying : INowPlaying
     private void FollowPlayer(PlayerSnapshot snapshot)
     {
         // What the player raised before the last open came back is about another Entry, or already published.
-        if (_playing is null || snapshot.OpenId < _playerState.OpenId || ReferenceEquals(snapshot, _playerState)) return;
+        if (_playing is null || snapshot.OpenId < _followFrom || ReferenceEquals(snapshot, _playerState)) return;
         _playerState = snapshot;
-        if (snapshot.HasEnded && !_stopRequested && _list.AfterPlaying is not null) PlayNext();
+        if (_stopRequested) Publish();
+        else if (snapshot.HasEnded && _list.AfterPlaying is not null) StartFirstPlayable(_list.Upcoming);
+        else if (snapshot.LastError is { IsOfOutput: false } error) StartFirstPlayable(_list.Upcoming, error);
         else Publish();
     }
 
     private void Publish()
     {
         var snapshot = new NowPlayingSnapshot(
-            _list.Entries, _playing, _list.AfterPlaying, _playerState.State, _playerState.Duration, _playerState.Position, _playerState.LastError);
+            _list.Entries, _playing, _list.AfterPlaying, _playerState.State, _playerState.Duration, _playerState.Position, _playerState.LastError)
+        {
+            PassedOver = _passedOver,
+        };
         Volatile.Write(ref _current, snapshot);
         Changed?.Invoke(this, snapshot);
     }
@@ -204,6 +263,9 @@ public sealed partial class NowPlaying : INowPlaying
             return false; // disposed
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Count} entries cannot play and were passed over; the last was {Path} ({Detail})")]
+    private static partial void LogPassedOver(ILogger logger, int count, string path, string detail);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "A Now Playing command failed unexpectedly")]
     private static partial void LogCommandFailed(ILogger logger, Exception exception);

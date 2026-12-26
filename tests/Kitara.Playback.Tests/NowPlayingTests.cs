@@ -54,6 +54,12 @@ public sealed class NowPlayingTests : IDisposable
             TaggedMedia.Mp3(_music, titles[i] + ".mp3", new TestTags(Title: titles[i], Artist: "Artist", Album: "Album", TrackNo: (uint)(i + 1)));
         }
 
+        return await ScanAsync();
+    }
+
+    /// <summary>Scans the music folder and returns its Tracks in the track list's order.</summary>
+    private async Task<IReadOnlyList<TrackId>> ScanAsync()
+    {
         await _library.ScanAsync([_music], TestContext.Current.CancellationToken);
         return (await _library.ReadTrackListAsync(new TrackListQuery([FieldCode.Title]), TestContext.Current.CancellationToken)).Tracks;
     }
@@ -309,5 +315,267 @@ public sealed class NowPlayingTests : IDisposable
         await _nowPlaying.PlayNowAsync([gone, tracks[0]], 0);
         Assert.Equal(2, _nowPlaying.Current.Entries.Count);
         Assert.Equal("Two", Title(_nowPlaying.Current));
+    }
+
+    /// <summary>Deletes a Track's file, so its <b>Entry</b> cannot play.</summary>
+    private void Lose(string title) => File.Delete(Path.Combine(_music, title + ".mp3"));
+
+    /// <summary>Replaces a Track's file with bytes no decoder takes: it is there, but fails to open.</summary>
+    private void Spoil(string title) => File.WriteAllText(Path.Combine(_music, title + ".mp3"), "not audio");
+
+    [Fact]
+    public async Task Next_passes_over_entries_that_are_missing_or_fail_to_open_and_says_so_until_the_next_start()
+    {
+        var tracks = await AddTracksAsync("One", "Two", "Three", "Four", "Five");
+        await _nowPlaying.PlayNowAsync(tracks, 0);
+        Lose("Two");
+        Spoil("Three");
+
+        _nowPlaying.Next();
+
+        var now = _recorder.WaitFor(s => Plays(s, "Four"));
+        Assert.Null(now.LastError);
+        Assert.Equal("Three.mp3", Path.GetFileName(now.PassedOver!.Path));
+        Assert.Equal(now.Entries[3], now.Playing!.Entry);
+
+        _nowPlaying.Next();
+        Assert.Null(_recorder.WaitFor(s => Plays(s, "Five")).PassedOver);
+        Assert.Equal(["One", "Four", "Five"], Started());
+    }
+
+    [Fact]
+    public async Task An_entry_on_a_drive_that_is_not_accessible_is_passed_over()
+    {
+        var root = OperatingSystem.IsWindows()
+            ? Enumerable.Range('D', 'Z' - 'D' + 1).Select(letter => $"{(char)letter}:\\").Last(drive => !Directory.Exists(drive))
+            : "/no-such-volume/";
+        await _nowPlaying.PlayFileAsync(Path.Combine(root, "music", "song.mp3"));
+
+        Assert.Equal(PlayerState.Stopped, _nowPlaying.Current.State);
+        Assert.Equal(AudioError.UnreadableFile, _nowPlaying.Current.LastError!.Error);
+    }
+
+    [Fact]
+    public async Task When_a_track_ends_entries_that_cannot_play_are_passed_over()
+    {
+        var tracks = await AddTracksAsync("One", "Two", "Three");
+        await _nowPlaying.PlayNowAsync(tracks, 0);
+        Lose("Two");
+
+        PlayOut(() => _nowPlaying.Current.State == PlayerState.Stopped, "the list has played");
+
+        Assert.Equal(["One", "Three"], Started());
+    }
+
+    [Fact]
+    public async Task Play_now_on_an_entry_that_cannot_play_starts_the_first_after_it_that_can()
+    {
+        var tracks = await AddTracksAsync("One", "Two", "Three");
+        Spoil("Two");
+
+        await _nowPlaying.PlayNowAsync(tracks, 1);
+
+        Assert.True(Plays(_nowPlaying.Current, "Three"));
+        Assert.Equal("Two.mp3", Path.GetFileName(_nowPlaying.Current.PassedOver!.Path));
+        Assert.Equal(3, _nowPlaying.Current.Entries.Count);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Next_with_nothing_playable_left_stops_once_and_play_starts_the_same_entry_again(bool missing)
+    {
+        var tracks = await AddTracksAsync("One", "Two", "Three");
+        await _nowPlaying.PlayNowAsync(tracks, 0);
+        foreach (var title in new[] { "Two", "Three" })
+        {
+            if (missing) Lose(title);
+            else Spoil(title);
+        }
+
+        _nowPlaying.Next();
+
+        var stopped = _recorder.WaitFor(s => s.State == PlayerState.Stopped);
+        Assert.Equal("One", Title(stopped));
+        Assert.Equal("Three.mp3", Path.GetFileName(stopped.PassedOver!.Path));
+        Assert.True(stopped.HasPlayableEntry);
+        _recorder.Clear();
+        _nowPlaying.Play();
+        Assert.Null(_recorder.WaitFor(s => Plays(s, "One")).PassedOver);
+        Assert.DoesNotContain(_recorder.Seen, seen => seen.Snapshot.State == PlayerState.Stopped);
+        Assert.Equal(PlayerState.Playing, _player.Current.State);
+    }
+
+    [Fact]
+    public async Task A_list_with_nothing_playable_stops_at_the_chosen_entry_with_its_error()
+    {
+        var tracks = await AddTracksAsync("One", "Two", "Three");
+        await _nowPlaying.PlayNowAsync(tracks, 0);
+        Lose("Two");
+        Spoil("Three");
+
+        await _nowPlaying.PlayNowAsync(tracks, 1);
+
+        var now = _nowPlaying.Current;
+        Assert.Equal(PlayerState.Stopped, now.State);
+        Assert.Equal(now.Entries[1], now.Playing!.Entry);
+        Assert.Equal("Two.mp3", Path.GetFileName(now.LastError!.Path));
+        Assert.Equal("Three.mp3", Path.GetFileName(now.PassedOver!.Path));
+        Assert.False(now.HasPlayableEntry);
+        _nowPlaying.Dispose(); // runs what is queued: the player's own stop changes nothing
+        Assert.NotNull(_nowPlaying.Current.LastError);
+    }
+
+    [Fact]
+    public async Task A_file_that_breaks_while_it_plays_is_passed_over_but_a_failed_output_stops()
+    {
+        var tracks = await AddTracksAsync("One", "Two");
+        using var engine = new BreakingEngine(_engine);
+        using var player = new Player(engine, NullLogger<Player>.Instance);
+        using var nowPlaying = new NowPlaying(player, _library, NullLogger<NowPlaying>.Instance);
+        using var recorder = new NowPlayingRecorder(nowPlaying);
+        await nowPlaying.PlayNowAsync(tracks, 0);
+
+        engine.Break(AudioError.CorruptFile);
+        var second = recorder.WaitFor(s => Plays(s, "Two"));
+        Assert.Equal("One.mp3", Path.GetFileName(second.PassedOver!.Path));
+
+        await nowPlaying.PlayNowAsync(tracks, 0);
+        recorder.Clear();
+        engine.Break(AudioError.DeviceLost);
+        var lost = recorder.WaitFor(s => s.State == PlayerState.Stopped);
+        Assert.Equal("One", Title(lost));
+        Assert.Equal(AudioError.DeviceLost, lost.LastError!.Error);
+        Assert.Null(lost.PassedOver);
+    }
+
+    [Fact]
+    public async Task Without_an_output_device_the_first_entry_stops_with_the_error_and_none_is_passed_over()
+    {
+        var tracks = await AddTracksAsync("One", "Two");
+        using var output = new NoDeviceOutput();
+        using var engine = new AudioEngine(output, NullLogger<AudioEngine>.Instance);
+        using var player = new Player(engine, NullLogger<Player>.Instance);
+        using var nowPlaying = new NowPlaying(player, _library, NullLogger<NowPlaying>.Instance);
+
+        await nowPlaying.PlayNowAsync(tracks, 0);
+
+        Assert.Equal("One", Title(nowPlaying.Current));
+        Assert.Equal(AudioError.NoOutputDevice, nowPlaying.Current.LastError!.Error);
+        Assert.Null(nowPlaying.Current.PassedOver);
+    }
+
+    /// <summary>The real engine, which also reports a failure while playing when told to, as it does for a file damaged further on.</summary>
+    private sealed class BreakingEngine(IAudioEngine inner) : IAudioEngine
+    {
+        public AudioOpenResult Open(string path) => inner.Open(path);
+        public AudioError Play() => inner.Play();
+        public AudioError Pause() => inner.Pause();
+        public void Seek(TimeSpan position) => inner.Seek(position);
+        public void Close() => inner.Close();
+        public TimeSpan Position => inner.Position;
+        public bool HasEnded => inner.HasEnded;
+
+        public event EventHandler? Ended
+        {
+            add => inner.Ended += value;
+            remove => inner.Ended -= value;
+        }
+
+        public event EventHandler<TimeSpan>? DurationChanged
+        {
+            add => inner.DurationChanged += value;
+            remove => inner.DurationChanged -= value;
+        }
+
+        public event EventHandler<AudioFailedEventArgs>? Failed;
+
+        public void Break(AudioError error) => Failed?.Invoke(this, new AudioFailedEventArgs(error, "broke"));
+
+        public void Dispose() { } // the test class owns the inner engine
+    }
+
+    /// <summary>Adds a 30 s WAV per title to the Library and returns the Tracks in that order.</summary>
+    private async Task<IReadOnlyList<TrackId>> AddLongTracksAsync(params string[] titles)
+    {
+        for (var i = 0; i < titles.Length; i++)
+        {
+            var number = (uint)(i + 1);
+            TaggedMedia.Edit(TestMedia.WriteToneWav(_music, titles[i] + ".wav", 8000, 30 * 8000), file =>
+            {
+                file.Tag.Title = titles[i];
+                file.Tag.Track = number;
+            });
+        }
+
+        return await ScanAsync();
+    }
+
+    private async Task PlayAtAsync(IReadOnlyList<TrackId> tracks, int start, double seconds)
+    {
+        await _nowPlaying.PlayNowAsync(tracks, start);
+        _recorder.Clear();
+        _nowPlaying.Seek(TimeSpan.FromSeconds(seconds));
+        _recorder.WaitFor(s => s.Position == TimeSpan.FromSeconds(seconds));
+        _recorder.Clear();
+    }
+
+    [Theory]
+    [InlineData(25, "Two")]
+    [InlineData(20, "One")] // more than 20 s, not 20 s
+    [InlineData(10, "One")]
+    public async Task Previous_restarts_a_track_that_has_played_more_than_20_s_and_else_goes_back(double position, string expected)
+    {
+        var tracks = await AddLongTracksAsync("One", "Two");
+        await PlayAtAsync(tracks, 1, position);
+
+        _nowPlaying.Previous();
+
+        Assert.Equal(TimeSpan.Zero, _recorder.WaitFor(s => Plays(s, expected) && s.Position == TimeSpan.Zero).Position);
+        Assert.Equal([expected], Started());
+    }
+
+    [Fact]
+    public async Task Previous_goes_back_from_any_position_while_paused_or_stopped_and_plays()
+    {
+        var tracks = await AddLongTracksAsync("One", "Two", "Three");
+        await PlayAtAsync(tracks, 2, 25);
+        _nowPlaying.Pause();
+        _recorder.WaitFor(s => s.State == PlayerState.Paused);
+
+        _nowPlaying.Previous();
+        _recorder.WaitFor(s => Plays(s, "Two"));
+
+        _nowPlaying.Stop();
+        _recorder.WaitFor(s => s.State == PlayerState.Stopped);
+        _nowPlaying.Previous();
+        _recorder.WaitFor(s => Plays(s, "One"));
+    }
+
+    [Fact]
+    public async Task Previous_at_the_first_entry_does_nothing()
+    {
+        var tracks = await AddLongTracksAsync("One", "Two");
+        await PlayAtAsync(tracks, 0, 10);
+
+        _nowPlaying.Previous();
+        _nowPlaying.Dispose(); // runs what is queued
+
+        Assert.Equal("One", Title(_nowPlaying.Current));
+        Assert.Equal(PlayerState.Playing, _nowPlaying.Current.State);
+        Assert.True(_nowPlaying.Current.Position >= TimeSpan.FromSeconds(10));
+    }
+
+    [Fact]
+    public async Task Previous_passes_over_entries_that_cannot_play_to_the_nearest_earlier_one_that_can()
+    {
+        var tracks = await AddTracksAsync("One", "Two", "Three", "Four");
+        Lose("Two");
+        Spoil("Three");
+        await _nowPlaying.PlayNowAsync(tracks, 3);
+
+        _nowPlaying.Previous();
+
+        Assert.Equal("Two.mp3", Path.GetFileName(_recorder.WaitFor(s => Plays(s, "One")).PassedOver!.Path));
     }
 }

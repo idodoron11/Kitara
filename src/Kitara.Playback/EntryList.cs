@@ -21,7 +21,16 @@ internal sealed class EntryList
     public Entry? Playing => playing < 0 ? null : entries[playing];
 
     /// <summary>Which Entry plays after the playing one; null when playback ends with it.</summary>
-    public Entry? AfterPlaying => playing + 1 < entries.Length ? entries[playing + 1] : null;
+    public Entry? AfterPlaying => Upcoming.FirstOrDefault();
+
+    /// <summary>The <b>Upcoming entries</b>, in the order they would play. Like every sequence here, it stays as it is when the list changes.</summary>
+    public IEnumerable<Entry> Upcoming => entries.Skip(playing + 1);
+
+    /// <summary>The Entries before the playing one, nearest first.</summary>
+    public IEnumerable<Entry> Earlier => entries.Take(playing).Reverse();
+
+    /// <summary>The playing Entry, then the Upcoming ones.</summary>
+    public IEnumerable<Entry> PlayingAndUpcoming => entries.Skip(Math.Max(playing, 0));
 
     /// <summary>A new Entry, not yet in the list.</summary>
     public Entry Create(TrackId? track, string path, FieldValues? fileFields = null) => new(new EntryId(++lastId), track, path, fileFields);

@@ -6,7 +6,9 @@ namespace Kitara.Playback;
 /// What Kitara plays: the <b>Now Playing list</b> and the transport over it. It alone tells the
 /// single-file player which file to open, so everything that plays or shows what plays goes through
 /// it. Every command is queued to Now Playing's own thread and returns at once; every change is
-/// raised as <see cref="Changed"/> on that thread, carrying an immutable snapshot.
+/// raised as <see cref="Changed"/> on that thread, carrying an immutable snapshot. Whatever starts an
+/// <b>Entry</b> passes over those whose file is missing, <b>Not accessible</b> or fails to open
+/// (<see cref="NowPlayingSnapshot.PassedOver"/>), and stops when none is left.
 /// </summary>
 public interface INowPlaying : IDisposable
 {
@@ -30,8 +32,18 @@ public interface INowPlaying : IDisposable
     /// </summary>
     Task PlayFileAsync(string path);
 
-    /// <summary>Starts the next <b>Entry</b>; does nothing when there is none.</summary>
+    /// <summary>
+    /// Starts the next <b>Entry</b> that can play; does nothing when there is none after the playing
+    /// one, and stops when there is but none can play.
+    /// </summary>
     void Next();
+
+    /// <summary>
+    /// Starts the playing Entry again when it plays and is past <see cref="NowPlaying.RestartThreshold"/>;
+    /// otherwise (also while paused or stopped) starts the nearest earlier one that can play. Does
+    /// nothing at the first Entry.
+    /// </summary>
+    void Previous();
 
     /// <summary>Resumes when paused; starts the playing Entry from its start when stopped.</summary>
     void Play();
