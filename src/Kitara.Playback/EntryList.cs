@@ -10,6 +10,10 @@ namespace Kitara.Playback;
 /// </summary>
 internal sealed class EntryList
 {
+    private const int NextAlbumReach = 128;
+    private const int PreviousAlbumReach = 250;
+    private const int AlbumReadChunk = 1_000;
+
     private Entry[] entries = []; // replaced, never changed in place: snapshots hold it
     private int playing = -1;
     private long lastId;
@@ -24,7 +28,54 @@ internal sealed class EntryList
     public int? PlayingIndex => playing < 0 ? null : playing;
 
     /// <summary>Which Entry plays after the playing one; null when playback ends with it.</summary>
-    public Entry? AfterPlaying => playing + 1 < entries.Length ? entries[playing + 1] : null;
+    public Entry? AfterPlaying => Upcoming.FirstOrDefault();
+
+    /// <summary>The <b>Upcoming entries</b>, in the order they would play. Like every sequence here, it stays as it is when the list changes.</summary>
+    public IEnumerable<Entry> Upcoming => entries.Skip(playing + 1);
+
+    /// <summary>The Entries before the playing one, nearest first.</summary>
+    public IEnumerable<Entry> Earlier => entries.Take(playing).Reverse();
+
+    /// <summary>The playing Entry, then the Upcoming ones.</summary>
+    public IEnumerable<Entry> PlayingAndUpcoming => entries.Skip(Math.Max(playing, 0));
+
+    /// <summary><paramref name="entry"/>, which is in the list, and the Entries after it in the order they would play.</summary>
+    public IEnumerable<Entry> StartingAt(Entry entry) => entries.SkipWhile(other => other.Id != entry.Id);
+
+    /// <summary>The first <b>Upcoming entry</b> of another album than the playing one, among the next 128; null without one.</summary>
+    /// <param name="albumsOf">Reads the album of each of the given Entries, in order; null for one without.</param>
+    public Entry? FindNextAlbum(Func<IReadOnlyList<Entry>, IReadOnlyList<Album?>> albumsOf) =>
+        FindAnotherAlbum(Upcoming.Take(NextAlbumReach), albumsOf)?.Entry;
+
+    /// <summary>
+    /// The list's first Entry of the album before: that of the nearest of the 250 Entries before the
+    /// playing one with another album than it; null without one.
+    /// </summary>
+    /// <param name="albumsOf">As for <see cref="FindNextAlbum"/>.</param>
+    public Entry? FindPreviousAlbum(Func<IReadOnlyList<Entry>, IReadOnlyList<Album?>> albumsOf)
+    {
+        if (FindAnotherAlbum(Earlier.Take(PreviousAlbumReach), albumsOf) is not { } before) return null;
+        foreach (var chunk in entries.Chunk(AlbumReadChunk))
+        {
+            var at = albumsOf(chunk).ToList().IndexOf(before.Album);
+            if (at >= 0) return chunk[at];
+        }
+
+        return before.Entry;
+    }
+
+    private (Entry Entry, Album Album)? FindAnotherAlbum(IEnumerable<Entry> candidates, Func<IReadOnlyList<Entry>, IReadOnlyList<Album?>> albumsOf)
+    {
+        if (Playing is not { } from) return null;
+        Entry[] read = [from, .. candidates];
+        var albums = albumsOf(read);
+        for (var i = 1; i < read.Length; i++)
+        {
+            if (albums[i] is { } album && album != albums[0]) return (read[i], album);
+        }
+
+        return null;
+    }
 
     /// <summary>A new Entry, not yet in the list.</summary>
     public Entry Create(TrackId? track, string path, FieldValues? fileFields = null) => new(new EntryId(++lastId), track, path, fileFields);

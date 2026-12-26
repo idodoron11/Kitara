@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Kitara.App.Commands;
+using Kitara.App.Features.NowPlaying;
 using Kitara.App.Features.Preferences;
 using Kitara.App.Frame;
 
@@ -54,6 +55,7 @@ public sealed partial class MainWindow
         {
             Commands.Register(name, () => ViewModel?.PlayerBar.Skip(TimeSpan.FromSeconds(seconds)));
         }
+        NowPlayingCommands.Register(Commands, () => ViewModel);
         Commands.Register("ViewApplicationMinimise", ToggleMinimised);
         Commands.Register("ViewToggleShowHeaderBar", () => SetHeaderBarShown(!_headerBarShown));
         // A separator between header-bar buttons: offered in the button editor, it runs nothing.

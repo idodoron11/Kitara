@@ -82,6 +82,14 @@
     <value>Play/Pause</value>
     <comment>Tooltip of the player bar's button that plays or pauses the open file.</comment>
   </data>
+  <data name="PreviousTip" xml:space="preserve">
+    <value>Previous Track</value>
+    <comment>Tooltip of the player bar's button that starts the playing track again or goes back to the one before it.</comment>
+  </data>
+  <data name="NextTip" xml:space="preserve">
+    <value>Next Track</value>
+    <comment>Tooltip of the player bar's button that plays the next track in the Now Playing list.</comment>
+  </data>
   <data name="StopTip" xml:space="preserve">
     <value>Stop</value>
     <comment>Tooltip of the player bar's button that stops playback.</comment>

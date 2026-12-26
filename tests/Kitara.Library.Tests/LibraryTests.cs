@@ -226,6 +226,22 @@ public sealed class LibraryTests : IDisposable
     }
 
     [Fact]
+    public async Task The_fields_of_many_tracks_are_read_at_once_without_those_the_library_does_not_have()
+    {
+        TaggedMedia.Mp3(_music, "one.mp3", new TestTags(Title: "One", Album: "A"));
+        TaggedMedia.Mp3(_music, "two.mp3", new TestTags(Title: "Two", Album: "B"));
+        await Library.ScanAsync([_music], TestContext.Current.CancellationToken);
+        var tracks = (await Library.ReadTrackListAsync(new TrackListQuery([FieldCode.Title]), TestContext.Current.CancellationToken)).Tracks;
+        var unknown = new TrackId(long.MaxValue);
+
+        var fields = await Library.ReadFieldsAsync([tracks[1], unknown, tracks[0], tracks[1]], [FieldCode.Title, FieldCode.Album], TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, fields.Count);
+        Assert.Equal(["One", "A"], new[] { FieldCode.Title, FieldCode.Album }.Select(code => fields[tracks[0]][code].Text));
+        Assert.Equal(["Two", "B"], new[] { FieldCode.Title, FieldCode.Album }.Select(code => fields[tracks[1]][code].Text));
+    }
+
+    [Fact]
     public async Task A_files_fields_are_read_without_adding_it_and_a_file_without_a_title_has_none()
     {
         var tagged = TaggedMedia.Mp3(_music, "tagged.mp3", new TestTags(Title: "Song", Artist: "Artist"));
