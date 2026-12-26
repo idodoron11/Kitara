@@ -10,8 +10,13 @@ namespace Kitara.Playback;
 /// </summary>
 internal sealed class EntryList
 {
+    private const int NextAlbumReach = 128;
+    private const int PreviousAlbumReach = 250;
+    private const int AlbumReadChunk = 1_000;
+
     private Entry[] entries = []; // replaced, never changed in place: snapshots hold it
     private Entry[] queued = []; // in play order; replaced, as entries is
+    private readonly HashSet<EntryId> onceQueued = []; // the Entries that are or were queued
     private int queuedSinceStart; // how many of them, from the first, were queued since the playing Entry started
     private int playing = -1;
     private long lastId;
@@ -25,12 +30,64 @@ internal sealed class EntryList
     /// <summary>The <b>Queued entries</b> in the order they play; a new object after every change.</summary>
     public IReadOnlyList<Entry> Queued => queued;
 
+    /// <summary>Which Entry plays after the playing one (the first to play when none is); null when playback ends with it.</summary>
+    public Entry? AfterPlaying => Upcoming.FirstOrDefault();
+
     /// <summary>
-    /// Which Entry plays after the playing one: the first <b>Queued entry</b>, else the next in the
-    /// list (its first when nothing plays); null when playback ends with it.
+    /// The <b>Upcoming entries</b>, in the order they would play: the <b>Queued entries</b>, then the list
+    /// after the last of them. Like every sequence here, it stays as it is when the list changes.
     /// </summary>
-    public Entry? AfterPlaying => queued.Length > 0 ? queued[0]
-        : playing + 1 < entries.Length ? entries[playing + 1] : null;
+    public IEnumerable<Entry> Upcoming => queued.Length == 0
+        ? entries.Skip(playing + 1)
+        : queued.Concat(entries.Skip(IndexOf(queued[^1]) + 1).ExceptBy(queued.Select(entry => entry.Id), entry => entry.Id));
+
+    /// <summary>The Entries before the playing one, nearest first.</summary>
+    public IEnumerable<Entry> Earlier => entries.Take(playing).Reverse();
+
+    /// <summary>The playing Entry, then the Upcoming ones.</summary>
+    public IEnumerable<Entry> PlayingAndUpcoming => Playing is { } entry ? Upcoming.Prepend(entry) : Upcoming;
+
+    /// <summary>
+    /// <paramref name="entry"/>, which is in the list, and the Entries after it: an <b>Upcoming entry</b> in
+    /// the order they would play, an earlier one in list order.
+    /// </summary>
+    public IEnumerable<Entry> StartingAt(Entry entry) =>
+        (Upcoming.Any(other => other.Id == entry.Id) ? Upcoming : entries).SkipWhile(other => other.Id != entry.Id);
+
+    /// <summary>The first <b>Upcoming entry</b> of another album than the playing one, among the next 128; null without one.</summary>
+    /// <param name="albumsOf">Reads the album of each of the given Entries, in order; null for one without.</param>
+    public Entry? FindNextAlbum(Func<IReadOnlyList<Entry>, IReadOnlyList<Album?>> albumsOf) =>
+        FindAnotherAlbum(Upcoming.Take(NextAlbumReach), albumsOf)?.Entry;
+
+    /// <summary>
+    /// The list's first Entry of the album before: that of the nearest of the 250 Entries before the
+    /// playing one with another album than it; null without one.
+    /// </summary>
+    /// <param name="albumsOf">As for <see cref="FindNextAlbum"/>.</param>
+    public Entry? FindPreviousAlbum(Func<IReadOnlyList<Entry>, IReadOnlyList<Album?>> albumsOf)
+    {
+        if (FindAnotherAlbum(Earlier.Take(PreviousAlbumReach), albumsOf) is not { } before) return null;
+        foreach (var chunk in entries.Chunk(AlbumReadChunk))
+        {
+            var at = albumsOf(chunk).ToList().IndexOf(before.Album);
+            if (at >= 0) return chunk[at];
+        }
+
+        return before.Entry;
+    }
+
+    private (Entry Entry, Album Album)? FindAnotherAlbum(IEnumerable<Entry> candidates, Func<IReadOnlyList<Entry>, IReadOnlyList<Album?>> albumsOf)
+    {
+        if (Playing is not { } from) return null;
+        Entry[] read = [from, .. candidates];
+        var albums = albumsOf(read);
+        for (var i = 1; i < read.Length; i++)
+        {
+            if (albums[i] is { } album && album != albums[0]) return (read[i], album);
+        }
+
+        return null;
+    }
 
     /// <summary>A new Entry, not yet in the list.</summary>
     public Entry Create(TrackId? track, string path, FieldValues? fileFields = null) => new(new EntryId(++lastId), track, path, fileFields);
@@ -40,18 +97,27 @@ internal sealed class EntryList
     {
         entries = newEntries;
         queued = [];
+        onceQueued.Clear();
         queuedSinceStart = 0;
         playing = -1;
         MoveTo(start);
     }
 
-    /// <summary>Makes <paramref name="entry"/>, which is in the list, the playing one; it is then no longer queued.</summary>
+    /// <summary>
+    /// Makes <paramref name="entry"/>, which is in the list, the playing one. Moving on uses up the
+    /// <b>Queued entries</b> up to it, played or passed over; moving back puts those it goes back over at
+    /// the front of the queue again, so they still play next.
+    /// </summary>
     public void MoveTo(Entry entry)
     {
         var index = IndexOf(entry);
-        if (index != playing) queuedSinceStart = 0;
+        if (index == playing) return;
+        var place = Array.FindIndex(queued, other => other.Id == entry.Id);
+        if (place >= 0) queued = queued[(place + 1)..];
+        else if (index > playing) queued = [];
+        else queued = [.. entries[(index + 1)..(playing + 1)].Where(other => onceQueued.Contains(other.Id)).Except(queued), .. queued];
+        queuedSinceStart = 0;
         playing = index;
-        if (queued.Any(other => other.Id == entry.Id)) queued = [.. queued.Where(other => other.Id != entry.Id)];
     }
 
     /// <summary>
@@ -64,6 +130,7 @@ internal sealed class EntryList
         entries = [.. entries[..(last + 1)], .. added, .. entries[(last + 1)..]];
         queued = [.. queued[..queuedSinceStart], .. added, .. queued[queuedSinceStart..]];
         queuedSinceStart += added.Count;
+        onceQueued.UnionWith(added.Select(entry => entry.Id));
     }
 
     /// <summary>Appends new Entries to the list; they are not queued.</summary>
@@ -79,13 +146,11 @@ internal sealed class EntryList
         {
             queued = entries[(playing + 1)..(playing + 1 + playFirst)];
             queuedSinceStart = playFirst;
+            onceQueued.UnionWith(queued.Select(entry => entry.Id));
         }
 
         QueueNext(added);
     }
-
-    /// <summary>The Entries after the playing one, in list order.</summary>
-    public IEnumerable<Entry> FollowingPlaying => entries.Skip(playing + 1);
 
     private int IndexOf(Entry entry) => Array.FindIndex(entries, other => other.Id == entry.Id);
 }

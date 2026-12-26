@@ -16,19 +16,17 @@ namespace Kitara.App;
 /// </summary>
 public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 {
-    private readonly INowPlaying nowPlaying;
-
     public MainWindowViewModel(INowPlaying nowPlaying, ILibrary library)
     {
-        this.nowPlaying = nowPlaying;
+        NowPlaying = nowPlaying;
         PlayerBar = new PlayerBarViewModel(nowPlaying);
         Message = new MessageBarViewModel(nowPlaying);
         Scanner = new LibraryScanner(library, Message);
         TrackList = new TrackListViewModel(library, nowPlaying, Scanner);
     }
 
-    /// <summary>What plays, for the window's Now Playing <b>Commands</b>.</summary>
-    public INowPlaying NowPlaying => nowPlaying;
+    /// <summary>What Kitara plays; its creator disposes it.</summary>
+    public INowPlaying NowPlaying { get; }
 
     public PlayerBarViewModel PlayerBar { get; }
 
@@ -46,7 +44,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     /// adding it to the Library. Failures land in Now Playing's snapshot.
     /// </summary>
     [RelayCommand]
-    private Task OpenAsync(string path) => nowPlaying.PlayFileAsync(path);
+    private Task OpenAsync(string path) => NowPlaying.PlayFileAsync(path);
 
     public void Dispose()
     {

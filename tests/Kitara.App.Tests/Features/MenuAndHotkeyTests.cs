@@ -500,7 +500,8 @@ public sealed class MenuAndHotkeyTests : PlaybackTestBase
         var bound = DefaultHotkeys.For(window.HostOs)
             .Where(b => b.Hotkey.Mouse == MouseButton.None && window.Commands.IsVisible(b.Command))
             .ToList();
-        Assert.Equal(["FileScanNewMedia", "EditSelectAll", "EditPreferences", "PlaybackNextTrack", "PlaybackPlayLast", "PlaybackPlayNext", "PlaybackPlayPause", "PlaybackStop"], bound.Select(b => b.Command));
+        Assert.Equal(["FileScanNewMedia", "EditSelectAll", "EditPreferences", "MultiMediaNext", "MultiMediaPlayPause", "MultiMediaPrevious", "MultiMediaStop",
+                "PlaybackNextTrack", "PlaybackPlayLast", "PlaybackPlayNext", "PlaybackPlayPause", "PlaybackPreviousTrack", "PlaybackStop"], bound.Select(b => b.Command));
         // Preferences last: its dialog takes the keyboard from the main window.
         bound = [.. bound.OrderBy(b => b.Command == "EditPreferences")];
 
@@ -587,7 +588,9 @@ public sealed class MenuAndHotkeyTests : PlaybackTestBase
         Assert.Equal(
             [
                 "EditSelectAll", "EditPreferences", "FileScanNewMedia", "FileOpenUrl", "GeneralRestart", "GeneralExitApplication",
-                "PlaybackNextTrack", "PlaybackPlayPause", "PlaybackSkipBack", "PlaybackSkipForward", "PlaybackMediumSkipBack",
+                "MultiMediaNext", "MultiMediaPlayPause", "MultiMediaPrevious", "MultiMediaStop",
+                "PlaybackNextTrack", "PlaybackJumpToRandom", "PlaybackNextAlbum", "PlaybackPlayPause", "PlaybackPreviousTrack", "PlaybackPreviousAlbum",
+                "PlaybackSkipBack", "PlaybackSkipForward", "PlaybackMediumSkipBack",
                 "PlaybackMediumSkipForward", "PlaybackLargeSkipBack", "PlaybackLargeSkipForward", "PlaybackStop", "PlaybackPlayNext", "PlaybackPlayLast",
                 "ViewApplicationMinimise", "ViewToggleShowHeaderBar", "ViewToolbarSeparator",
             ],

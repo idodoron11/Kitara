@@ -6,7 +6,9 @@ namespace Kitara.Playback;
 /// What Kitara plays: the <b>Now Playing list</b> and the transport over it. It alone tells the
 /// single-file player which file to open, so everything that plays or shows what plays goes through
 /// it. Every command is queued to Now Playing's own thread and returns at once; every change is
-/// raised as <see cref="Changed"/> on that thread, carrying an immutable snapshot.
+/// raised as <see cref="Changed"/> on that thread, carrying an immutable snapshot. Whatever starts an
+/// <b>Entry</b> passes over those whose file is missing, <b>Not accessible</b> or fails to open
+/// (<see cref="NowPlayingSnapshot.PassedOver"/>), and stops when none is left.
 /// </summary>
 public interface INowPlaying : IDisposable
 {
@@ -23,6 +25,14 @@ public interface INowPlaying : IDisposable
     /// </summary>
     /// <param name="tracks">Read later on another thread: do not change it after the call.</param>
     Task PlayNowAsync(IReadOnlyList<TrackId> tracks, int start);
+
+    /// <summary>
+    /// Replaces the list with <paramref name="tracks"/>, in their order, and plays one picked at random,
+    /// another than the <b>Track</b> that plays now if it can. Does nothing when the Library has none
+    /// of them. Completes once one plays or all failed to.
+    /// </summary>
+    /// <param name="tracks">Read later on another thread: do not change it after the call.</param>
+    Task PlayRandomAsync(IReadOnlyList<TrackId> tracks);
 
     /// <summary>
     /// Replaces the list with the one file at <paramref name="path"/> and plays it, without adding it
@@ -52,8 +62,31 @@ public interface INowPlaying : IDisposable
     /// </summary>
     Task QueueAlbumNextAsync(TrackId track);
 
-    /// <summary>Starts the next <b>Entry</b>; does nothing when there is none.</summary>
+    /// <summary>
+    /// Starts the next <b>Entry</b> that can play; does nothing when there is none after the playing
+    /// one, and stops when there is but none can play.
+    /// </summary>
     void Next();
+
+    /// <summary>
+    /// Starts the playing Entry again when it plays and is past <see cref="NowPlaying.RestartThreshold"/>;
+    /// otherwise (also while paused or stopped) starts the nearest earlier one that can play. Does
+    /// nothing at the first Entry.
+    /// </summary>
+    void Previous();
+
+    /// <summary>
+    /// Starts the first of the next 128 <b>Upcoming entries</b> that is of another album than the
+    /// playing one; does nothing when there is none. Entries without an album do not count.
+    /// </summary>
+    void NextAlbum();
+
+    /// <summary>
+    /// Goes back to the album before: finds the nearest of the 250 Entries before the playing one that
+    /// is of another album, and starts the list's first Entry of that album. Does nothing when there
+    /// is none. Entries without an album do not count.
+    /// </summary>
+    void PreviousAlbum();
 
     /// <summary>Resumes when paused; starts the playing Entry from its start when stopped, or the first to play when there is none.</summary>
     void Play();

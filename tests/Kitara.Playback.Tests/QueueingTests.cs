@@ -230,4 +230,78 @@ public sealed class QueueingTests : IDisposable
         await _nowPlaying.QueueAlbumNextAsync(_tracks["C1"]);
         Assert.Equal(["A", "C1", "B"], List);
     }
+
+    private void PreviousStarts(string title)
+    {
+        _nowPlaying.Previous();
+        _recorder.WaitFor(s => s.State == PlayerState.Playing && s.Playing!.Entry.Track == _tracks[title]);
+        _recorder.Clear();
+    }
+
+    [Fact]
+    public async Task Previous_from_a_queued_entry_puts_it_back_at_the_front_of_the_queue()
+    {
+        await AddAsync(["A", "B", "X", "Y", "Z"]);
+        await PlayAsync("A", "B");
+        await _nowPlaying.QueueNextAsync(Tracks("X", "Y", "Z"));
+        NextStarts("X");
+        NextStarts("Y");
+        Assert.Equal(["Z"], Queued);
+
+        PreviousStarts("X");
+        Assert.Equal(["Y", "Z"], Queued);
+        PreviousStarts("A");
+        Assert.Equal(["X", "Y", "Z"], Queued);
+
+        foreach (var title in new[] { "X", "Y", "Z", "B" }) NextStarts(title);
+        Assert.Empty(Queued);
+        PreviousStarts("Z");
+        Assert.Empty(Queued); // B was never queued
+        NextStarts("B");
+    }
+
+    [Fact]
+    public async Task Next_album_uses_up_the_queued_entries_it_passes_over()
+    {
+        await AddAsync(["A1", "A2", "A3", "B1", "C1"]);
+        await PlayAsync("A1", "C1");
+        await _nowPlaying.QueueNextAsync(Tracks("A2", "B1", "A3"));
+
+        _nowPlaying.NextAlbum();
+        _recorder.WaitFor(s => s.State == PlayerState.Playing && s.Playing!.Entry.Track == _tracks["B1"]);
+        Assert.Equal(["A3"], Queued);
+
+        _recorder.Clear();
+        _nowPlaying.NextAlbum(); // A3, still queued, is of another album than B1
+        _recorder.WaitFor(s => s.State == PlayerState.Playing && s.Playing!.Entry.Track == _tracks["A3"]);
+        NextStarts("C1");
+        Assert.Equal(["A1", "A2", "B1", "A3", "C1"], List);
+    }
+
+    [Fact]
+    public async Task Next_album_past_the_whole_queue_leaves_nothing_queued()
+    {
+        await AddAsync(["A1", "A2", "A3", "B1", "B2"]);
+        await PlayAsync("A1", "B1", "B2");
+        await _nowPlaying.QueueNextAsync(Tracks("A2", "A3"));
+
+        _nowPlaying.NextAlbum();
+        _recorder.WaitFor(s => s.State == PlayerState.Playing && s.Playing!.Entry.Track == _tracks["B1"]);
+
+        Assert.Empty(Queued);
+        NextStarts("B2");
+    }
+
+    [Fact]
+    public async Task A_queued_entry_that_cannot_play_is_passed_over_once()
+    {
+        await AddAsync(["A", "B", "C", "X"]);
+        await PlayAsync("A", "B", "C");
+        await _nowPlaying.QueueNextAsync(Tracks("X"));
+        File.Delete(Path.Combine(_music, "X.mp3"));
+
+        NextStarts("B");
+        Assert.Empty(Queued);
+        NextStarts("C");
+    }
 }

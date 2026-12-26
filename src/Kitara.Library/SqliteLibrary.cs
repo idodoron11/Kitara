@@ -139,17 +139,7 @@ public sealed partial class SqliteLibrary : ILibrary
             connection =>
             {
                 var paths = new Dictionary<TrackId, string>(tracks.Count);
-                foreach (var chunk in tracks.Chunk(TrackReadChunk))
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    using var command = connection.CreateCommand();
-                    command.CommandText =
-                        $"SELECT id, {Schema.Column(FieldCode.FilePath)} FROM track " +
-                        $"WHERE id IN ({Ids(chunk)})";
-                    using var reader = command.ExecuteReader();
-                    while (reader.Read()) paths[new TrackId(reader.GetInt64(0))] = reader.GetString(1);
-                }
-
+                ReadTracks(connection, tracks, Schema.Column(FieldCode.FilePath), (track, reader) => paths[track] = reader.GetString(1), cancellationToken);
                 return paths;
             },
             cancellationToken);
@@ -167,47 +157,65 @@ public sealed partial class SqliteLibrary : ILibrary
         return ReadAsync<IReadOnlyDictionary<TrackId, FieldValues>>(
             connection =>
             {
-                var read = new Dictionary<TrackId, FieldValues>(tracks.Count);
-                foreach (var chunk in tracks.Chunk(TrackReadChunk))
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    using var command = connection.CreateCommand();
-                    command.CommandText = $"SELECT {string.Join(", ", fields.Select(Schema.Column).Prepend("id"))} FROM track WHERE id IN ({Ids(chunk)})";
-                    using var reader = command.ExecuteReader();
-                    while (reader.Read())
-                    {
-                        var values = new FieldValues.Builder();
-                        for (var i = 0; i < fields.Count; i++)
-                        {
-                            values.SetList(fields[i], ListValues.Split(ColumnValues.FromColumn(FieldRegistry.Get(fields[i]).DataType, reader.GetValue(i + 1))));
-                        }
-
-                        read[new TrackId(reader.GetInt64(0))] = values.Build();
-                    }
-                }
-
-                return read;
+                var found = new Dictionary<TrackId, FieldValues>(tracks.Count);
+                ReadTracks(connection, tracks, Columns(fields), (track, reader) => found[track] = FieldsOf(reader, fields), cancellationToken);
+                return found;
             },
             cancellationToken);
+    }
+
+    /// <summary>Reads <paramref name="columns"/> (after the id, column 0) of each of the <b>Tracks</b> the Library has, in no order.</summary>
+    private static void ReadTracks(
+        SqliteConnection connection, IReadOnlyList<TrackId> tracks, string columns, Action<TrackId, SqliteDataReader> row, CancellationToken cancellationToken)
+    {
+        foreach (var chunk in tracks.Chunk(TrackReadChunk))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            using var command = connection.CreateCommand();
+            command.CommandText =
+                $"SELECT id, {columns} FROM track " +
+                $"WHERE id IN ({string.Join(",", chunk.Select(track => track.Value.ToString(CultureInfo.InvariantCulture)))})";
+            using var reader = command.ExecuteReader();
+            while (reader.Read()) row(new TrackId(reader.GetInt64(0)), reader);
+        }
+    }
+
+    private static string Columns(IReadOnlyList<FieldCode> fields) => string.Join(", ", fields.Select(Schema.Column));
+
+    /// <summary>The values of <paramref name="fields"/> in the current row, whose columns follow the id, column 0.</summary>
+    private static FieldValues FieldsOf(SqliteDataReader reader, IReadOnlyList<FieldCode> fields)
+    {
+        var values = new FieldValues.Builder();
+        for (var i = 0; i < fields.Count; i++)
+        {
+            values.SetList(fields[i], ListValues.Split(ColumnValues.FromColumn(FieldRegistry.Get(fields[i]).DataType, reader.GetValue(i + 1))));
+        }
+
+        return values.Build();
     }
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<TrackId>> FindAlbumTracksAsync(TrackId track, CancellationToken cancellationToken = default)
     {
-        if (AlbumKey.Of(await ReadFieldsAsync(track, AlbumKey.Fields, cancellationToken).ConfigureAwait(false)) is not { } album) return [];
+        var fields = await ReadFieldsAsync(track, Album.Fields, cancellationToken).ConfigureAwait(false);
+        if (Album.Of(fields) is not { } album) return [];
         return await ReadAsync<IReadOnlyList<TrackId>>(
             connection =>
             {
+                // The database picks the Tracks with the album's name; Album decides which are of the same album.
+                connection.CreateCollation("ANY_CASE", (x, y) => string.Compare(x, y, StringComparison.OrdinalIgnoreCase));
                 using var command = connection.CreateCommand();
                 command.CommandText =
-                    $"SELECT id FROM track WHERE {Schema.Column(FieldCode.Album)} = $album " +
-                    $"AND COALESCE({Schema.Column(FieldCode.AlbumArtist)}, {Schema.Column(FieldCode.Artist)}, '') = $artist " +
+                    $"SELECT id, {Columns(Album.Fields)} FROM track WHERE {Schema.Column(FieldCode.Album)} = $name COLLATE ANY_CASE " +
                     $"ORDER BY {Schema.Column(FieldCode.DiscNo)}, {Schema.Column(FieldCode.TrackNo)}, {Schema.Column(FieldCode.FilePath)}";
-                command.Parameters.AddWithValue("$album", album.Album);
-                command.Parameters.AddWithValue("$artist", album.Artist);
+                command.Parameters.AddWithValue("$name", fields[FieldCode.Album].Text);
                 using var reader = command.ExecuteReader();
                 var tracks = new List<TrackId>();
-                while (reader.Read()) tracks.Add(new TrackId(reader.GetInt64(0)));
+                while (reader.Read())
+                {
+                    if (Album.Of(FieldsOf(reader, Album.Fields)) == album) tracks.Add(new TrackId(reader.GetInt64(0)));
+                }
+
                 return tracks;
             },
             cancellationToken).ConfigureAwait(false);
@@ -254,10 +262,6 @@ public sealed partial class SqliteLibrary : ILibrary
         using (var pooled = new SqliteConnection(connectionString)) SqliteConnection.ClearPool(pooled);
         lockFile.Dispose(); // last: the database is closed before another Kitara may open it
     }
-
-    /// <summary>The ids of <paramref name="tracks"/> as an SQL list.</summary>
-    private static string Ids(IEnumerable<TrackId> tracks) =>
-        string.Join(",", tracks.Select(track => track.Value.ToString(CultureInfo.InvariantCulture)));
 
     /// <summary>Runs <paramref name="read"/> on a pool thread with its own reader connection (WAL: never blocked by the writer).</summary>
     private Task<T> ReadAsync<T>(Func<SqliteConnection, T> read, CancellationToken cancellationToken) =>

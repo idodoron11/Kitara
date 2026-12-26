@@ -28,7 +28,7 @@ public sealed record PlayingEntry(Entry Entry, FieldValues Fields);
 /// <param name="State">What playback is doing; <see cref="PlayerState.NoFile"/> without a playing Entry.</param>
 /// <param name="Duration">The playing Entry's length; zero when unknown.</param>
 /// <param name="Position">Where playback is in it.</param>
-/// <param name="LastError">Why the last open or playback failed, until an Entry plays; else null.</param>
+/// <param name="LastError">Why the playing Entry cannot play, until an Entry plays; else null.</param>
 public sealed record NowPlayingSnapshot(
     IReadOnlyList<Entry> Entries,
     PlayingEntry? Playing,
@@ -42,6 +42,12 @@ public sealed record NowPlayingSnapshot(
     public IReadOnlyList<Entry> Queued { get; init; } = [];
 
     public static NowPlayingSnapshot Empty { get; } = new([], null, null, PlayerState.NoFile, TimeSpan.Zero, TimeSpan.Zero, null);
+
+    /// <summary>
+    /// Why the last <b>Entry</b> passed over on the way here could not play, until the next start;
+    /// null when none was.
+    /// </summary>
+    public PlayerError? PassedOver { get; init; }
 
     /// <summary>There is a playing Entry that plays, is paused, or can start again (not one that failed).</summary>
     [MemberNotNullWhen(true, nameof(Playing))]
