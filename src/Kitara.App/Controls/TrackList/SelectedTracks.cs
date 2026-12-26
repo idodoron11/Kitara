@@ -12,12 +12,13 @@ namespace Kitara.App.Controls.TrackList;
 public sealed class SelectedTracks : IReadOnlyList<TrackId>
 {
     private readonly TrackListRows rows;
+    private readonly TrackSelection taken;
     private readonly Lazy<IReadOnlyList<TrackId>> tracks;
 
     internal SelectedTracks(TrackListRows rows, TrackSelection selection)
     {
         this.rows = rows;
-        var taken = selection.Copy();
+        taken = selection.Copy();
         IsAll = taken.IsAll;
         tracks = new Lazy<IReadOnlyList<TrackId>>(() => IsAll ? rows.Tracks : [.. rows.Tracks.Where(taken.Contains)]);
         FirstRow = -1;
@@ -32,6 +33,12 @@ public sealed class SelectedTracks : IReadOnlyList<TrackId>
 
     /// <summary>Whether it holds every row of the view.</summary>
     public bool IsAll { get; }
+
+    /// <summary>Every <b>Track</b> of the view it was taken from.</summary>
+    public IReadOnlyList<TrackId> View => rows.Tracks;
+
+    /// <summary>Whether just one Track is selected; it looks no further than the second, and builds no list.</summary>
+    public bool IsSingle => FirstRow >= 0 && !rows.Tracks.Skip(FirstRow + 1).Any(taken.Contains);
 
     /// <summary>The row of the first selected Track; -1 when none is selected.</summary>
     public int FirstRow { get; }

@@ -97,6 +97,7 @@ public sealed partial class App : Application
                 [
                     new LanguageSection(languages), new ThemeModeSection(), new FontSection(),
                     new HotkeysSection(mainWindow.Commands, mainWindow.HostOs),
+                    new PlayActionsSection(mainWindow.Commands),
                 ]),
             };
             WindowPlacement.Attach(mainWindow, settings, RememberedPlacement.MainWindow);

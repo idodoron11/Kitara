@@ -7,29 +7,34 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Kitara.App.Controls.TrackList;
+using Kitara.App.Features.NowPlaying;
 using Kitara.Fields;
 using Kitara.Platform;
 using Kitara.Playback;
+using Kitara.Settings;
 using Kitara.Tags.Tests;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Kitara.App.Tests.Features;
 
 /// <summary>
-/// The track list's selected <b>Tracks</b>, its context menu and the queue <b>Commands</b>, headless
+/// The track list's selected <b>Tracks</b>, its context menu and the play and queue <b>Commands</b>, headless
 /// over a real <b>Library</b> and real Playback.
 /// </summary>
-public sealed class QueueingTests : PlaybackTestBase
+public sealed partial class QueueingTests : PlaybackTestBase
 {
     private static readonly RawInputModifiers Command = Host.Os == HostOs.MacOS ? RawInputModifiers.Meta : RawInputModifiers.Control;
 
     private readonly MainWindowViewModel _viewModel;
     private readonly MainWindow _window;
     private readonly TrackListView _list;
+    private readonly SettingsStore _settings;
 
     public QueueingTests()
     {
+        _settings = SettingsStore.Open(Path.Combine(_folder, "settings"), NullLogger<SettingsStore>.Instance);
         _viewModel = new MainWindowViewModel(_nowPlaying, _library);
-        _window = new MainWindow { DataContext = _viewModel, Width = 1280, Height = 800 };
+        _window = new MainWindow { DataContext = _viewModel, Width = 1280, Height = 800, Settings = _settings };
         _window.Show();
         Dispatcher.UIThread.RunJobs();
         _list = _window.GetVisualDescendants().OfType<TrackListView>().Single(c => c.Name == "TrackList");
@@ -39,6 +44,7 @@ public sealed class QueueingTests : PlaybackTestBase
     {
         _window.Close();
         _viewModel.Dispose();
+        _settings.Dispose();
         base.Dispose();
     }
 
@@ -139,7 +145,7 @@ public sealed class QueueingTests : PlaybackTestBase
     }
 
     [AvaloniaFact]
-    public async Task The_context_menu_shows_the_queue_actions_that_work_with_their_hotkeys()
+    public async Task The_context_menu_shows_the_actions_that_work_with_their_hotkeys()
     {
         await FillAsync();
 
@@ -147,20 +153,22 @@ public sealed class QueueingTests : PlaybackTestBase
 
         var gesture = Host.Os == HostOs.MacOS ? KeyModifiers.Meta : KeyModifiers.Control;
         Assert.Equal(
-            [("Queue Next", new KeyGesture(Key.Enter, gesture | KeyModifiers.Shift)), ("Queue Last", new KeyGesture(Key.Enter, gesture)), ("Queue Album Next", null)],
+            [
+                ("Play Now", new KeyGesture(Key.Enter, KeyModifiers.Alt)), ("Queue Next", new KeyGesture(Key.Enter, gesture | KeyModifiers.Shift)),
+                ("Queue Last", new KeyGesture(Key.Enter, gesture)), ("Play Album Now", null), ("Queue Album Next", null),
+            ],
             MenuShown.Select(i => ((string?)i.Header, i.InputGesture)));
         Assert.All(MenuShown, i => Assert.True(i.IsEnabled));
     }
 
     [AvaloniaFact]
-    public async Task The_album_item_is_disabled_when_the_first_selected_track_has_no_album()
+    public async Task The_album_items_are_disabled_when_the_first_selected_track_has_no_album()
     {
         await FillAsync();
 
         Click(4, button: MouseButton.Right);
 
-        Assert.False(MenuShown.Single(i => (string?)i.Header == "Queue Album Next").IsEnabled);
-        Assert.True(MenuShown.Single(i => (string?)i.Header == "Queue Next").IsEnabled);
+        Assert.Equal(["Play Album Now", "Queue Album Next"], MenuShown.Where(i => !i.IsEnabled).Select(i => (string?)i.Header));
     }
 
     [AvaloniaFact]
@@ -198,6 +206,7 @@ public sealed class QueueingTests : PlaybackTestBase
     [AvaloniaFact]
     public async Task The_menu_queues_the_selected_tracks_next_and_last_and_the_album_next()
     {
+        _settings.Set(PlayActionSettings.Duplicates, DuplicateWarning.AddAll);
         await FillAsync();
         await _nowPlaying.PlayNowAsync([.. _list.Rows!.Tracks.Take(3)], 0);
 

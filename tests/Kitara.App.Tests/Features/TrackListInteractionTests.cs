@@ -425,7 +425,7 @@ public sealed class TrackListInteractionTests : PlaybackTestBase
     {
         var window = ShowWindow();
         var list = await ShowMp3sAsync(window, 3);
-        await _viewModel.TrackList.PlayCommand.ExecuteAsync(0);
+        await _nowPlaying.PlayNowAsync(_viewModel.TrackList.Rows.Tracks, 0);
         UiWaitUntil(() => list.PlayingTrack == list.Rows!.TrackAt(0), "row 0 is marked playing");
 
         UiWaitUntil(() =>

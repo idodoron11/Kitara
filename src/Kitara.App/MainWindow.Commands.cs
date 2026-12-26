@@ -1,8 +1,11 @@
 using Avalonia.Controls;
+using CommunityToolkit.Mvvm.Input;
 using Kitara.App.Commands;
+using Kitara.App.Features.Messages;
 using Kitara.App.Features.NowPlaying;
 using Kitara.App.Features.Preferences;
 using Kitara.App.Frame;
+using Kitara.App.Localisation;
 
 namespace Kitara.App;
 
@@ -55,18 +58,31 @@ public sealed partial class MainWindow
         {
             Commands.Register(name, () => ViewModel?.PlayerBar.Skip(TimeSpan.FromSeconds(seconds)));
         }
-        NowPlayingCommands.Register(Commands, () => ViewModel, () => TrackList.SelectedTracks);
+        var playActions = new PlayActions(() => ViewModel, () => Settings, () => TrackList.SelectedTracks, AskAboutDuplicatesAsync);
+        NowPlayingCommands.Register(Commands, () => ViewModel, playActions);
+        TrackList.ActivateCommand = new AsyncRelayCommand(async () =>
+        {
+            // A stored action whose Command does not work yet plays now.
+            if (!await Commands.RunAsync(playActions.DoubleClickCommand())) await playActions.PlayNowAsync();
+        });
         Commands.Register("ViewApplicationMinimise", ToggleMinimised);
         Commands.Register("ViewToggleShowHeaderBar", () => SetHeaderBarShown(!_headerBarShown));
         // A separator between header-bar buttons: offered in the button editor, it runs nothing.
         Commands.Register(HeaderButton.Separator, () => { });
         _menuActions[MainMenu.AddFilesToLibrary] = AddFilesAsync;
-        _menuActions[TrackListMenu.QueueAlbumNext] = () => NowPlayingCommands.QueueAlbumNextAsync(() => ViewModel, () => TrackList.SelectedTracks);
+        _menuActions[TrackListMenu.QueueAlbumNext] = playActions.QueueAlbumNextAsync;
 
         static void Run(System.Windows.Input.ICommand? command)
         {
             if (command is not null && command.CanExecute(null)) command.Execute(null);
         }
+    }
+
+    /// <summary>Asks whether to add <b>Tracks</b> that are already in the <b>Now Playing list</b>; null when closed unanswered.</summary>
+    private async Task<DuplicateAnswer?> AskAboutDuplicatesAsync(string question, string names)
+    {
+        var (answer, doNotAskAgain) = await MessageDialog.AskYesNoAsync(this, question, names, Strings.DoNotAskAgain);
+        return answer == MessageAnswer.Cancel ? null : new DuplicateAnswer(AddAll: answer == MessageAnswer.Yes, Remember: doNotAskAgain);
     }
 
     private void ToggleMinimised()

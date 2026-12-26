@@ -19,6 +19,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public MainWindowViewModel(INowPlaying nowPlaying, ILibrary library)
     {
         NowPlaying = nowPlaying;
+        Library = library;
         PlayerBar = new PlayerBarViewModel(nowPlaying);
         Message = new MessageBarViewModel(nowPlaying);
         Scanner = new LibraryScanner(library, Message);
@@ -27,6 +28,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     /// <summary>What Kitara plays; its creator disposes it.</summary>
     public INowPlaying NowPlaying { get; }
+
+    /// <summary>The open <b>Library</b>; its creator disposes it.</summary>
+    public ILibrary Library { get; }
 
     public PlayerBarViewModel PlayerBar { get; }
 
