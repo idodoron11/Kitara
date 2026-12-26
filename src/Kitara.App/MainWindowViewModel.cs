@@ -18,15 +18,13 @@ namespace Kitara.App;
 /// </summary>
 public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 {
-    private readonly NowPlayingPreferences _preferences;
-
     /// <param name="settings">What Now Playing's <b>Preferences</b> are kept in; without it they last as long as Kitara runs.</param>
     public MainWindowViewModel(INowPlaying nowPlaying, ILibrary library, ISettingsStore? settings = null)
     {
         NowPlaying = nowPlaying;
         Library = library;
-        _preferences = new NowPlayingPreferences(nowPlaying, settings);
-        PlayerBar = new PlayerBarViewModel(nowPlaying, _preferences);
+        NowPlayingPreferences = new NowPlayingPreferences(nowPlaying, settings);
+        PlayerBar = new PlayerBarViewModel(nowPlaying, NowPlayingPreferences);
         Message = new MessageBarViewModel(nowPlaying);
         Scanner = new LibraryScanner(library, Message);
         TrackList = new TrackListViewModel(library, nowPlaying, Scanner);
@@ -34,6 +32,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     /// <summary>What Kitara plays; its creator disposes it.</summary>
     public INowPlaying NowPlaying { get; }
+
+    /// <summary>What Now Playing keeps to: Repeat, Shuffle and the shuffle settings.</summary>
+    public NowPlayingPreferences NowPlayingPreferences { get; }
 
     /// <summary>The open <b>Library</b>; its creator disposes it.</summary>
     public ILibrary Library { get; }
@@ -62,6 +63,6 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         Scanner.Dispose();
         Message.Dispose();
         PlayerBar.Dispose();
-        _preferences.Dispose();
+        NowPlayingPreferences.Dispose();
     }
 }

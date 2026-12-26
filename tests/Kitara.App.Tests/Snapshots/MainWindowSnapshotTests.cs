@@ -183,6 +183,12 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
 
         Check(menu, "controls-menu-repeat");
         CheckInKitaraDark(menu, "controls-menu-repeat-dark");
+
+        // Its Shuffle Settings submenu ticks one choice of each of its two sets.
+        var shuffle = controls.Items.OfType<MenuItem>().Single(i => (string?)i.Header == "Shuffle Settings");
+        shuffle.IsSubMenuOpen = true;
+        Dispatcher.UIThread.RunJobs();
+        Check(TopLevel.GetTopLevel(shuffle.Items.OfType<MenuItem>().First())!, "controls-menu-shuffle");
         window.Close();
         AssertAllMatched();
     }
@@ -230,7 +236,7 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
             Height = 800,
             Settings = settings,
             Preferences = new PreferencesDialog(new PreferencesContext(settings, new NoExit()), () =>
-                [new LanguageSection(languages), new ThemeModeSection(), new FontSection(), new HotkeysSection(window.Commands, window.HostOs), new OnStartupSection(), new NowPlayingSection(window.Commands), new ConfirmCloseSection()]),
+                [new LanguageSection(languages), new ThemeModeSection(), new FontSection(), new HotkeysSection(window.Commands, window.HostOs), new OnStartupSection(), new NowPlayingSection(window.Commands), new ShuffleSection(), new ConfirmCloseSection()]),
         };
         window.Show();
         Dispatcher.UIThread.RunJobs();
@@ -253,6 +259,16 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
         Dispatcher.UIThread.RunJobs();
         preferences.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "DoubleClickWhenPlaying").SelectedIndex = 1; // shows its note
         CheckAtEveryScaling(preferences, "preferences-now-playing");
+
+        // Further down: the shuffle settings, with the artist slider in use.
+        preferences.GetVisualDescendants().OfType<RadioButton>().Single(b => b.Name == "ShuffleArtist").IsChecked = true;
+        preferences.GetVisualDescendants().OfType<CheckBox>().Single(b => b.Name == "ShuffleSelectByAlbum").IsChecked = true;
+        preferences.GetVisualDescendants().OfType<RadioButton>().Single(b => b.Name == "ShuffleRecentlyAdded").BringIntoView();
+        Dispatcher.UIThread.RunJobs();
+        Check(preferences, "preferences-shuffle");
+        CheckInKitaraDark(preferences, "preferences-shuffle-dark");
+        preferences.GetVisualDescendants().OfType<RadioButton>().Single(b => b.Name == "ShuffleRandom").IsChecked = true;
+        preferences.GetVisualDescendants().OfType<CheckBox>().Single(b => b.Name == "ShuffleSelectByAlbum").IsChecked = false;
         preferences.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "DoubleClickWhenPlaying").SelectedIndex = 0; // closes without asking
         preferences.Close();
         window.Close();

@@ -323,25 +323,33 @@
     <value>Shuffle Settings</value>
     <comment>A submenu of the main menu, in Controls.</comment>
   </data>
+  <data name="Controls.ShuffleRandomly" xml:space="preserve">
+    <value>Shuffle Randomly</value>
+    <comment>An item of the main menu, in Controls &gt; Shuffle Settings; one of five choices of what shuffle prefers: nothing.</comment>
+  </data>
   <data name="Controls.ShuffleHigherRatedFirst" xml:space="preserve">
-    <value>Higher Rated Tracks First</value>
-    <comment>An item of the main menu, in Controls &gt; Shuffle Settings.</comment>
+    <value>Shuffle with Higher Rated Tracks First</value>
+    <comment>An item of the main menu, in Controls &gt; Shuffle Settings; one of five choices of what shuffle prefers.</comment>
   </data>
   <data name="Controls.ShuffleRecentFirst" xml:space="preserve">
-    <value>Recent Tracks First</value>
-    <comment>An item of the main menu, in Controls &gt; Shuffle Settings.</comment>
+    <value>Shuffle with Recent Tracks First</value>
+    <comment>An item of the main menu, in Controls &gt; Shuffle Settings; one of five choices of what shuffle prefers: tracks added to the library recently.</comment>
+  </data>
+  <data name="Controls.ShuffleSameArtist" xml:space="preserve">
+    <value>Shuffle with Same Artist Bias</value>
+    <comment>An item of the main menu, in Controls &gt; Shuffle Settings; one of five choices of what shuffle prefers: tracks by the artist that plays.</comment>
+  </data>
+  <data name="Controls.ShuffleDifferentArtist" xml:space="preserve">
+    <value>Shuffle with Different Artist Bias</value>
+    <comment>An item of the main menu, in Controls &gt; Shuffle Settings; one of five choices of what shuffle prefers: tracks by another artist than the one that plays.</comment>
   </data>
   <data name="Controls.ShuffleIndividually" xml:space="preserve">
-    <value>Play Tracks Individually</value>
-    <comment>An item of the main menu, in Controls &gt; Shuffle Settings.</comment>
+    <value>Shuffle Tracks Individually</value>
+    <comment>An item of the main menu, in Controls &gt; Shuffle Settings; one of two choices of what shuffle picks: single tracks.</comment>
   </data>
   <data name="Controls.ShuffleByAlbum" xml:space="preserve">
-    <value>Play Tracks by Album</value>
-    <comment>An item of the main menu, in Controls &gt; Shuffle Settings.</comment>
-  </data>
-  <data name="Controls.ShuffleByGrouping" xml:space="preserve">
-    <value>Play Tracks by Grouping</value>
-    <comment>An item of the main menu, in Controls &gt; Shuffle Settings.</comment>
+    <value>Shuffle Tracks by Album</value>
+    <comment>An item of the main menu, in Controls &gt; Shuffle Settings; one of two choices of what shuffle picks: whole albums.</comment>
   </data>
   <data name="Menu.Tools" xml:space="preserve">
     <value>Tools</value>

@@ -134,7 +134,7 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
             DataContext = viewModel,
             Settings = settings,
             Preferences = new PreferencesDialog(new PreferencesContext(settings, exit), () =>
-                [new LanguageSection(languages), new ThemeModeSection(), new FontSection(), new HotkeysSection(window.Commands, window.HostOs), new OnStartupSection(), new NowPlayingSection(window.Commands), new ConfirmCloseSection()]),
+                [new LanguageSection(languages), new ThemeModeSection(), new FontSection(), new HotkeysSection(window.Commands, window.HostOs), new OnStartupSection(), new NowPlayingSection(window.Commands), new ShuffleSection(), new ConfirmCloseSection()]),
         };
         window.Show();
         Dispatcher.UIThread.RunJobs();
@@ -179,7 +179,9 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
         preferences.KeyRelease(Key.S, HotkeyModifier, PhysicalKey.None, null);
         Dispatcher.UIThread.RunJobs();
 
-        // Player and Now Playing, with the note about Queue Next.
+        // Player and Now Playing, with the note about Queue Next; high enough to show all of a page that scrolls.
+        var height = preferences.Height;
+        preferences.Height = 1600;
         foreach (var tab in new[] { 3, 4 })
         {
             tabs.SelectedIndex = tab;
@@ -191,6 +193,8 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
             AssertFit(pageTexts);
             AssertTranslated(pageTexts);
         }
+
+        preferences.Height = height;
 
         tabs.SelectedIndex = 0;
         Dispatcher.UIThread.RunJobs();

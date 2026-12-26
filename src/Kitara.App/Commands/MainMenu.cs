@@ -28,11 +28,12 @@ public enum MenuEntryKind
 /// the <b>Command</b> or action it runs, or "Menu." and the path of a submenu.
 /// <see cref="IsChecked"/> is true for the <see cref="MenuEntryKind.Choice"/> in effect and for a
 /// toggle <b>Command</b> (<see cref="IsToggle"/>) that is on: every menu shows a check mark then.
-/// <see cref="IsEnabled"/> is false for an item that shows but cannot run now.
+/// <see cref="IsEnabled"/> is false for an item that shows but cannot run now. <see cref="Group"/>
+/// tells apart the choices of a submenu that has more than one set of them.
 /// </summary>
 public sealed record MenuEntry(
     MenuEntryKind Kind, string LabelKey, string? Target, IReadOnlyList<MenuEntry> Items, Hotkey? Hotkey = null,
-    bool IsChecked = false, bool IsToggle = false, bool IsEnabled = true)
+    bool IsChecked = false, bool IsToggle = false, bool IsEnabled = true, string? Group = null)
 {
     /// <summary>The check mark a menu item for this entry can have, on every OS.</summary>
     public MenuItemToggleType ToggleType =>
@@ -54,7 +55,8 @@ public sealed record MenuEntry(
     public static MenuEntry Command(string command, string labelKey) => new(MenuEntryKind.Command, labelKey, command, []);
 
     /// <summary>A menu-only action that is one choice of several; the menu shows a tick on the choice in effect.</summary>
-    public static MenuEntry Choice(string action) => new(MenuEntryKind.Choice, action, action, []);
+    /// <param name="group">Which set of choices it is of, in a submenu with several.</param>
+    public static MenuEntry Choice(string action, string? group = null) => new(MenuEntryKind.Choice, action, action, [], Group: group);
 
     public static MenuEntry Submenu(string labelKey, params MenuEntry[] items) => new(MenuEntryKind.Submenu, labelKey, null, items);
 
@@ -99,6 +101,17 @@ public static class MainMenu
 
     /// <summary>View ▸ Import/Export ▸ Undo Settings Load: brings back the <b>Preferences</b> the last load replaced.</summary>
     public const string UndoSettingsLoad = "View.UndoSettingsLoad";
+
+    // Controls ▸ Shuffle Settings: two sets of choices, what shuffle prefers and what it picks.
+    public const string ShuffleRandomly = "Controls.ShuffleRandomly";
+    public const string ShuffleHigherRatedFirst = "Controls.ShuffleHigherRatedFirst";
+    public const string ShuffleRecentFirst = "Controls.ShuffleRecentFirst";
+    public const string ShuffleSameArtist = "Controls.ShuffleSameArtist";
+    public const string ShuffleDifferentArtist = "Controls.ShuffleDifferentArtist";
+    public const string ShuffleIndividually = "Controls.ShuffleIndividually";
+    public const string ShuffleByAlbum = "Controls.ShuffleByAlbum";
+    private const string ShuffleModeGroup = "ShuffleMode";
+    private const string ShuffleByGroup = "ShuffleBy";
 
     private static MenuEntry C(string command) => MenuEntry.Command(command);
 
@@ -207,11 +220,14 @@ public static class MainMenu
             Sub("Menu.Controls.PlaybackSpeed",
                 C("PlaybackTempoReset")),
             Sub("Menu.Controls.ShuffleSettings",
-                A("Controls.ShuffleHigherRatedFirst"),
-                A("Controls.ShuffleRecentFirst"),
-                A("Controls.ShuffleIndividually"),
-                A("Controls.ShuffleByAlbum"),
-                A("Controls.ShuffleByGrouping"))),
+                MenuEntry.Choice(ShuffleRandomly, ShuffleModeGroup),
+                MenuEntry.Choice(ShuffleHigherRatedFirst, ShuffleModeGroup),
+                MenuEntry.Choice(ShuffleRecentFirst, ShuffleModeGroup),
+                MenuEntry.Choice(ShuffleSameArtist, ShuffleModeGroup),
+                MenuEntry.Choice(ShuffleDifferentArtist, ShuffleModeGroup),
+                Sep,
+                MenuEntry.Choice(ShuffleIndividually, ShuffleByGroup),
+                MenuEntry.Choice(ShuffleByAlbum, ShuffleByGroup))),
         Sub("Menu.Tools",
             C("ToolsAutoOrganise"),
             C("ToolsManageDuplicates"),
@@ -274,8 +290,9 @@ public static class MainMenu
         Func<string, bool> isCommandVisible,
         Func<string, bool?> isCommandOn,
         Func<string, bool> isActionVisible,
+        Func<string, bool> isActionChecked,
         IReadOnlyList<HotkeyBinding> hotkeys) =>
-        MenuTree.Prune(Tree, isCommandVisible, isCommandOn, isActionVisible, _ => false, hotkeys);
+        MenuTree.Prune(Tree, isCommandVisible, isCommandOn, isActionVisible, isActionChecked, hotkeys);
 }
 
 /// <summary>How a menu tree shows now; shared by the <b>Main menu</b> and the <b>Quick menu</b>.</summary>

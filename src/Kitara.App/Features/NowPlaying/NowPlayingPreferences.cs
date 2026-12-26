@@ -12,6 +12,7 @@ public sealed class NowPlayingPreferences : IDisposable
 {
     private readonly INowPlaying _nowPlaying;
     private readonly ISettingsStore? _settings;
+    private ShuffleSettings _shuffleSettings = new(); // without settings
 
     public NowPlayingPreferences(INowPlaying nowPlaying, ISettingsStore? settings)
     {
@@ -21,7 +22,36 @@ public sealed class NowPlayingPreferences : IDisposable
         if (settings is null) return;
         settings.Changed += OnSettingsChanged;
         _nowPlaying.SetRepeat(settings.Get(NowPlayingSettings.Repeat));
+        _nowPlaying.SetShuffleSettings(ShuffleSettings);
         _nowPlaying.SetShuffle(settings.Get(NowPlayingSettings.Shuffle));
+    }
+
+    /// <summary>How shuffle orders the list.</summary>
+    public ShuffleSettings ShuffleSettings => _settings is null
+        ? _shuffleSettings
+        : new ShuffleSettings(
+            _settings.Get(NowPlayingSettings.ShuffleBy),
+            _settings.Get(NowPlayingSettings.ShuffleAlbumTracks),
+            _settings.Get(NowPlayingSettings.ShuffleMode),
+            _settings.Get(NowPlayingSettings.ShuffleSameArtistBias));
+
+    /// <summary>Changes how shuffle orders the list, as one change of the <b>Preferences</b>.</summary>
+    public void SetShuffleSettings(ShuffleSettings value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        if (_settings is null)
+        {
+            _shuffleSettings = value;
+            _nowPlaying.SetShuffleSettings(value);
+            return;
+        }
+
+        var edit = _settings.BeginEdit();
+        edit.Set(NowPlayingSettings.ShuffleBy, value.By);
+        edit.Set(NowPlayingSettings.ShuffleAlbumTracks, value.ShuffleAlbumTracks);
+        edit.Set(NowPlayingSettings.ShuffleMode, value.Mode);
+        edit.Set(NowPlayingSettings.ShuffleSameArtistBias, value.SameArtistBias);
+        edit.Commit();
     }
 
     /// <summary>Sets Repeat to the mode after the one now: off, all, one, off.</summary>
@@ -53,6 +83,7 @@ public sealed class NowPlayingPreferences : IDisposable
     private void OnSettingsChanged(object? sender, SettingsChange change)
     {
         if (change.ChangedIds.Contains(NowPlayingSettings.Repeat.Id)) _nowPlaying.SetRepeat(_settings!.Get(NowPlayingSettings.Repeat));
+        _nowPlaying.SetShuffleSettings(ShuffleSettings); // does nothing when they are the same
         if (change.ChangedIds.Contains(NowPlayingSettings.Shuffle.Id)) _nowPlaying.SetShuffle(_settings!.Get(NowPlayingSettings.Shuffle));
     }
 }

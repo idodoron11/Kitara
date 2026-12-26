@@ -28,6 +28,7 @@ public static class MenuItems
         Header = entry.Label,
         InputGesture = entry.Hotkey?.ToKeyGesture(),
         ToggleType = entry.ToggleType,
+        GroupName = entry.Group,
         IsChecked = entry.IsChecked,
         IsEnabled = entry.IsEnabled,
     };
