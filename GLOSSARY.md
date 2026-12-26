@@ -96,6 +96,32 @@ _Avoid_: offline, unavailable, missing
 One counted play or skip of a **Track**, kept in its play history.
 _Avoid_: scrobble, listen, history entry
 
+## Now Playing
+
+**Now Playing list**:
+The ordered list of **Entries** Kitara plays from; each **Library** has one.
+_Avoid_: queue, playlist, playing tracks
+
+**Entry**:
+One place in the **Now Playing list**, holding a **Track** or a file outside the **Library**; the same Track may be several Entries.
+_Avoid_: item, row
+
+**Queued entry**:
+An **Entry** added with Queue Next or Queue Last that has not played yet; it plays before the normal order continues.
+_Avoid_: queue item, pending track
+
+**Skip list**:
+The **Entries** that Next, Previous and shuffle pass over; unlike the "skip when shuffling" **Field**, it belongs to the **Now Playing list**, not to the **Track**.
+_Avoid_: skip flag
+
+**Upcoming entries**:
+The **Entries** after the playing one.
+_Avoid_: up next, remaining tracks
+
+**Played entries**:
+The **Entries** before the playing one that the **Now Playing list** still keeps.
+_Avoid_: history, recently played
+
 ## Layout
 
 **Region**:
