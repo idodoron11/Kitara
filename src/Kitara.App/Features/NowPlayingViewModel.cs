@@ -26,9 +26,15 @@ public abstract class NowPlayingViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        Dispose(disposing: true);
+        GC.SuppressFinalize(this);
+    }
+
+    /// <summary>Ends the subscription; a derived class that follows more ends that too.</summary>
+    protected virtual void Dispose(bool disposing)
+    {
         _disposed = true;
         NowPlaying.Changed -= OnNowPlayingChanged;
-        GC.SuppressFinalize(this);
     }
 
     private void OnNowPlayingChanged(object? sender, NowPlayingSnapshot snapshot) =>

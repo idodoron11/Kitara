@@ -1,4 +1,5 @@
 using System.Text.Json.Serialization;
+using Kitara.App.Controls.TrackList;
 using Kitara.Playback;
 using Kitara.Settings;
 
@@ -10,9 +11,28 @@ public static class NowPlayingSettings
     /// <summary>What plays when a <b>Track</b> or the list ends. <b>Default</b>: off.</summary>
     public static readonly Setting<RepeatMode> Repeat =
         Setting.Preference("nowPlaying.repeat", RepeatMode.Off, NowPlayingJson.Default.RepeatMode, PreferencesTab.NowPlaying);
+
+    /// <summary>How many <b>Played entries</b> the list keeps before the playing one; 0 keeps them all. <b>Default</b>: 0.</summary>
+    public static readonly Setting<int> KeepPlayed =
+        Setting.Preference("nowPlaying.keepPlayed", 0, NowPlayingJson.Default.Int32, PreferencesTab.NowPlaying);
+
+    /// <summary>The <b>Track</b> the user selects in the main panel plays next. <b>Default</b>: off.</summary>
+    public static readonly Setting<bool> FollowCursor =
+        Setting.Preference("nowPlaying.followCursor", false, NowPlayingJson.Default.Boolean, PreferencesTab.NowPlaying);
+
+    /// <summary>How the Playing Tracks <b>Panel</b> sets off the playing <b>Entry</b>. <b>Default</b>: not at all.</summary>
+    public static readonly Setting<PlayingHighlight> HighlightInPlayingTracks =
+        Setting.Preference("nowPlaying.highlight.playingTracks", PlayingHighlight.None, NowPlayingJson.Default.PlayingHighlight, PreferencesTab.NowPlaying);
+
+    /// <summary>How the main panel sets off the playing <b>Track</b>. <b>Default</b>: not at all.</summary>
+    public static readonly Setting<PlayingHighlight> HighlightInMainPanel =
+        Setting.Preference("nowPlaying.highlight.mainPanel", PlayingHighlight.None, NowPlayingJson.Default.PlayingHighlight, PreferencesTab.NowPlaying);
 }
 
 /// <summary>The source-generated serialisers of the Now Playing settings (no reflection).</summary>
 [JsonSourceGenerationOptions(UseStringEnumConverter = true)]
 [JsonSerializable(typeof(RepeatMode))]
+[JsonSerializable(typeof(PlayingHighlight))]
+[JsonSerializable(typeof(bool))]
+[JsonSerializable(typeof(int))]
 internal sealed partial class NowPlayingJson : JsonSerializerContext;

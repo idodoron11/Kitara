@@ -33,6 +33,9 @@ public sealed record FrameMetrics(double LineHeight)
     public const string TitleButtonPaddingKey = "K.TitleButtonPadding";
     public const string TitleArrowMarginKey = "K.TitleArrowMargin";
 
+    public const string PanelHeaderHeightKey = "K.PanelHeaderHeight";
+    public const string PanelHeaderPaddingKey = "K.PanelHeaderPadding";
+
     /// <summary>The reference caption bar's 29 px at a 16 px line.</summary>
     public double CaptionHeight => Math.Round(LineHeight * 29 / 16);
     /// <summary>The reference player bar's 36 px at a 16 px line: two and a quarter lines.</summary>
@@ -80,6 +83,9 @@ public sealed record FrameMetrics(double LineHeight)
         // then 5 units into the 20-unit icon grid; less the button's own margin.
         resources[HeaderButtonsInsetKey] = new Thickness(Gap + IconSize * 5 / 20 - Gap / 2, 0, 0, 0);
         resources[HeaderSeparatorMarginKey] = new Thickness(Gap, Gap * 3 / 2);
+        // A panel's header is as high as the track list's beside it.
+        resources[PanelHeaderHeightKey] = Math.Round(LineHeight * 13 / 8);
+        resources[PanelHeaderPaddingKey] = new Thickness(Gap * 2, 0);
         // The Title button's text starts four gaps after the Menu button, as the reference's name
         // starts about 43 px from the window's edge after its 28 px menu button; two gaps end it.
         resources[TitleButtonPaddingKey] = new Thickness(Gap * 4, 0, Gap * 2, 0);

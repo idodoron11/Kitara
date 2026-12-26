@@ -68,6 +68,10 @@ public sealed partial class MainWindow
             // A stored action whose Command does not work yet plays now.
             if (!await Commands.RunAsync(playActions.DoubleClickCommand())) await playActions.PlayNowAsync();
         });
+        TrackList.UserSelected += (_, _) => ViewModel?.OnUserSelected(() => TrackList.SelectedTracks.First);
+        Commands.Register("GeneralGotoNowPlayingTrack", PlayingTracks.ScrollToPlaying);
+        Commands.RegisterToggle(
+            CommandNames.ViewToggleShowUpcomingTracks, () => ViewModel?.PlayingTracks.ToggleShowsUpcoming(), () => ViewModel?.PlayingTracks.ShowsUpcoming == true);
         Commands.Register("ViewApplicationMinimise", ToggleMinimised);
         Commands.Register("ViewToggleShowHeaderBar", () => SetHeaderBarShown(!_headerBarShown));
         // A separator between header-bar buttons: offered in the button editor, it runs nothing.

@@ -1,0 +1,21 @@
+<!-- The Playing Tracks Panel: a header over the rows. It fills whatever place it is given. -->
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:playingTracks="using:Kitara.App.Features.PlayingTracks"
+             x:Class="Kitara.App.Features.PlayingTracks.PlayingTracksPanel"
+             x:DataType="playingTracks:PlayingTracksViewModel">
+  <DockPanel>
+    <Border DockPanel.Dock="Top" Background="{DynamicResource K.PanelHeaderBg}"
+            Height="{DynamicResource K.PanelHeaderHeight}" Padding="{DynamicResource K.PanelHeaderPadding}">
+      <TextBlock x:Name="PlayingTracksTitle" Text="{Binding Title}" Foreground="{DynamicResource K.PanelHeaderFg}"
+                 VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
+    </Border>
+    <playingTracks:PlayingTracksView x:Name="Rows"
+                                     Entries="{Binding Entries}"
+                                     PlayingEntry="{Binding PlayingEntry}"
+                                     IsSilent="{Binding IsSilent}"
+                                     Highlight="{Binding Highlight}"
+                                     Texts="{Binding Texts}"
+                                     PlayCommand="{Binding PlayCommand}" />
+  </DockPanel>
+</UserControl>

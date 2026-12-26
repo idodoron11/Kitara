@@ -12,10 +12,10 @@ namespace Kitara.App.Controls.TrackList;
 public sealed class SelectedTracks : IReadOnlyList<TrackId>
 {
     private readonly TrackListRows rows;
-    private readonly TrackSelection taken;
+    private readonly RowSelection<TrackId> taken;
     private readonly Lazy<IReadOnlyList<TrackId>> tracks;
 
-    internal SelectedTracks(TrackListRows rows, TrackSelection selection)
+    internal SelectedTracks(TrackListRows rows, RowSelection<TrackId> selection)
     {
         this.rows = rows;
         taken = selection.Copy();
@@ -29,7 +29,7 @@ public sealed class SelectedTracks : IReadOnlyList<TrackId>
     }
 
     /// <summary>No Tracks.</summary>
-    public static SelectedTracks None { get; } = new(TrackListRows.Empty, new TrackSelection());
+    public static SelectedTracks None { get; } = new(TrackListRows.Empty, new RowSelection<TrackId>());
 
     /// <summary>Whether it holds every row of the view.</summary>
     public bool IsAll { get; }

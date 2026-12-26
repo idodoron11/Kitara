@@ -5,6 +5,7 @@ using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Kitara.App.Commands;
+using Kitara.App.Controls.TrackList;
 using Kitara.App.Features.NowPlaying;
 using Kitara.App.Features.Preferences;
 using Kitara.Settings;
@@ -68,7 +69,7 @@ public sealed class NowPlayingTabTests : IDisposable
         Assert.Equal("Play Now", Part<ComboBox>(window, "DoubleClickWhenPlaying").SelectedItem);
         Assert.Equal(
             [("Clear list and play selected tracks only", false), ("Clear list and play album only", false), ("Clear list and play all tracks", true), ("Queue selected tracks next and play now", false)],
-            window.GetVisualDescendants().OfType<RadioButton>().Select(b => (((TextBlock)b.Content!).Text!, b.IsChecked == true)));
+            window.GetVisualDescendants().OfType<RadioButton>().Where(b => b.GroupName == "PlayNowAction").Select(b => (((TextBlock)b.Content!).Text!, b.IsChecked == true)));
         Assert.True(Part<CheckBox>(window, "WarnAboutDuplicates").IsChecked);
 
         Part<ComboBox>(window, "DoubleClickWhenStopped").SelectedItem = "Queue Last";
@@ -113,6 +114,51 @@ public sealed class NowPlayingTabTests : IDisposable
         window = Open();
         Assert.Equal(["Play Now", "Queue Next", "Queue Last", "Play Shuffled"], Part<ComboBox>(window, "DoubleClickWhenPlaying").Items);
         window.Close();
+    }
+
+    [AvaloniaFact]
+    public void Played_tracks_stay_until_a_number_to_keep_is_ticked_and_five_is_proposed()
+    {
+        var window = Open();
+        var check = Part<CheckBox>(window, "KeepPlayed");
+        var number = Part<NumericUpDown>(window, "KeepPlayedCount");
+        Assert.False(check.IsChecked);
+        Assert.False(number.IsEnabled);
+        Assert.Equal(5, number.Value);
+
+        check.IsChecked = true;
+        Assert.True(number.IsEnabled);
+        Save(window);
+        Assert.Equal(5, _settings.Get(NowPlayingSettings.KeepPlayed));
+
+        window = Open();
+        Part<NumericUpDown>(window, "KeepPlayedCount").Value = 10;
+        Save(window);
+        Assert.Equal(10, _settings.Get(NowPlayingSettings.KeepPlayed));
+
+        window = Open();
+        Assert.Equal(10, Part<NumericUpDown>(window, "KeepPlayedCount").Value);
+        Part<CheckBox>(window, "KeepPlayed").IsChecked = false;
+        Save(window);
+        Assert.Equal(0, _settings.Get(NowPlayingSettings.KeepPlayed));
+    }
+
+    [AvaloniaFact]
+    public void Following_the_cursor_and_the_two_highlights_are_off_until_chosen()
+    {
+        var window = Open();
+        Assert.False(Part<CheckBox>(window, "FollowCursor").IsChecked);
+        Assert.True(Part<RadioButton>(window, "PlayingTracksHighlightNone").IsChecked);
+        Assert.True(Part<RadioButton>(window, "MainPanelHighlightNone").IsChecked);
+
+        Part<CheckBox>(window, "FollowCursor").IsChecked = true;
+        Part<RadioButton>(window, "PlayingTracksHighlightSelectRow").IsChecked = true;
+        Part<RadioButton>(window, "MainPanelHighlightColourText").IsChecked = true;
+        Save(window);
+
+        Assert.True(_settings.Get(NowPlayingSettings.FollowCursor));
+        Assert.Equal(PlayingHighlight.SelectRow, _settings.Get(NowPlayingSettings.HighlightInPlayingTracks));
+        Assert.Equal(PlayingHighlight.ColourText, _settings.Get(NowPlayingSettings.HighlightInMainPanel));
     }
 
     [AvaloniaFact]

@@ -1,3 +1,4 @@
+using Kitara.Library;
 using Kitara.Playback;
 using Kitara.Settings;
 
@@ -21,6 +22,18 @@ public sealed class NowPlayingPreferences : IDisposable
         if (settings is null) return;
         settings.Changed += OnSettingsChanged;
         _nowPlaying.SetRepeat(settings.Get(NowPlayingSettings.Repeat));
+        SetKeepPlayed();
+    }
+
+    /// <summary>
+    /// The user selected <b>Tracks</b> in the main panel: when playback follows the cursor, the first of
+    /// them plays next.
+    /// </summary>
+    /// <param name="first">Finds it; only asked when it matters.</param>
+    public void OnUserSelected(Func<TrackId?> first)
+    {
+        ArgumentNullException.ThrowIfNull(first);
+        if (_settings?.Get(NowPlayingSettings.FollowCursor) == true) _nowPlaying.FollowCursor(first());
     }
 
     /// <summary>Sets Repeat to the mode after the one now: off, all, one, off.</summary>
@@ -44,5 +57,10 @@ public sealed class NowPlayingPreferences : IDisposable
     private void OnSettingsChanged(object? sender, SettingsChange change)
     {
         if (change.ChangedIds.Contains(NowPlayingSettings.Repeat.Id)) _nowPlaying.SetRepeat(_settings!.Get(NowPlayingSettings.Repeat));
+        if (change.ChangedIds.Contains(NowPlayingSettings.KeepPlayed.Id)) SetKeepPlayed();
+        if (change.ChangedIds.Contains(NowPlayingSettings.FollowCursor.Id) && !_settings!.Get(NowPlayingSettings.FollowCursor)) _nowPlaying.FollowCursor(null);
     }
+
+    // The settings file can be edited by hand.
+    private void SetKeepPlayed() => _nowPlaying.SetKeepPlayed(Math.Max(0, _settings!.Get(NowPlayingSettings.KeepPlayed)));
 }
