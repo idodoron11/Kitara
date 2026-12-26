@@ -29,7 +29,7 @@ internal static class Schema
 
     /// <summary>
     /// The <b>Now Playing list</b>: its <b>Entries</b> by their place in it, the places of the
-    /// <b>Queued entries</b> in the order they play, and one row for where playback is. An Entry whose <b>Track</b> leaves the <b>Library</b> stays as a file; the index
+    /// <b>Queued entries</b> in the order they play, those of the <b>Skip list</b>, and one row for where playback is. An Entry whose <b>Track</b> leaves the <b>Library</b> stays as a file; the index
     /// finds its rows then.
     /// </summary>
     private const string Version2 =
@@ -44,6 +44,9 @@ internal static class Schema
         CREATE TABLE now_playing_queued (
           position INTEGER PRIMARY KEY,
           entry INTEGER NOT NULL
+        );
+        CREATE TABLE now_playing_skipped (
+          entry INTEGER PRIMARY KEY
         );
         CREATE TABLE now_playing_playback (
           id INTEGER PRIMARY KEY CHECK (id = 1),

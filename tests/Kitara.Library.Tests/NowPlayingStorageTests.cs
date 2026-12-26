@@ -187,4 +187,27 @@ public sealed class NowPlayingStorageTests : IDisposable
         await _library.SaveNowPlayingAsync(new SavedNowPlaying(entries, SavedPlayback.None));
         Assert.Empty((await ReadAsync()).Queued);
     }
+
+    [Fact]
+    public async Task The_skip_list_comes_back_and_can_be_saved_without_the_list()
+    {
+        Reopen();
+        SavedEntry[] entries = [new(null, "/a"), new(null, "/b"), new(null, "/c")];
+        await _library!.SaveNowPlayingAsync(new SavedNowPlaying(entries, SavedPlayback.None) { Queued = [1], Skipped = [0, 2] });
+        Reopen();
+        Assert.Equal([0, 2], (await ReadAsync()).Skipped);
+
+        var playback = new SavedPlayback(2, "/c", TimeSpan.FromSeconds(1), SavedPlaybackState.Playing);
+        await _library!.SaveSkippedAsync([2], playback);
+        var saved = await ReadAsync();
+        Assert.Equal([2], saved.Skipped);
+        Assert.Equal([1], saved.Queued);
+        Assert.Equal(playback, saved.Playback);
+        Assert.Equal(entries, saved.Entries);
+
+        await _library.SaveQueuedAsync([], playback);
+        Assert.Equal([2], (await ReadAsync()).Skipped);
+        await _library.SaveNowPlayingAsync(new SavedNowPlaying(entries, SavedPlayback.None));
+        Assert.Empty((await ReadAsync()).Skipped);
+    }
 }

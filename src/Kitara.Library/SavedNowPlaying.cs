@@ -32,4 +32,7 @@ public sealed record SavedNowPlaying(IReadOnlyList<SavedEntry> Entries, SavedPla
 {
     /// <summary>The places in <see cref="Entries"/> of the <b>Queued entries</b>, in the order they play.</summary>
     public IReadOnlyList<int> Queued { get; init; } = [];
+
+    /// <summary>The places in <see cref="Entries"/> of those on the <b>Skip list</b>, in list order.</summary>
+    public IReadOnlyList<int> Skipped { get; init; } = [];
 }

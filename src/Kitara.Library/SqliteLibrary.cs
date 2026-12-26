@@ -278,6 +278,14 @@ public sealed partial class SqliteLibrary : ILibrary
     }
 
     /// <inheritdoc />
+    public Task SaveSkippedAsync(IReadOnlyList<int> skipped, SavedPlayback playback)
+    {
+        ArgumentNullException.ThrowIfNull(skipped);
+        ArgumentNullException.ThrowIfNull(playback);
+        return writer.RunAsync(connection => NowPlayingTables.WriteSkipped(connection, skipped, playback));
+    }
+
+    /// <inheritdoc />
     public Task SavePlaybackAsync(SavedPlayback playback)
     {
         ArgumentNullException.ThrowIfNull(playback);
