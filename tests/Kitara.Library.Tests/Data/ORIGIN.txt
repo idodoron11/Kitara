@@ -5,3 +5,7 @@ supported-file-extensions.tsv
   with its tag-format and codec numbers. A Scan takes every extension in it except .cda (CD
   tracks) and .asx (streams); the scan rules in src/Kitara.Library/Scanning/ScanRules.cs are
   checked against it.
+
+library-version-1.sql
+  The schema of a library.db at version 1, read back from a database that the last version 1
+  build made, with one Track added by hand. The upgrade test starts from it. Never change it.
