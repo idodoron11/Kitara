@@ -26,7 +26,7 @@ public sealed class MainMenuTests
     }
 
     private static IReadOnlyList<MenuEntry> Build(CommandDispatcher commands, params string[] actions) =>
-        MainMenu.Build(commands.IsVisible, actions.Contains, DefaultHotkeys.For(HostOs.Windows));
+        MainMenu.Build(commands.IsVisible, commands.IsOn, actions.Contains, DefaultHotkeys.For(HostOs.Windows));
 
     private static CommandDispatcher With(params string[] names)
     {
@@ -97,7 +97,7 @@ public sealed class MainMenuTests
     [Fact]
     public void An_item_shows_the_macOS_hotkey_on_macOS()
     {
-        var menu = MainMenu.Build(With("PlaybackStop").IsVisible, _ => false, DefaultHotkeys.For(HostOs.MacOS));
+        var menu = MainMenu.Build(With("PlaybackStop").IsVisible, _ => null, _ => false, DefaultHotkeys.For(HostOs.MacOS));
 
         Assert.Equal("Controls\n  Stop\tCmd+S\n", Describe(menu));
     }

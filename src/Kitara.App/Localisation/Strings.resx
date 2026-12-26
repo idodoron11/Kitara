@@ -94,6 +94,18 @@
     <value>Stop</value>
     <comment>Tooltip of the player bar's button that stops playback.</comment>
   </data>
+  <data name="RepeatOffTip" xml:space="preserve">
+    <value>Repeat Off [/On/ One]</value>
+    <comment>Tooltip of the player bar's Repeat button while nothing repeats. It names the mode now, then in brackets the modes the next clicks go to, in order: keep the brackets and slashes.</comment>
+  </data>
+  <data name="RepeatAllTip" xml:space="preserve">
+    <value>Repeat On [/One/ Off]</value>
+    <comment>Tooltip of the player bar's Repeat button while the whole Now Playing list repeats. It names the mode now, then in brackets the modes the next clicks go to, in order: keep the brackets and slashes.</comment>
+  </data>
+  <data name="RepeatOneTip" xml:space="preserve">
+    <value>Repeat One [/Off/ On]</value>
+    <comment>Tooltip of the player bar's Repeat button while the playing track repeats. It names the mode now, then in brackets the modes the next clicks go to, in order: keep the brackets and slashes.</comment>
+  </data>
 
   <data name="PlayingArtistAndTitle" xml:space="preserve">
     <value>{artist} - {title}</value>

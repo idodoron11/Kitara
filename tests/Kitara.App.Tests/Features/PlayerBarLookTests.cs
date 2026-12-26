@@ -123,9 +123,9 @@ public sealed class PlayerBarLookTests : PlaybackTestBase
         var window = ShowWindow();
 
         // A 20 px icon with a 4 px gap above and below it.
-        string[] buttons = ["PreviousButton", "PlayPauseButton", "NextButton", "StopButton"];
+        string[] buttons = ["PreviousButton", "PlayPauseButton", "NextButton", "StopButton", "RepeatButton"];
         Assert.All(buttons, name => Assert.Equal(28, Part<Button>(window, name).Bounds.Height));
-        // Previous, play/pause and next stand together, in that order; stop follows.
+        // Previous, play/pause and next stand together, in that order; stop follows, and repeat is at the far end.
         Assert.Equal(buttons, buttons.OrderBy(name => Part<Button>(window, name).Bounds.X));
         window.Close();
     }

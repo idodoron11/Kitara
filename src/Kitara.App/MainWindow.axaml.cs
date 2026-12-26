@@ -155,6 +155,7 @@ public sealed partial class MainWindow : Window
     protected override void OnClosed(EventArgs e)
     {
         if (_settings is not null) _settings.Changed -= OnSettingsChanged;
+        FollowToggles(null);
         base.OnClosed(e);
     }
 

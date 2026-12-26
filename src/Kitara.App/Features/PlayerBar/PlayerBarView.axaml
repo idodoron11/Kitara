@@ -7,12 +7,13 @@
              xmlns:l="using:Kitara.App.Localisation"
              xmlns:local="using:Kitara.App.Features.PlayerBar"
              xmlns:controls="using:Kitara.App.Controls"
+             xmlns:playback="using:Kitara.Playback"
              x:Class="Kitara.App.Features.PlayerBar.PlayerBarView"
              x:DataType="local:PlayerBarViewModel">
   <Border x:Name="PlayerBar" Height="{DynamicResource K.PlayerBarHeight}"
           Background="{DynamicResource K.PlayerBg}" BorderBrush="{DynamicResource K.PlayerBorder}"
           BorderThickness="0,1,0,0" Padding="{DynamicResource K.PlayerBarPadding}">
-    <Grid ColumnDefinitions="Auto,Auto,Auto,Auto,*">
+    <Grid ColumnDefinitions="Auto,Auto,Auto,Auto,*,Auto">
       <Button Grid.Column="0" x:Name="PreviousButton" Classes="transport"
               Command="{Binding PreviousCommand}" ToolTip.Tip="{x:Static l:Strings.PreviousTip}">
         <controls:Icon x:Name="PreviousIcon" Data="{StaticResource Icon.Previous}" />
@@ -55,6 +56,17 @@
                             IsEnabled="{Binding HasFile}" />
         </Grid>
       </Border>
+      <Button Grid.Column="5" x:Name="RepeatButton" Classes="transport"
+              Command="{Binding CycleRepeatCommand}" ToolTip.Tip="{Binding RepeatTip}">
+        <Panel>
+          <controls:Icon x:Name="RepeatOffIcon" Data="{StaticResource Icon.RepeatOff}"
+                         IsVisible="{Binding Repeat, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static playback:RepeatMode.Off}}" />
+          <controls:Icon x:Name="RepeatAllIcon" Data="{StaticResource Icon.RepeatAll}"
+                         IsVisible="{Binding Repeat, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static playback:RepeatMode.All}}" />
+          <controls:Icon x:Name="RepeatOneIcon" Data="{StaticResource Icon.RepeatOne}"
+                         IsVisible="{Binding Repeat, Converter={x:Static ObjectConverters.Equal}, ConverterParameter={x:Static playback:RepeatMode.One}}" />
+        </Panel>
+      </Button>
     </Grid>
   </Border>
 </UserControl>
