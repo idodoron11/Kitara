@@ -3,15 +3,15 @@ using System.Globalization;
 using Kitara.Library;
 using Kitara.LibraryGen;
 
-// Developer tool, not shipped: creates a Library database with N generated Tracks (no files) for
-// the track list's 100k and 500k measurements.
+// Developer tool, not shipped: creates a Library database with N generated Tracks for the 100k
+// and 500k measurements; with --files also a short file per Track, so they can play.
 //
-//   dotnet run --project tools/Kitara.LibraryGen -c Release -- <library folder> <track count> [--seed <n>] [--replace]
+//   dotnet run --project tools/Kitara.LibraryGen -c Release -- <library folder> <track count> [--seed <n>] [--replace] [--files]
 //   dotnet run --project tools/Kitara.LibraryGen -c Release -- --time-read <library folder>
 //
 // The second form times the track list's read of an existing Library (five runs).
 // Point Kitara at the folder with KITARA_LIBRARY_FOLDER=<library folder>.
-const string Usage = "usage: Kitara.LibraryGen <library folder> <track count> [--seed <n>] [--replace] | --time-read <library folder>";
+const string Usage = "usage: Kitara.LibraryGen <library folder> <track count> [--seed <n>] [--replace] [--files] | --time-read <library folder>";
 
 if (args is ["--time-read", var readFolder])
 {
@@ -23,6 +23,7 @@ string? folder = null;
 int? count = null;
 var seed = 7;
 var replace = false;
+var files = false;
 for (var i = 0; i < args.Length; i++)
 {
     switch (args[i])
@@ -33,6 +34,9 @@ for (var i = 0; i < args.Length; i++)
             break;
         case "--replace":
             replace = true;
+            break;
+        case "--files":
+            files = true;
             break;
         default:
             if (folder is null) folder = Path.GetFullPath(args[i]);
@@ -66,6 +70,6 @@ if (File.Exists(database))
 }
 
 var clock = Stopwatch.StartNew();
-var written = GeneratedLibrary.Create(folder, count.Value, seed, progress => Console.Write($"\r{progress:N0} of {count:N0} tracks"));
+var written = GeneratedLibrary.Create(folder, count.Value, seed, files, progress => Console.Write($"\r{progress:N0} of {count:N0} tracks"));
 Console.WriteLine($"\r{written:N0} tracks written to {database} in {clock.Elapsed.TotalSeconds:0.0} s");
 return 0;
