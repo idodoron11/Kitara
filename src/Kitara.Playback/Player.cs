@@ -36,12 +36,16 @@ public sealed partial class Player : IPlayer
 
     public event EventHandler<PlayerSnapshot>? Changed;
 
-    public Task<PlayerSnapshot> OpenAsync(string path)
+    public Task<PlayerSnapshot> OpenAsync(string path) => OpenAsync(() => OpenAndPlay(path));
+
+    public Task<PlayerSnapshot> OpenPausedAsync(string path, TimeSpan position) => OpenAsync(() => OpenAndPause(path, position));
+
+    private Task<PlayerSnapshot> OpenAsync(Action open)
     {
         var done = new TaskCompletionSource<PlayerSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
         if (!TryPost(() =>
             {
-                try { OpenAndPlay(path); }
+                try { open(); }
                 finally { done.SetResult(_current); }
             }))
             done.SetResult(Current);
@@ -99,19 +103,31 @@ public sealed partial class Player : IPlayer
 
     private void OpenAndPlay(string path)
     {
+        if (OpenFile(path) is not { } file || !StartOutput(path)) return;
+        LogPlaying(_logger, path);
+        Publish(new PlayerSnapshot(PlayerState.Playing, path, file.Duration, TimeSpan.Zero, null));
+    }
+
+    private void OpenAndPause(string path, TimeSpan position)
+    {
+        if (OpenFile(path) is not { } file) return;
+        // A seek to the end would end the file.
+        if (file.Duration == TimeSpan.Zero || position < file.Duration) _engine.Seek(position);
+        var reached = _engine.Position;
+        if (reached == TimeSpan.Zero) _engine.Close();
+        Publish(new PlayerSnapshot(reached == TimeSpan.Zero ? PlayerState.Stopped : PlayerState.Paused, path, file.Duration, reached, null));
+    }
+
+    /// <summary>Opens the file in the engine; null when that failed, which is then published.</summary>
+    private AudioFileInfo? OpenFile(string path)
+    {
         // From here on, what the Audio threads report (a failure, a length) belongs to this file;
         // a report read before (the previous file's, queued behind this open) is stale.
         Interlocked.Increment(ref _openGeneration);
         var opened = _engine.Open(path);
-        if (!opened.Succeeded)
-        {
-            Fail(new PlayerError(opened.Error, path, opened.Message ?? opened.Error.ToString()));
-            return;
-        }
-        var duration = opened.File!.Duration;
-        if (!StartOutput(path)) return;
-        LogPlaying(_logger, path);
-        Publish(new PlayerSnapshot(PlayerState.Playing, path, duration, TimeSpan.Zero, null));
+        if (opened.Succeeded) return opened.File;
+        Fail(new PlayerError(opened.Error, path, opened.Message ?? opened.Error.ToString()));
+        return null;
     }
 
     private void DoPlay()

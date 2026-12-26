@@ -27,17 +27,28 @@ public sealed partial class NowPlaying : INowPlaying
     private readonly Random _random;
     private readonly EntryList _list = new();
     private readonly NowPlayingSaver _saver;
+    private readonly StartUpMode _startUp;
+    private readonly ITimer _positionSaveTimer;
     private IReadOnlyList<Entry>? _savedEntries; // the list and playing Entry last given to the saver
     private Entry? _savedPlaying;
+    private SavedPlaybackState _savedState;
+    private bool _isSavingPosition; // the timer runs
     private PlayingEntry? _playing;
     private PlayerSnapshot _playerState = PlayerSnapshot.Empty;
     private PlayerError? _passedOver;
     private int _followFrom; // the first of the player's opens that is about the playing Entry
+    private bool _isResumedPaused; // opened paused at start-up and not played since
     private bool _stopRequested; // since the last open: the player may end the file before it hears of the stop
 
     /// <param name="random">What random picks come from; used on Now Playing's thread only.</param>
-    public NowPlaying(IPlayer player, ILibrary library, ILogger<NowPlaying> logger, Random? random = null)
+    /// <param name="startUp">What to do with the saved list.</param>
+    /// <param name="time">What times the saves of the position.</param>
+    public NowPlaying(
+        IPlayer player, ILibrary library, ILogger<NowPlaying> logger,
+        Random? random = null, StartUpMode startUp = StartUpMode.DoNothing, TimeProvider? time = null)
     {
+        _startUp = startUp;
+        _positionSaveTimer = (time ?? TimeProvider.System).CreateTimer(_ => TryPost(Save), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         _random = random ?? Random.Shared;
         _player = player;
         _library = library;
@@ -55,6 +66,9 @@ public sealed partial class NowPlaying : INowPlaying
 
     /// <summary>How far an <b>Entry</b> must have played for <see cref="Previous"/> to start it again instead of going back.</summary>
     public static TimeSpan RestartThreshold { get; } = TimeSpan.FromSeconds(20);
+
+    /// <summary>How often the position is saved while an <b>Entry</b> plays or is paused.</summary>
+    public static TimeSpan PositionSaveInterval { get; } = TimeSpan.FromSeconds(5);
 
     public NowPlayingSnapshot Current => Volatile.Read(ref _current);
 
@@ -116,6 +130,7 @@ public sealed partial class NowPlaying : INowPlaying
     {
         if (_queue.IsAddingCompleted) return;
         _player.Changed -= OnPlayerChanged;
+        _positionSaveTimer.Dispose();
         _queue.CompleteAdding();
         if (Thread.CurrentThread != _thread) _thread.Join();
     }
@@ -145,21 +160,52 @@ public sealed partial class NowPlaying : INowPlaying
         _saver.WaitUntilSaved();
     }
 
-    /// <summary>Brings back the list saved in the Library; its playing <b>Entry</b> is stopped at its start.</summary>
+    /// <summary>Brings back the list saved in the Library, or deletes it, as the start-up mode says.</summary>
     private void Restore()
     {
+        if (_startUp == StartUpMode.ClearList)
+        {
+            _saver.StartFrom(entries: null, SavedPlayback.None);
+            Save();
+            return;
+        }
+
         var saved = Wait(_library.ReadNowPlayingAsync());
         if (saved.Entries.Count == 0) return;
         _list.Restore([.. saved.Entries.Select(entry => _list.Create(entry.Track, entry.Path))], saved.Playback.PlayingIndex, saved.Playback.PlayingPath);
         _saver.StartFrom(_list.Entries, saved.Playback);
-        (_savedEntries, _savedPlaying) = (_list.Entries, _list.Playing);
+        (_savedEntries, _savedPlaying, _savedState) = (_list.Entries, _list.Playing, saved.Playback.State);
         if (_list.Playing is { } entry)
         {
             _playing = new PlayingEntry(entry, FieldsOf(entry));
             _playerState = _playerState with { State = PlayerState.Stopped, Path = entry.Path, Duration = _playing.Fields[FieldCode.FileDuration].Time ?? TimeSpan.Zero };
+            if (_startUp is StartUpMode.ResumePosition or StartUpMode.ResumePlayback && saved.Playback.Position > TimeSpan.Zero)
+            {
+                OpenPaused(entry, saved.Playback.Position);
+            }
         }
 
         Publish();
+        if (_isResumedPaused && _startUp == StartUpMode.ResumePlayback && saved.Playback.State == SavedPlaybackState.Playing) _player.Play();
+    }
+
+    /// <summary>
+    /// Opens the playing <paramref name="entry"/> paused at <paramref name="position"/>. When it cannot
+    /// open or wait there, it stays stopped at its start, with no error: Play tries it again.
+    /// </summary>
+    private void OpenPaused(Entry entry, TimeSpan position)
+    {
+        if (new FileCheck().FindError(entry.Path) is not null) return;
+        var opened = Wait(_player.OpenPausedAsync(entry.Path, position));
+        if (opened.State != PlayerState.Paused)
+        {
+            _followFrom = opened.OpenId + 1; // what the player raises about it is of no interest
+            return;
+        }
+
+        _followFrom = opened.OpenId;
+        _playerState = opened;
+        _isResumedPaused = true;
     }
 
     private void PlayTracks(IReadOnlyList<TrackId> tracks, int start)
@@ -226,7 +272,7 @@ public sealed partial class NowPlaying : INowPlaying
                     _list.MoveTo(entry);
                     _playing = new PlayingEntry(entry, fields);
                     _passedOver = passedOver;
-                    _stopRequested = false;
+                    _stopRequested = _isResumedPaused = false;
                     _playerState = opened;
                     Publish();
                     return;
@@ -278,7 +324,9 @@ public sealed partial class NowPlaying : INowPlaying
         // What the player raised before the last open came back is about another Entry, or already published.
         if (_playing is null || snapshot.OpenId < _followFrom || ReferenceEquals(snapshot, _playerState)) return;
         _playerState = snapshot;
-        if (_stopRequested) Publish();
+        if (snapshot.State == PlayerState.Playing) _isResumedPaused = false;
+        // A file that fails before the user played it does not start another.
+        if (_stopRequested || _isResumedPaused) Publish();
         else if (snapshot.HasEnded && _list.AfterPlaying is not null) StartFirstPlayable(_list.Upcoming);
         else if (snapshot.LastError is { IsOfOutput: false } error) StartFirstPlayable(_list.Upcoming, error);
         else Publish();
@@ -291,22 +339,38 @@ public sealed partial class NowPlaying : INowPlaying
         {
             PassedOver = _passedOver,
         };
+        TimePositionSaves();
         Volatile.Write(ref _current, snapshot);
         Changed?.Invoke(this, snapshot);
-        if (!ReferenceEquals(_list.Entries, _savedEntries) || !ReferenceEquals(_list.Playing, _savedPlaying)) Save();
+        if (!ReferenceEquals(_list.Entries, _savedEntries) || !ReferenceEquals(_list.Playing, _savedPlaying) || PlaybackNow().State != _savedState) Save();
+    }
+
+    /// <summary>Runs the timer of the position saves while there is a position that can change.</summary>
+    private void TimePositionSaves()
+    {
+        if (_playerState.IsPlayingOrPaused == _isSavingPosition) return;
+        _isSavingPosition = !_isSavingPosition;
+        var interval = _isSavingPosition ? PositionSaveInterval : Timeout.InfiniteTimeSpan;
+        _positionSaveTimer.Change(interval, interval);
     }
 
     /// <summary>Has the list and where playback is saved; the Library writes them on its own thread.</summary>
     private void Save()
     {
-        (_savedEntries, _savedPlaying) = (_list.Entries, _list.Playing);
+        var playback = PlaybackNow();
+        (_savedEntries, _savedPlaying, _savedState) = (_list.Entries, _list.Playing, playback.State);
+        _saver.Save(_list.Entries, playback);
+    }
+
+    private SavedPlayback PlaybackNow()
+    {
         var (state, position) = _playerState.State switch
         {
             PlayerState.Playing when !_stopRequested => (SavedPlaybackState.Playing, _playerState.Position),
             PlayerState.Paused when !_stopRequested => (SavedPlaybackState.Paused, _playerState.Position),
             _ => (SavedPlaybackState.Stopped, TimeSpan.Zero),
         };
-        _saver.Save(_list.Entries, new SavedPlayback(_list.PlayingIndex, _list.Playing?.Path, position, state));
+        return new SavedPlayback(_list.PlayingIndex, _list.Playing?.Path, position, state);
     }
 
     /// <summary>Waits for the Library or the player: this thread takes one command at a time, so nothing overtakes it.</summary>

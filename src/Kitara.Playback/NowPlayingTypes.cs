@@ -4,6 +4,22 @@ using Kitara.Library;
 
 namespace Kitara.Playback;
 
+/// <summary>What <see cref="NowPlaying"/> does with the list saved in the last session, which it reads as it starts.</summary>
+public enum StartUpMode
+{
+    /// <summary>The list comes back, with its playing <b>Entry</b> stopped at its start.</summary>
+    DoNothing,
+
+    /// <summary>The playing Entry opens paused where it was.</summary>
+    ResumePosition,
+
+    /// <summary>The playing Entry goes on where it was: playing if it played then, else paused.</summary>
+    ResumePlayback,
+
+    /// <summary>The list starts empty; the saved one is deleted.</summary>
+    ClearList,
+}
+
 /// <summary>The identity of an <b>Entry</b> in the <b>Now Playing list</b>: it tells two Entries of the same <b>Track</b> apart, and is never reused while Kitara runs.</summary>
 public readonly record struct EntryId(long Value);
 

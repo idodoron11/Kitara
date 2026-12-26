@@ -15,11 +15,12 @@ internal sealed partial class NowPlayingSaver(ILibrary library, ILogger logger)
     private Task? _writing;
 
     // What the Library holds; used by one write at a time.
-    private IReadOnlyList<Entry> _savedEntries = [];
+    private IReadOnlyList<Entry>? _savedEntries = [];
     private SavedPlayback _savedPlayback = SavedPlayback.None;
 
     /// <summary>Says what the Library already holds, before the first <see cref="Save"/>.</summary>
-    public void StartFrom(IReadOnlyList<Entry> entries, SavedPlayback playback)
+    /// <param name="entries">Null for a list to be replaced, whatever it is.</param>
+    public void StartFrom(IReadOnlyList<Entry>? entries, SavedPlayback playback)
     {
         _savedEntries = entries;
         _savedPlayback = playback;
