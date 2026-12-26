@@ -7,11 +7,12 @@ namespace Kitara.App.Features.NowPlaying;
 
 /// <summary>
 /// The <b>Commands</b> over the <b>Now Playing list</b>: playing and queueing what the track list has selected, moving
-/// through it, Repeat and Stop After Current, and the media keys, which work while a Kitara window has focus.
+/// through it, Shuffle, Repeat and Stop After Current, and the media keys, which work while a Kitara window has focus.
 /// </summary>
 public static class NowPlayingCommands
 {
     private const string Repeat = "GeneralToggleRepeatMode";
+    private const string Shuffle = "GeneralToggleShuffle";
     private const string StopAfterCurrent = "PlaybackStopAfterCurrent";
 
     /// <summary>Registers the handlers; each acts on the view model <paramref name="viewModel"/> gives when it runs, if any.</summary>
@@ -26,13 +27,15 @@ public static class NowPlayingCommands
         commands.Register("PlaybackNextAlbum", () => viewModel()?.NowPlaying.NextAlbum());
         commands.Register("PlaybackPreviousAlbum", () => viewModel()?.NowPlaying.PreviousAlbum());
         commands.Register("PlaybackJumpToRandom", () => viewModel()?.TrackList.PlayRandomCommand.ExecuteAsync(null) ?? Task.CompletedTask);
-        // Registering PlaybackPlayAllInPanelShuffled here also puts Play Shuffled in the track list's menu and among the double-click choices.
         commands.Register(CommandNames.PlaybackPlayNow, playActions.PlayNowAsync);
         commands.Register(CommandNames.PlaybackPlayAlbumNow, playActions.PlayAlbumNowAsync);
         commands.Register(CommandNames.PlaybackPlayNext, playActions.QueueNextAsync);
         commands.Register(CommandNames.PlaybackPlayLast, playActions.QueueLastAsync);
+        commands.Register(CommandNames.PlaybackPlayAllInPanelShuffled, playActions.PlayShuffledAsync);
+        commands.Register("PlaybackPlayAllShuffled", () => viewModel()?.NowPlaying.PlayLibraryShuffledAsync() ?? Task.CompletedTask);
         commands.RegisterToggle(StopAfterCurrent, () => viewModel()?.NowPlaying.ToggleStopAfterCurrent(), () => viewModel()?.PlayerBar.IsStopAfterSet == true);
         commands.RegisterToggle(Repeat, () => Run(viewModel()?.PlayerBar.CycleRepeatCommand), () => viewModel()?.PlayerBar.Repeat is RepeatMode.All or RepeatMode.One);
+        commands.RegisterToggle(Shuffle, () => Run(viewModel()?.PlayerBar.ToggleShuffleCommand), () => viewModel()?.PlayerBar.IsShuffled == true);
         commands.Register("MultiMediaPrevious", () => Run(viewModel()?.PlayerBar.PreviousCommand));
         commands.Register("MultiMediaPlayPause", () => Run(viewModel()?.PlayerBar.PlayPauseCommand));
         commands.Register("MultiMediaNext", () => Run(viewModel()?.PlayerBar.NextCommand));
@@ -43,6 +46,7 @@ public static class NowPlayingCommands
     public static string? ToggleShownBy(string? property) => property switch
     {
         nameof(PlayerBarViewModel.Repeat) => Repeat,
+        nameof(PlayerBarViewModel.IsShuffled) => Shuffle,
         nameof(PlayerBarViewModel.IsStopAfterSet) => StopAfterCurrent,
         _ => null,
     };

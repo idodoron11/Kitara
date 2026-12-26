@@ -63,11 +63,7 @@ public sealed partial class MainWindow
         }
         var playActions = new PlayActions(() => ViewModel, () => Settings, () => TrackList.SelectedTracks, AskAboutDuplicatesAsync);
         NowPlayingCommands.Register(Commands, () => ViewModel, playActions);
-        TrackList.ActivateCommand = new AsyncRelayCommand(async () =>
-        {
-            // A stored action whose Command does not work yet plays now.
-            if (!await Commands.RunAsync(playActions.DoubleClickCommand())) await playActions.PlayNowAsync();
-        });
+        TrackList.ActivateCommand = new AsyncRelayCommand(() => Commands.RunAsync(playActions.DoubleClickCommand()));
         Commands.Register("ViewApplicationMinimise", ToggleMinimised);
         Commands.Register("ViewToggleShowHeaderBar", () => SetHeaderBarShown(!_headerBarShown));
         // A separator between header-bar buttons: offered in the button editor, it runs nothing.

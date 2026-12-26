@@ -158,7 +158,7 @@ public sealed class TrackListView : Control
     internal bool IsSelected(int row) => Rows is { } rows && row >= 0 && row < rows.Count && selection.Contains(rows.TrackAt(row));
 
     /// <summary>The selected <b>Tracks</b> in view order, as they are now.</summary>
-    public SelectedTracks SelectedTracks => Rows is { } rows ? new SelectedTracks(rows, selection) : SelectedTracks.None;
+    public SelectedTracks SelectedTracks => Rows is { } rows ? new SelectedTracks(rows, selection, focusRow) : SelectedTracks.None;
 
     /// <summary>Whether <paramref name="point"/> (this control's coordinates) is on a row, not on the header, the scroll bar or below the rows.</summary>
     internal bool IsOnRow(Point point) =>

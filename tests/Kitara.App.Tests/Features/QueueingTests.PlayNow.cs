@@ -185,17 +185,6 @@ public sealed partial class QueueingTests
     }
 
     [AvaloniaFact]
-    public async Task A_stored_double_click_action_that_does_not_work_yet_plays_now()
-    {
-        await FillAsync();
-        _settings.Set(PlayActionSettings.DoubleClickWhenStopped, DoubleClickAction.PlayShuffled);
-
-        DoubleClick(1);
-
-        WaitForPlaying("A2", "A1", "A2", "B1", "B2", "Loose");
-    }
-
-    [AvaloniaFact]
     public async Task Queueing_tracks_already_in_the_list_asks_whether_to_add_them()
     {
         await FillAsync();

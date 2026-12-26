@@ -155,7 +155,7 @@ public sealed partial class QueueingTests : PlaybackTestBase
         Assert.Equal(
             [
                 ("Play Now", new KeyGesture(Key.Enter, KeyModifiers.Alt)), ("Queue Next", new KeyGesture(Key.Enter, gesture | KeyModifiers.Shift)),
-                ("Queue Last", new KeyGesture(Key.Enter, gesture)), ("Play Album Now", null), ("Queue Album Next", null),
+                ("Queue Last", new KeyGesture(Key.Enter, gesture)), ("Play Album Now", null), ("Queue Album Next", null), ("Play Shuffled", null),
             ],
             MenuShown.Select(i => ((string?)i.Header, i.InputGesture)));
         Assert.All(MenuShown, i => Assert.True(i.IsEnabled));

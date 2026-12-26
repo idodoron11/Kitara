@@ -51,6 +51,16 @@ public sealed class PlayActions(
     /// <summary>Plays the whole album of the first selected <b>Track</b>, if it is on one.</summary>
     public Task PlayAlbumNowAsync() => WithSelection((nowPlaying, tracks) => nowPlaying.PlayAlbumNowAsync(tracks.First!.Value, startAtTrack: false));
 
+    /// <summary>
+    /// Plays the whole view in random order, beginning with the selected <b>Track</b> that was clicked (or
+    /// moved to by key) last; with a random one when nothing is selected.
+    /// </summary>
+    public Task PlayShuffledAsync()
+    {
+        var tracks = selection();
+        return viewModel()?.NowPlaying.PlayShuffledAsync(tracks.View, tracks.LeadRow is >= 0 and var row ? row : null) ?? Task.CompletedTask;
+    }
+
     public Task QueueNextAsync() => WithSelection((nowPlaying, tracks) => AddAsync(duplicates => nowPlaying.QueueNextAsync(tracks, duplicates)));
 
     public Task QueueLastAsync() => WithSelection((nowPlaying, tracks) => AddAsync(duplicates => nowPlaying.QueueLastAsync(tracks, duplicates)));
@@ -62,7 +72,7 @@ public sealed class PlayActions(
     public string DoubleClickCommand() => CommandOf(Get(
         viewModel()?.NowPlaying.Current.State == PlayerState.Playing ? PlayActionSettings.DoubleClickWhenPlaying : PlayActionSettings.DoubleClickWhenStopped));
 
-    /// <summary>The <b>Command</b> a double-click action runs; the action can be chosen once the Command has a handler.</summary>
+    /// <summary>The <b>Command</b> a double-click action runs.</summary>
     public static string CommandOf(DoubleClickAction action) => action switch
     {
         DoubleClickAction.QueueNext => CommandNames.PlaybackPlayNext,

@@ -15,7 +15,7 @@ public sealed class SelectedTracks : IReadOnlyList<TrackId>
     private readonly TrackSelection taken;
     private readonly Lazy<IReadOnlyList<TrackId>> tracks;
 
-    internal SelectedTracks(TrackListRows rows, TrackSelection selection)
+    internal SelectedTracks(TrackListRows rows, TrackSelection selection, int focusedRow = -1)
     {
         this.rows = rows;
         taken = selection.Copy();
@@ -26,6 +26,8 @@ public sealed class SelectedTracks : IReadOnlyList<TrackId>
         {
             if (taken.Contains(rows.TrackAt(row))) FirstRow = row;
         }
+
+        LeadRow = focusedRow >= 0 && focusedRow < rows.Count && taken.Contains(rows.TrackAt(focusedRow)) ? focusedRow : FirstRow;
     }
 
     /// <summary>No Tracks.</summary>
@@ -42,6 +44,9 @@ public sealed class SelectedTracks : IReadOnlyList<TrackId>
 
     /// <summary>The row of the first selected Track; -1 when none is selected.</summary>
     public int FirstRow { get; }
+
+    /// <summary>The row that had the focus (the one clicked last) if it is selected, else <see cref="FirstRow"/>.</summary>
+    public int LeadRow { get; }
 
     /// <summary>The first selected Track; null when none is selected.</summary>
     public TrackId? First => FirstRow < 0 ? null : rows.TrackAt(FirstRow);
