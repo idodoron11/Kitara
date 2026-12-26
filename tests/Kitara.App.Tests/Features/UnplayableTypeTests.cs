@@ -24,7 +24,7 @@ public sealed class UnplayableTypeTests : PlaybackTestBase
         await viewModel.TrackList.AddCommand.ExecuteAsync(new[] { music });
         UiWaitUntil(() => viewModel.TrackList.Rows?.Count == 1, "the OptimFROG track is listed");
 
-        await viewModel.TrackList.PlayCommand.ExecuteAsync(0);
+        await _nowPlaying.PlayNowAsync(viewModel.TrackList.Rows.Tracks, 0);
 
         UiWaitUntil(() => viewModel.Message.IsVisible && viewModel.Message.Text.StartsWith("Can't play", StringComparison.Ordinal), "the message shows");
         Assert.Equal("Can't play “Frog Song.ofr”: its format is not supported.", viewModel.Message.Text);

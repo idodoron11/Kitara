@@ -134,7 +134,7 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
             DataContext = viewModel,
             Settings = settings,
             Preferences = new PreferencesDialog(new PreferencesContext(settings, exit), () =>
-                [new LanguageSection(languages), new ThemeModeSection(), new FontSection(), new HotkeysSection(window.Commands, window.HostOs), new OnStartupSection(), new NowPlayingSection(), new ConfirmCloseSection()]),
+                [new LanguageSection(languages), new ThemeModeSection(), new FontSection(), new HotkeysSection(window.Commands, window.HostOs), new OnStartupSection(), new NowPlayingSection(window.Commands), new ConfirmCloseSection()]),
         };
         window.Show();
         Dispatcher.UIThread.RunJobs();
@@ -179,10 +179,12 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
         preferences.KeyRelease(Key.S, HotkeyModifier, PhysicalKey.None, null);
         Dispatcher.UIThread.RunJobs();
 
-        // Player and Now Playing.
+        // Player and Now Playing, with the note about Queue Next.
         foreach (var tab in new[] { 3, 4 })
         {
             tabs.SelectedIndex = tab;
+            Dispatcher.UIThread.RunJobs();
+            if (tab == 4) preferences.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "DoubleClickWhenPlaying").SelectedIndex = 1;
             Dispatcher.UIThread.RunJobs();
             var pageTexts = ShownTexts(preferences);
             Assert.Contains(pageTexts, t => t.Block.GetVisualAncestors().Any(c => c is RadioButton or CheckBox));
@@ -206,6 +208,23 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
         question.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "NoButton").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         Dispatcher.UIThread.RunJobs();
         window.Close();
+    }
+
+    [AvaloniaFact]
+    public void The_question_about_duplicates_fits()
+    {
+        var owner = new Window();
+        owner.Show();
+        _ = MessageDialog.AskYesNoAsync(owner, Message.Format(Strings.DuplicatesQuestion, ("count", 11)), Message.Format(Strings.DuplicatesMore, ("count", 1)), Strings.DoNotAskAgain);
+        Dispatcher.UIThread.RunJobs();
+        var question = owner.OwnedWindows.OfType<MessageDialog>().Single();
+
+        var texts = ShownTexts(question);
+        Assert.Contains(texts, t => t.Text == Strings.DoNotAskAgain);
+        AssertFit(texts);
+        AssertTranslated(texts);
+        question.Close();
+        owner.Close();
     }
 
     [AvaloniaFact]

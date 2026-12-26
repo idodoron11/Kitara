@@ -3,8 +3,6 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Kitara.App.Features.NowPlaying;
 using Kitara.App.Localisation;
-using Kitara.Fields;
-using Kitara.Library;
 using Kitara.Playback;
 
 namespace Kitara.App.Features.PlayerBar;
@@ -124,14 +122,6 @@ public sealed partial class PlayerBarViewModel : NowPlayingViewModel
             : string.Create(CultureInfo.InvariantCulture, $"{time.Minutes}:{time.Seconds:00}");
     }
 
-    private static string NameOf(PlayingEntry playing)
-    {
-        var artist = ListValues.Display(playing.Fields.GetList(FieldCode.Artist).Select(value => value.Text));
-        return playing.Fields[FieldCode.Title].Text is not { } title ? Path.GetFileName(playing.Entry.Path)
-            : artist is null ? title
-            : Message.Format(Strings.PlayingArtistAndTitle, ("artist", artist), ("title", title));
-    }
-
     protected override void Apply(NowPlayingSnapshot snapshot)
     {
         var hasFile = snapshot.HasPlayableEntry;
@@ -140,7 +130,7 @@ public sealed partial class PlayerBarViewModel : NowPlayingViewModel
         if (!ReferenceEquals(named, _named)) // most snapshots only move the position
         {
             _named = named;
-            DisplayName = named is null ? "" : NameOf(named);
+            DisplayName = named is null ? "" : TrackName.Of(named.Fields, named.Entry.Path);
         }
 
         HasFile = hasFile;

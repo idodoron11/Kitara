@@ -32,7 +32,6 @@
           <trackList:TrackListView x:Name="TrackList"
                                    Rows="{Binding TrackList.Rows}"
                                    Columns="{Binding TrackList.Columns}"
-                                   ActivateCommand="{Binding TrackList.PlayCommand}"
                                    PlayingTrack="{Binding TrackList.PlayingTrack}" />
           <!-- While the Library is empty: how to add music. -->
           <TextBlock x:Name="OpenHint" IsVisible="{Binding TrackList.IsEmpty}"

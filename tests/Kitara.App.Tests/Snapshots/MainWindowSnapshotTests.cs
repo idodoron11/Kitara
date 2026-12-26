@@ -133,7 +133,7 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
     {
         var window = ShowWindow();
         var list = await FillAsync(window);
-        await _viewModel.TrackList.PlayCommand.ExecuteAsync(2);
+        await _nowPlaying.PlayNowAsync(_viewModel.TrackList.Rows.Tracks, 2);
         UiWaitUntil(() => _viewModel.PlayerBar.IsPlaying && list.PlayingTrack == list.Rows!.TrackAt(2), "row 2 plays");
         _viewModel.PlayerBar.SeekCommand.Execute(0.4);
         var time = window.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "TimeText");
@@ -230,7 +230,7 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
             Height = 800,
             Settings = settings,
             Preferences = new PreferencesDialog(new PreferencesContext(settings, new NoExit()), () =>
-                [new LanguageSection(languages), new ThemeModeSection(), new FontSection(), new HotkeysSection(window.Commands, window.HostOs), new OnStartupSection(), new NowPlayingSection(), new ConfirmCloseSection()]),
+                [new LanguageSection(languages), new ThemeModeSection(), new FontSection(), new HotkeysSection(window.Commands, window.HostOs), new OnStartupSection(), new NowPlayingSection(window.Commands), new ConfirmCloseSection()]),
         };
         window.Show();
         Dispatcher.UIThread.RunJobs();
@@ -251,7 +251,9 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
         CheckAtEveryScaling(preferences, "preferences-player");
         tabs.SelectedIndex = 4;
         Dispatcher.UIThread.RunJobs();
+        preferences.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "DoubleClickWhenPlaying").SelectedIndex = 1; // shows its note
         CheckAtEveryScaling(preferences, "preferences-now-playing");
+        preferences.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "DoubleClickWhenPlaying").SelectedIndex = 0; // closes without asking
         preferences.Close();
         window.Close();
         AssertAllMatched();

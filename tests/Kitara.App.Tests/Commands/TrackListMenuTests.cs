@@ -13,6 +13,7 @@ public sealed class TrackListMenuTests
 
         Assert.Equal(["Play Now", "Queue Next", "Queue Last", "Play Album Now", "Queue Album Next", "Play Shuffled"], menu.Select(entry => entry.Label));
         Assert.All(menu, entry => Assert.True(entry.IsEnabled));
+        Assert.Equal(["Play Album Now", "Queue Album Next"], TrackListMenu.Build(_ => true, _ => true, hasAlbum: false, []).Where(entry => !entry.IsEnabled).Select(entry => entry.Label));
         Assert.All(menu.Where(entry => entry.Kind == MenuEntryKind.Command), entry => Assert.NotNull(CommandCatalogue.Find(entry.Target!)));
     }
 }

@@ -50,8 +50,11 @@ public static class CommandNames
 {
     public const string EditPreferences = nameof(EditPreferences);
     public const string FileScanNewMedia = nameof(FileScanNewMedia);
+    public const string PlaybackPlayAlbumNow = nameof(PlaybackPlayAlbumNow);
+    public const string PlaybackPlayAllInPanelShuffled = nameof(PlaybackPlayAllInPanelShuffled);
     public const string PlaybackPlayLast = nameof(PlaybackPlayLast);
     public const string PlaybackPlayNext = nameof(PlaybackPlayNext);
+    public const string PlaybackPlayNow = nameof(PlaybackPlayNow);
     public const string PlaybackPlayPause = nameof(PlaybackPlayPause);
     public const string ViewJumpList = nameof(ViewJumpList);
     public const string ViewToggleMicroPlayer = nameof(ViewToggleMicroPlayer);

@@ -46,7 +46,7 @@ public sealed class StartAndClosePreferencesTests : IDisposable
     {
         var dialog = new PreferencesDialog(
             new PreferencesContext(_settings, new NoExit()),
-            () => [new OnStartupSection(), new NowPlayingSection(), new ConfirmCloseSection()]);
+            () => [new OnStartupSection(), new NowPlayingSection(new Kitara.App.Commands.CommandDispatcher()), new ConfirmCloseSection()]);
         _ = dialog.ShowAsync(_owner, tab);
         Dispatcher.UIThread.RunJobs();
         return _owner.OwnedWindows.OfType<PreferencesWindow>().Single();

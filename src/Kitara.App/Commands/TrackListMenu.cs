@@ -12,16 +12,16 @@ public static class TrackListMenu
     /// <summary>The whole tree, before anything is dropped. Its labels are in Localisation/MenuLabels.resx.</summary>
     public static IReadOnlyList<MenuEntry> Tree { get; } =
     [
-        MenuEntry.Command("PlaybackPlayNow", "Tracks.PlayNow"),
+        MenuEntry.Command(CommandNames.PlaybackPlayNow, "Tracks.PlayNow"),
         MenuEntry.Command(CommandNames.PlaybackPlayNext, "Tracks.QueueNext"),
         MenuEntry.Command(CommandNames.PlaybackPlayLast, "Tracks.QueueLast"),
-        MenuEntry.Command("PlaybackPlayAlbumNow", "Tracks.PlayAlbumNow"),
+        MenuEntry.Command(CommandNames.PlaybackPlayAlbumNow, "Tracks.PlayAlbumNow"),
         MenuEntry.Action(QueueAlbumNext),
-        MenuEntry.Command("PlaybackPlayAllInPanelShuffled", "Tracks.PlayShuffled"),
+        MenuEntry.Command(CommandNames.PlaybackPlayAllInPanelShuffled, "Tracks.PlayShuffled"),
     ];
 
     /// <summary>
-    /// The menu as it shows now (<see cref="MenuTree.Prune"/>); the album item is disabled unless
+    /// The menu as it shows now (<see cref="MenuTree.Prune"/>); the album items are disabled unless
     /// <paramref name="hasAlbum"/>, which says whether the first selected Track names an album.
     /// </summary>
     public static IReadOnlyList<MenuEntry> Build(
@@ -30,5 +30,5 @@ public static class TrackListMenu
         bool hasAlbum,
         IReadOnlyList<HotkeyBinding> hotkeys) =>
         [.. MenuTree.Prune(Tree, isCommandVisible, _ => null, isActionVisible, _ => false, hotkeys)
-            .Select(entry => entry.Target == QueueAlbumNext ? entry with { IsEnabled = hasAlbum } : entry)];
+            .Select(entry => entry.Target is QueueAlbumNext or CommandNames.PlaybackPlayAlbumNow ? entry with { IsEnabled = hasAlbum } : entry)];
 }

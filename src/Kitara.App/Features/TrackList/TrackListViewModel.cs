@@ -11,7 +11,7 @@ namespace Kitara.App.Features.TrackList;
 /// <summary>
 /// The track list's state: one immutable <see cref="TrackListRows"/> snapshot of the
 /// <b>Library</b>, re-read off the UI thread whenever the Library changes and swapped in whole
-/// (no view model per row). Adds music (a <b>Scan</b>), plays from a row, and names the playing
+/// (no view model per row). Adds music (a <b>Scan</b>), plays a random row, and names the playing
 /// <b>Track</b> for the Status column's marker. UI-thread-only; disposed by its creator.
 /// </summary>
 public sealed partial class TrackListViewModel : ObservableObject, IDisposable
@@ -65,14 +65,6 @@ public sealed partial class TrackListViewModel : ObservableObject, IDisposable
     /// <summary>Adds the folders (scanned recursively) and files to the Library; the message bar shows the <b>Scan</b>.</summary>
     [RelayCommand(AllowConcurrentExecutions = true)]
     private Task AddAsync(IReadOnlyList<string> paths) => scanner.ScanAsync(paths);
-
-    /// <summary>Fills the <b>Now Playing list</b> with every <b>Track</b> in the view and plays the one in <paramref name="row"/>.</summary>
-    [RelayCommand]
-    private Task PlayAsync(int row)
-    {
-        var tracks = Rows.Tracks;
-        return row >= 0 && row < tracks.Count ? nowPlaying.PlayNowAsync(tracks, row) : Task.CompletedTask;
-    }
 
     /// <summary>Fills the <b>Now Playing list</b> with every <b>Track</b> in the view and plays a random one.</summary>
     [RelayCommand]

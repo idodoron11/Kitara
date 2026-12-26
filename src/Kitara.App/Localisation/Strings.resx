@@ -295,6 +295,82 @@
     <value>Language:</value>
     <comment>Preferences dialog, General tab: label of the list that picks the language Kitara is shown in.</comment>
   </data>
+  <data name="PlayingTracksListHeader" xml:space="preserve">
+    <value>Playing tracks list</value>
+    <comment>Preferences dialog, Now Playing tab: heading over the settings of the list of tracks that play.</comment>
+  </data>
+  <data name="DoubleClickLabel" xml:space="preserve">
+    <value>Action when adding tracks using double-click:</value>
+    <comment>Preferences dialog, Now Playing tab: introduces two lists, for while playback is stopped and while tracks are playing.</comment>
+  </data>
+  <data name="DoubleClickWhenStoppedLabel" xml:space="preserve">
+    <value>If playback is stopped:</value>
+    <comment>Preferences dialog, Now Playing tab: label of the list that picks what double-clicking a track does while nothing plays.</comment>
+  </data>
+  <data name="DoubleClickWhenPlayingLabel" xml:space="preserve">
+    <value>When tracks are playing:</value>
+    <comment>Preferences dialog, Now Playing tab: label of the list that picks what double-clicking a track does while something plays.</comment>
+  </data>
+  <data name="DoubleClickPlayNow" xml:space="preserve">
+    <value>Play Now</value>
+    <comment>Preferences dialog, Now Playing tab: a double-click choice. Use the same name as in the track list's context menu.</comment>
+  </data>
+  <data name="DoubleClickQueueNext" xml:space="preserve">
+    <value>Queue Next</value>
+    <comment>Preferences dialog, Now Playing tab: a double-click choice. Use the same name as in the track list's context menu.</comment>
+  </data>
+  <data name="DoubleClickQueueLast" xml:space="preserve">
+    <value>Queue Last</value>
+    <comment>Preferences dialog, Now Playing tab: a double-click choice. Use the same name as in the track list's context menu.</comment>
+  </data>
+  <data name="DoubleClickPlayShuffled" xml:space="preserve">
+    <value>Play Shuffled</value>
+    <comment>Preferences dialog, Now Playing tab: a double-click choice. Use the same name as in the track list's context menu.</comment>
+  </data>
+  <data name="QueueNextNote" xml:space="preserve">
+    <value>Tracks added using Queue Next are always played in sequence - even when Shuffle is enabled (use Queue Last instead)</value>
+    <comment>Preferences dialog, Now Playing tab: note beside the double-click lists while Queue Next is chosen. Queue Next, Queue Last and Shuffle are the names of commands.</comment>
+  </data>
+  <data name="PlayNowActionLabel" xml:space="preserve">
+    <value>Play Now action:</value>
+    <comment>Preferences dialog, Now Playing tab: label of four choices for what the Play Now command plays.</comment>
+  </data>
+  <data name="PlayNowSelected" xml:space="preserve">
+    <value>Clear list and play selected tracks only</value>
+    <comment>Preferences dialog, Now Playing tab, after "Play Now action:": the playing tracks list is replaced with the selected tracks.</comment>
+  </data>
+  <data name="PlayNowAlbum" xml:space="preserve">
+    <value>Clear list and play album only</value>
+    <comment>Preferences dialog, Now Playing tab, after "Play Now action:": the playing tracks list is replaced with the selected track's album.</comment>
+  </data>
+  <data name="PlayNowAll" xml:space="preserve">
+    <value>Clear list and play all tracks</value>
+    <comment>Preferences dialog, Now Playing tab, after "Play Now action:": the playing tracks list is replaced with every track the track list shows.</comment>
+  </data>
+  <data name="PlayNowQueueNext" xml:space="preserve">
+    <value>Queue selected tracks next and play now</value>
+    <comment>Preferences dialog, Now Playing tab, after "Play Now action:": the playing tracks list is kept, and the selected tracks are put after the playing one and started.</comment>
+  </data>
+  <data name="WarnAboutDuplicates" xml:space="preserve">
+    <value>Warn when duplicates are added to the playing tracks list</value>
+    <comment>Preferences dialog, Now Playing tab: check box. While it is ticked, queueing tracks that are already in the list asks first.</comment>
+  </data>
+
+  <!-- Queueing tracks that are already in the list -->
+  <data name="DuplicatesQuestion" xml:space="preserve">
+    <value>{count, plural, one {Duplicate track detected - do you want to add the track to the playing tracks list?} other {Duplicate tracks detected - do you want to add the tracks to the playing tracks list?}}</value>
+    <comment>Question with Yes and No when tracks to queue are already in the list of playing tracks; the tracks are listed under it. Yes adds them again, No adds only the other tracks. {count} is how many are already in the list.</comment>
+  </data>
+  <data name="DuplicatesMore" xml:space="preserve">
+    <value>{count, plural, one {and {count, number} more} other {and {count, number} more}}</value>
+    <comment>Last line of the tracks listed under the question about duplicate tracks, when there are too many to list. {count} is how many are not listed.</comment>
+  </data>
+  <data name="DoNotAskAgain" xml:space="preserve">
+    <value>Do not ask again</value>
+    <comment>Check box in the question about duplicate tracks: the same answer is used from now on.</comment>
+  </data>
+
+  <!-- Start-up and closing, in Preferences -->
   <data name="ConfirmCloseWhilePlaying" xml:space="preserve">
     <value>Confirm closing Kitara when a track is still playing</value>
     <comment>Preferences dialog, General tab: check box. While it is ticked, closing Kitara during playback asks "Close Kitara?" first. "Kitara" is the product name.</comment>

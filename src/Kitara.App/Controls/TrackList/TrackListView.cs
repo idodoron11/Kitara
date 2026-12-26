@@ -120,6 +120,7 @@ public sealed class TrackListView : Control
         set => SetValue(ColumnsProperty, value);
     }
 
+    /// <summary>What a double-click or Enter on a row does with the selected <b>Tracks</b>; run without a parameter.</summary>
     public ICommand? ActivateCommand
     {
         get => GetValue(ActivateCommandProperty);
@@ -379,9 +380,17 @@ public sealed class TrackListView : Control
         ScrollIntoView(row);
     }
 
+    /// <summary>Runs <see cref="ActivateCommand"/> on the selection, which first becomes <paramref name="row"/> alone when that is not in it.</summary>
     private void Activate(int row)
     {
-        if (ActivateCommand is { } command && command.CanExecute(row)) command.Execute(row);
+        if (Rows is not { } rows) return;
+        if (!IsSelected(row))
+        {
+            ChangeSelection(rows, () => selection.SelectOnly(rows.TrackAt(row)));
+            SetAnchor(rows, row);
+        }
+
+        if (ActivateCommand is { } command && command.CanExecute(null)) command.Execute(null);
     }
 
     protected override void OnGotFocus(FocusChangedEventArgs e)
