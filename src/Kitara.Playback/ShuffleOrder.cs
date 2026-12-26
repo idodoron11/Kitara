@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using Kitara.Fields;
 using Kitara.Library;
 
@@ -13,10 +14,32 @@ public enum ShuffleBy
     Album,
 }
 
+/// <summary>What shuffle prefers to pick.</summary>
+public enum ShuffleMode
+{
+    /// <summary>Nothing: all are equally likely.</summary>
+    Random,
+
+    /// <summary>Higher rated <b>Tracks</b>, or albums with <see cref="ShuffleBy.Album"/>, tend to come first. A loved Track counts as rated the highest.</summary>
+    HigherRated,
+
+    /// <summary>Tracks, or albums, added to the <b>Library</b> recently tend to come first.</summary>
+    RecentlyAdded,
+
+    /// <summary>The same artist again or another, as <see cref="ShuffleSettings.SameArtistBias"/> says; always picks single Tracks.</summary>
+    Artist,
+}
+
 /// <summary>How shuffle orders the <b>Now Playing list</b>.</summary>
 /// <param name="By">What it picks.</param>
 /// <param name="ShuffleAlbumTracks">With <see cref="ShuffleBy.Album"/>: an album's Tracks play together in random order, not by disc and track number.</param>
-public sealed record ShuffleSettings(ShuffleBy By = ShuffleBy.Track, bool ShuffleAlbumTracks = false);
+/// <param name="Mode">What it prefers.</param>
+/// <param name="SameArtistBias">
+/// With <see cref="ShuffleMode.Artist"/>: from -1, an artist is drawn at random for every pick, to 1, the
+/// same artist goes on while it has Tracks.
+/// </param>
+public sealed record ShuffleSettings(
+    ShuffleBy By = ShuffleBy.Track, bool ShuffleAlbumTracks = false, ShuffleMode Mode = ShuffleMode.Random, double SameArtistBias = 0);
 
 /// <summary>
 /// The random order that plays while shuffle is on: the <b>Entries</b> that played, the playing one and
@@ -31,6 +54,8 @@ internal sealed class ShuffleOrder(
     Func<IReadOnlyList<TrackId>> keptInSequence)
 {
     private const int PreviousAlbumReach = 250;
+    private const int PreferenceBands = 15;
+    private const int HighestRating = 100;
 
     private static readonly FieldCode[] AlbumTrackFields = [.. Album.Fields, FieldCode.DiscNo, FieldCode.TrackNo];
 
@@ -165,13 +190,15 @@ internal sealed class ShuffleOrder(
 
     /// <summary>
     /// <paramref name="entries"/> in the random order the <see cref="Settings"/> ask for: albums, sequences
-    /// or single Entries at random, each by disc and track number or shuffled itself.
+    /// or single Entries at random or with a preference, each by disc and track number or shuffled itself.
     /// </summary>
     /// <param name="first">One of the entries, which comes first whatever the numbers say.</param>
     /// <param name="finishesUnit">What comes after <paramref name="first"/> in its album or sequence follows it directly.</param>
     /// <param name="last">Its album, sequence or Track does not come first, if there is another.</param>
     public Entry[] Arrange(IReadOnlyList<Entry> entries, Entry? first, bool finishesUnit = true, Entry? last = null)
     {
+        if (Settings.Mode == ShuffleMode.Artist) return ArrangeByArtist(entries, first, last);
+
         var units = UnitsOf(entries);
         var shufflesTracks = Settings is { By: ShuffleBy.Album, ShuffleAlbumTracks: true };
         if (shufflesTracks)
@@ -192,15 +219,99 @@ internal sealed class ShuffleOrder(
         }
 
         random.Shuffle(units);
+        if (Settings.Mode is ShuffleMode.HigherRated or ShuffleMode.RecentlyAdded) units = PreferBest(units);
         if (last is not null && units.Length > 1 && UnitWith(last) == 0)
         {
-            var other = random.Next(1, units.Length);
+            var other = Settings.Mode == ShuffleMode.Random ? random.Next(1, units.Length) : 1; // the next best
             (units[0], units[other]) = (units[other], units[0]);
         }
 
         return [.. beginning, .. units.SelectMany(unit => unit)];
 
         int UnitWith(Entry entry) => Array.FindIndex(units, unit => IndexOf(entry, unit, 0) >= 0);
+    }
+
+    /// <summary>
+    /// The shuffled <paramref name="units"/> with the best tending to come first, in no strict order: from
+    /// best to worst they fall into equal bands, and the lower a unit's band number times a random number, the earlier it comes.
+    /// </summary>
+    private Entry[][] PreferBest(Entry[][] units)
+    {
+        units = [.. units.Where(unit => unit.Length > 0)];
+        FieldCode[] rankFields =
+            Settings.Mode == ShuffleMode.RecentlyAdded ? [FieldCode.FileDateAdded]
+            : Settings.By == ShuffleBy.Album ? [FieldCode.RatingAlbum]
+            : [FieldCode.Rating, FieldCode.RatingLoveBan];
+        Entry[] entries = [.. units.SelectMany(unit => unit)];
+        var ranks = entries.Zip(fieldsOf(entries, rankFields)).ToDictionary(pair => pair.First.Id, pair => RankOf(pair.Second));
+
+        var bandSize = (units.Length + PreferenceBands - 1) / PreferenceBands;
+        return
+        [
+            .. units
+                .OrderByDescending(unit => unit.Max(entry => ranks[entry.Id])) // those equal stay shuffled
+                .Select((unit, index) => (Unit: unit, Key: ((index / bandSize) + 1) * random.NextDouble()))
+                .OrderBy(keyed => keyed.Key)
+                .Select(keyed => keyed.Unit),
+        ];
+
+        // Without a rating or date an Entry is as good as the worst.
+        long RankOf(FieldValues fields) =>
+            Settings.Mode == ShuffleMode.RecentlyAdded ? fields[FieldCode.FileDateAdded].Date?.Ticks ?? 0
+            : Settings.By == ShuffleBy.Album ? fields[FieldCode.RatingAlbum].Rating ?? 0
+            : fields[FieldCode.RatingLoveBan].Text == "L" ? HighestRating
+            : fields[FieldCode.Rating].Rating ?? 0;
+    }
+
+    /// <summary>
+    /// <paramref name="entries"/> one by one: before each, chance decides by the
+    /// <see cref="ShuffleSettings.SameArtistBias"/> whether the artist goes on or one is drawn, which may be the same again.
+    /// </summary>
+    /// <param name="first">As for <see cref="Arrange"/>; its artist is the one that goes on.</param>
+    /// <param name="last">As for <see cref="Arrange"/>.</param>
+    private Entry[] ArrangeByArtist(IReadOnlyList<Entry> entries, Entry? first, Entry? last)
+    {
+        var artistOfFirst = "";
+        var shuffled = new List<(Entry Entry, string Artist)>(entries.Count);
+        foreach (var (entry, fields) in entries.Zip(fieldsOf(entries, [FieldCode.Artist])))
+        {
+            var artist = fields[FieldCode.Artist].Text ?? "";
+            if (entry.Id == first?.Id) artistOfFirst = artist;
+            else shuffled.Add((entry, artist));
+        }
+
+        random.Shuffle(CollectionsMarshal.AsSpan(shuffled));
+        var artists = shuffled.GroupBy(pair => pair.Artist, pair => pair.Entry, StringComparer.OrdinalIgnoreCase).ToList();
+        var left = artists.ConvertAll(artist => StackOf([.. artist]));
+        var current = first is null ? -1 : artists.FindIndex(artist => string.Equals(artist.Key, artistOfFirst, StringComparison.OrdinalIgnoreCase));
+
+        var chanceOfSame = (Math.Clamp(Settings.SameArtistBias, -1, 1) + 1) / 2;
+        var arranged = new List<Entry>(entries.Count);
+        if (first is not null) arranged.Add(first);
+        while (left.Count > 0)
+        {
+            if (current < 0 || random.NextDouble() >= chanceOfSame) current = random.Next(left.Count);
+            arranged.Add(left[current].Pop());
+            if (left[current].Count > 0) continue;
+            left[current] = left[^1];
+            left.RemoveAt(left.Count - 1);
+            current = -1;
+        }
+
+        // The only one of its artist that would come first plays at the end instead.
+        return last is not null && arranged is [var start, ..] && start.Id == last.Id ? [.. arranged.Skip(1), last] : [.. arranged];
+
+        // Shuffled already; the last one is not picked first of several.
+        Stack<Entry> StackOf(Entry[] ofArtist)
+        {
+            if (last is not null && ofArtist.Length > 1 && ofArtist[^1].Id == last.Id)
+            {
+                var other = random.Next(ofArtist.Length - 1);
+                (ofArtist[^1], ofArtist[other]) = (ofArtist[other], ofArtist[^1]);
+            }
+
+            return new Stack<Entry>(ofArtist);
+        }
     }
 
     /// <summary>What is picked as one, each by disc and track number (those without come first, then as they are listed).</summary>

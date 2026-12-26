@@ -298,11 +298,25 @@ public sealed class PlayingTracksPanelTests : PlaybackTestBase
         await _nowPlaying.PlayNowAsync(tracks, 0);
         _viewModel.PlayingTracks.ToggleShowsUpcoming();
         _nowPlaying.SetShuffle(true);
+        await _nowPlaying.QueueLastAsync([]); // it is in effect
+        var shuffled = _nowPlaying.Current;
+        Assert.True(shuffled.IsShuffled);
 
-        UiWaitUntil(() => _viewModel.PlayingTracks.Entries.Skip(1).SequenceEqual(_nowPlaying.Current.Upcoming) && _nowPlaying.Current.IsShuffled, "the shuffled order shows");
+        UiWaitUntil(() => _viewModel.PlayingTracks.Entries.Skip(1).SequenceEqual(shuffled.Upcoming), "the shuffled order shows");
         var second = _viewModel.PlayingTracks.Entries[1];
         _nowPlaying.Next();
         UiWaitUntil(() => _viewModel.PlayingTracks.PlayingEntry == second.Id, "what was shown next plays");
+
+        // Another mode orders what is left again. By artist, each of these Tracks is by another.
+        foreach (var mode in new[] { ShuffleMode.HigherRated, ShuffleMode.RecentlyAdded, ShuffleMode.Artist })
+        {
+            var before = _nowPlaying.Current.Upcoming;
+            _settings.Set(NowPlayingSettings.ShuffleMode, mode);
+            await _nowPlaying.QueueLastAsync([]); // the mode is in effect
+            var now = _nowPlaying.Current.Upcoming;
+            Assert.Equal(before.Select(entry => entry.Id.Value).Order(), now.Select(entry => entry.Id.Value).Order());
+            UiWaitUntil(() => _viewModel.PlayingTracks.Entries.Skip(1).SequenceEqual(now), $"the order of {mode} shows");
+        }
     }
 
     [AvaloniaFact]
@@ -415,7 +429,7 @@ public sealed class PlayingTracksPanelTests : PlaybackTestBase
         await _nowPlaying.PlayNowAsync(tracks, 0);
         WaitUntilPlays(panel, 0);
 
-        Click(list, 3);
+        Click(list, 2); // another row than below: two quick clicks on one row are a double-click
         _nowPlaying.Next();
         WaitUntilPlays(panel, 1); // it is off
 
