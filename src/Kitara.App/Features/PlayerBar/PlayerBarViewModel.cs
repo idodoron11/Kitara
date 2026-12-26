@@ -1,6 +1,7 @@
 using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Kitara.App.Features.NowPlaying;
 using Kitara.App.Localisation;
 using Kitara.Fields;
 using Kitara.Library;
@@ -10,14 +11,20 @@ namespace Kitara.App.Features.PlayerBar;
 
 /// <summary>
 /// The player bar in its basic form: the playing <b>Entry</b>'s name, elapsed and total time, the progress bar
-/// and the previous, play/pause, next, stop and seek commands. UI-thread-only (see <see cref="NowPlayingViewModel"/>).
+/// and the previous, play/pause, next, stop, seek and repeat commands. UI-thread-only (see <see cref="NowPlayingViewModel"/>).
 /// </summary>
 public sealed partial class PlayerBarViewModel : NowPlayingViewModel
 {
     private TimeSpan _duration;
     private PlayingEntry? _named; // the Entry DisplayName was made for
 
-    public PlayerBarViewModel(INowPlaying nowPlaying) : base(nowPlaying) => Apply(nowPlaying.Current);
+    private readonly NowPlayingPreferences _preferences;
+
+    public PlayerBarViewModel(INowPlaying nowPlaying, NowPlayingPreferences preferences) : base(nowPlaying)
+    {
+        _preferences = preferences;
+        Apply(nowPlaying.Current);
+    }
 
     /// <summary>
     /// What plays, from the Entry's <b>Fields</b>: "Artist - Title", the Title alone without an
@@ -54,6 +61,27 @@ public sealed partial class PlayerBarViewModel : NowPlayingViewModel
     /// <summary>The fraction of the track played, 0 to 1.</summary>
     [ObservableProperty]
     public partial double Progress { get; private set; }
+
+    /// <summary>What plays when the Track or the list ends.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(RepeatTip))]
+    public partial RepeatMode Repeat { get; private set; }
+
+    /// <summary>The Repeat button's tooltip: the mode now, then the two that follow.</summary>
+    public string RepeatTip => Repeat switch
+    {
+        RepeatMode.All => Strings.RepeatAllTip,
+        RepeatMode.One => Strings.RepeatOneTip,
+        _ => Strings.RepeatOffTip,
+    };
+
+    /// <summary>Playback stops at the end of the playing Entry or of a chosen other.</summary>
+    [ObservableProperty]
+    public partial bool IsStopAfterSet { get; private set; }
+
+    /// <summary>Goes on to the next Repeat mode: off, all, one, off.</summary>
+    [RelayCommand]
+    private void CycleRepeat() => _preferences.CycleRepeat();
 
     [RelayCommand(CanExecute = nameof(CanPlay))]
     private void PlayPause() => NowPlaying.TogglePlayPause();
@@ -119,6 +147,8 @@ public sealed partial class PlayerBarViewModel : NowPlayingViewModel
         CanPlay = snapshot.CanPlay;
         HasEntry = snapshot.Playing is not null;
         IsPlaying = snapshot.State == PlayerState.Playing;
+        Repeat = snapshot.Repeat;
+        IsStopAfterSet = snapshot.StopAfter is not null;
         ElapsedText = hasFile ? FormatTime(snapshot.Position) : "";
         TotalText = hasFile ? FormatTime(snapshot.Duration) : "";
         Progress = hasFile && _duration > TimeSpan.Zero

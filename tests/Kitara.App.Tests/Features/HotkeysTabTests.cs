@@ -217,7 +217,7 @@ public sealed class HotkeysTabTests : IDisposable
         Part<TextBox>(preferences, "HotkeySearch").Text = "playback: s";
         Dispatcher.UIThread.RunJobs();
 
-        Assert.Equal(["Playback: Stop"], Rows(preferences).Select(r => r.Action).Where(a => !a.Contains("Skip", StringComparison.Ordinal)));
+        Assert.Equal(["Playback: Stop", "Playback: Stop After Current Track"], Rows(preferences).Select(r => r.Action).Where(a => !a.Contains("Skip", StringComparison.Ordinal)));
         Assert.All(Rows(preferences), r => Assert.Contains("playback: s", r.Action, StringComparison.CurrentCultureIgnoreCase));
     }
 

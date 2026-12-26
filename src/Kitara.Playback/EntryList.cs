@@ -33,8 +33,33 @@ internal sealed class EntryList
     /// <summary>The <b>Queued entries</b> in the order they play; a new object after every change.</summary>
     public IReadOnlyList<Entry> Queued => queued;
 
-    /// <summary>Which Entry plays after the playing one (the first to play when none is); null when playback ends with it.</summary>
-    public Entry? AfterPlaying => Upcoming.FirstOrDefault();
+    /// <summary>What starts by itself when an Entry ends.</summary>
+    public RepeatMode Repeat { get; set; }
+
+    /// <summary>
+    /// The Entry at whose end playback stops, set by <see cref="SetStopAfter"/>; null when none is.
+    /// The sequences to play from end with it, so nothing goes on past it.
+    /// </summary>
+    public Entry? StopAfter { get; private set; }
+
+    /// <summary>Which Entry starts by itself when the playing one ends (the first to play when none is); null when playback ends with it.</summary>
+    public Entry? AfterPlaying => AfterEnd.FirstOrDefault();
+
+    /// <summary>
+    /// The Entries to try, in order, when the playing one ends: with <see cref="RepeatMode.One"/> it
+    /// comes first itself. Next instead goes through <see cref="Following"/>.
+    /// </summary>
+    public IEnumerable<Entry> AfterEnd =>
+        Playing is not { } ended ? Following
+        : ended.Id == StopAfter?.Id ? []
+        : Repeat == RepeatMode.One ? Following.Prepend(ended)
+        : Following;
+
+    /// <summary>
+    /// The Entries to move on to from the playing one, in order: the Upcoming ones, then with
+    /// <see cref="RepeatMode.All"/> the rest of the list from its first Entry.
+    /// </summary>
+    public IEnumerable<Entry> Following => Pass(Upcoming);
 
     /// <summary>
     /// The <b>Upcoming entries</b>, in the order they would play: the <b>Queued entries</b>, then the list
@@ -47,20 +72,34 @@ internal sealed class EntryList
     /// <summary>The Entries before the playing one, nearest first.</summary>
     public IEnumerable<Entry> Earlier => entries.Take(playing).Reverse();
 
-    /// <summary>The playing Entry, then the Upcoming ones.</summary>
-    public IEnumerable<Entry> PlayingAndUpcoming => Playing is { } entry ? Upcoming.Prepend(entry) : Upcoming;
+    /// <summary>The playing Entry, then those to move on to when it cannot play.</summary>
+    public IEnumerable<Entry> PlayingAndFollowing => Pass(Playing is { } entry ? Upcoming.Prepend(entry) : Upcoming);
 
     /// <summary>
-    /// <paramref name="entry"/>, which is in the list, and the Entries after it: an <b>Upcoming entry</b> in
-    /// the order they would play, an earlier one in list order.
+    /// <paramref name="entry"/>, which is in the list, then the Entries to move on to when it cannot play:
+    /// after an <b>Upcoming entry</b> in the order they would play, after an earlier one in list order.
     /// </summary>
     public IEnumerable<Entry> StartingAt(Entry entry) =>
-        (Upcoming.Any(other => other.Id == entry.Id) ? Upcoming : entries).SkipWhile(other => other.Id != entry.Id);
+        Pass((Upcoming.Any(other => other.Id == entry.Id) ? Upcoming : entries).SkipWhile(other => other.Id != entry.Id));
 
-    /// <summary>The first <b>Upcoming entry</b> of another album than the playing one, among the next 128; null without one.</summary>
+    /// <summary>One pass over what plays: <paramref name="order"/>, then with <see cref="RepeatMode.All"/> the rest of the list from its first Entry; no further than <see cref="StopAfter"/>.</summary>
+    private IEnumerable<Entry> Pass(IEnumerable<Entry> order) =>
+        Through(StopAfter, Repeat == RepeatMode.All ? order.UnionBy(entries, entry => entry.Id) : order);
+
+    /// <summary><paramref name="sequence"/>, ending with <paramref name="last"/> when it holds it.</summary>
+    private static IEnumerable<Entry> Through(Entry? last, IEnumerable<Entry> sequence)
+    {
+        foreach (var entry in sequence)
+        {
+            yield return entry;
+            if (entry.Id == last?.Id) yield break;
+        }
+    }
+
+    /// <summary>The first Entry of another album than the playing one, among the 128 that follow it; null without one.</summary>
     /// <param name="albumsOf">Reads the album of each of the given Entries, in order; null for one without.</param>
     public Entry? FindNextAlbum(Func<IReadOnlyList<Entry>, IReadOnlyList<Album?>> albumsOf) =>
-        FindAnotherAlbum(Upcoming.Take(NextAlbumReach), albumsOf)?.Entry;
+        FindAnotherAlbum(Following.Take(NextAlbumReach), albumsOf)?.Entry;
 
     /// <summary>
     /// The list's first Entry of the album before: that of the nearest of the 250 Entries before the
@@ -99,11 +138,19 @@ internal sealed class EntryList
     public void Replace(Entry[] newEntries, Entry start)
     {
         entries = newEntries;
+        StopAfter = null;
         queued = [];
         onceQueued.Clear();
         queuedSinceStart = 0;
         playing = -1;
         MoveTo(start);
+    }
+
+    /// <summary>Sets or clears (null) <see cref="StopAfter"/>; an Entry that is not in the list changes nothing.</summary>
+    public void SetStopAfter(EntryId? id)
+    {
+        if (id is null) StopAfter = null;
+        else if (Array.Find(entries, entry => entry.Id == id) is { } entry) StopAfter = entry;
     }
 
     /// <summary>
@@ -127,13 +174,14 @@ internal sealed class EntryList
     /// <b>Queued entries</b> up to it, played or passed over; moving back puts those it goes back over at
     /// the front of the queue again, so they still play next.
     /// </summary>
-    public void MoveTo(Entry entry)
+    /// <param name="goesBack">The user goes back to it; false when it comes after the playing one, also from the end of the list to its start.</param>
+    public void MoveTo(Entry entry, bool goesBack = false)
     {
         var index = IndexOf(entry);
         if (index == playing) return;
         var place = Array.FindIndex(queued, other => other.Id == entry.Id);
         if (place >= 0) queued = queued[(place + 1)..];
-        else if (index > playing) queued = [];
+        else if (!goesBack) queued = [];
         else queued = [.. entries[(index + 1)..(playing + 1)].Where(other => onceQueued.Contains(other.Id)).Except(queued), .. queued];
         queuedSinceStart = 0;
         playing = index;

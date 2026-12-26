@@ -29,6 +29,6 @@ public static class TrackListMenu
         Func<string, bool> isActionVisible,
         bool hasAlbum,
         IReadOnlyList<HotkeyBinding> hotkeys) =>
-        [.. MenuTree.Prune(Tree, isCommandVisible, isActionVisible, _ => false, hotkeys)
+        [.. MenuTree.Prune(Tree, isCommandVisible, _ => null, isActionVisible, _ => false, hotkeys)
             .Select(entry => entry.Target == QueueAlbumNext ? entry with { IsEnabled = hasAlbum } : entry)];
 }

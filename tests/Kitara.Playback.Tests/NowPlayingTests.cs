@@ -13,7 +13,7 @@ namespace Kitara.Playback.Tests;
 /// The <b>Now Playing list</b> through its public interface, with the real player and Audio engine
 /// over capture output and a real <b>Library</b> in a temporary folder.
 /// </summary>
-public sealed class NowPlayingTests : IDisposable
+public sealed partial class NowPlayingTests : IDisposable
 {
     private readonly string _folder = TestMedia.TempFolder();
     private readonly string _music;
