@@ -181,6 +181,27 @@ public sealed class NowPlayingRestartTests : IDisposable
         Assert.Equal(3, now.Duration.TotalSeconds, 0.2);
     }
 
+    [Fact]
+    public async Task Album_jumps_know_the_albums_of_restored_files_outside_the_library()
+    {
+        string[] paths =
+        [
+            TaggedMedia.Mp3(_folder, "a1.mp3", new TestTags(Title: "A1", Artist: "Artist", Album: "A")),
+            TaggedMedia.Mp3(_folder, "a2.mp3", new TestTags(Title: "A2", Artist: "Artist", Album: "A")),
+            TaggedMedia.Mp3(_folder, "b1.mp3", new TestTags(Title: "B1", Artist: "Artist", Album: "B")),
+        ];
+        await Start().Library.SaveNowPlayingAsync(new SavedNowPlaying(
+            [.. paths.Select(path => new SavedEntry(null, path))],
+            new SavedPlayback(0, paths[0], TimeSpan.Zero, SavedPlaybackState.Stopped)));
+        var second = Start();
+        second.Restored();
+
+        second.NowPlaying.NextAlbum();
+        second.Recorder.WaitFor(s => s.State == PlayerState.Playing && Title(s) == "B1");
+        second.NowPlaying.PreviousAlbum();
+        second.Recorder.WaitFor(s => s.State == PlayerState.Playing && Title(s) == "A1");
+    }
+
     [Theory]
     [InlineData(1, "B", 1)] // still there
     [InlineData(0, "B", 1)] // the place holds another file: the first Entry with that file

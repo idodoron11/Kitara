@@ -270,7 +270,7 @@ public sealed partial class NowPlaying : INowPlaying
     {
         var fields = Wait(_library.ReadFieldsAsync([.. entries.Select(entry => entry.Track).OfType<TrackId>().Distinct()], Album.Fields));
         return [.. entries.Select(entry =>
-            Album.Of(entry.FileFields ?? (entry.Track is { } track ? fields.GetValueOrDefault(track, FieldValues.Empty) : FieldValues.Empty)))];
+            Album.Of(entry.Track is { } track ? fields.GetValueOrDefault(track, FieldValues.Empty) : FieldsOf(entry)))];
     }
 
     private void FollowPlayer(PlayerSnapshot snapshot)
