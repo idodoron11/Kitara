@@ -77,6 +77,12 @@ public interface ILibrary : IDisposable
     Task<IReadOnlyDictionary<TrackId, FieldValues>> ReadFieldsAsync(IReadOnlyList<TrackId> tracks, IReadOnlyList<FieldCode> fields, CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// The <b>Tracks</b> of the album <paramref name="track"/> is on (<see cref="Album"/>), itself
+    /// included, by disc and track number; none when it names no album or the Library does not have it.
+    /// </summary>
+    Task<IReadOnlyList<TrackId>> FindAlbumTracksAsync(TrackId track, CancellationToken cancellationToken = default);
+
+    /// <summary>
     /// Reads the File and Prop <b>Fields</b> of a file as a <b>Scan</b> would, without adding it to the
     /// Library; a file without a title has none. No values when the file cannot be read.
     /// </summary>
@@ -91,6 +97,13 @@ public interface ILibrary : IDisposable
     /// </summary>
     /// <param name="nowPlaying">Read later on another thread: do not change it after the call.</param>
     Task SaveNowPlayingAsync(SavedNowPlaying nowPlaying);
+
+    /// <summary>
+    /// Saves only the <b>Queued entries</b> of the saved <b>Now Playing list</b> and where playback is in
+    /// it. Runs on the Library's writer thread.
+    /// </summary>
+    /// <param name="queued">As <see cref="SavedNowPlaying.Queued"/>. Read later on another thread: do not change it after the call.</param>
+    Task SaveQueuedAsync(IReadOnlyList<int> queued, SavedPlayback playback);
 
     /// <summary>Saves only where playback is in the saved <b>Now Playing list</b>. Runs on the Library's writer thread.</summary>
     Task SavePlaybackAsync(SavedPlayback playback);

@@ -28,4 +28,8 @@ public sealed record SavedPlayback(int? PlayingIndex, string? PlayingPath, TimeS
 /// <summary>The <b>Now Playing list</b> as the <b>Library</b> keeps it across restarts.</summary>
 /// <param name="Entries">Every <b>Entry</b>, in list order.</param>
 /// <param name="Playback">Where playback was in it.</param>
-public sealed record SavedNowPlaying(IReadOnlyList<SavedEntry> Entries, SavedPlayback Playback);
+public sealed record SavedNowPlaying(IReadOnlyList<SavedEntry> Entries, SavedPlayback Playback)
+{
+    /// <summary>The places in <see cref="Entries"/> of the <b>Queued entries</b>, in the order they play.</summary>
+    public IReadOnlyList<int> Queued { get; init; } = [];
+}

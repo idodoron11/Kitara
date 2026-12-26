@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Input;
 using Kitara.App.Commands;
 using Kitara.App.Theme;
 using Kitara.Platform;
@@ -60,6 +61,28 @@ public sealed partial class MainWindow
                 return Task.CompletedTask;
             };
         }
+    }
+
+    /// <summary>
+    /// Opens the track list's context menu for the selected Tracks: at the pointer over a row, or at
+    /// the focused row when a key asks for it. Off the rows, or with nothing selected, the window's
+    /// own context menu opens instead.
+    /// </summary>
+    private void OpenTrackListMenu(object? sender, ContextRequestedEventArgs e)
+    {
+        var atPointer = e.TryGetPosition(TrackList, out var point);
+        if (atPointer && !TrackList.IsOnRow(point)) return;
+        if (TrackList.SelectedTracks is not { FirstRow: >= 0 } selected) return;
+        var menu = new ContextMenu();
+        if (!atPointer)
+        {
+            menu.Placement = PlacementMode.BottomEdgeAlignedLeft;
+            menu.PlacementRect = TrackList.MenuAnchor;
+        }
+
+        foreach (var item in MenuItems.Build(TrackListMenu.Build(Commands.IsVisible, IsActionShown, selected.IsFirstOnAlbum, Hotkeys()), RunAsync)) menu.Items.Add(item);
+        menu.Open(TrackList);
+        e.Handled = true;
     }
 
     /// <summary>

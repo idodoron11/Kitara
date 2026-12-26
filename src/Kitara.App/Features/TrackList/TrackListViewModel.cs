@@ -29,7 +29,8 @@ public sealed partial class TrackListViewModel : ObservableObject, IDisposable
         this.library = library;
         this.nowPlaying = nowPlaying;
         this.scanner = scanner;
-        query = new TrackListQuery([.. Columns.Select(c => c.Field).OfType<FieldCode>()]);
+        query = new TrackListQuery(
+            [.. Columns.Select(c => c.Field).OfType<FieldCode>().Append(FieldCode.Album).Distinct()]); // Album: the context menu asks for it
         library.Changed += OnLibraryChanged;
         nowPlaying.Changed += OnNowPlayingChanged;
         ShowPlaying(nowPlaying.Current);

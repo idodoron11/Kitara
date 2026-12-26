@@ -24,7 +24,7 @@ public sealed record PlayingEntry(Entry Entry, FieldValues Fields);
 /// <summary>An immutable picture of the <b>Now Playing list</b> and what plays from it at one moment.</summary>
 /// <param name="Entries">The list, in order. The same object until the list changes.</param>
 /// <param name="Playing">The playing <b>Entry</b> (also while paused, stopped or after it failed); null when there is none.</param>
-/// <param name="Next">The Entry that starts by itself when the playing one ends; null when playback stops there.</param>
+/// <param name="Next">The Entry that starts by itself when the playing one ends, or the one Play starts when none plays; null when playback stops there.</param>
 /// <param name="State">What playback is doing; <see cref="PlayerState.NoFile"/> without a playing Entry.</param>
 /// <param name="Duration">The playing Entry's length; zero when unknown.</param>
 /// <param name="Position">Where playback is in it.</param>
@@ -38,6 +38,9 @@ public sealed record NowPlayingSnapshot(
     TimeSpan Position,
     PlayerError? LastError)
 {
+    /// <summary>The <b>Queued entries</b>, in the order they play. The same object until they change.</summary>
+    public IReadOnlyList<Entry> Queued { get; init; } = [];
+
     public static NowPlayingSnapshot Empty { get; } = new([], null, null, PlayerState.NoFile, TimeSpan.Zero, TimeSpan.Zero, null);
 
     /// <summary>
@@ -49,6 +52,9 @@ public sealed record NowPlayingSnapshot(
     /// <summary>There is a playing Entry that plays, is paused, or can start again (not one that failed).</summary>
     [MemberNotNullWhen(true, nameof(Playing))]
     public bool HasPlayableEntry => Playing is not null && LastError is null;
+
+    /// <summary>Whether <see cref="INowPlaying.Play"/> has something to play: the playing Entry, or one to start with.</summary>
+    public bool CanPlay => HasPlayableEntry || (Playing is null && Next is not null);
 
     /// <summary>Playing or paused.</summary>
     public bool IsPlayingOrPaused => State is PlayerState.Playing or PlayerState.Paused;

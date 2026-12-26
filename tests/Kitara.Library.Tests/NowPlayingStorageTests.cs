@@ -165,4 +165,26 @@ public sealed class NowPlayingStorageTests : IDisposable
         Assert.Equal(list.Entries, (await ReadAsync()).Entries);
         Assert.Equal(list.Playback, (await ReadAsync()).Playback);
     }
+
+    [Fact]
+    public async Task The_queued_entries_come_back_in_play_order_and_can_be_saved_without_the_list()
+    {
+        Reopen();
+        SavedEntry[] entries = [new(null, "/a"), new(null, "/b"), new(null, "/c")];
+        await _library!.SaveNowPlayingAsync(new SavedNowPlaying(entries, SavedPlayback.None) { Queued = [2, 1] });
+        Reopen();
+        Assert.Equal([2, 1], (await ReadAsync()).Queued);
+
+        var playback = new SavedPlayback(2, "/c", TimeSpan.FromSeconds(1), SavedPlaybackState.Playing);
+        await _library!.SaveQueuedAsync([1], playback);
+        var saved = await ReadAsync();
+        Assert.Equal([1], saved.Queued);
+        Assert.Equal(playback, saved.Playback);
+        Assert.Equal(entries, saved.Entries);
+
+        await _library.SavePlaybackAsync(SavedPlayback.None);
+        Assert.Equal([1], (await ReadAsync()).Queued);
+        await _library.SaveNowPlayingAsync(new SavedNowPlaying(entries, SavedPlayback.None));
+        Assert.Empty((await ReadAsync()).Queued);
+    }
 }
