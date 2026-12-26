@@ -48,7 +48,7 @@ public sealed class NowPlayingTabTests : IDisposable
 
     private PreferencesWindow Open()
     {
-        _ = new PreferencesDialog(new PreferencesContext(_settings, new NoExit()), () => [new NowPlayingSection(_commands)]).ShowAsync(_owner);
+        _ = new PreferencesDialog(new PreferencesContext(_settings, new NoExit()), () => [new NowPlayingSection(_commands), new ShuffleSection(), new PlaybackSection()]).ShowAsync(_owner);
         Dispatcher.UIThread.RunJobs();
         return _owner.OwnedWindows.OfType<PreferencesWindow>().Single();
     }
@@ -113,6 +113,24 @@ public sealed class NowPlayingTabTests : IDisposable
         _commands.Register("PlaybackPlayAllInPanelShuffled", () => { });
         window = Open();
         Assert.Equal(["Play Now", "Queue Next", "Queue Last", "Play Shuffled"], Part<ComboBox>(window, "DoubleClickWhenPlaying").Items);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void The_groups_are_the_list_then_shuffle_then_playback()
+    {
+        var window = Open();
+        string[] names =
+        [
+            .. window.GetVisualDescendants().OfType<Control>()
+                .Where(c => c is TextBlock { FontWeight: Avalonia.Media.FontWeight.SemiBold } or { Name: "ClearListOnRestart" or "KeepPlayed" or "ShuffleRandom" or "FollowCursor" or "MainPanelHighlightNone" })
+                .Select(c => c is TextBlock heading ? heading.Text! : c.Name!)
+                .SkipWhile(name => name != "Playing tracks list"),
+        ];
+
+        Assert.Equal(
+            ["Playing tracks list", "ClearListOnRestart", "KeepPlayed", "Shuffle settings", "ShuffleRandom", "Playback", "FollowCursor", "MainPanelHighlightNone"],
+            names);
         window.Close();
     }
 

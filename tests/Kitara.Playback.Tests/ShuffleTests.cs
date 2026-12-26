@@ -13,7 +13,7 @@ namespace Kitara.Playback.Tests;
 /// Shuffle through the public interface, from seeded random numbers, with the real player and Audio
 /// engine over capture output and a real <b>Library</b> in a temporary folder.
 /// </summary>
-public sealed class ShuffleTests : IDisposable
+public sealed partial class ShuffleTests : IDisposable
 {
     private static readonly string[] Ten = ["A1", "B1", "C1", "D1", "E1", "F1", "G1", "H1", "I1", "J1"];
     private static readonly string[] Albums = ["A1", "A2", "A3", "B1", "B2", "B3", "C1", "C2", "C3", "D1", "D2", "D3"];
@@ -227,11 +227,7 @@ public sealed class ShuffleTests : IDisposable
     /// <summary>Tags Tracks to be kept in sequence, as nothing in Kitara does yet.</summary>
     private void KeepInSequence(params string[] titles)
     {
-        using var connection = new SqliteConnection($"Data Source={Path.Combine(_folder, "library", SqliteLibrary.DatabaseFileName)};Pooling=False");
-        connection.Open();
-        using var command = connection.CreateCommand();
-        command.CommandText = $"UPDATE track SET f{(int)FieldCode.KeepTracksInSequence} = 1 WHERE id IN ({string.Join(",", Tracks(titles).Select(track => track.Value))})";
-        Assert.Equal(titles.Length, command.ExecuteNonQuery());
+        Execute($"UPDATE track SET f{(int)FieldCode.KeepTracksInSequence} = 1 WHERE id IN ({string.Join(",", Tracks(titles).Select(track => track.Value))})");
     }
 
     /// <summary>The titles as runs of the same album: "A1 A2", "C1"...</summary>

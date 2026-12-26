@@ -28,6 +28,7 @@ public static class MenuItems
         Header = entry.Text is { } text ? text.Replace("_", "__", StringComparison.Ordinal) : entry.Label, // a single one marks an access key
         InputGesture = entry.Hotkey?.ToKeyGesture(),
         ToggleType = entry.ToggleType,
+        GroupName = entry.Group,
         IsChecked = entry.IsChecked,
         IsEnabled = entry.IsEnabled,
     };

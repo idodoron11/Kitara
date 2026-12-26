@@ -16,6 +16,22 @@ public static class NowPlayingSettings
     public static readonly Setting<bool> Shuffle =
         Setting.Preference("nowPlaying.shuffle", false, NowPlayingJson.Default.Boolean, PreferencesTab.NowPlaying);
 
+    /// <summary>What shuffle prefers to pick. <b>Default</b>: nothing, it is random.</summary>
+    public static readonly Setting<ShuffleMode> ShuffleMode =
+        Setting.Preference("nowPlaying.shuffleMode", Playback.ShuffleMode.Random, NowPlayingJson.Default.ShuffleMode, PreferencesTab.NowPlaying);
+
+    /// <summary>With the artist mode: from -1, another artist each time, to 1, the same one. <b>Default</b>: 0, the middle.</summary>
+    public static readonly Setting<double> ShuffleSameArtistBias =
+        Setting.Preference("nowPlaying.shuffleSameArtistBias", 0.0, NowPlayingJson.Default.Double, PreferencesTab.NowPlaying);
+
+    /// <summary>What shuffle picks. <b>Default</b>: single <b>Tracks</b>.</summary>
+    public static readonly Setting<ShuffleBy> ShuffleBy =
+        Setting.Preference("nowPlaying.shuffleBy", Playback.ShuffleBy.Track, NowPlayingJson.Default.ShuffleBy, PreferencesTab.NowPlaying);
+
+    /// <summary>Whether albums picked whole play their Tracks in random order. <b>Default</b>: off.</summary>
+    public static readonly Setting<bool> ShuffleAlbumTracks =
+        Setting.Preference("nowPlaying.shuffleAlbumTracks", false, NowPlayingJson.Default.Boolean, PreferencesTab.NowPlaying);
+
     /// <summary>How many <b>Played entries</b> the list keeps before the playing one; 0 keeps them all. <b>Default</b>: 0.</summary>
     public static readonly Setting<int> KeepPlayed =
         Setting.Preference("nowPlaying.keepPlayed", 0, NowPlayingJson.Default.Int32, PreferencesTab.NowPlaying);
@@ -37,6 +53,9 @@ public static class NowPlayingSettings
 [JsonSourceGenerationOptions(UseStringEnumConverter = true)]
 [JsonSerializable(typeof(RepeatMode))]
 [JsonSerializable(typeof(bool))]
+[JsonSerializable(typeof(double))]
+[JsonSerializable(typeof(ShuffleMode))]
+[JsonSerializable(typeof(ShuffleBy))]
 [JsonSerializable(typeof(PlayingHighlight))]
 [JsonSerializable(typeof(int))]
 internal sealed partial class NowPlayingJson : JsonSerializerContext;

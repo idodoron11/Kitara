@@ -136,7 +136,7 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
         await FillAsync(window);
         await _nowPlaying.PlayNowAsync(_viewModel.TrackList.Rows.Tracks, 2);
         var panel = window.GetVisualDescendants().OfType<PlayingTracksView>().Single();
-        UiWaitUntil(() => _viewModel.PlayerBar.IsPlaying && panel.PlayingEntry == panel.Entries[2].Id && panel.Texts!.Of(panel.Entries[^1]).Title != "", "row 2 plays");
+        UiWaitUntil(() => _viewModel.PlayerBar.IsPlaying && panel.Entries.Count > 2 && panel.PlayingEntry == panel.Entries[2].Id && panel.Texts!.Of(panel.Entries[^1]).Title != "", "row 2 plays");
         _viewModel.PlayerBar.SeekCommand.Execute(0.4);
         var time = window.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "TimeText");
         UiWaitUntil(() => time.Text == "0:01 / 0:03", "the time shows 0:01");
@@ -205,6 +205,12 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
 
         Check(menu, "controls-menu-repeat");
         CheckInKitaraDark(menu, "controls-menu-repeat-dark");
+
+        // Its Shuffle Settings submenu ticks one choice of each of its two sets.
+        var shuffle = controls.Items.OfType<MenuItem>().Single(i => (string?)i.Header == "Shuffle Settings");
+        shuffle.IsSubMenuOpen = true;
+        Dispatcher.UIThread.RunJobs();
+        Check(TopLevel.GetTopLevel(shuffle.Items.OfType<MenuItem>().First())!, "controls-menu-shuffle");
         window.Close();
         AssertAllMatched();
     }
@@ -252,7 +258,7 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
             Height = 800,
             Settings = settings,
             Preferences = new PreferencesDialog(new PreferencesContext(settings, new NoExit()), () =>
-                [new LanguageSection(languages), new ThemeModeSection(), new FontSection(), new HotkeysSection(window.Commands, window.HostOs), new OnStartupSection(), new NowPlayingSection(window.Commands), new ConfirmCloseSection()]),
+                [new LanguageSection(languages), new ThemeModeSection(), new FontSection(), new HotkeysSection(window.Commands, window.HostOs), new OnStartupSection(), new NowPlayingSection(window.Commands), new ShuffleSection(), new PlaybackSection(), new ConfirmCloseSection()]),
         };
         window.Show();
         Dispatcher.UIThread.RunJobs();
@@ -275,6 +281,16 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
         Dispatcher.UIThread.RunJobs();
         preferences.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "DoubleClickWhenPlaying").SelectedIndex = 1; // shows its note
         CheckAtEveryScaling(preferences, "preferences-now-playing");
+
+        // Further down: the shuffle settings, with the artist slider in use.
+        preferences.GetVisualDescendants().OfType<RadioButton>().Single(b => b.Name == "ShuffleArtist").IsChecked = true;
+        preferences.GetVisualDescendants().OfType<CheckBox>().Single(b => b.Name == "ShuffleSelectByAlbum").IsChecked = true;
+        preferences.GetVisualDescendants().OfType<RadioButton>().Single(b => b.Name == "ShuffleRecentlyAdded").BringIntoView();
+        Dispatcher.UIThread.RunJobs();
+        Check(preferences, "preferences-shuffle");
+        CheckInKitaraDark(preferences, "preferences-shuffle-dark");
+        preferences.GetVisualDescendants().OfType<RadioButton>().Single(b => b.Name == "ShuffleRandom").IsChecked = true;
+        preferences.GetVisualDescendants().OfType<CheckBox>().Single(b => b.Name == "ShuffleSelectByAlbum").IsChecked = false;
         preferences.GetVisualDescendants().OfType<RadioButton>().Single(c => c.Name == "MainPanelHighlightColourText").BringIntoView();
         Check(preferences, "preferences-now-playing-end");
         CheckInKitaraDark(preferences, "preferences-now-playing-end-dark");

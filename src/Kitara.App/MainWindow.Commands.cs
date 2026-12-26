@@ -79,6 +79,7 @@ public sealed partial class MainWindow
         // A separator between header-bar buttons: offered in the button editor, it runs nothing.
         Commands.Register(HeaderButton.Separator, () => { });
         _menuActions[MainMenu.AddFilesToLibrary] = AddFilesAsync;
+        RegisterShuffleActions();
         // The menus of Windows and Linux are built as they open; the macOS menu bar has to follow.
         Commands.StateChanged += (_, _) =>
         {

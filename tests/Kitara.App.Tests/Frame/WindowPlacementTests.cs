@@ -219,8 +219,8 @@ public sealed class WindowPlacementTests : PlaybackTestBase
 
         _screens.Screens.RemoveAt(1);
         var back = ShowToolbarEditor(owner);
-        // The editor is 760 × 480, centred in the 1920 × 1040 working area.
-        Assert.Equal(new PixelPoint(580, 280), back.Position);
+        // The editor is 790 × 480, centred in the 1920 × 1040 working area.
+        Assert.Equal(new PixelPoint(565, 280), back.Position);
         back.Close();
         owner.Close();
     }
