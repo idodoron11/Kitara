@@ -19,7 +19,8 @@ public interface IPlayer : IDisposable
     /// the open has succeeded or failed; a failure leaves the player stopped with the error in the
     /// snapshot. Never throws for a bad file.
     /// </summary>
-    Task OpenAsync(string path);
+    /// <returns>The snapshot the open led to.</returns>
+    Task<PlayerSnapshot> OpenAsync(string path);
 
     /// <summary>Resumes when paused; restarts from the start when stopped with a file.</summary>
     void Play();

@@ -4,5 +4,6 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\Kitara.Audio\Kitara.Audio.csproj" />
+    <ProjectReference Include="..\Kitara.Library\Kitara.Library.csproj" />
   </ItemGroup>
 </Project>
