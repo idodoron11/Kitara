@@ -2,9 +2,11 @@ using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Kitara.App.Controls.TrackList;
+using Kitara.App.Features.NowPlaying;
 using Kitara.Fields;
 using Kitara.Library;
 using Kitara.Playback;
+using Kitara.Settings;
 
 namespace Kitara.App.Features.TrackList;
 
@@ -20,11 +22,13 @@ public sealed partial class TrackListViewModel : ObservableObject, IDisposable
     private readonly INowPlaying nowPlaying;
     private readonly IMusicScans scanner;
     private readonly TrackListQuery query;
+    private readonly ISettingsStore? settings;
     private bool refreshing;
     private bool refreshPending;
     private bool disposed;
 
-    public TrackListViewModel(ILibrary library, INowPlaying nowPlaying, IMusicScans scanner)
+    /// <param name="settings">Holds how the playing Track is set off; without it, at its <b>Default</b>.</param>
+    public TrackListViewModel(ILibrary library, INowPlaying nowPlaying, IMusicScans scanner, ISettingsStore? settings = null)
     {
         this.library = library;
         this.nowPlaying = nowPlaying;
@@ -33,6 +37,13 @@ public sealed partial class TrackListViewModel : ObservableObject, IDisposable
             [.. Columns.Select(c => c.Field).OfType<FieldCode>().Append(FieldCode.Album).Distinct()]); // Album: the context menu asks for it
         library.Changed += OnLibraryChanged;
         nowPlaying.Changed += OnNowPlayingChanged;
+        this.settings = settings;
+        if (settings is not null)
+        {
+            settings.Changed += OnSettingsChanged;
+            Highlight = settings.Get(NowPlayingSettings.HighlightInMainPanel);
+        }
+
         ShowPlaying(nowPlaying.Current);
         Refresh();
     }
@@ -55,11 +66,16 @@ public sealed partial class TrackListViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     public partial TrackId? PlayingTrack { get; private set; }
 
+    /// <summary>How the playing <b>Track</b> is set off (a <b>Preference</b>).</summary>
+    [ObservableProperty]
+    public partial PlayingHighlight Highlight { get; private set; }
+
     public void Dispose()
     {
         disposed = true;
         library.Changed -= OnLibraryChanged;
         nowPlaying.Changed -= OnNowPlayingChanged;
+        if (settings is not null) settings.Changed -= OnSettingsChanged;
     }
 
     /// <summary>Adds the folders (scanned recursively) and files to the Library; the message bar shows the <b>Scan</b>.</summary>
@@ -79,6 +95,12 @@ public sealed partial class TrackListViewModel : ObservableObject, IDisposable
 
     private void ShowPlaying(NowPlayingSnapshot snapshot) =>
         PlayingTrack = snapshot.IsPlayingOrPaused ? snapshot.Playing?.Entry.Track : null;
+
+    private void OnSettingsChanged(object? sender, SettingsChange change)
+    {
+        if (!change.ChangedIds.Contains(NowPlayingSettings.HighlightInMainPanel.Id)) return;
+        Dispatcher.UIThread.Post(() => Highlight = settings!.Get(NowPlayingSettings.HighlightInMainPanel));
+    }
 
     // Raised on the Library's writer thread.
     private void OnLibraryChanged(object? sender, LibraryChange change) => Dispatcher.UIThread.Post(Refresh);

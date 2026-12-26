@@ -49,6 +49,19 @@ public static class KitaraLight
         Token("K.ListStar", "#646464", "Panel.StarRating.Default", SkinColumn.Fg),
         Token("K.ListStarEmpty", "#C8C8C8", "Panel.StarRating.Default", SkinColumn.Fg2),
 
+        // A panel at the side: its header, its rows and the line between it and the content.
+        Token("K.PanelHeaderBg", "#FBFBFB", "HeaderBar", SkinColumn.Bg),
+        Token("K.PanelHeaderFg", "#A0A0A0", "HeaderBar", SkinColumn.Fg),
+        Token("K.PanelBorder", "#E1E1E1", "Panel.Body.Default", SkinColumn.Bdr),
+        Token("K.PanelListBg", "#F8F8F8", "NowPlayingList[TrackDetail].Default", SkinColumn.Bg),
+        Token("K.PanelListFg", "#000000", "NowPlayingList[TrackDetail].Default", SkinColumn.Fg),
+        Token("K.PanelListSelectionBg", "#F5ECAC", "NowPlayingList[TrackDetail].Highlight", SkinColumn.Bg),
+        Token("K.PanelListSelectionFg", "#000000", "NowPlayingList[TrackDetail].Highlight", SkinColumn.Fg),
+        Token("K.PanelListHoverBg", "#E6E6E6", "NowPlayingList[TrackDetail].Lowlight", SkinColumn.Bg),
+        // The playing row's text, when the user wants it coloured.
+        new("K.PlayingFg", Color.Parse("#7A6200"), Row: null,
+            "The skin has no accent for text; a dark shade of its yellow highlight, which reads at 5:1 and more on the lists' plain rows."),
+
         // The non-modal message bar: the highlighted panel body.
         Token("K.MessageBg", "#F5ECAC", "Panel.Body.Highlight", SkinColumn.Bg),
         Token("K.MessageFg", "#000000", "Panel.Body.Highlight", SkinColumn.Fg),

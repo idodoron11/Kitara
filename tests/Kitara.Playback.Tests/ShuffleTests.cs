@@ -123,6 +123,83 @@ public sealed class ShuffleTests : IDisposable
     }
 
     [Fact]
+    public async Task An_entry_chosen_in_the_list_starts_the_history_over_and_the_rest_of_the_order_stays()
+    {
+        await AddAsync(Ten);
+        await _nowPlaying.PlayNowAsync(Tracks(Ten), 0);
+        await ShuffleAsync();
+        await NextAsync();
+        await NextAsync();
+        string[] upcoming = [.. _nowPlaying.Current.Upcoming.Select(entry => TitleOf(entry)!)];
+        var chosen = _nowPlaying.Current.Upcoming[3];
+
+        _nowPlaying.PlayEntry(chosen.Id);
+        await SettleAsync();
+
+        Assert.Equal(upcoming[3], Playing);
+        string[] rest = [.. upcoming.Where(title => title != upcoming[3])];
+        Assert.Equal(rest, _nowPlaying.Current.Upcoming.Select(TitleOf));
+        Assert.Equal(upcoming[3], await PreviousAsync()); // nothing played before it
+        Assert.Equal(rest, await PlayOnAsync());
+
+        _nowPlaying.PlayEntry(_nowPlaying.Current.Entries[0].Id); // one that played, with nothing left to play
+        await SettleAsync();
+        Assert.Equal("A1", Playing);
+        Assert.Null(_nowPlaying.Current.Next);
+    }
+
+    [Fact]
+    public async Task Keeping_the_last_played_removes_what_played_longest_ago_wherever_it_is_in_the_list()
+    {
+        await AddAsync(Ten);
+        await _nowPlaying.PlayNowAsync(Tracks(Ten), 4);
+        await ShuffleAsync();
+        _nowPlaying.SetKeepPlayed(2);
+        List<string> played = ["E1", .. await PlayOnAsync(5)];
+
+        Assert.Equal(Ten.Except(played[..3]), List);
+        Assert.Equal(played[4], await PreviousAsync());
+        Assert.Equal(played[3], await PreviousAsync());
+        Assert.Equal(played[3], await PreviousAsync()); // no earlier one is left
+
+        await PlayOnAsync();
+        Assert.Equal(3, List.Length);
+    }
+
+    [Fact]
+    public async Task Keeping_the_last_played_never_removes_what_plays_again()
+    {
+        await AddAsync(Ten);
+        await _nowPlaying.PlayNowAsync(Tracks(Ten), 0);
+        await ShuffleAsync();
+        _nowPlaying.SetRepeat(RepeatMode.All);
+        _nowPlaying.SetKeepPlayed(3);
+        await PlayOnAsync(9);
+        var left = List;
+        Assert.Equal(4, left.Length);
+
+        Assert.Equal(12, (await PlayOnAsync(12)).Count);
+
+        Assert.Equal(left, List);
+    }
+
+    [Fact]
+    public async Task The_track_the_user_selected_plays_next_and_the_rest_of_the_order_stays()
+    {
+        await AddAsync(Ten);
+        await _nowPlaying.PlayNowAsync(Tracks(Ten), 0);
+        await ShuffleAsync();
+        string[] upcoming = [.. _nowPlaying.Current.Upcoming.Select(entry => TitleOf(entry)!)];
+
+        _nowPlaying.FollowCursor(_tracks[upcoming[4]]);
+        await SettleAsync();
+
+        Assert.Equal(upcoming[4], await NextAsync());
+        Assert.Equal(upcoming.Where(title => title != upcoming[4]), _nowPlaying.Current.Upcoming.Select(TitleOf));
+        Assert.Equal("A1", await PreviousAsync());
+    }
+
+    [Fact]
     public async Task Turning_shuffle_on_keeps_the_playing_entry_and_plays_every_other_once_in_random_order()
     {
         await AddAsync(Ten);

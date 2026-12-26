@@ -3,6 +3,7 @@ using CommunityToolkit.Mvvm.Input;
 using Kitara.App.Features.Messages;
 using Kitara.App.Features.NowPlaying;
 using Kitara.App.Features.PlayerBar;
+using Kitara.App.Features.PlayingTracks;
 using Kitara.App.Features.Scanning;
 using Kitara.App.Features.TrackList;
 using Kitara.Library;
@@ -29,7 +30,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         PlayerBar = new PlayerBarViewModel(nowPlaying, _preferences);
         Message = new MessageBarViewModel(nowPlaying);
         Scanner = new LibraryScanner(library, Message);
-        TrackList = new TrackListViewModel(library, nowPlaying, Scanner);
+        TrackList = new TrackListViewModel(library, nowPlaying, Scanner, settings);
+        PlayingTracks = new PlayingTracksViewModel(nowPlaying, library, settings);
     }
 
     /// <summary>What Kitara plays; its creator disposes it.</summary>
@@ -49,6 +51,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     /// <summary>The track list over the open <b>Library</b>.</summary>
     public TrackListViewModel TrackList { get; }
 
+    /// <summary>The Playing Tracks <b>Panel</b>.</summary>
+    public PlayingTracksViewModel PlayingTracks { get; }
+
+    /// <summary>The user selected <b>Tracks</b> in the track list; see <see cref="NowPlayingPreferences.OnUserSelected"/>.</summary>
+    public void OnUserSelected(Func<TrackId?> first) => _preferences.OnUserSelected(first);
+
     /// <summary>
     /// Plays the file at the path as the only <b>Entry</b> of the <b>Now Playing list</b>, without
     /// adding it to the Library. Failures land in Now Playing's snapshot.
@@ -58,6 +66,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     public void Dispose()
     {
+        PlayingTracks.Dispose();
         TrackList.Dispose();
         Scanner.Dispose();
         Message.Dispose();
