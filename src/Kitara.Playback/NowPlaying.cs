@@ -132,10 +132,7 @@ public sealed partial class NowPlaying : INowPlaying
 
     public Task PlayLibraryShuffledAsync() =>
         RunAsync(() =>
-        {
-            var library = Wait(_library.ReadTrackListAsync(new TrackListQuery([FieldCode.FilePath]))); // the paths come with it
-            PlayShuffled([.. library.Tracks.Select((track, row) => _list.Create(track, library.Value(row, FieldCode.FilePath).Text!))], first: null);
-        });
+            PlayShuffled([.. Wait(_library.ReadAllPathsAsync()).Select(track => _list.Create(track.Key, track.Value))], first: null));
 
     public Task PlayFileAsync(string path)
     {
