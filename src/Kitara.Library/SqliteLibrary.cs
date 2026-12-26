@@ -26,8 +26,8 @@ public sealed partial class SqliteLibrary : ILibrary
     private const int ScanBatchSize = 100;
     private const int StatusOk = 0;
 
-    /// <summary>How many Track ids one read of paths names.</summary>
-    private const int PathReadChunk = 5_000;
+    /// <summary>How many Track ids one read names.</summary>
+    private const int TrackReadChunk = 5_000;
 
     private readonly string connectionString;
     private readonly WriterThread writer;
@@ -139,13 +139,13 @@ public sealed partial class SqliteLibrary : ILibrary
             connection =>
             {
                 var paths = new Dictionary<TrackId, string>(tracks.Count);
-                foreach (var chunk in tracks.Chunk(PathReadChunk))
+                foreach (var chunk in tracks.Chunk(TrackReadChunk))
                 {
                     cancellationToken.ThrowIfCancellationRequested();
                     using var command = connection.CreateCommand();
                     command.CommandText =
                         $"SELECT id, {Schema.Column(FieldCode.FilePath)} FROM track " +
-                        $"WHERE id IN ({string.Join(",", chunk.Select(track => track.Value.ToString(CultureInfo.InvariantCulture)))})";
+                        $"WHERE id IN ({Ids(chunk)})";
                     using var reader = command.ExecuteReader();
                     while (reader.Read()) paths[new TrackId(reader.GetInt64(0))] = reader.GetString(1);
                 }
@@ -156,28 +156,61 @@ public sealed partial class SqliteLibrary : ILibrary
     }
 
     /// <inheritdoc />
-    public Task<FieldValues> ReadFieldsAsync(TrackId track, IReadOnlyList<FieldCode> fields, CancellationToken cancellationToken = default)
+    public async Task<FieldValues> ReadFieldsAsync(TrackId track, IReadOnlyList<FieldCode> fields, CancellationToken cancellationToken = default) =>
+        (await ReadFieldsAsync([track], fields, cancellationToken).ConfigureAwait(false)).GetValueOrDefault(track, FieldValues.Empty);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyDictionary<TrackId, FieldValues>> ReadFieldsAsync(IReadOnlyList<TrackId> tracks, IReadOnlyList<FieldCode> fields, CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(tracks);
         ArgumentNullException.ThrowIfNull(fields);
-        return ReadAsync(
+        return ReadAsync<IReadOnlyDictionary<TrackId, FieldValues>>(
             connection =>
             {
-                using var command = connection.CreateCommand();
-                command.CommandText = $"SELECT {string.Join(", ", fields.Select(Schema.Column))} FROM track WHERE id = $id";
-                command.Parameters.AddWithValue("$id", track.Value);
-                using var reader = command.ExecuteReader();
-                var values = new FieldValues.Builder();
-                if (reader.Read())
+                var read = new Dictionary<TrackId, FieldValues>(tracks.Count);
+                foreach (var chunk in tracks.Chunk(TrackReadChunk))
                 {
-                    for (var i = 0; i < fields.Count; i++)
+                    cancellationToken.ThrowIfCancellationRequested();
+                    using var command = connection.CreateCommand();
+                    command.CommandText = $"SELECT {string.Join(", ", fields.Select(Schema.Column).Prepend("id"))} FROM track WHERE id IN ({Ids(chunk)})";
+                    using var reader = command.ExecuteReader();
+                    while (reader.Read())
                     {
-                        values.SetList(fields[i], ListValues.Split(ColumnValues.FromColumn(FieldRegistry.Get(fields[i]).DataType, reader.GetValue(i))));
+                        var values = new FieldValues.Builder();
+                        for (var i = 0; i < fields.Count; i++)
+                        {
+                            values.SetList(fields[i], ListValues.Split(ColumnValues.FromColumn(FieldRegistry.Get(fields[i]).DataType, reader.GetValue(i + 1))));
+                        }
+
+                        read[new TrackId(reader.GetInt64(0))] = values.Build();
                     }
                 }
 
-                return values.Build();
+                return read;
             },
             cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<TrackId>> FindAlbumTracksAsync(TrackId track, CancellationToken cancellationToken = default)
+    {
+        if (AlbumKey.Of(await ReadFieldsAsync(track, AlbumKey.Fields, cancellationToken).ConfigureAwait(false)) is not { } album) return [];
+        return await ReadAsync<IReadOnlyList<TrackId>>(
+            connection =>
+            {
+                using var command = connection.CreateCommand();
+                command.CommandText =
+                    $"SELECT id FROM track WHERE {Schema.Column(FieldCode.Album)} = $album " +
+                    $"AND COALESCE({Schema.Column(FieldCode.AlbumArtist)}, {Schema.Column(FieldCode.Artist)}, '') = $artist " +
+                    $"ORDER BY {Schema.Column(FieldCode.DiscNo)}, {Schema.Column(FieldCode.TrackNo)}, {Schema.Column(FieldCode.FilePath)}";
+                command.Parameters.AddWithValue("$album", album.Album);
+                command.Parameters.AddWithValue("$artist", album.Artist);
+                using var reader = command.ExecuteReader();
+                var tracks = new List<TrackId>();
+                while (reader.Read()) tracks.Add(new TrackId(reader.GetInt64(0)));
+                return tracks;
+            },
+            cancellationToken).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -221,6 +254,10 @@ public sealed partial class SqliteLibrary : ILibrary
         using (var pooled = new SqliteConnection(connectionString)) SqliteConnection.ClearPool(pooled);
         lockFile.Dispose(); // last: the database is closed before another Kitara may open it
     }
+
+    /// <summary>The ids of <paramref name="tracks"/> as an SQL list.</summary>
+    private static string Ids(IEnumerable<TrackId> tracks) =>
+        string.Join(",", tracks.Select(track => track.Value.ToString(CultureInfo.InvariantCulture)));
 
     /// <summary>Runs <paramref name="read"/> on a pool thread with its own reader connection (WAL: never blocked by the writer).</summary>
     private Task<T> ReadAsync<T>(Func<SqliteConnection, T> read, CancellationToken cancellationToken) =>

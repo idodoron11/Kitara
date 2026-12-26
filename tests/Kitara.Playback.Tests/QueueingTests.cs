@@ -110,4 +110,124 @@ public sealed class QueueingTests : IDisposable
         foreach (var title in new[] { "W", "Y", "Z", "B", "C" }) NextStarts(title);
         Assert.Empty(Queued);
     }
+
+    [Fact]
+    public async Task Queue_last_goes_at_the_end_as_ordinary_entries()
+    {
+        await AddAsync(["A", "B", "X", "Y", "Z"]);
+        await PlayAsync("A", "B");
+
+        await _nowPlaying.QueueLastAsync(Tracks("Y", "X"));
+        await _nowPlaying.QueueLastAsync(Tracks("Y"));
+        Assert.Equal(["A", "B", "Y", "X", "Y"], List);
+        Assert.Empty(Queued);
+        Assert.Equal("A", Playing);
+
+        // A Queue Last in between does not change where Queue Next puts Tracks.
+        await _nowPlaying.QueueNextAsync(Tracks("X"));
+        await _nowPlaying.QueueLastAsync(Tracks("B"));
+        await _nowPlaying.QueueNextAsync(Tracks("Z"));
+        Assert.Equal(["A", "X", "Z", "B", "Y", "X", "Y", "B"], List);
+    }
+
+    [Fact]
+    public async Task Tracks_the_library_no_longer_has_are_not_queued()
+    {
+        await AddAsync(["A", "X"]);
+        await PlayAsync("A");
+        var gone = new TrackId(long.MaxValue);
+
+        await _nowPlaying.QueueNextAsync([gone, _tracks["X"]]);
+        await _nowPlaying.QueueLastAsync([gone]);
+        await _nowPlaying.QueueAlbumNextAsync(gone);
+
+        Assert.Equal(["A", "X"], List);
+    }
+
+    [Fact]
+    public async Task Queueing_into_an_empty_list_starts_nothing_until_play()
+    {
+        await AddAsync(["A", "B", "X"]);
+
+        await _nowPlaying.QueueLastAsync(Tracks("A", "B"));
+        await _nowPlaying.QueueNextAsync(Tracks("X"));
+
+        var now = _nowPlaying.Current;
+        Assert.Equal(["X", "A", "B"], List);
+        Assert.Equal(PlayerState.NoFile, now.State);
+        Assert.Null(now.Playing);
+        Assert.Equal(now.Entries[0], now.Next);
+        Assert.True(now.CanPlay);
+
+        _nowPlaying.TogglePlayPause();
+        _recorder.WaitFor(s => s.State == PlayerState.Playing);
+        Assert.Equal("X", Playing);
+    }
+
+    [Fact]
+    public async Task Play_now_drops_what_was_queued()
+    {
+        await AddAsync(["A", "B", "X"]);
+        await PlayAsync("A");
+        await _nowPlaying.QueueNextAsync(Tracks("X"));
+
+        await PlayAsync("B", "A");
+
+        Assert.Equal(["B", "A"], List);
+        Assert.Empty(Queued);
+        Assert.Equal(_nowPlaying.Current.Entries[1], _nowPlaying.Current.Next);
+    }
+
+    [Fact]
+    public async Task Queue_album_next_lets_the_playing_album_finish_first()
+    {
+        await AddAsync(["A1", "A2", "A3", "B1", "C1", "C2", "X"]);
+        await PlayAsync("A1", "A2", "A3", "B1");
+
+        await _nowPlaying.QueueAlbumNextAsync(_tracks["C2"]);
+        Assert.Equal(["A1", "A2", "A3", "C1", "C2", "B1"], List);
+
+        // What is queued next now goes after it.
+        await _nowPlaying.QueueNextAsync(Tracks("X"));
+        Assert.Equal(["A1", "A2", "A3", "C1", "C2", "X", "B1"], List);
+        foreach (var title in new[] { "A2", "A3", "C1", "C2", "X", "B1" }) NextStarts(title);
+    }
+
+    [Fact]
+    public async Task Queue_album_next_goes_after_what_is_queued_already()
+    {
+        await AddAsync(["A1", "A2", "B1", "C1", "C2", "X"]);
+        await PlayAsync("A1", "A2", "B1");
+        await _nowPlaying.QueueNextAsync(Tracks("X"));
+
+        await _nowPlaying.QueueAlbumNextAsync(_tracks["C1"]);
+
+        Assert.Equal(["A1", "X", "C1", "C2", "A2", "B1"], List);
+        Assert.Equal(["X", "C1", "C2"], Queued);
+    }
+
+    [Fact]
+    public async Task The_rest_of_a_long_playing_album_finishes_before_the_queued_album()
+    {
+        string[] album = [.. Enumerable.Range(100, 150).Select(i => "A" + i)];
+        await AddAsync([.. album, "B1", "C1"]);
+        await PlayAsync([.. album, "B1"]);
+
+        await _nowPlaying.QueueAlbumNextAsync(_tracks["C1"]);
+
+        Assert.Equal([.. album, "C1", "B1"], List);
+    }
+
+    [Fact]
+    public async Task Tracks_without_an_album_are_not_one_album()
+    {
+        await AddAsync(["A", "B", "C1"], title => title == "C1" ? "C" : null);
+        await PlayAsync("A", "B");
+
+        await _nowPlaying.QueueAlbumNextAsync(_tracks["B"]);
+        Assert.Equal(["A", "B"], List);
+
+        await _nowPlaying.QueueAlbumNextAsync(_tracks["C1"]);
+        Assert.Equal(["A", "C1", "B"], List);
+    }
 }

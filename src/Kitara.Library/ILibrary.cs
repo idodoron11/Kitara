@@ -73,6 +73,15 @@ public interface ILibrary : IDisposable
     /// </summary>
     Task<FieldValues> ReadFieldsAsync(TrackId track, IReadOnlyList<FieldCode> fields, CancellationToken cancellationToken = default);
 
+    /// <summary>The same for many <b>Tracks</b>; a Track the Library does not have is left out.</summary>
+    Task<IReadOnlyDictionary<TrackId, FieldValues>> ReadFieldsAsync(IReadOnlyList<TrackId> tracks, IReadOnlyList<FieldCode> fields, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The <b>Tracks</b> of the album <paramref name="track"/> is on (<see cref="AlbumKey"/>), itself
+    /// included, by disc and track number; none when it names no album or the Library does not have it.
+    /// </summary>
+    Task<IReadOnlyList<TrackId>> FindAlbumTracksAsync(TrackId track, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// Reads the File and Prop <b>Fields</b> of a file as a <b>Scan</b> would, without adding it to the
     /// Library; a file without a title has none. No values when the file cannot be read.

@@ -38,10 +38,24 @@ public interface INowPlaying : IDisposable
     /// <param name="tracks">Read later on another thread: do not change it after the call.</param>
     Task QueueNextAsync(IReadOnlyList<TrackId> tracks);
 
+    /// <summary>
+    /// Adds <paramref name="tracks"/>, in their order, at the end of the list. They are ordinary
+    /// Entries, not Queued ones. Otherwise as <see cref="QueueNextAsync"/>.
+    /// </summary>
+    Task QueueLastAsync(IReadOnlyList<TrackId> tracks);
+
+    /// <summary>
+    /// Adds the whole album of <paramref name="track"/>, by disc and track number, as <b>Queued
+    /// entries</b>. When nothing is queued, the Entries that follow the playing one on its own album
+    /// play first: they become Queued entries before it, where they are. Otherwise the album goes
+    /// where <see cref="QueueNextAsync"/> puts Tracks. Does nothing for a Track without an album.
+    /// </summary>
+    Task QueueAlbumNextAsync(TrackId track);
+
     /// <summary>Starts the next <b>Entry</b>; does nothing when there is none.</summary>
     void Next();
 
-    /// <summary>Resumes when paused; starts the playing Entry from its start when stopped.</summary>
+    /// <summary>Resumes when paused; starts the playing Entry from its start when stopped, or the first to play when there is none.</summary>
     void Play();
 
     /// <summary>Pauses when playing.</summary>

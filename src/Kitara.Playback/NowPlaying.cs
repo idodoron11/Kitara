@@ -15,6 +15,9 @@ public sealed partial class NowPlaying : INowPlaying
     /// <summary>The name of Now Playing's own thread, where commands run and events are raised.</summary>
     public const string ThreadName = "kitara-now-playing";
 
+    /// <summary>How many Entries at a time are asked for their album: most albums end within one read.</summary>
+    private const int AlbumReadChunk = 100;
+
     private readonly IPlayer _player;
     private readonly ILibrary _library;
     private readonly ILogger<NowPlaying> _logger;
@@ -69,6 +72,18 @@ public sealed partial class NowPlaying : INowPlaying
         ArgumentNullException.ThrowIfNull(tracks);
         return RunAsync(() => Add(tracks, _list.QueueNext));
     }
+
+    public Task QueueLastAsync(IReadOnlyList<TrackId> tracks)
+    {
+        ArgumentNullException.ThrowIfNull(tracks);
+        return RunAsync(() => Add(tracks, _list.QueueLast));
+    }
+
+    public Task QueueAlbumNextAsync(TrackId track) => RunAsync(() =>
+    {
+        var album = Wait(_library.FindAlbumTracksAsync(track));
+        Add(album, entries => _list.QueueAlbumNext(entries, _list.Queued.Count == 0 ? RestOfPlayingAlbum() : 0));
+    });
 
     public void Next() => TryPost(PlayNext);
 
@@ -149,6 +164,28 @@ public sealed partial class NowPlaying : INowPlaying
         Publish();
     }
 
+    /// <summary>How many Entries directly after the playing one are on its album.</summary>
+    private int RestOfPlayingAlbum()
+    {
+        if (_list.Playing is not { } playing || AlbumsOf([playing])[0] is not { } album) return 0;
+        var count = 0;
+        foreach (var chunk in _list.FollowingPlaying.Chunk(AlbumReadChunk))
+        {
+            var same = AlbumsOf(chunk).TakeWhile(other => other == album).Count();
+            count += same;
+            if (same < chunk.Length) break;
+        }
+
+        return count;
+    }
+
+    private AlbumKey?[] AlbumsOf(Entry[] entries)
+    {
+        var fields = Wait(_library.ReadFieldsAsync([.. entries.Select(entry => entry.Track).OfType<TrackId>()], AlbumKey.Fields));
+        return [.. entries.Select(entry =>
+            AlbumKey.Of(entry.FileFields ?? (entry.Track is { } track ? fields.GetValueOrDefault(track) : null) ?? FieldValues.Empty))];
+    }
+
     private void PlayNext()
     {
         if (_list.AfterPlaying is not { } next) return;
@@ -159,7 +196,8 @@ public sealed partial class NowPlaying : INowPlaying
     private void DoPlay()
     {
         if (!IsStopped) _player.Play();
-        else if (_list.Playing is not null && _playerState.LastError is null) OpenPlaying(); // from the start
+        else if (_list.Playing is null) PlayNext();
+        else if (_playerState.LastError is null) OpenPlaying(); // from the start
     }
 
     /// <summary>Opens the list's playing Entry in the player, which starts it, and raises the change.</summary>

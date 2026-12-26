@@ -107,7 +107,7 @@ One place in the **Now Playing list**, holding a **Track** or a file outside the
 _Avoid_: item, row
 
 **Queued entry**:
-An **Entry** added with Queue Next or Queue Last that has not played yet; it plays before the normal order continues.
+An **Entry** added with Queue Next or Queue Album Next that has not played yet; it plays before the normal order continues. Queue Last adds ordinary Entries.
 _Avoid_: queue item, pending track
 
 **Skip list**:

@@ -226,6 +226,44 @@ public sealed class LibraryTests : IDisposable
     }
 
     [Fact]
+    public async Task The_fields_of_many_tracks_are_read_together_and_an_unknown_track_is_left_out()
+    {
+        TaggedMedia.Mp3(_music, "one.mp3", new TestTags(Title: "One", Album: "Album"));
+        TaggedMedia.Mp3(_music, "two.mp3", new TestTags(Title: "Two"));
+        await Library.ScanAsync([_music], TestContext.Current.CancellationToken);
+        var list = await Library.ReadTrackListAsync(new TrackListQuery([FieldCode.Title]), TestContext.Current.CancellationToken);
+
+        var fields = await Library.ReadFieldsAsync([.. list.Tracks, new TrackId(long.MaxValue)], [FieldCode.Title, FieldCode.Album], TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, fields.Count);
+        Assert.Equal(["One", "Two"], list.Tracks.Select(track => fields[track][FieldCode.Title].Text).Order());
+        Assert.Equal(["", "Album"], list.Tracks.Select(track => fields[track][FieldCode.Album].Text ?? "").Order());
+    }
+
+    [Fact]
+    public async Task An_albums_tracks_are_those_with_its_name_and_album_artist_in_disc_and_track_order()
+    {
+        void Add(string title, string? album, string artist, string? albumArtist, uint disc, uint track) =>
+            TaggedMedia.Mp3(_music, title + ".mp3", new TestTags(Title: title, Artist: artist, Album: album, AlbumArtist: albumArtist, DiscNo: disc, TrackNo: track));
+        Add("Second disc", "Hits", "Someone", "Various", 2, 1);
+        Add("Later", "Hits", "Another", "Various", 1, 10);
+        Add("First", "Hits", "Someone", "Various", 1, 2);
+        Add("Other artist's", "Hits", "Someone", null, 1, 1); // no album artist: its artist stands in
+        Add("Loose", null, "Someone", "Various", 1, 1);
+        Add("Other album", "Misses", "Someone", "Various", 1, 1);
+        await Library.ScanAsync([_music], TestContext.Current.CancellationToken);
+        var list = await Library.ReadTrackListAsync(new TrackListQuery([FieldCode.Title]), TestContext.Current.CancellationToken);
+        var titles = Enumerable.Range(0, list.Count).ToDictionary(list.TrackAt, row => list.Value(row, FieldCode.Title).Text!);
+        async Task<string[]> AlbumOf(string title) =>
+            [.. (await Library.FindAlbumTracksAsync(titles.Single(t => t.Value == title).Key, TestContext.Current.CancellationToken)).Select(track => titles[track])];
+
+        Assert.Equal(["First", "Later", "Second disc"], await AlbumOf("Later"));
+        Assert.Equal(["Other artist's"], await AlbumOf("Other artist's"));
+        Assert.Empty(await AlbumOf("Loose"));
+        Assert.Empty(await Library.FindAlbumTracksAsync(new TrackId(long.MaxValue), TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public async Task A_files_fields_are_read_without_adding_it_and_a_file_without_a_title_has_none()
     {
         var tagged = TaggedMedia.Mp3(_music, "tagged.mp3", new TestTags(Title: "Song", Artist: "Artist"));

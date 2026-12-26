@@ -66,5 +66,26 @@ internal sealed class EntryList
         queuedSinceStart += added.Count;
     }
 
+    /// <summary>Appends new Entries to the list; they are not queued.</summary>
+    public void QueueLast(IReadOnlyList<Entry> added) => entries = [.. entries, .. added];
+
+    /// <summary>
+    /// As <see cref="QueueNext"/>, but with nothing queued yet, the <paramref name="playFirst"/> Entries
+    /// after the playing one become <b>Queued entries</b> before the new ones, where they are.
+    /// </summary>
+    public void QueueAlbumNext(IReadOnlyList<Entry> added, int playFirst)
+    {
+        if (queued.Length == 0)
+        {
+            queued = entries[(playing + 1)..(playing + 1 + playFirst)];
+            queuedSinceStart = playFirst;
+        }
+
+        QueueNext(added);
+    }
+
+    /// <summary>The Entries after the playing one, in list order.</summary>
+    public IEnumerable<Entry> FollowingPlaying => entries.Skip(playing + 1);
+
     private int IndexOf(Entry entry) => Array.FindIndex(entries, other => other.Id == entry.Id);
 }
