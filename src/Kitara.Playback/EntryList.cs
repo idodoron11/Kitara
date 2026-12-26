@@ -30,6 +30,12 @@ internal sealed class EntryList
     /// <summary>What starts by itself when an Entry ends.</summary>
     public RepeatMode Repeat { get; set; }
 
+    /// <summary>
+    /// The Entry at whose end playback stops, set by <see cref="SetStopAfter"/>; null when none is.
+    /// The sequences to play from end with it, so nothing goes on past it.
+    /// </summary>
+    public Entry? StopAfter { get; private set; }
+
     /// <summary>Which Entry starts by itself when the playing one ends; null when playback ends with it.</summary>
     public Entry? AfterPlaying => AfterEnd.FirstOrDefault();
 
@@ -37,7 +43,11 @@ internal sealed class EntryList
     /// The Entries to try, in order, when the playing one ends: with <see cref="RepeatMode.One"/> it
     /// comes first itself. Next instead goes through <see cref="Following"/>.
     /// </summary>
-    public IEnumerable<Entry> AfterEnd => Repeat == RepeatMode.One && Playing is { } repeated ? Following.Prepend(repeated) : Following;
+    public IEnumerable<Entry> AfterEnd =>
+        Playing is not { } ended ? Following
+        : ended.Id == StopAfter?.Id ? []
+        : Repeat == RepeatMode.One ? Following.Prepend(ended)
+        : Following;
 
     /// <summary>
     /// The Entries to move on to from the playing one, in order: the Upcoming ones, then with
@@ -59,7 +69,17 @@ internal sealed class EntryList
 
     /// <summary>The Entries from <paramref name="index"/> on; with <see cref="RepeatMode.All"/>, those before it come after the last.</summary>
     private IEnumerable<Entry> From(int index) =>
-        Repeat == RepeatMode.All ? entries.Skip(index).Concat(entries.Take(index)) : entries.Skip(index);
+        Through(StopAfter, Repeat == RepeatMode.All ? entries.Skip(index).Concat(entries.Take(index)) : entries.Skip(index));
+
+    /// <summary><paramref name="sequence"/>, ending with <paramref name="last"/> when it holds it.</summary>
+    private static IEnumerable<Entry> Through(Entry? last, IEnumerable<Entry> sequence)
+    {
+        foreach (var entry in sequence)
+        {
+            yield return entry;
+            if (entry.Id == last?.Id) yield break;
+        }
+    }
 
     /// <summary>The first Entry of another album than the playing one, among the 128 that follow it; null without one.</summary>
     /// <param name="albumsOf">Reads the album of each of the given Entries, in order; null for one without.</param>
@@ -103,7 +123,15 @@ internal sealed class EntryList
     public void Replace(Entry[] newEntries, Entry start)
     {
         entries = newEntries;
+        StopAfter = null;
         MoveTo(start);
+    }
+
+    /// <summary>Sets or clears (null) <see cref="StopAfter"/>; an Entry that is not in the list changes nothing.</summary>
+    public void SetStopAfter(EntryId? id)
+    {
+        if (id is null) StopAfter = null;
+        else if (Array.Find(entries, entry => entry.Id == id) is { } entry) StopAfter = entry;
     }
 
     /// <summary>

@@ -74,7 +74,24 @@ public interface INowPlaying : IDisposable
     /// <summary>Sets what plays when a <b>Track</b> or the list ends (off at first); what plays now goes on.</summary>
     void SetRepeat(RepeatMode mode);
 
-    /// <summary>Resumes when paused; starts the playing Entry from its start when stopped.</summary>
+    /// <summary>
+    /// Clears <see cref="NowPlayingSnapshot.StopAfter"/> when it is set; otherwise sets it to the playing
+    /// <b>Entry</b> (while stopped, to the one <see cref="Play"/> starts). At that Entry's end playback
+    /// stops, whatever <see cref="SetRepeat"/> says, and the next Play starts the Entry that follows.
+    /// Any stop, skip or new list clears it.
+    /// </summary>
+    void ToggleStopAfterCurrent();
+
+    /// <summary>
+    /// As <see cref="ToggleStopAfterCurrent"/>, for a chosen Entry; null clears it. When that Entry
+    /// cannot play, playback stops before it. An Entry that is not in the list is ignored.
+    /// </summary>
+    void SetStopAfter(EntryId? entry);
+
+    /// <summary>
+    /// Resumes when paused; starts the playing Entry from its start when stopped, or the one after it
+    /// when playback stopped at its end because of <see cref="NowPlayingSnapshot.StopAfter"/>.
+    /// </summary>
     void Play();
 
     /// <summary>Pauses when playing.</summary>

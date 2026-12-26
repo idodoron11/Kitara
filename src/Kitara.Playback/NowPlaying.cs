@@ -34,6 +34,7 @@ public sealed partial class NowPlaying : INowPlaying
     private PlayerError? _passedOver;
     private readonly HashSet<EntryId> _broken = []; // those that failed while they played, since one played to its end or the user moved
     private int _followFrom; // the first of the player's opens that is about the playing Entry
+    private bool _playGoesOn; // stopped by stop after: Play starts the Entry that follows
     private bool _stopRequested; // since the last open: the player may end the file before it hears of the stop
 
     /// <param name="random">What random picks come from; used on Now Playing's thread only.</param>
@@ -121,7 +122,13 @@ public sealed partial class NowPlaying : INowPlaying
     {
         _stopRequested = true;
         _player.Stop();
+        SetStopAfterNow(null);
     });
+
+    public void ToggleStopAfterCurrent() => TryPost(() =>
+        SetStopAfterNow(_list.StopAfter is null ? EntriesToPlay().FirstOrDefault()?.Id : null));
+
+    public void SetStopAfter(EntryId? entry) => TryPost(() => SetStopAfterNow(entry));
 
     public void Seek(TimeSpan position) => TryPost(() => _player.Seek(position));
 
@@ -210,14 +217,28 @@ public sealed partial class NowPlaying : INowPlaying
     private void Skip(Func<IEnumerable<Entry>> candidates)
     {
         _broken.Clear();
+        SetStopAfterNow(null);
         StartFirstPlayable(candidates());
+    }
+
+    private void SetStopAfterNow(EntryId? entry)
+    {
+        var before = _list.StopAfter;
+        _list.SetStopAfter(entry);
+        if (_list.StopAfter?.Id != before?.Id) Publish();
     }
 
     private void DoPlay()
     {
         if (!IsStopped) _player.Play();
-        else if (_list.Playing is not null && _playerState.LastError is null) StartFirstPlayable(_list.PlayingAndFollowing); // from the start
+        else if (_playGoesOn || _playerState.LastError is null) StartFirstPlayable(EntriesToPlay());
     }
+
+    /// <summary>What Play tries while stopped: the playing Entry from its start, or after a stop that was asked for at its end, what follows it (if anything).</summary>
+    private IEnumerable<Entry> EntriesToPlay() =>
+        _list.Playing is null ? []
+        : _playGoesOn && _list.Following.Any() ? _list.Following
+        : _list.PlayingAndFollowing;
 
     /// <summary>
     /// Starts the first of <paramref name="candidates"/> that can play and makes it the playing
@@ -247,6 +268,7 @@ public sealed partial class NowPlaying : INowPlaying
                     _playing = new PlayingEntry(entry, fields);
                     _passedOver = passedOver;
                     _stopRequested = false;
+                    _playGoesOn = false;
                     _playerState = opened;
                     Publish();
                     return;
@@ -277,7 +299,15 @@ public sealed partial class NowPlaying : INowPlaying
             TimeSpan.Zero,
             playingFailed ?? (isSame ? _playerState.LastError : null));
         _passedOver = passedOver;
+        TakeStopAfter();
         Publish();
+    }
+
+    /// <summary>Playback stopped by itself: clears stop after, and has Play go on past where it stopped.</summary>
+    private void TakeStopAfter()
+    {
+        _playGoesOn = _list.StopAfter is not null;
+        _list.SetStopAfter(null);
     }
 
     private FieldValues FieldsOf(Entry entry) =>
@@ -307,8 +337,14 @@ public sealed partial class NowPlaying : INowPlaying
     private void GoOnAfterEnd()
     {
         _broken.Clear();
-        if (_list.AfterPlaying is not null) StartFirstPlayable(_list.AfterEnd);
-        else Publish();
+        if (_list.AfterPlaying is not null)
+        {
+            StartFirstPlayable(_list.AfterEnd);
+            return;
+        }
+
+        TakeStopAfter();
+        Publish();
     }
 
     /// <summary>Goes on after <paramref name="broken"/> failed while it played. An Entry that did so is not tried again on the way, or repeating a list of such files would never stop.</summary>
@@ -325,6 +361,7 @@ public sealed partial class NowPlaying : INowPlaying
         {
             PassedOver = _passedOver,
             Repeat = _list.Repeat,
+            StopAfter = _list.StopAfter?.Id,
         };
         Volatile.Write(ref _current, snapshot);
         Changed?.Invoke(this, snapshot);
