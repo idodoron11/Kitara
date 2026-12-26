@@ -64,6 +64,12 @@ public sealed partial class NowPlaying : INowPlaying
         });
     }
 
+    public Task QueueNextAsync(IReadOnlyList<TrackId> tracks)
+    {
+        ArgumentNullException.ThrowIfNull(tracks);
+        return RunAsync(() => Add(tracks, _list.QueueNext));
+    }
+
     public void Next() => TryPost(PlayNext);
 
     public void Play() => TryPost(DoPlay);
@@ -128,6 +134,21 @@ public sealed partial class NowPlaying : INowPlaying
         OpenPlaying();
     }
 
+    /// <summary>Gives new Entries for <paramref name="tracks"/> to <paramref name="add"/>, which puts them in the list, and raises the change.</summary>
+    private void Add(IReadOnlyList<TrackId> tracks, Action<IReadOnlyList<Entry>> add)
+    {
+        var paths = Wait(_library.FindPathsAsync(tracks));
+        var entries = new List<Entry>(tracks.Count);
+        foreach (var track in tracks)
+        {
+            if (paths.TryGetValue(track, out var path)) entries.Add(_list.Create(track, path));
+        }
+
+        if (entries.Count == 0) return;
+        add(entries);
+        Publish();
+    }
+
     private void PlayNext()
     {
         if (_list.AfterPlaying is not { } next) return;
@@ -166,7 +187,10 @@ public sealed partial class NowPlaying : INowPlaying
     private void Publish()
     {
         var snapshot = new NowPlayingSnapshot(
-            _list.Entries, _playing, _list.AfterPlaying, _playerState.State, _playerState.Duration, _playerState.Position, _playerState.LastError);
+            _list.Entries, _playing, _list.AfterPlaying, _playerState.State, _playerState.Duration, _playerState.Position, _playerState.LastError)
+        {
+            Queued = _list.Queued,
+        };
         Volatile.Write(ref _current, snapshot);
         Changed?.Invoke(this, snapshot);
     }

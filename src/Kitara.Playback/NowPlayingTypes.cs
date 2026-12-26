@@ -38,6 +38,9 @@ public sealed record NowPlayingSnapshot(
     TimeSpan Position,
     PlayerError? LastError)
 {
+    /// <summary>The <b>Queued entries</b>, in the order they play. The same object until they change.</summary>
+    public IReadOnlyList<Entry> Queued { get; init; } = [];
+
     public static NowPlayingSnapshot Empty { get; } = new([], null, null, PlayerState.NoFile, TimeSpan.Zero, TimeSpan.Zero, null);
 
     /// <summary>There is a playing Entry that plays, is paused, or can start again (not one that failed).</summary>

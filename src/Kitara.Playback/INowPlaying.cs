@@ -30,6 +30,14 @@ public interface INowPlaying : IDisposable
     /// </summary>
     Task PlayFileAsync(string path);
 
+    /// <summary>
+    /// Adds <paramref name="tracks"/>, in their order, as <b>Queued entries</b> after the playing
+    /// Entry and everything queued since it started. <b>Tracks</b> the <b>Library</b> no longer has are
+    /// left out. Nothing starts by itself. Completes once they are in the list.
+    /// </summary>
+    /// <param name="tracks">Read later on another thread: do not change it after the call.</param>
+    Task QueueNextAsync(IReadOnlyList<TrackId> tracks);
+
     /// <summary>Starts the next <b>Entry</b>; does nothing when there is none.</summary>
     void Next();
 
