@@ -134,7 +134,7 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
             DataContext = viewModel,
             Settings = settings,
             Preferences = new PreferencesDialog(new PreferencesContext(settings, exit), () =>
-                [new LanguageSection(languages), new ThemeModeSection(), new FontSection(), new HotkeysSection(window.Commands, window.HostOs), new PlayActionsSection(window.Commands)]),
+                [new LanguageSection(languages), new ThemeModeSection(), new FontSection(), new HotkeysSection(window.Commands, window.HostOs), new OnStartupSection(), new NowPlayingSection(window.Commands), new ConfirmCloseSection()]),
         };
         window.Show();
         Dispatcher.UIThread.RunJobs();
@@ -179,15 +179,19 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
         preferences.KeyRelease(Key.S, HotkeyModifier, PhysicalKey.None, null);
         Dispatcher.UIThread.RunJobs();
 
-        // Now Playing: the double-click and Play Now actions, with the note about Queue Next.
-        tabs.SelectedIndex = 3;
-        Dispatcher.UIThread.RunJobs();
-        preferences.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "DoubleClickWhenPlaying").SelectedIndex = 1;
-        Dispatcher.UIThread.RunJobs();
-        var nowPlayingTexts = ShownTexts(preferences);
-        Assert.Contains(nowPlayingTexts, t => t.Block.Name == "QueueNextNote");
-        AssertFit(nowPlayingTexts);
-        AssertTranslated(nowPlayingTexts);
+        // Player and Now Playing, with the note about Queue Next.
+        foreach (var tab in new[] { 3, 4 })
+        {
+            tabs.SelectedIndex = tab;
+            Dispatcher.UIThread.RunJobs();
+            if (tab == 4) preferences.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "DoubleClickWhenPlaying").SelectedIndex = 1;
+            Dispatcher.UIThread.RunJobs();
+            var pageTexts = ShownTexts(preferences);
+            Assert.Contains(pageTexts, t => t.Block.GetVisualAncestors().Any(c => c is RadioButton or CheckBox));
+            AssertFit(pageTexts);
+            AssertTranslated(pageTexts);
+        }
+
         tabs.SelectedIndex = 0;
         Dispatcher.UIThread.RunJobs();
 

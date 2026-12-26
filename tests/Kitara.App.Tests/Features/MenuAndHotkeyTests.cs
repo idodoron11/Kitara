@@ -591,7 +591,8 @@ public sealed class MenuAndHotkeyTests : PlaybackTestBase
                 "MultiMediaNext", "MultiMediaPlayPause", "MultiMediaPrevious", "MultiMediaStop",
                 "PlaybackNextTrack", "PlaybackJumpToRandom", "PlaybackNextAlbum", "PlaybackPlayPause", "PlaybackPreviousTrack", "PlaybackPreviousAlbum",
                 "PlaybackSkipBack", "PlaybackSkipForward", "PlaybackMediumSkipBack",
-                "PlaybackMediumSkipForward", "PlaybackLargeSkipBack", "PlaybackLargeSkipForward", "PlaybackStop", "PlaybackPlayNow", "PlaybackPlayAlbumNow", "PlaybackPlayNext", "PlaybackPlayLast",
+                "PlaybackMediumSkipForward", "PlaybackLargeSkipBack", "PlaybackLargeSkipForward", "PlaybackStop", "PlaybackStopAfterCurrent",
+                "PlaybackPlayNow", "PlaybackPlayAlbumNow", "PlaybackPlayNext", "PlaybackPlayLast", "GeneralToggleRepeatMode",
                 "ViewApplicationMinimise", "ViewToggleShowHeaderBar", "ViewToolbarSeparator",
             ],
             window.Commands.Visible.Select(c => c.Name));

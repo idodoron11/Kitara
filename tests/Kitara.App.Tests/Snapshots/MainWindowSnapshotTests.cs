@@ -170,6 +170,24 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
     }
 
     [AvaloniaFact]
+    public void The_open_controls_menu_with_a_check_mark_matches_its_baseline()
+    {
+        var window = new MainWindow { HostOs = HostOs.Windows, DataContext = _viewModel, Width = 1280, Height = 800 };
+        window.Show();
+        _viewModel.PlayerBar.CycleRepeatCommand.Execute(null);
+        UiWaitUntil(() => _viewModel.PlayerBar.Repeat == RepeatMode.All, "repeat is on");
+        var controls = OpenMenuOf(window, "TitleButton").Single(i => (string?)i.Header == "Controls");
+        controls.IsSubMenuOpen = true;
+        Dispatcher.UIThread.RunJobs();
+        var menu = TopLevel.GetTopLevel(controls.Items.OfType<MenuItem>().First())!;
+
+        Check(menu, "controls-menu-repeat");
+        CheckInKitaraDark(menu, "controls-menu-repeat-dark");
+        window.Close();
+        AssertAllMatched();
+    }
+
+    [AvaloniaFact]
     public void The_open_quick_menu_with_its_theme_list_matches_its_baseline()
     {
         // The Menu button's menu, with Windows's Hotkeys on every OS (macOS has no Menu button); with
@@ -212,7 +230,7 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
             Height = 800,
             Settings = settings,
             Preferences = new PreferencesDialog(new PreferencesContext(settings, new NoExit()), () =>
-                [new LanguageSection(languages), new ThemeModeSection(), new FontSection(), new HotkeysSection(window.Commands, window.HostOs), new PlayActionsSection(window.Commands)]),
+                [new LanguageSection(languages), new ThemeModeSection(), new FontSection(), new HotkeysSection(window.Commands, window.HostOs), new OnStartupSection(), new NowPlayingSection(window.Commands), new ConfirmCloseSection()]),
         };
         window.Show();
         Dispatcher.UIThread.RunJobs();
@@ -229,6 +247,9 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
         Dispatcher.UIThread.RunJobs();
         CheckAtEveryScaling(preferences, "preferences-hotkeys");
         tabs.SelectedIndex = 3;
+        Dispatcher.UIThread.RunJobs();
+        CheckAtEveryScaling(preferences, "preferences-player");
+        tabs.SelectedIndex = 4;
         Dispatcher.UIThread.RunJobs();
         preferences.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "DoubleClickWhenPlaying").SelectedIndex = 1; // shows its note
         CheckAtEveryScaling(preferences, "preferences-now-playing");

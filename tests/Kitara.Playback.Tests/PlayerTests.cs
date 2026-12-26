@@ -119,6 +119,48 @@ public sealed class PlayerTests : IDisposable
     }
 
     [Fact]
+    public async Task A_file_opened_paused_waits_at_the_position_without_playing_and_play_goes_on_from_there()
+    {
+        var path = TestMedia.WriteToneWav(_folder, "tone.wav", 48000, 96_000);
+
+        var opened = await _player.OpenPausedAsync(path, TimeSpan.FromSeconds(1.5));
+
+        Assert.Equal((PlayerState.Paused, path, TimeSpan.FromSeconds(1.5), TimeSpan.FromSeconds(2)), (opened.State, opened.Path, opened.Position, opened.Duration));
+        Assert.Equal(0, _capture.Drain(new float[480 * 2]));
+        Assert.DoesNotContain(_recorder.Seen, seen => seen.Snapshot.State == PlayerState.Playing);
+
+        _player.Play();
+        _recorder.WaitFor(s => s.State == PlayerState.Playing && s.Position == TimeSpan.FromSeconds(1.5));
+        Take(12_000);
+        _recorder.WaitFor(s => s.Position == TimeSpan.FromSeconds(1.75));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)] // the length: nothing is left to play
+    [InlineData(60)] // the file became shorter
+    public async Task A_file_opened_paused_is_stopped_when_it_cannot_wait_at_the_position(double seconds)
+    {
+        var path = TestMedia.WriteToneWav(_folder, "tone.wav", 48000, 96_000);
+
+        var opened = await _player.OpenPausedAsync(path, TimeSpan.FromSeconds(seconds));
+
+        Assert.Equal((PlayerState.Stopped, TimeSpan.Zero), (opened.State, opened.Position));
+        Assert.True(opened.HasPlayableFile);
+        _player.Play();
+        _recorder.WaitFor(s => s.State == PlayerState.Playing && s.Position == TimeSpan.Zero);
+    }
+
+    [Fact]
+    public async Task A_missing_file_opened_paused_fails_with_its_error()
+    {
+        var opened = await _player.OpenPausedAsync(Path.Combine(_folder, "missing.wav"), TimeSpan.FromSeconds(1));
+
+        Assert.Equal(PlayerState.Stopped, opened.State);
+        Assert.Equal(AudioError.UnreadableFile, opened.LastError?.Error);
+    }
+
+    [Fact]
     public async Task Stop_goes_to_stopped_at_zero_and_keeps_the_file()
     {
         var path = TestMedia.WriteToneWav(_folder, "tone.wav", 48000, 96_000);

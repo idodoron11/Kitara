@@ -1,11 +1,13 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Kitara.App.Features.Messages;
+using Kitara.App.Features.NowPlaying;
 using Kitara.App.Features.PlayerBar;
 using Kitara.App.Features.Scanning;
 using Kitara.App.Features.TrackList;
 using Kitara.Library;
 using Kitara.Playback;
+using Kitara.Settings;
 
 namespace Kitara.App;
 
@@ -16,11 +18,15 @@ namespace Kitara.App;
 /// </summary>
 public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 {
-    public MainWindowViewModel(INowPlaying nowPlaying, ILibrary library)
+    private readonly NowPlayingPreferences _preferences;
+
+    /// <param name="settings">What Now Playing's <b>Preferences</b> are kept in; without it they last as long as Kitara runs.</param>
+    public MainWindowViewModel(INowPlaying nowPlaying, ILibrary library, ISettingsStore? settings = null)
     {
         NowPlaying = nowPlaying;
         Library = library;
-        PlayerBar = new PlayerBarViewModel(nowPlaying);
+        _preferences = new NowPlayingPreferences(nowPlaying, settings);
+        PlayerBar = new PlayerBarViewModel(nowPlaying, _preferences);
         Message = new MessageBarViewModel(nowPlaying);
         Scanner = new LibraryScanner(library, Message);
         TrackList = new TrackListViewModel(library, nowPlaying, Scanner);
@@ -56,5 +62,6 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         Scanner.Dispose();
         Message.Dispose();
         PlayerBar.Dispose();
+        _preferences.Dispose();
     }
 }

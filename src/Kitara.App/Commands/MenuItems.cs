@@ -27,7 +27,7 @@ public static class MenuItems
     {
         Header = entry.Label,
         InputGesture = entry.Hotkey?.ToKeyGesture(),
-        ToggleType = entry.Kind == MenuEntryKind.Choice ? MenuItemToggleType.Radio : MenuItemToggleType.None,
+        ToggleType = entry.ToggleType,
         IsChecked = entry.IsChecked,
         IsEnabled = entry.IsEnabled,
     };

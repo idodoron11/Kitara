@@ -1,3 +1,4 @@
+using Kitara.App.Features.Startup;
 using Kitara.App.Theme;
 using Kitara.Audio;
 using Kitara.Audio.Tests;
@@ -52,6 +53,49 @@ public sealed class KitaraModulesTests : IDisposable
         Assert.Equal([new SavedEntry(null, path)], saved.Entries);
         Assert.Equal(new SavedPlayback(0, path, TimeSpan.FromSeconds(2), SavedPlaybackState.Paused), saved.Playback);
         Assert.Equal(17, settings.Get(FontSettings.Size));
+    }
+
+    public static TheoryData<Setting<bool>?, bool, PlayerState> Restarts => new()
+    {
+        { null, true, PlayerState.Stopped },
+        { StartAndCloseSettings.ResumePosition, true, PlayerState.Paused },
+        { StartAndCloseSettings.ResumePlayback, true, PlayerState.Playing },
+        { StartAndCloseSettings.ResumePlayback, false, PlayerState.Paused },
+        { StartAndCloseSettings.ClearListOnRestart, true, PlayerState.NoFile },
+    };
+
+    [Theory]
+    [MemberData(nameof(Restarts), DisableDiscoveryEnumeration = true)]
+    public async Task Kitara_closed_at_1_23_starts_as_the_start_up_choice_says(Setting<bool>? choice, bool isPlaying, PlayerState expected)
+    {
+        var at = new TimeSpan(0, 1, 23);
+        var path = TestMedia.WriteToneWav(_folder, "song.wav", 8000, 120 * 8000);
+        var (modules, settings) = Open();
+        await modules.NowPlaying.PlayFileAsync(path);
+        if (!isPlaying) modules.NowPlaying.Pause();
+        modules.NowPlaying.Seek(at);
+        await WaitForAsync(modules.NowPlaying, s => s.Position == at);
+        if (choice is not null) settings.Set(choice, true); // applies at the next start
+        Assert.Equal(isPlaying ? PlayerState.Playing : PlayerState.Paused, modules.NowPlaying.Current.State);
+        modules.Dispose();
+
+        (modules, _) = Open();
+
+        await modules.NowPlaying.PlayRandomAsync([]); // the start has run
+        await WaitForAsync(modules.NowPlaying, s => s.State == expected);
+        var now = modules.NowPlaying.Current;
+        Assert.Equal(expected == PlayerState.NoFile ? null : path, now.Playing?.Entry.Path);
+        Assert.Equal(expected is PlayerState.Paused or PlayerState.Playing ? at : TimeSpan.Zero, now.Position);
+    }
+
+    private static async Task WaitForAsync(INowPlaying nowPlaying, Func<NowPlayingSnapshot, bool> match)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (!match(nowPlaying.Current))
+        {
+            Assert.True(DateTime.UtcNow < deadline, $"still {nowPlaying.Current.State} at {nowPlaying.Current.Position}");
+            await Task.Delay(1, TestContext.Current.CancellationToken);
+        }
     }
 
     [Fact]

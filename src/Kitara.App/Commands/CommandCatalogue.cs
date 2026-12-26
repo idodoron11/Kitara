@@ -155,7 +155,7 @@ public static class CommandCatalogue
         C("PlaybackLargeSkipBack", CommandGroup.Playback, F.Global),
         C("PlaybackLargeSkipForward", CommandGroup.Playback, F.Global),
         C("PlaybackStop", CommandGroup.Playback, F.Global),
-        C("PlaybackStopAfterCurrent", CommandGroup.Playback, F.Global),
+        C("PlaybackStopAfterCurrent", CommandGroup.Playback, F.Global | F.Toggle),
         C("PlaybackPlayNow", CommandGroup.Playback),
         C("PlaybackPlayAlbumNow", CommandGroup.Playback),
         C(CommandNames.PlaybackPlayNext, CommandGroup.Playback),

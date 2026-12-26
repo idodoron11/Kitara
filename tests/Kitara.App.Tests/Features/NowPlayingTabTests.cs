@@ -47,7 +47,7 @@ public sealed class NowPlayingTabTests : IDisposable
 
     private PreferencesWindow Open()
     {
-        _ = new PreferencesDialog(new PreferencesContext(_settings, new NoExit()), () => [new PlayActionsSection(_commands)]).ShowAsync(_owner);
+        _ = new PreferencesDialog(new PreferencesContext(_settings, new NoExit()), () => [new NowPlayingSection(_commands)]).ShowAsync(_owner);
         Dispatcher.UIThread.RunJobs();
         return _owner.OwnedWindows.OfType<PreferencesWindow>().Single();
     }

@@ -4,6 +4,22 @@ using Kitara.Library;
 
 namespace Kitara.Playback;
 
+/// <summary>What <see cref="NowPlaying"/> does with the list saved in the last session, which it reads as it starts.</summary>
+public enum StartUpMode
+{
+    /// <summary>The list comes back, with its playing <b>Entry</b> stopped at its start.</summary>
+    DoNothing,
+
+    /// <summary>The playing Entry opens paused where it was.</summary>
+    ResumePosition,
+
+    /// <summary>The playing Entry goes on where it was: playing if it played then, else paused.</summary>
+    ResumePlayback,
+
+    /// <summary>The list starts empty; the saved one is deleted.</summary>
+    ClearList,
+}
+
 /// <summary>The identity of an <b>Entry</b> in the <b>Now Playing list</b>: it tells two Entries of the same <b>Track</b> apart, and is never reused while Kitara runs.</summary>
 public readonly record struct EntryId(long Value);
 
@@ -34,6 +50,19 @@ public enum DuplicateTracks
     Report,
 }
 
+/// <summary>What plays when a <b>Track</b> or the whole <b>Now Playing list</b> ends.</summary>
+public enum RepeatMode
+{
+    /// <summary>The next <b>Entry</b>; playback stops at the end of the list.</summary>
+    Off,
+
+    /// <summary>The next Entry; the first one follows the last.</summary>
+    All,
+
+    /// <summary>The same Entry again. Next and Previous still move.</summary>
+    One,
+}
+
 /// <summary>An immutable picture of the <b>Now Playing list</b> and what plays from it at one moment.</summary>
 /// <param name="Entries">The list, in order. The same object until the list changes.</param>
 /// <param name="Playing">The playing <b>Entry</b> (also while paused, stopped or after it failed); null when there is none.</param>
@@ -61,6 +90,12 @@ public sealed record NowPlayingSnapshot(
     /// null when none was.
     /// </summary>
     public PlayerError? PassedOver { get; init; }
+
+    /// <summary>What plays when the playing Entry or the list ends.</summary>
+    public RepeatMode Repeat { get; init; }
+
+    /// <summary>The Entry at whose end playback stops: the playing one, or a chosen other; null when none is set.</summary>
+    public EntryId? StopAfter { get; init; }
 
     /// <summary>There is a playing Entry that plays, is paused, or can start again (not one that failed).</summary>
     [MemberNotNullWhen(true, nameof(Playing))]

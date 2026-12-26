@@ -1,3 +1,4 @@
+using Avalonia.Controls;
 using Kitara.App.Localisation;
 
 namespace Kitara.App.Commands;
@@ -25,12 +26,20 @@ public enum MenuEntryKind
 /// One entry of a menu: a <b>Command</b> or menu-only action leaf with the <b>Hotkey</b> it shows,
 /// a submenu, or a separator. <see cref="LabelKey"/> names its label in the menu labels resource:
 /// the <b>Command</b> or action it runs, or "Menu." and the path of a submenu.
-/// <see cref="IsChecked"/> is true for the <see cref="MenuEntryKind.Choice"/> in effect;
+/// <see cref="IsChecked"/> is true for the <see cref="MenuEntryKind.Choice"/> in effect and for a
+/// toggle <b>Command</b> (<see cref="IsToggle"/>) that is on: every menu shows a check mark then.
 /// <see cref="IsEnabled"/> is false for an item that shows but cannot run now.
 /// </summary>
 public sealed record MenuEntry(
-    MenuEntryKind Kind, string LabelKey, string? Target, IReadOnlyList<MenuEntry> Items, Hotkey? Hotkey = null, bool IsChecked = false, bool IsEnabled = true)
+    MenuEntryKind Kind, string LabelKey, string? Target, IReadOnlyList<MenuEntry> Items, Hotkey? Hotkey = null,
+    bool IsChecked = false, bool IsToggle = false, bool IsEnabled = true)
 {
+    /// <summary>The check mark a menu item for this entry can have, on every OS.</summary>
+    public MenuItemToggleType ToggleType =>
+        Kind == MenuEntryKind.Choice ? MenuItemToggleType.Radio
+        : IsToggle ? MenuItemToggleType.CheckBox
+        : MenuItemToggleType.None;
+
     /// <summary>The label, in the current UI language; empty for a separator.</summary>
     public string Label => Kind == MenuEntryKind.Separator ? "" : MenuLabels.ResourceManager.GetString(LabelKey, MenuLabels.Culture) ?? LabelKey;
 
@@ -263,9 +272,10 @@ public static class MainMenu
     /// <summary>The main menu as it shows now; see <see cref="MenuTree.Prune"/>.</summary>
     public static IReadOnlyList<MenuEntry> Build(
         Func<string, bool> isCommandVisible,
+        Func<string, bool?> isCommandOn,
         Func<string, bool> isActionVisible,
         IReadOnlyList<HotkeyBinding> hotkeys) =>
-        MenuTree.Prune(Tree, isCommandVisible, isActionVisible, _ => false, hotkeys);
+        MenuTree.Prune(Tree, isCommandVisible, isCommandOn, isActionVisible, _ => false, hotkeys);
 }
 
 /// <summary>How a menu tree shows now; shared by the <b>Main menu</b> and the <b>Quick menu</b>.</summary>
@@ -274,12 +284,14 @@ public static class MenuTree
     /// <summary>
     /// <paramref name="tree"/> as it shows now: leaves whose <b>Command</b> or action cannot run now
     /// dropped, then submenus and menus left empty, and separators left at an edge or doubled. Each
-    /// <b>Command</b> leaf shows the first key <b>Hotkey</b> bound to it; each choice is ticked if
+    /// <b>Command</b> leaf shows the first key <b>Hotkey</b> bound to it and is checked if
+    /// <paramref name="isCommandOn"/> says it is on (null: it is no toggle); each choice is ticked if
     /// <paramref name="isActionChecked"/> says it is in effect.
     /// </summary>
     public static IReadOnlyList<MenuEntry> Prune(
         IReadOnlyList<MenuEntry> tree,
         Func<string, bool> isCommandVisible,
+        Func<string, bool?> isCommandOn,
         Func<string, bool> isActionVisible,
         Func<string, bool> isActionChecked,
         IReadOnlyList<HotkeyBinding> hotkeys)
@@ -291,7 +303,7 @@ public static class MenuTree
             {
                 MenuEntry? shown = item.Kind switch
                 {
-                    MenuEntryKind.Command when isCommandVisible(item.Target!) => item with { Hotkey = HotkeyOf(item.Target!) },
+                    MenuEntryKind.Command when isCommandVisible(item.Target!) => WithState(item) with { Hotkey = HotkeyOf(item.Target!) },
                     MenuEntryKind.Action when isActionVisible(item.Target!) => item,
                     MenuEntryKind.Choice when isActionVisible(item.Target!) => item with { IsChecked = isActionChecked(item.Target!) },
                     MenuEntryKind.Submenu => Kept(item.Items) is { Count: > 0 } children ? item with { Items = children } : null,
@@ -303,6 +315,8 @@ public static class MenuTree
             if (kept.Count > 0 && kept[^1].Kind == MenuEntryKind.Separator) kept.RemoveAt(kept.Count - 1);
             return kept;
         }
+
+        MenuEntry WithState(MenuEntry item) => isCommandOn(item.Target!) is { } isOn ? item with { IsToggle = true, IsChecked = isOn } : item;
 
         Hotkey? HotkeyOf(string command) =>
             hotkeys.Where(b => b.Command == command && b.Hotkey.ToKeyGesture() is not null).Select(b => (Hotkey?)b.Hotkey).FirstOrDefault();

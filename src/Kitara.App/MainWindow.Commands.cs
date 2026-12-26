@@ -1,11 +1,14 @@
+using System.ComponentModel;
 using Avalonia.Controls;
 using CommunityToolkit.Mvvm.Input;
 using Kitara.App.Commands;
 using Kitara.App.Features.Messages;
 using Kitara.App.Features.NowPlaying;
+using Kitara.App.Features.PlayerBar;
 using Kitara.App.Features.Preferences;
 using Kitara.App.Frame;
 using Kitara.App.Localisation;
+using Kitara.Platform;
 
 namespace Kitara.App;
 
@@ -70,6 +73,11 @@ public sealed partial class MainWindow
         // A separator between header-bar buttons: offered in the button editor, it runs nothing.
         Commands.Register(HeaderButton.Separator, () => { });
         _menuActions[MainMenu.AddFilesToLibrary] = AddFilesAsync;
+        // The menus of Windows and Linux are built as they open; the macOS menu bar has to follow.
+        Commands.StateChanged += (_, _) =>
+        {
+            if (_hostOs == HostOs.MacOS) ShowMacMenu();
+        };
         _menuActions[TrackListMenu.QueueAlbumNext] = playActions.QueueAlbumNextAsync;
 
         static void Run(System.Windows.Input.ICommand? command)
@@ -85,17 +93,31 @@ public sealed partial class MainWindow
         return answer == MessageAnswer.Cancel ? null : new DuplicateAnswer(AddAll: answer == MessageAnswer.Yes, Remember: doNotAskAgain);
     }
 
+    private PlayerBarViewModel? _followedPlayerBar;
+
+    /// <summary>Follows the player bar's view model, so what shows a toggle's state hears of it however it changed.</summary>
+    private void FollowToggles(PlayerBarViewModel? playerBar)
+    {
+        if (_followedPlayerBar is not null) _followedPlayerBar.PropertyChanged -= OnPlayerBarChanged;
+        _followedPlayerBar = playerBar;
+        if (playerBar is not null) playerBar.PropertyChanged += OnPlayerBarChanged;
+    }
+
+    private void OnPlayerBarChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (NowPlayingCommands.ToggleShownBy(e.PropertyName) is { } command) Commands.NotifyStateChanged(command);
+    }
+
+    protected override void OnDataContextChanged(EventArgs e)
+    {
+        base.OnDataContextChanged(e);
+        FollowToggles(ViewModel?.PlayerBar);
+        if (_hostOs == HostOs.MacOS) ShowMacMenu();
+    }
+
     private void ToggleMinimised()
     {
-        if (WindowState == WindowState.Minimized)
-        {
-            WindowState = _stateBeforeMinimise;
-        }
-        else
-        {
-            _stateBeforeMinimise = WindowState;
-            WindowState = WindowState.Minimized;
-        }
+        WindowState = WindowState == WindowState.Minimized ? _stateBeforeMinimise : WindowState.Minimized;
     }
 
     /// <summary>The <b>Hotkeys</b> in effect now.</summary>

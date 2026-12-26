@@ -9,8 +9,9 @@ namespace Kitara.Playback;
 /// raised as <see cref="Changed"/> on that thread, carrying an immutable snapshot. Whatever starts an
 /// <b>Entry</b> passes over those whose file is missing, <b>Not accessible</b> or fails to open
 /// (<see cref="NowPlayingSnapshot.PassedOver"/>), and stops when none is left. The list comes back
-/// from the last session first, before any command runs, with its playing Entry stopped at its start;
-/// every change of it is saved in the open <b>Library</b>.
+/// from the last session first, before any command runs, as the <see cref="StartUpMode"/> says. Every
+/// change of it is saved in the open <b>Library</b>, and so is where playback is: when it starts,
+/// pauses or stops and every 5 s in between, so little is lost when Kitara ends without closing.
 /// </summary>
 public interface INowPlaying : IDisposable
 {
@@ -88,12 +89,14 @@ public interface INowPlaying : IDisposable
 
     /// <summary>
     /// Starts the next <b>Entry</b> that can play; does nothing when there is none after the playing
-    /// one, and stops when there is but none can play.
+    /// one, and stops when there is but none can play. With <see cref="RepeatMode.All"/> the first Entry
+    /// follows the last; <see cref="RepeatMode.One"/> does not hold it back.
     /// </summary>
     void Next();
 
     /// <summary>
-    /// Starts the playing Entry again when it plays and is past <see cref="NowPlaying.RestartThreshold"/>;
+    /// Starts the playing Entry again when it plays and is past <see cref="NowPlaying.RestartThreshold"/>
+    /// (<see cref="NowPlaying.RepeatOneRestartThreshold"/> with <see cref="RepeatMode.One"/>);
     /// otherwise (also while paused or stopped) starts the nearest earlier one that can play. Does
     /// nothing at the first Entry.
     /// </summary>
@@ -101,18 +104,40 @@ public interface INowPlaying : IDisposable
 
     /// <summary>
     /// Starts the first of the next 128 <b>Upcoming entries</b> that is of another album than the
-    /// playing one; does nothing when there is none. Entries without an album do not count.
+    /// playing one (from the list's first after its last with <see cref="RepeatMode.All"/>); does nothing
+    /// when there is none. Entries without an album do not count.
     /// </summary>
     void NextAlbum();
 
     /// <summary>
     /// Goes back to the album before: finds the nearest of the 250 Entries before the playing one that
     /// is of another album, and starts the list's first Entry of that album. Does nothing when there
-    /// is none. Entries without an album do not count.
+    /// is none, or with <see cref="RepeatMode.One"/>. Entries without an album do not count.
     /// </summary>
     void PreviousAlbum();
 
-    /// <summary>Resumes when paused; starts the playing Entry from its start when stopped, or the first to play when there is none.</summary>
+    /// <summary>Sets what plays when a <b>Track</b> or the list ends (off at first); what plays now goes on.</summary>
+    void SetRepeat(RepeatMode mode);
+
+    /// <summary>
+    /// Clears <see cref="NowPlayingSnapshot.StopAfter"/> when it is set; otherwise sets it to the playing
+    /// <b>Entry</b> (while stopped, to the one <see cref="Play"/> starts). At that Entry's end playback
+    /// stops, whatever <see cref="SetRepeat"/> says, and the next Play starts the Entry that follows.
+    /// Any stop, skip or new list clears it.
+    /// </summary>
+    void ToggleStopAfterCurrent();
+
+    /// <summary>
+    /// As <see cref="ToggleStopAfterCurrent"/>, for a chosen Entry; null clears it. When that Entry
+    /// cannot play, playback stops before it. An Entry that is not in the list is ignored.
+    /// </summary>
+    void SetStopAfter(EntryId? entry);
+
+    /// <summary>
+    /// Resumes when paused; starts the playing Entry from its start when stopped (the first to play
+    /// when there is none), or the one after it when playback stopped at its end because of
+    /// <see cref="NowPlayingSnapshot.StopAfter"/>.
+    /// </summary>
     void Play();
 
     /// <summary>Pauses when playing.</summary>

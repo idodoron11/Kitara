@@ -48,7 +48,7 @@ public sealed class QuickMenuTests
     ];
 
     private static IReadOnlyList<MenuEntry> Build(CommandDispatcher commands, string[] actions, ThemeMode? modeInEffect = null) =>
-        QuickMenu.Build(commands.IsVisible, actions.Contains, modeInEffect, DefaultHotkeys.For(HostOs.Windows));
+        QuickMenu.Build(commands.IsVisible, commands.IsOn, actions.Contains, modeInEffect, DefaultHotkeys.For(HostOs.Windows));
 
     [Fact]
     public void With_preferences_and_themes_working_it_holds_edit_preferences_and_the_theme_list_with_the_current_mode_ticked()

@@ -120,4 +120,44 @@ public sealed partial class QueueingTests
 
         Assert.Equal([track], await _nowPlaying.QueueNextAsync([track], DuplicateTracks.Report));
     }
+
+    [Fact]
+    public async Task With_repeat_one_what_is_played_now_becomes_the_repeated_track()
+    {
+        await AddAsync(["A1", "A2", "B1", "B2"]);
+        await PlayAsync("A1", "A2");
+        _nowPlaying.SetRepeat(RepeatMode.One);
+
+        foreach (var (play, title) in new (Func<Task>, string)[]
+        {
+            (() => _nowPlaying.PlayNowAsync(Tracks("A1", "B1", "B2"), 1), "B1"),
+            (() => _nowPlaying.PlayNowAsync(Tracks("A2", "B1")), "A2"),
+            (() => _nowPlaying.PlayAlbumNowAsync(_tracks["B2"], startAtTrack: true), "B2"),
+            (() => _nowPlaying.QueueNextAndPlayAsync(Tracks("A1", "A2")), "A1"),
+        })
+        {
+            await play();
+            Assert.Equal(title, Playing);
+            Assert.Equal(RepeatMode.One, _nowPlaying.Current.Repeat);
+            Assert.Equal(_nowPlaying.Current.Playing!.Entry, _nowPlaying.Current.Next);
+        }
+    }
+
+    [Fact]
+    public async Task Playing_now_clears_stop_after_current()
+    {
+        await AddAsync(["A", "B"]);
+        foreach (var play in new Func<Task>[] { () => _nowPlaying.PlayNowAsync(Tracks("B")), () => _nowPlaying.QueueNextAndPlayAsync(Tracks("B")) })
+        {
+            await PlayAsync("A");
+            _nowPlaying.ToggleStopAfterCurrent();
+            _recorder.WaitFor(s => s.StopAfter is not null);
+
+            await play();
+
+            Assert.Null(_nowPlaying.Current.StopAfter);
+            Assert.Equal("B", Playing);
+            _recorder.Clear();
+        }
+    }
 }

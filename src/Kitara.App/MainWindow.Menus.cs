@@ -41,11 +41,11 @@ public sealed partial class MainWindow
 
     /// <summary>The main menu as it shows now, with the <b>Hotkeys</b> in effect.</summary>
     private IReadOnlyList<MenuEntry> BuildMenu() =>
-        MainMenu.Build(Commands.IsVisible, IsActionShown, Hotkeys());
+        MainMenu.Build(Commands.IsVisible, Commands.IsOn, IsActionShown, Hotkeys());
 
     /// <summary>The <b>Quick menu</b> as it shows now, with the <b>Hotkeys</b> and the <b>Theme mode</b> in effect.</summary>
     private IReadOnlyList<MenuEntry> BuildQuickMenu() =>
-        QuickMenu.Build(Commands.IsVisible, IsActionShown, _settings?.Get(ThemeSettings.Mode), Hotkeys());
+        QuickMenu.Build(Commands.IsVisible, Commands.IsOn, IsActionShown, _settings?.Get(ThemeSettings.Mode), Hotkeys());
 
     /// <summary>
     /// The <b>Quick menu</b>'s Theme ▸ items, once the window has settings: each sets its

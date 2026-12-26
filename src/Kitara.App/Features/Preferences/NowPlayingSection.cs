@@ -3,17 +3,19 @@ using Avalonia.Controls;
 using Avalonia.Media;
 using Kitara.App.Commands;
 using Kitara.App.Features.NowPlaying;
+using Kitara.App.Features.Startup;
 using Kitara.App.Localisation;
 using Kitara.Settings;
 
 namespace Kitara.App.Features.Preferences;
 
 /// <summary>
-/// Now Playing, at the top: what double-clicking a <b>Track</b> does, what Play Now plays, and the
-/// warning about duplicates. A change applies at once.
+/// Now Playing: what double-clicking a <b>Track</b> does, what Play Now plays, the warning about
+/// duplicates, and whether each start begins with an empty <b>Now Playing list</b>. A change applies
+/// at once, the last one at the next start.
 /// </summary>
 /// <param name="commands">Says which double-click actions work: those whose <b>Command</b> has a handler.</param>
-public sealed class PlayActionsSection(CommandDispatcher commands) : PreferencesSection(PreferencesTab.NowPlaying)
+public sealed class NowPlayingSection(CommandDispatcher commands) : PreferencesSection(PreferencesTab.NowPlaying)
 {
     private static readonly (PlayNowAction Action, string Name)[] PlayNowChoices =
     [
@@ -31,12 +33,11 @@ public sealed class PlayActionsSection(CommandDispatcher commands) : Preferences
         var whenStopped = Picker(edit, PlayActionSettings.DoubleClickWhenStopped, actions, NameOf, edit.Get(PlayActionSettings.DoubleClickWhenStopped), "DoubleClickWhenStopped", minWidth: 120);
         var whenPlaying = Picker(edit, PlayActionSettings.DoubleClickWhenPlaying, actions, NameOf, edit.Get(PlayActionSettings.DoubleClickWhenPlaying), "DoubleClickWhenPlaying", minWidth: 120);
 
-        // Beside the pickers while it matters: only something that plays has a next.
-        var note = new TextBlock { Name = "QueueNextNote", Text = Strings.QueueNextNote, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(16, 0, 0, 0) };
+        // Beside the pickers, or under them when their texts are long.
+        var note = new TextBlock { Name = "QueueNextNote", Text = Strings.QueueNextNote, TextWrapping = TextWrapping.Wrap, Width = 300 };
         void ShowNote() => note.IsVisible = edit.Get(PlayActionSettings.DoubleClickWhenPlaying) == DoubleClickAction.QueueNext;
         whenPlaying.SelectionChanged += (_, _) => ShowNote();
         ShowNote();
-        Grid.SetColumn(note, 1);
 
         var playNow = new StackPanel { Spacing = 2, Margin = Indent };
         foreach (var (action, name) in PlayNowChoices)
@@ -60,10 +61,11 @@ public sealed class PlayActionsSection(CommandDispatcher commands) : Preferences
             {
                 new TextBlock { Text = Strings.PlayingTracksListHeader, FontWeight = FontWeight.SemiBold },
                 Wrapped(Strings.DoubleClickLabel),
-                new Grid
+                new WrapPanel
                 {
                     Margin = Indent,
-                    ColumnDefinitions = { new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star) },
+                    ItemSpacing = 16,
+                    LineSpacing = 8,
                     Children =
                     {
                         new StackPanel
@@ -77,6 +79,7 @@ public sealed class PlayActionsSection(CommandDispatcher commands) : Preferences
                 Wrapped(Strings.PlayNowActionLabel),
                 playNow,
                 warn,
+                Check(edit, StartAndCloseSettings.ClearListOnRestart, Strings.ClearListOnRestart, "ClearListOnRestart"),
             },
         };
     }

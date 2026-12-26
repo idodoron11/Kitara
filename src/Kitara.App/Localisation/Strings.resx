@@ -94,6 +94,18 @@
     <value>Stop</value>
     <comment>Tooltip of the player bar's button that stops playback.</comment>
   </data>
+  <data name="RepeatOffTip" xml:space="preserve">
+    <value>Repeat Off [/On/ One]</value>
+    <comment>Tooltip of the player bar's Repeat button while nothing repeats. It names the mode now, then in brackets the modes the next clicks go to, in order: keep the brackets and slashes.</comment>
+  </data>
+  <data name="RepeatAllTip" xml:space="preserve">
+    <value>Repeat On [/One/ Off]</value>
+    <comment>Tooltip of the player bar's Repeat button while the whole Now Playing list repeats. It names the mode now, then in brackets the modes the next clicks go to, in order: keep the brackets and slashes.</comment>
+  </data>
+  <data name="RepeatOneTip" xml:space="preserve">
+    <value>Repeat One [/Off/ On]</value>
+    <comment>Tooltip of the player bar's Repeat button while the playing track repeats. It names the mode now, then in brackets the modes the next clicks go to, in order: keep the brackets and slashes.</comment>
+  </data>
 
   <data name="PlayingArtistAndTitle" xml:space="preserve">
     <value>{artist} - {title}</value>
@@ -356,6 +368,38 @@
   <data name="DoNotAskAgain" xml:space="preserve">
     <value>Do not ask again</value>
     <comment>Check box in the question about duplicate tracks: the same answer is used from now on.</comment>
+  </data>
+
+  <!-- Start-up and closing, in Preferences -->
+  <data name="ConfirmCloseWhilePlaying" xml:space="preserve">
+    <value>Confirm closing Kitara when a track is still playing</value>
+    <comment>Preferences dialog, General tab: check box. While it is ticked, closing Kitara during playback asks "Close Kitara?" first. "Kitara" is the product name.</comment>
+  </data>
+  <data name="OnStartupLabel" xml:space="preserve">
+    <value>On startup:</value>
+    <comment>Preferences dialog, Player tab: label of three choices for what happens when Kitara starts: Do nothing, Resume playback, Resume position.</comment>
+  </data>
+  <data name="OnStartupDoNothing" xml:space="preserve">
+    <value>Do nothing</value>
+    <comment>Preferences dialog, Player tab, after "On startup:": the last track is ready to play from its start.</comment>
+  </data>
+  <data name="OnStartupResumePlayback" xml:space="preserve">
+    <value>Resume playback</value>
+    <comment>Preferences dialog, Player tab, after "On startup:": the last track goes on playing where it was when Kitara closed, or stays paused if it was paused.</comment>
+  </data>
+  <data name="OnStartupResumePosition" xml:space="preserve">
+    <value>Resume position</value>
+    <comment>Preferences dialog, Player tab, after "On startup:": the last track is opened where it was when Kitara closed, but paused.</comment>
+  </data>
+  <data name="ClearListOnRestart" xml:space="preserve">
+    <value>Clear playing tracks list and current playing track on restart</value>
+    <comment>Preferences dialog, Now Playing tab: check box. While it is ticked, Kitara starts with an empty list of playing tracks.</comment>
+  </data>
+
+  <!-- Closing -->
+  <data name="CloseKitaraQuestion" xml:space="preserve">
+    <value>Close Kitara?</value>
+    <comment>Question with Yes and No when Kitara is closed while a track plays, if the user chose to be asked. "Kitara" is the product name.</comment>
   </data>
 
   <!-- Message box buttons -->
