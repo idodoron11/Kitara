@@ -74,7 +74,7 @@ public sealed partial class TrackListViewModel : ObservableObject, IDisposable
         var rows = Rows;
         if (row < 0 || row >= rows.Count) return;
         var track = rows.TrackAt(row);
-        var path = await library.FindPathAsync(track);
+        var path = (await library.FindPathsAsync([track])).GetValueOrDefault(track);
         if (path is null || disposed) return;
         opened = (track, path);
         playerBar.ShowTrack(path, TextOf(rows, row, FieldCode.Artist), TextOf(rows, row, FieldCode.Title));

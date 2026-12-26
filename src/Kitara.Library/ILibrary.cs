@@ -64,6 +64,18 @@ public interface ILibrary : IDisposable
     /// <summary>Reads the <b>Tracks</b> for the track list: ordered rows with their values held as value pools.</summary>
     Task<TrackList> ReadTrackListAsync(TrackListQuery query, CancellationToken cancellationToken = default);
 
-    /// <summary>The file path of the <b>Track</b>, for playback; null when the Library has no such Track.</summary>
-    Task<string?> FindPathAsync(TrackId track, CancellationToken cancellationToken = default);
+    /// <summary>The file path of each of the <b>Tracks</b>, for playback; a Track the Library does not have is left out.</summary>
+    Task<IReadOnlyDictionary<TrackId, string>> FindPathsAsync(IReadOnlyList<TrackId> tracks, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The given stored <b>Fields</b> (not Derived ones) of one <b>Track</b>; no values when the
+    /// Library has no such Track.
+    /// </summary>
+    Task<FieldValues> ReadFieldsAsync(TrackId track, IReadOnlyList<FieldCode> fields, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Reads the File and Prop <b>Fields</b> of a file as a <b>Scan</b> would, without adding it to the
+    /// Library; a file without a title has none. No values when the file cannot be read.
+    /// </summary>
+    Task<FieldValues> ReadFileFieldsAsync(string path, CancellationToken cancellationToken = default);
 }

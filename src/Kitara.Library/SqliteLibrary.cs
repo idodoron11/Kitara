@@ -26,6 +26,9 @@ public sealed partial class SqliteLibrary : ILibrary
     private const int ScanBatchSize = 100;
     private const int StatusOk = 0;
 
+    /// <summary>How many Track ids one read of paths names.</summary>
+    private const int PathReadChunk = 5_000;
+
     private readonly string connectionString;
     private readonly WriterThread writer;
     private readonly FileStream lockFile; // held open: the Library's lock (Storage/LibraryLock)
@@ -129,16 +132,76 @@ public sealed partial class SqliteLibrary : ILibrary
     }
 
     /// <inheritdoc />
-    public Task<string?> FindPathAsync(TrackId track, CancellationToken cancellationToken = default) =>
-        ReadAsync(
+    public Task<IReadOnlyDictionary<TrackId, string>> FindPathsAsync(IReadOnlyList<TrackId> tracks, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(tracks);
+        return ReadAsync<IReadOnlyDictionary<TrackId, string>>(
+            connection =>
+            {
+                var paths = new Dictionary<TrackId, string>(tracks.Count);
+                foreach (var chunk in tracks.Chunk(PathReadChunk))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    using var command = connection.CreateCommand();
+                    command.CommandText =
+                        $"SELECT id, {Schema.Column(FieldCode.FilePath)} FROM track " +
+                        $"WHERE id IN ({string.Join(",", chunk.Select(track => track.Value.ToString(CultureInfo.InvariantCulture)))})";
+                    using var reader = command.ExecuteReader();
+                    while (reader.Read()) paths[new TrackId(reader.GetInt64(0))] = reader.GetString(1);
+                }
+
+                return paths;
+            },
+            cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task<FieldValues> ReadFieldsAsync(TrackId track, IReadOnlyList<FieldCode> fields, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(fields);
+        return ReadAsync(
             connection =>
             {
                 using var command = connection.CreateCommand();
-                command.CommandText = $"SELECT {Schema.Column(FieldCode.FilePath)} FROM track WHERE id = $id";
+                command.CommandText = $"SELECT {string.Join(", ", fields.Select(Schema.Column))} FROM track WHERE id = $id";
                 command.Parameters.AddWithValue("$id", track.Value);
-                return command.ExecuteScalar() as string;
+                using var reader = command.ExecuteReader();
+                var values = new FieldValues.Builder();
+                if (reader.Read())
+                {
+                    for (var i = 0; i < fields.Count; i++)
+                    {
+                        values.SetList(fields[i], ListValues.Split(ColumnValues.FromColumn(FieldRegistry.Get(fields[i]).DataType, reader.GetValue(i))));
+                    }
+                }
+
+                return values.Build();
             },
             cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task<FieldValues> ReadFileFieldsAsync(string path, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        return Task.Run(
+            () =>
+            {
+                try
+                {
+                    var result = ReadFile(path);
+                    if (result.Outcome != TagReadOutcome.Unreadable) return FileFields(new FileInfo(path), result).Build();
+                    LogFileUnreadable(logger, path, result.Error);
+                }
+                catch (Exception ex) when (ex is not (OutOfMemoryException or InsufficientExecutionStackException))
+                {
+                    LogFileUnreadableThrew(logger, ex, path); // as in a Scan: whatever reading one file throws
+                }
+
+                return FieldValues.Empty;
+            },
+            cancellationToken);
+    }
 
     /// <summary>
     /// Finishes queued writes, waits for running reads, closes the database and releases the
@@ -307,7 +370,7 @@ public sealed partial class SqliteLibrary : ILibrary
     /// <summary>A new Track's columns: its File and Prop fields from the file, date added, Music, OK.</summary>
     private TrackRow NewTrackRow(FileInfo file, TagReadResult result)
     {
-        var fields = FileFields(file, result)
+        var fields = TrackFields(file, result)
             .Set(FieldCode.FileDateAdded, FieldValue.FromDate(time.GetLocalNow().DateTime, DatePrecision.Full))
             .Build();
         var row = new Dictionary<string, object>(StringComparer.Ordinal)
@@ -331,7 +394,7 @@ public sealed partial class SqliteLibrary : ILibrary
     /// </summary>
     private static TrackRow UpdatedTrackRow(FileInfo file, TagReadResult result)
     {
-        var fields = FileFields(file, result).Build();
+        var fields = TrackFields(file, result).Build();
         var row = new Dictionary<string, object>(StringComparer.Ordinal);
         foreach (var field in FieldRegistry.All)
         {
@@ -345,21 +408,28 @@ public sealed partial class SqliteLibrary : ILibrary
     }
 
     /// <summary>
-    /// A file's File fields from its tags and its Prop fields from the file system and the audio
-    /// properties. A file with no tag block at all (an untagged type such as <c>.mka</c>, or a file
-    /// stripped of tags) takes its file name, without extension, as title.
+    /// A <b>Track</b>'s File and Prop fields (<see cref="FileFields"/>). A file with no tag block at all
+    /// (an untagged type such as <c>.mka</c>, or a file stripped of tags) takes its file name, without
+    /// extension, as title.
     /// </summary>
+    private static FieldValues.Builder TrackFields(FileInfo file, TagReadResult result)
+    {
+        var values = FileFields(file, result);
+        if (result.Blocks == TagBlocks.None && result.Fields[FieldCode.Title].IsEmpty)
+        {
+            values.Set(FieldCode.Title, FieldValue.FromString(Path.GetFileNameWithoutExtension(file.Name)));
+        }
+
+        return values;
+    }
+
+    /// <summary>A file's File fields from its tags and its Prop fields from the file system and the audio properties.</summary>
     private static FieldValues.Builder FileFields(FileInfo file, TagReadResult result)
     {
         var values = new FieldValues.Builder();
         foreach (var code in result.Fields.Codes)
         {
             if (FieldRegistry.Get(code).StorageClass == StorageClass.File) values.SetList(code, result.Fields.GetList(code));
-        }
-
-        if (result.Blocks == TagBlocks.None && result.Fields[FieldCode.Title].IsEmpty)
-        {
-            values.Set(FieldCode.Title, FieldValue.FromString(Path.GetFileNameWithoutExtension(file.Name)));
         }
 
         values.Set(FieldCode.FilePath, FieldValue.FromString(file.FullName))
@@ -478,6 +548,12 @@ public sealed partial class SqliteLibrary : ILibrary
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Scan skipped {Path}: reading it threw")]
     private static partial void LogUnreadableThrew(ILogger logger, Exception exception, string path);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The tags of {Path} could not be read ({Reason})")]
+    private static partial void LogFileUnreadable(ILogger logger, string path, string? reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Reading the tags of {Path} threw")]
+    private static partial void LogFileUnreadableThrew(ILogger logger, Exception exception, string path);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Scan finished: {Added} added, {Updated} re-read, {Skipped} unchanged, {Unreadable} unreadable (cancelled: {Cancelled})")]
     private static partial void LogScanned(ILogger logger, int added, int updated, int skipped, int unreadable, bool cancelled);
