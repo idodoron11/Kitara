@@ -404,6 +404,42 @@
     <value>Clear playing tracks list and current playing track on restart</value>
     <comment>Preferences dialog, Now Playing tab: check box. While it is ticked, Kitara starts with an empty list of playing tracks.</comment>
   </data>
+  <data name="ShuffleSettingsHeader" xml:space="preserve">
+    <value>Shuffle settings</value>
+    <comment>Preferences dialog, Now Playing tab, shuffle settings: heading over how shuffle orders the tracks.</comment>
+  </data>
+  <data name="ShuffleRandom" xml:space="preserve">
+    <value>Random</value>
+    <comment>Preferences dialog, Now Playing tab, shuffle settings: first of four choices of what shuffle prefers: nothing, all tracks are equally likely.</comment>
+  </data>
+  <data name="ShuffleDifferentArtist" xml:space="preserve">
+    <value>Different/</value>
+    <comment>Preferences dialog, Now Playing tab, shuffle settings: second of four choices of what shuffle prefers. A slider follows, from this end to the other, "/same artist": the nearer to this end, the more often shuffle changes to another artist.</comment>
+  </data>
+  <data name="ShuffleSameArtist" xml:space="preserve">
+    <value>/same artist</value>
+    <comment>Preferences dialog, Now Playing tab, shuffle settings: after the slider that starts at "Different/": the nearer to this end, the more often shuffle stays with the same artist.</comment>
+  </data>
+  <data name="ShuffleArtistName" xml:space="preserve">
+    <value>Different or same artist</value>
+    <comment>Preferences dialog, Now Playing tab, shuffle settings: what a screen reader calls the choice "Different/ ... /same artist" and its slider.</comment>
+  </data>
+  <data name="ShuffleHigherRated" xml:space="preserve">
+    <value>Higher rated tracks preferred</value>
+    <comment>Preferences dialog, Now Playing tab, shuffle settings: third of four choices of what shuffle prefers.</comment>
+  </data>
+  <data name="ShuffleRecentlyAdded" xml:space="preserve">
+    <value>Recently added tracks preferred</value>
+    <comment>Preferences dialog, Now Playing tab, shuffle settings: last of four choices of what shuffle prefers: tracks added to the library recently.</comment>
+  </data>
+  <data name="ShuffleSelectByAlbum" xml:space="preserve">
+    <value>Select by album</value>
+    <comment>Preferences dialog, Now Playing tab, shuffle settings: check box: shuffle picks whole albums, not single tracks.</comment>
+  </data>
+  <data name="ShuffleAlbumTracks" xml:space="preserve">
+    <value>Shuffle album tracks</value>
+    <comment>Preferences dialog, Now Playing tab, shuffle settings: check box under "Select by album": the tracks of each album play in random order too.</comment>
+  </data>
   <data name="KeepPlayedTracks" xml:space="preserve">
     <value>Prune played tracks: keep only the last</value>
     <comment>Preferences dialog, Now Playing tab: check box, followed by a box with a number and then by the text of KeepPlayedTracksUnit. While it is ticked, played tracks above the playing one leave the list, except the last so many.</comment>

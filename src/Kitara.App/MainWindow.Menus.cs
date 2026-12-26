@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Input;
 using Kitara.App.Commands;
+using Kitara.App.Features.NowPlaying;
 using Kitara.App.Theme;
 using Kitara.Platform;
 
@@ -41,7 +42,11 @@ public sealed partial class MainWindow
 
     /// <summary>The main menu as it shows now, with the <b>Hotkeys</b> in effect.</summary>
     private IReadOnlyList<MenuEntry> BuildMenu() =>
-        MainMenu.Build(Commands.IsVisible, Commands.IsOn, IsActionShown, Hotkeys());
+        MainMenu.Build(Commands.IsVisible, Commands.IsOn, IsActionShown, IsActionChecked, Hotkeys());
+
+    /// <summary>Whether the menu-only action is the choice in effect of its set.</summary>
+    private bool IsActionChecked(string action) =>
+        ViewModel is { } viewModel && ShuffleChoice.Find(action)?.IsInEffect(viewModel.NowPlayingPreferences.ShuffleSettings) == true;
 
     /// <summary>The <b>Quick menu</b> as it shows now, with the <b>Hotkeys</b> and the <b>Theme mode</b> in effect.</summary>
     private IReadOnlyList<MenuEntry> BuildQuickMenu() =>
@@ -58,6 +63,19 @@ public sealed partial class MainWindow
             _menuActions[QuickMenu.ThemeAction(mode)] = () =>
             {
                 _settings?.Set(ThemeSettings.Mode, mode);
+                return Task.CompletedTask;
+            };
+        }
+    }
+
+    /// <summary>The Controls ▸ Shuffle Settings items: each changes the shuffle settings, which apply at once.</summary>
+    private void RegisterShuffleActions()
+    {
+        foreach (var choice in ShuffleChoice.All)
+        {
+            _menuActions[choice.Action] = () =>
+            {
+                if (ViewModel?.NowPlayingPreferences is { } preferences) preferences.SetShuffleSettings(choice.Choose(preferences.ShuffleSettings));
                 return Task.CompletedTask;
             };
         }
