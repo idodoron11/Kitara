@@ -203,8 +203,42 @@ public sealed class LibraryTests : IDisposable
         await Library.ScanAsync([_music], TestContext.Current.CancellationToken);
         var list = await Library.ReadTrackListAsync(new TrackListQuery([FieldCode.Title]), TestContext.Current.CancellationToken);
 
-        Assert.Equal(path, await Library.FindPathAsync(list.TrackAt(0), TestContext.Current.CancellationToken));
-        Assert.Null(await Library.FindPathAsync(new TrackId(long.MaxValue), TestContext.Current.CancellationToken));
+        var unknown = new TrackId(long.MaxValue);
+        var paths = await Library.FindPathsAsync([list.TrackAt(0), unknown], TestContext.Current.CancellationToken);
+        Assert.Equal(path, paths[list.TrackAt(0)]);
+        Assert.False(paths.ContainsKey(unknown));
+    }
+
+    [Fact]
+    public async Task The_fields_of_one_track_are_read_with_every_value_of_a_list()
+    {
+        TaggedMedia.Edit(TaggedMedia.Mp3(_music, "song.mp3", new TestTags(Title: "Song", Album: "Album")), file => file.Tag.Performers = ["First", "Second"]);
+        await Library.ScanAsync([_music], TestContext.Current.CancellationToken);
+        var list = await Library.ReadTrackListAsync(new TrackListQuery([FieldCode.Title]), TestContext.Current.CancellationToken);
+
+        var fields = await Library.ReadFieldsAsync(list.TrackAt(0), [FieldCode.Title, FieldCode.Artist, FieldCode.Genre], TestContext.Current.CancellationToken);
+
+        Assert.Equal("Song", fields[FieldCode.Title].Text);
+        Assert.Equal(["First", "Second"], fields.GetList(FieldCode.Artist).Select(value => value.Text));
+        Assert.True(fields[FieldCode.Genre].IsEmpty);
+        Assert.True(fields[FieldCode.Album].IsEmpty, "only the fields asked for are read");
+        Assert.Equal(0, (await Library.ReadFieldsAsync(new TrackId(long.MaxValue), [FieldCode.Title], TestContext.Current.CancellationToken)).Count);
+    }
+
+    [Fact]
+    public async Task A_files_fields_are_read_without_adding_it_and_a_file_without_a_title_has_none()
+    {
+        var tagged = TaggedMedia.Mp3(_music, "tagged.mp3", new TestTags(Title: "Song", Artist: "Artist"));
+        var untagged = TaggedMedia.Tone(_music, "untagged.wav");
+
+        var fields = await Library.ReadFileFieldsAsync(tagged, TestContext.Current.CancellationToken);
+
+        Assert.Equal("Song", fields[FieldCode.Title].Text);
+        Assert.Equal("Artist", fields[FieldCode.Artist].Text);
+        Assert.Equal(3, fields[FieldCode.FileDuration].Time!.Value.TotalSeconds, 0.2);
+        Assert.True((await Library.ReadFileFieldsAsync(untagged, TestContext.Current.CancellationToken))[FieldCode.Title].IsEmpty);
+        Assert.Equal(0, (await Library.ReadFileFieldsAsync(Path.Combine(_music, "missing.mp3"), TestContext.Current.CancellationToken)).Count);
+        Assert.Equal(0, (await Library.ReadTrackListAsync(new TrackListQuery([FieldCode.Title]), TestContext.Current.CancellationToken)).Count);
     }
 
     [Fact]

@@ -26,7 +26,7 @@ public sealed class ScalingChangeTests : PlaybackTestBase
     [MemberData(nameof(Scalings))]
     public void The_main_window_moved_to_another_scaling_lays_out_on_its_device_pixels(double scaling)
     {
-        using var viewModel = new MainWindowViewModel(_player, _library);
+        using var viewModel = new MainWindowViewModel(_nowPlaying, _library);
         var window = new MainWindow { HostOs = HostOs.Windows, DataContext = viewModel, Width = 1280, Height = 800 };
         window.Show();
         Dispatcher.UIThread.RunJobs();
@@ -51,7 +51,7 @@ public sealed class ScalingChangeTests : PlaybackTestBase
     public void The_preferences_dialog_moved_to_another_scaling_lays_out_on_its_device_pixels(double scaling)
     {
         using var settings = SettingsStore.Open(Path.Combine(_folder, "settings"), NullLogger<SettingsStore>.Instance);
-        using var viewModel = new MainWindowViewModel(_player, _library);
+        using var viewModel = new MainWindowViewModel(_nowPlaying, _library);
         var languages = Languages.For(System.Globalization.CultureInfo.GetCultureInfo("en-GB"), pseudoLocaleListed: false);
         MainWindow window = null!;
         window = new MainWindow

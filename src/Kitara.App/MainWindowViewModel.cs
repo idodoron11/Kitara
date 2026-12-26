@@ -16,15 +16,15 @@ namespace Kitara.App;
 /// </summary>
 public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 {
-    private readonly IPlayer player;
+    private readonly INowPlaying nowPlaying;
 
-    public MainWindowViewModel(IPlayer player, ILibrary library)
+    public MainWindowViewModel(INowPlaying nowPlaying, ILibrary library)
     {
-        this.player = player;
-        PlayerBar = new PlayerBarViewModel(player);
-        Message = new MessageBarViewModel(player);
+        this.nowPlaying = nowPlaying;
+        PlayerBar = new PlayerBarViewModel(nowPlaying);
+        Message = new MessageBarViewModel(nowPlaying);
         Scanner = new LibraryScanner(library, Message);
-        TrackList = new TrackListViewModel(library, player, PlayerBar, Scanner);
+        TrackList = new TrackListViewModel(library, nowPlaying, Scanner);
     }
 
     public PlayerBarViewModel PlayerBar { get; }
@@ -39,15 +39,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public TrackListViewModel TrackList { get; }
 
     /// <summary>
-    /// Opens the file at the path (it starts playing) without adding it to the Library; the player
-    /// bar shows its file name. Failures land in Playback's snapshot.
+    /// Plays the file at the path as the only <b>Entry</b> of the <b>Now Playing list</b>, without
+    /// adding it to the Library. Failures land in Now Playing's snapshot.
     /// </summary>
     [RelayCommand]
-    private Task OpenAsync(string path)
-    {
-        PlayerBar.ForgetTrack();
-        return player.OpenAsync(path);
-    }
+    private Task OpenAsync(string path) => nowPlaying.PlayFileAsync(path);
 
     public void Dispose()
     {

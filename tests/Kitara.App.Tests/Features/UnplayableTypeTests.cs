@@ -20,7 +20,7 @@ public sealed class UnplayableTypeTests : PlaybackTestBase
         File.WriteAllBytes(path, [.. "OFR "u8, .. new byte[30_000]]);
         TaggedMedia.Edit(path, file =>
             ((TagLib.Ape.Tag)file.GetTag(TagLib.TagTypes.Ape, create: true)).SetValue("Title", "Frog Song"));
-        using var viewModel = new MainWindowViewModel(_player, _library);
+        using var viewModel = new MainWindowViewModel(_nowPlaying, _library);
         await viewModel.TrackList.AddCommand.ExecuteAsync(new[] { music });
         UiWaitUntil(() => viewModel.TrackList.Rows?.Count == 1, "the OptimFROG track is listed");
 

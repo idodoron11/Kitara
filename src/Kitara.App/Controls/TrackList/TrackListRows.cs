@@ -55,6 +55,9 @@ public sealed class TrackListRows
         return new TrackListRows(list, pools, texts);
     }
 
+    /// <summary>The <b>Tracks</b> of every row, in order.</summary>
+    public IReadOnlyList<TrackId> Tracks => list.Tracks;
+
     /// <summary>The <b>Track</b> in <paramref name="row"/>.</summary>
     public TrackId TrackAt(int row) => list.TrackAt(row);
 

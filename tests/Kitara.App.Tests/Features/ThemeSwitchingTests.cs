@@ -28,7 +28,7 @@ public sealed class ThemeSwitchingTests : PlaybackTestBase
     public ThemeSwitchingTests()
     {
         _settings = SettingsStore.Open(Path.Combine(_folder, "settings"), NullLogger<SettingsStore>.Instance);
-        _viewModel = new MainWindowViewModel(_player, _library);
+        _viewModel = new MainWindowViewModel(_nowPlaying, _library);
     }
 
     public override void Dispose()

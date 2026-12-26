@@ -36,15 +36,15 @@ public sealed partial class Player : IPlayer
 
     public event EventHandler<PlayerSnapshot>? Changed;
 
-    public Task OpenAsync(string path)
+    public Task<PlayerSnapshot> OpenAsync(string path)
     {
-        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var done = new TaskCompletionSource<PlayerSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
         if (!TryPost(() =>
             {
                 try { OpenAndPlay(path); }
-                finally { done.SetResult(); }
+                finally { done.SetResult(_current); }
             }))
-            done.SetResult();
+            done.SetResult(Current);
         return done.Task;
     }
 
@@ -58,7 +58,7 @@ public sealed partial class Player : IPlayer
         else DoPlay();
     });
 
-    public void Stop() => TryPost(DoStop);
+    public void Stop() => TryPost(() => DoStop());
 
     public void Seek(TimeSpan position) => TryPost(() => DoSeek(position));
 
@@ -144,11 +144,11 @@ public sealed partial class Player : IPlayer
         Publish(_current with { State = PlayerState.Paused, Position = _engine.Position });
     }
 
-    private void DoStop()
+    private void DoStop(bool hasEnded = false)
     {
         if (!_current.IsPlayingOrPaused) return;
         _engine.Close();
-        Publish(_current with { State = PlayerState.Stopped, Position = TimeSpan.Zero });
+        Publish(_current with { State = PlayerState.Stopped, Position = TimeSpan.Zero, HasEnded = hasEnded });
     }
 
     private void DoSeek(TimeSpan position)
@@ -177,6 +177,7 @@ public sealed partial class Player : IPlayer
 
     private void Publish(PlayerSnapshot snapshot)
     {
+        snapshot = snapshot with { OpenId = _openGeneration };
         _lastPositionUpdate = Stopwatch.GetTimestamp();
         Volatile.Write(ref _current, snapshot);
         Changed?.Invoke(this, snapshot);
@@ -187,7 +188,7 @@ public sealed partial class Player : IPlayer
     // A seek, stop or open queued before this runs makes the Ended stale: HasEnded then says false.
     private void OnEnded(object? sender, EventArgs e) => TryPost(() =>
     {
-        if (_engine.HasEnded) DoStop();
+        if (_engine.HasEnded) DoStop(hasEnded: true);
     });
 
     private void OnFailed(object? sender, AudioFailedEventArgs e)

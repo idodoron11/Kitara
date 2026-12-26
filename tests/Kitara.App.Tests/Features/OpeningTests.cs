@@ -29,7 +29,7 @@ public sealed class OpeningTests : PlaybackTestBase
 
     public OpeningTests()
     {
-        _viewModel = new MainWindowViewModel(_player, _library);
+        _viewModel = new MainWindowViewModel(_nowPlaying, _library);
     }
 
     public override void Dispose()
@@ -91,6 +91,7 @@ public sealed class OpeningTests : PlaybackTestBase
 
         UiWaitUntil(() => _player.Current.State == PlayerState.Playing, "the picked file plays");
         Assert.Equal(_dialogPick, _player.Current.Path);
+        UiWaitUntil(() => _nowPlaying.Current.Entries.SingleOrDefault()?.Path == _dialogPick, "the file is the only Entry");
         Assert.Single(_dialogs);
         var list = await _library.ReadTrackListAsync(new Kitara.Library.TrackListQuery([Kitara.Fields.FieldCode.Title]), TestContext.Current.CancellationToken);
         Assert.Equal(0, list.Count);
@@ -141,6 +142,7 @@ public sealed class OpeningTests : PlaybackTestBase
 
         UiWaitUntil(() => _player.Current.State == PlayerState.Playing, "the dropped file plays");
         Assert.Equal(first, _player.Current.Path);
+        UiWaitUntil(() => _nowPlaying.Current.Entries.SingleOrDefault()?.Path == first, "the file is the only Entry");
         Assert.True(_viewModel.TrackList.IsEmpty, "nothing was added to the Library");
         window.Close();
     }

@@ -1,0 +1,49 @@
+using System.Diagnostics.CodeAnalysis;
+using Kitara.Fields;
+using Kitara.Library;
+
+namespace Kitara.Playback;
+
+/// <summary>The identity of an <b>Entry</b> in the <b>Now Playing list</b>: it tells two Entries of the same <b>Track</b> apart, and is never reused while Kitara runs.</summary>
+public readonly record struct EntryId(long Value);
+
+/// <summary>One place in the <b>Now Playing list</b>. Immutable, so list snapshots share it.</summary>
+/// <param name="Id">Its identity in the list.</param>
+/// <param name="Track">The <b>Track</b> it holds; null for a file outside the <b>Library</b>.</param>
+/// <param name="Path">The file it plays.</param>
+/// <param name="FileFields">
+/// The <b>Fields</b> of a file outside the Library, read from its tags when it was added; null for a
+/// Track, whose Fields the Library holds.
+/// </param>
+public sealed record Entry(EntryId Id, TrackId? Track, string Path, FieldValues? FileFields = null);
+
+/// <summary>The <b>Entry</b> that plays, with the <b>Fields</b> to show for it.</summary>
+/// <param name="Fields">Its <see cref="NowPlaying.DisplayFields"/> (more for a file outside the Library); empty when nothing could be read.</param>
+public sealed record PlayingEntry(Entry Entry, FieldValues Fields);
+
+/// <summary>An immutable picture of the <b>Now Playing list</b> and what plays from it at one moment.</summary>
+/// <param name="Entries">The list, in order. The same object until the list changes.</param>
+/// <param name="Playing">The playing <b>Entry</b> (also while paused, stopped or after it failed); null when there is none.</param>
+/// <param name="Next">The Entry that starts by itself when the playing one ends; null when playback stops there.</param>
+/// <param name="State">What playback is doing; <see cref="PlayerState.NoFile"/> without a playing Entry.</param>
+/// <param name="Duration">The playing Entry's length; zero when unknown.</param>
+/// <param name="Position">Where playback is in it.</param>
+/// <param name="LastError">Why the last open or playback failed, until an Entry plays; else null.</param>
+public sealed record NowPlayingSnapshot(
+    IReadOnlyList<Entry> Entries,
+    PlayingEntry? Playing,
+    Entry? Next,
+    PlayerState State,
+    TimeSpan Duration,
+    TimeSpan Position,
+    PlayerError? LastError)
+{
+    public static NowPlayingSnapshot Empty { get; } = new([], null, null, PlayerState.NoFile, TimeSpan.Zero, TimeSpan.Zero, null);
+
+    /// <summary>There is a playing Entry that plays, is paused, or can start again (not one that failed).</summary>
+    [MemberNotNullWhen(true, nameof(Playing))]
+    public bool HasPlayableEntry => Playing is not null && LastError is null;
+
+    /// <summary>Playing or paused.</summary>
+    public bool IsPlayingOrPaused => State is PlayerState.Playing or PlayerState.Paused;
+}
