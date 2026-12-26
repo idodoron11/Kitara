@@ -4,7 +4,7 @@
              xmlns:playingTracks="using:Kitara.App.Features.PlayingTracks"
              x:Class="Kitara.App.Features.PlayingTracks.PlayingTracksPanel"
              x:DataType="playingTracks:PlayingTracksViewModel">
-  <DockPanel>
+  <DockPanel Background="{DynamicResource K.PanelListBg}">
     <Border DockPanel.Dock="Top" Background="{DynamicResource K.PanelHeaderBg}"
             Height="{DynamicResource K.PanelHeaderHeight}" Padding="{DynamicResource K.PanelHeaderPadding}">
       <TextBlock x:Name="PlayingTracksTitle" Text="{Binding Title}" Foreground="{DynamicResource K.PanelHeaderFg}"

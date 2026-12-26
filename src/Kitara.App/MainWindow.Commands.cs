@@ -63,11 +63,7 @@ public sealed partial class MainWindow
         }
         var playActions = new PlayActions(() => ViewModel, () => Settings, () => TrackList.SelectedTracks, AskAboutDuplicatesAsync);
         NowPlayingCommands.Register(Commands, () => ViewModel, playActions);
-        TrackList.ActivateCommand = new AsyncRelayCommand(async () =>
-        {
-            // A stored action whose Command does not work yet plays now.
-            if (!await Commands.RunAsync(playActions.DoubleClickCommand())) await playActions.PlayNowAsync();
-        });
+        TrackList.ActivateCommand = new AsyncRelayCommand(() => Commands.RunAsync(playActions.DoubleClickCommand()));
         TrackList.UserSelected += (_, _) => ViewModel?.OnUserSelected(() => TrackList.SelectedTracks.First);
         Commands.Register("GeneralGotoNowPlayingTrack", PlayingTracks.ScrollToPlaying);
         Commands.RegisterToggle(

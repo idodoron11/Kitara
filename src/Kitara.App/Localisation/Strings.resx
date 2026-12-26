@@ -107,6 +107,15 @@
     <comment>Tooltip of the player bar's Repeat button while the playing track repeats. It names the mode now, then in brackets the modes the next clicks go to, in order: keep the brackets and slashes.</comment>
   </data>
 
+  <data name="ShuffleOffTip" xml:space="preserve">
+    <value>Shuffle Off [/On]</value>
+    <comment>Tooltip of the player bar's Shuffle button while tracks play in list order. It names the state now, then in brackets the one the next click goes to: keep the brackets and the slash.</comment>
+  </data>
+  <data name="ShuffleOnTip" xml:space="preserve">
+    <value>Shuffle On [/Off]</value>
+    <comment>Tooltip of the player bar's Shuffle button while tracks play in random order. It names the state now, then in brackets the one the next click goes to: keep the brackets and the slash.</comment>
+  </data>
+
   <data name="PlayingArtistAndTitle" xml:space="preserve">
     <value>{artist} - {title}</value>
     <comment>Player bar: the playing track as "Artist - Title". {artist} and {title} are the track's tags, shown as they are.</comment>

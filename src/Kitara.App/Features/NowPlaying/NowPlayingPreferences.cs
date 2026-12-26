@@ -22,6 +22,7 @@ public sealed class NowPlayingPreferences : IDisposable
         if (settings is null) return;
         settings.Changed += OnSettingsChanged;
         _nowPlaying.SetRepeat(settings.Get(NowPlayingSettings.Repeat));
+        _nowPlaying.SetShuffle(settings.Get(NowPlayingSettings.Shuffle));
         SetKeepPlayed();
     }
 
@@ -49,6 +50,14 @@ public sealed class NowPlayingPreferences : IDisposable
         else _settings.Set(NowPlayingSettings.Repeat, next);
     }
 
+    /// <summary>Turns shuffle on when it is off, and off when it is on.</summary>
+    public void ToggleShuffle()
+    {
+        var on = !(_settings?.Get(NowPlayingSettings.Shuffle) ?? _nowPlaying.Current.IsShuffled);
+        if (_settings is null) _nowPlaying.SetShuffle(on);
+        else _settings.Set(NowPlayingSettings.Shuffle, on);
+    }
+
     public void Dispose()
     {
         if (_settings is not null) _settings.Changed -= OnSettingsChanged;
@@ -57,6 +66,7 @@ public sealed class NowPlayingPreferences : IDisposable
     private void OnSettingsChanged(object? sender, SettingsChange change)
     {
         if (change.ChangedIds.Contains(NowPlayingSettings.Repeat.Id)) _nowPlaying.SetRepeat(_settings!.Get(NowPlayingSettings.Repeat));
+        if (change.ChangedIds.Contains(NowPlayingSettings.Shuffle.Id)) _nowPlaying.SetShuffle(_settings!.Get(NowPlayingSettings.Shuffle));
         if (change.ChangedIds.Contains(NowPlayingSettings.KeepPlayed.Id)) SetKeepPlayed();
         if (change.ChangedIds.Contains(NowPlayingSettings.FollowCursor.Id) && !_settings!.Get(NowPlayingSettings.FollowCursor)) _nowPlaying.FollowCursor(null);
     }

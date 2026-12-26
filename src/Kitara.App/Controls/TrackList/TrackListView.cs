@@ -111,7 +111,7 @@ public sealed class TrackListView : RowsView<TrackId>
     internal double CellPadding => cellPadding;
 
     /// <summary>The selected <b>Tracks</b> in view order, as they are now.</summary>
-    public SelectedTracks SelectedTracks => Rows is { } rows ? new SelectedTracks(rows, Selection) : SelectedTracks.None;
+    public SelectedTracks SelectedTracks => Rows is { } rows ? new SelectedTracks(rows, Selection, FocusedRow) : SelectedTracks.None;
 
     private double StarPitch => starSize + 1;
 

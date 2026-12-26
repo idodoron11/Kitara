@@ -12,6 +12,10 @@ public static class NowPlayingSettings
     public static readonly Setting<RepeatMode> Repeat =
         Setting.Preference("nowPlaying.repeat", RepeatMode.Off, NowPlayingJson.Default.RepeatMode, PreferencesTab.NowPlaying);
 
+    /// <summary>Whether the list plays in random order. <b>Default</b>: off.</summary>
+    public static readonly Setting<bool> Shuffle =
+        Setting.Preference("nowPlaying.shuffle", false, NowPlayingJson.Default.Boolean, PreferencesTab.NowPlaying);
+
     /// <summary>How many <b>Played entries</b> the list keeps before the playing one; 0 keeps them all. <b>Default</b>: 0.</summary>
     public static readonly Setting<int> KeepPlayed =
         Setting.Preference("nowPlaying.keepPlayed", 0, NowPlayingJson.Default.Int32, PreferencesTab.NowPlaying);
@@ -32,7 +36,7 @@ public static class NowPlayingSettings
 /// <summary>The source-generated serialisers of the Now Playing settings (no reflection).</summary>
 [JsonSourceGenerationOptions(UseStringEnumConverter = true)]
 [JsonSerializable(typeof(RepeatMode))]
-[JsonSerializable(typeof(PlayingHighlight))]
 [JsonSerializable(typeof(bool))]
+[JsonSerializable(typeof(PlayingHighlight))]
 [JsonSerializable(typeof(int))]
 internal sealed partial class NowPlayingJson : JsonSerializerContext;

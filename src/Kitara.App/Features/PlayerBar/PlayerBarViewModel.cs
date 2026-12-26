@@ -9,7 +9,7 @@ namespace Kitara.App.Features.PlayerBar;
 
 /// <summary>
 /// The player bar in its basic form: the playing <b>Entry</b>'s name, elapsed and total time, the progress bar
-/// and the previous, play/pause, next, stop, seek and repeat commands. UI-thread-only (see <see cref="NowPlayingViewModel"/>).
+/// and the previous, play/pause, next, stop, seek, repeat and shuffle commands. UI-thread-only (see <see cref="NowPlayingViewModel"/>).
 /// </summary>
 public sealed partial class PlayerBarViewModel : NowPlayingViewModel
 {
@@ -73,6 +73,14 @@ public sealed partial class PlayerBarViewModel : NowPlayingViewModel
         _ => Strings.RepeatOffTip,
     };
 
+    /// <summary>The list plays in random order.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(ShuffleTip))]
+    public partial bool IsShuffled { get; private set; }
+
+    /// <summary>The Shuffle button's tooltip: the state now, then the one that follows.</summary>
+    public string ShuffleTip => IsShuffled ? Strings.ShuffleOnTip : Strings.ShuffleOffTip;
+
     /// <summary>Playback stops at the end of the playing Entry or of a chosen other.</summary>
     [ObservableProperty]
     public partial bool IsStopAfterSet { get; private set; }
@@ -80,6 +88,10 @@ public sealed partial class PlayerBarViewModel : NowPlayingViewModel
     /// <summary>Goes on to the next Repeat mode: off, all, one, off.</summary>
     [RelayCommand]
     private void CycleRepeat() => _preferences.CycleRepeat();
+
+    /// <summary>Turns shuffle on or off.</summary>
+    [RelayCommand]
+    private void ToggleShuffle() => _preferences.ToggleShuffle();
 
     [RelayCommand(CanExecute = nameof(CanPlay))]
     private void PlayPause() => NowPlaying.TogglePlayPause();
@@ -138,6 +150,7 @@ public sealed partial class PlayerBarViewModel : NowPlayingViewModel
         HasEntry = snapshot.Playing is not null;
         IsPlaying = snapshot.State == PlayerState.Playing;
         Repeat = snapshot.Repeat;
+        IsShuffled = snapshot.IsShuffled;
         IsStopAfterSet = snapshot.StopAfter is not null;
         ElapsedText = hasFile ? FormatTime(snapshot.Position) : "";
         TotalText = hasFile ? FormatTime(snapshot.Duration) : "";

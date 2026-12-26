@@ -45,11 +45,23 @@ public interface INowPlaying : IDisposable
 
     /// <summary>
     /// Replaces the list with <paramref name="tracks"/>, in their order, and plays one picked at random,
-    /// another than the <b>Track</b> that plays now if it can. Does nothing when the Library has none
+    /// another than the <b>Track</b> that plays now if it can (with shuffle on, the first of the new random order). Does nothing when the Library has none
     /// of them. Completes once one plays or all failed to.
     /// </summary>
     /// <param name="tracks">Read later on another thread: do not change it after the call.</param>
     Task PlayRandomAsync(IReadOnlyList<TrackId> tracks);
+
+    /// <summary>
+    /// Replaces the list with <paramref name="tracks"/>, put in random order once as the
+    /// <see cref="SetShuffleSettings"/> say, and plays it. Shuffle itself stays on or off. Does nothing
+    /// when the <b>Library</b> has none of them. Completes once one plays or all failed to.
+    /// </summary>
+    /// <param name="tracks">Read later on another thread: do not change it after the call.</param>
+    /// <param name="first">The place in <paramref name="tracks"/> of the one to begin with, followed by the rest of its album or sequence if those stay together; null for a random one.</param>
+    Task PlayShuffledAsync(IReadOnlyList<TrackId> tracks, int? first = null);
+
+    /// <summary>As <see cref="PlayShuffledAsync"/>, with every <b>Track</b> in the <b>Library</b>'s music.</summary>
+    Task PlayLibraryShuffledAsync();
 
     /// <summary>
     /// Replaces the list with the one file at <paramref name="path"/> and plays it, without adding it
@@ -59,7 +71,7 @@ public interface INowPlaying : IDisposable
 
     /// <summary>
     /// Adds <paramref name="tracks"/>, in their order, as <b>Queued entries</b> after the playing
-    /// Entry and everything queued since it started. <b>Tracks</b> the <b>Library</b> no longer has are
+    /// Entry and everything queued since it started; with shuffle on, after everything queued. <b>Tracks</b> the <b>Library</b> no longer has are
     /// left out. Nothing starts by itself. Completes once they are in the list.
     /// </summary>
     /// <param name="tracks">Read later on another thread: do not change it after the call.</param>
@@ -75,13 +87,13 @@ public interface INowPlaying : IDisposable
 
     /// <summary>
     /// Adds <paramref name="tracks"/>, in their order, at the end of the list. They are ordinary
-    /// Entries, not Queued ones. Otherwise as <see cref="QueueNextAsync"/>.
+    /// Entries, not Queued ones; with shuffle on, they play after all others. Otherwise as <see cref="QueueNextAsync"/>.
     /// </summary>
     Task<IReadOnlyList<TrackId>> QueueLastAsync(IReadOnlyList<TrackId> tracks, DuplicateTracks duplicates = DuplicateTracks.Add);
 
     /// <summary>
     /// Adds the whole album of <paramref name="track"/>, by disc and track number, as <b>Queued
-    /// entries</b>. When nothing is queued, the Entries that follow the playing one on its own album
+    /// entries</b>. When nothing is queued and shuffle is off, the Entries that follow the playing one on its own album
     /// play first: they become Queued entries before it, where they are. Otherwise the album goes
     /// where <see cref="QueueNextAsync"/> puts Tracks. Does nothing for a Track without an album.
     /// </summary>
@@ -112,14 +124,15 @@ public interface INowPlaying : IDisposable
     /// Starts the next <b>Entry</b> that can play; does nothing when there is none after the playing
     /// one, and stops when there is but none can play. With <see cref="RepeatMode.All"/> the first Entry
     /// follows the last; <see cref="RepeatMode.One"/> does not hold it back.
+    /// With shuffle on, the next Entry is the next of the random order, and a new one follows it with <see cref="RepeatMode.All"/>.
     /// </summary>
     void Next();
 
     /// <summary>
     /// Starts the playing Entry again when it plays and is past <see cref="NowPlaying.RestartThreshold"/>
     /// (<see cref="NowPlaying.RepeatOneRestartThreshold"/> with <see cref="RepeatMode.One"/>);
-    /// otherwise (also while paused or stopped) starts the nearest earlier one that can play. Does
-    /// nothing at the first Entry.
+    /// otherwise (also while paused or stopped) starts the nearest earlier one that can play, with
+    /// shuffle on the one that played before. Does nothing at the first Entry.
     /// </summary>
     void Previous();
 
@@ -139,6 +152,16 @@ public interface INowPlaying : IDisposable
 
     /// <summary>Sets what plays when a <b>Track</b> or the list ends (off at first); what plays now goes on.</summary>
     void SetRepeat(RepeatMode mode);
+
+    /// <summary>
+    /// Turns shuffle on or off (off at first); what plays now goes on. On, every other Entry plays once in random order,
+    /// after the Queued entries and, with nothing queued, the rest of the playing album or sequence if those stay together.
+    /// Off, the list goes on from the playing Entry.
+    /// </summary>
+    void SetShuffle(bool on);
+
+    /// <summary>Sets how shuffle orders the list; with shuffle on, what is still to play is ordered again.</summary>
+    void SetShuffleSettings(ShuffleSettings settings);
 
     /// <summary>
     /// Clears <see cref="NowPlayingSnapshot.StopAfter"/> when it is set; otherwise sets it to the playing
