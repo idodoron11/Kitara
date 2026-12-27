@@ -285,6 +285,38 @@ public sealed class ListEditingTests : PlaybackTestBase
     }
 
     [AvaloniaFact]
+    public async Task Skip_track_toggles_each_selected_row_which_playback_then_passes_over()
+    {
+        await PlayAsync("ABCD", 'A');
+        string Skipped() => string.Concat(_panel.Entries.Where(entry => _panel.Skipped!.Contains(entry.Id)).Select(entry => Path.GetFileNameWithoutExtension(entry.Path)));
+
+        ChooseInMenu(1, "Skip Track");
+        UiWaitUntil(() => Skipped() == "B", "B is skipped");
+        Assert.True(_viewModel.PlayingTracks.SelectionForMenu(_panel.SelectedEntries()).IsSkipped);
+
+        Click(2, CommandKey);
+        await _window.Commands.RunAsync("PlaybackToggleSkip");
+        UiWaitUntil(() => Skipped() == "C", "B is not skipped any more, and C is");
+
+        await _window.Commands.RunAsync("PlaybackNextTrack");
+        UiWaitUntil(() => Playing == 'B', "B plays");
+        await _window.Commands.RunAsync("PlaybackNextTrack");
+        UiWaitUntil(() => Playing == 'D', "D plays");
+
+        await _window.Commands.RunAsync("PlaybackPreviousAlbum"); // none has an album
+        _viewModel.PlayingTracks.PlayCommand.Execute(_panel.Entries[2].Id);
+        UiWaitUntil(() => Playing == 'C' && Skipped() == "", "C plays and is not skipped any more");
+
+        await _window.Commands.RunAsync("PlaybackPreviousTrack");
+        UiWaitUntil(() => Playing == 'B', "B plays");
+        Click(3); // or the next would be a double one
+        Click(2);
+        await _window.Commands.RunAsync("PlaybackToggleSkip");
+        await _window.Commands.RunAsync("ViewToggleShowUpcomingTracks");
+        WaitForRows("BD");
+    }
+
+    [AvaloniaFact]
     public async Task Stop_after_track_in_the_menu_sets_the_row_and_then_clears_it()
     {
         await PlayAsync("ABC", 'A');

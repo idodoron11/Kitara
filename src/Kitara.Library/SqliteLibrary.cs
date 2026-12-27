@@ -301,12 +301,21 @@ public sealed partial class SqliteLibrary : ILibrary
     }
 
     /// <inheritdoc />
-    public Task SaveRemovedAsync(IReadOnlyList<int> removed, IReadOnlyList<int> queued, SavedPlayback playback)
+    public Task SaveRemovedAsync(IReadOnlyList<int> removed, IReadOnlyList<int> queued, IReadOnlyList<int> skipped, SavedPlayback playback)
     {
         ArgumentNullException.ThrowIfNull(removed);
         ArgumentNullException.ThrowIfNull(queued);
+        ArgumentNullException.ThrowIfNull(skipped);
         ArgumentNullException.ThrowIfNull(playback);
-        return writer.RunAsync(connection => NowPlayingTables.Remove(connection, removed, queued, playback));
+        return writer.RunAsync(connection => NowPlayingTables.Remove(connection, removed, queued, skipped, playback));
+    }
+
+    /// <inheritdoc />
+    public Task SaveSkippedAsync(IReadOnlyList<int> skipped, SavedPlayback playback)
+    {
+        ArgumentNullException.ThrowIfNull(skipped);
+        ArgumentNullException.ThrowIfNull(playback);
+        return writer.RunAsync(connection => NowPlayingTables.WriteSkipped(connection, skipped, playback));
     }
 
     /// <inheritdoc />

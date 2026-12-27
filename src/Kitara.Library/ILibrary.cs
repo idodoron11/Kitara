@@ -113,11 +113,16 @@ public interface ILibrary : IDisposable
 
     /// <summary>
     /// Removes <b>Entries</b> from the saved <b>Now Playing list</b>, without writing those that stay, and
-    /// saves the <b>Queued entries</b> and where playback is in what is left. Runs on the Library's writer thread.
+    /// saves the <b>Queued entries</b>, the <b>Skip list</b> and where playback is in what is left. Runs on the Library's writer thread.
     /// </summary>
     /// <param name="removed">Their places in the saved list, ascending. Read later on another thread: do not change it after the call.</param>
     /// <param name="queued">As for <see cref="SaveQueuedAsync"/>, by the places after the removal.</param>
-    Task SaveRemovedAsync(IReadOnlyList<int> removed, IReadOnlyList<int> queued, SavedPlayback playback);
+    /// <param name="skipped">As for <see cref="SaveSkippedAsync"/>, by the places after the removal.</param>
+    Task SaveRemovedAsync(IReadOnlyList<int> removed, IReadOnlyList<int> queued, IReadOnlyList<int> skipped, SavedPlayback playback);
+
+    /// <summary>As <see cref="SaveQueuedAsync"/>, for the <b>Skip list</b>.</summary>
+    /// <param name="skipped">As <see cref="SavedNowPlaying.Skipped"/>. Read later on another thread: do not change it after the call.</param>
+    Task SaveSkippedAsync(IReadOnlyList<int> skipped, SavedPlayback playback);
 
     /// <summary>Saves only where playback is in the saved <b>Now Playing list</b>. Runs on the Library's writer thread.</summary>
     Task SavePlaybackAsync(SavedPlayback playback);

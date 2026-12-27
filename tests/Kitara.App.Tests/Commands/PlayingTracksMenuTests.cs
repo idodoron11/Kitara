@@ -15,15 +15,23 @@ public sealed class PlayingTracksMenuTests
     public void What_needs_a_selection_or_a_queued_entry_shows_only_with_one()
     {
         Assert.Equal(["Show Upcoming Tracks", "List"], Labels(Build(new())));
-        Assert.Equal(["Show Upcoming Tracks", "List", "Remove"], Labels(Build(new() { Count = 2 })));
+        Assert.Equal(["Show Upcoming Tracks", "Skip Track", "List", "Remove"], Labels(Build(new() { Count = 2 })));
         var menu = Build(new() { Count = 1, HasQueued = true, WillPlay = true });
-        Assert.Equal(["Show Upcoming Tracks", "Remove from Queue", "Stop After Track", "List", "Remove"], Labels(menu));
+        Assert.Equal(["Show Upcoming Tracks", "Remove from Queue", "Skip Track", "Stop After Track", "List", "Remove"], Labels(menu));
         Assert.Equal("Delete", menu[^1].Hotkey.ToString());
 
         var list = menu.Single(entry => entry.Label == "List").Items;
         Assert.Equal(["Clear List", "Clear List Before Selected"], Labels(list));
         Assert.True(list[1].IsEnabled);
         Assert.False(Build(new()).Single(entry => entry.Label == "List").Items[1].IsEnabled);
+    }
+
+    [Fact]
+    public void Skip_track_is_ticked_when_the_first_selected_is_skipped()
+    {
+        MenuEntry Skip(PlayingTracksSelection selection) => Build(selection).Single(entry => entry.Label == "Skip Track");
+        Assert.Equal((MenuItemToggleType.CheckBox, false), (Skip(new() { Count = 2 }).ToggleType, Skip(new() { Count = 2 }).IsChecked));
+        Assert.True(Skip(new() { Count = 2, IsSkipped = true }).IsChecked);
     }
 
     [Fact]

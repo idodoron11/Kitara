@@ -67,14 +67,16 @@ internal sealed partial class EntryList(ShuffleOrder shuffle)
         : Repeat == RepeatMode.One ? Following.Prepend(ended)
         : AfterNext;
 
-    /// <summary>The Entries to try, in order, with Next: what the user selected when nothing is queued, then <see cref="Following"/>.</summary>
+    /// <summary>The Entries to try, in order, with Next: what the user selected when nothing is queued and it is not skipped, then <see cref="Following"/>.</summary>
     public IEnumerable<Entry> AfterNext
     {
         get
         {
             if (selected is not { } wanted || queued.Length > 0 || wanted.Track == Playing?.Track) return Following;
-            var next = Array.Find(entries, entry => entry.Track == wanted.Track) ?? wanted;
-            return Pass(Upcoming.Where(entry => entry.Id != next.Id).Prepend(next));
+            var next = Array.Find(entries, entry => entry.Track == wanted.Track && !IsSkipped(entry));
+            if (next is null && Array.Exists(entries, entry => entry.Track == wanted.Track)) return Following;
+            next ??= wanted;
+            return Pass(InOrder.Where(entry => entry.Id != next.Id).Prepend(next));
         }
     }
 
@@ -82,53 +84,58 @@ internal sealed partial class EntryList(ShuffleOrder shuffle)
     /// The Entries to move on to from the playing one, in order: the Upcoming ones, then with
     /// <see cref="RepeatMode.All"/> the rest of the list from its first Entry, or when shuffled of a new random order.
     /// </summary>
-    public IEnumerable<Entry> Following => Pass(Upcoming);
+    public IEnumerable<Entry> Following => Pass(InOrder);
 
     /// <summary>
     /// The <b>Upcoming entries</b>, in the order they would play: the <b>Queued entries</b>, then the list
-    /// after the last of them, or when shuffled what is left of the random order. Like every sequence here, it stays as it is when the list changes.
+    /// after the last of them, or when shuffled what is left of the random order. Those on the <b>Skip list</b>
+    /// are left out. Like every sequence here, it stays as it is when the list changes.
     /// </summary>
-    public IEnumerable<Entry> Upcoming => IsShuffled ? queued.Concat(shuffle.ToPlay)
+    public IEnumerable<Entry> Upcoming => WithoutSkipped(InOrder);
+
+    /// <summary>As <see cref="Upcoming"/>, with the skipped Entries where they would play.</summary>
+    private IEnumerable<Entry> InOrder => IsShuffled ? queued.Concat(shuffle.ToPlay)
         : queued.Length == 0
         ? entries.Skip(playing + 1)
         : queued.Concat(entries.Skip(IndexOf(queued[^1]) + 1).ExceptBy(queued.Select(entry => entry.Id), entry => entry.Id));
 
-    /// <summary>The Entries before the playing one, nearest first; when shuffled those that played before it, latest first.</summary>
+    /// <summary>The Entries before the playing one, nearest first; when shuffled those that played before it, latest first. Without the skipped ones.</summary>
     public IEnumerable<Entry> Earlier
     {
         get
         {
             var before = IsShuffled ? shuffle.Played : entries.Take(playing).Reverse();
-            return outside is not null && Place is { } last ? before.Prepend(last) : before;
+            return WithoutSkipped(outside is not null && Place is { } last ? before.Prepend(last) : before);
         }
     }
 
     /// <summary>The playing Entry, then those to move on to when it cannot play.</summary>
-    public IEnumerable<Entry> PlayingAndFollowing => Pass(Playing is { } entry ? Upcoming.Prepend(entry) : Upcoming);
+    public IEnumerable<Entry> PlayingAndFollowing => Playing is { } entry ? Pass(InOrder.Prepend(entry), entry) : Following;
 
     /// <summary>
     /// <paramref name="entry"/>, which is in the list, then the Entries to move on to when it cannot play:
     /// after an <b>Upcoming entry</b> in the order they would play, after an earlier one in list order, or
-    /// when shuffled all that are left.
+    /// when shuffled all that are left. It may be skipped itself.
     /// </summary>
     public IEnumerable<Entry> StartingAt(Entry entry) => Pass(
-        Upcoming.Any(other => other.Id == entry.Id) ? Upcoming.SkipWhile(other => other.Id != entry.Id)
-        : IsShuffled ? Upcoming.Prepend(entry)
-        : entries.SkipWhile(other => other.Id != entry.Id));
+        InOrder.Any(other => other.Id == entry.Id) ? InOrder.SkipWhile(other => other.Id != entry.Id)
+        : IsShuffled ? InOrder.Prepend(entry)
+        : entries.SkipWhile(other => other.Id != entry.Id), entry);
 
     /// <summary>
     /// <paramref name="entry"/>, which the user chose in the list, then the Entries to move on to when it
     /// cannot play: as <see cref="StartingAt"/>, but when shuffled all others that are left.
     /// </summary>
     public IEnumerable<Entry> Choosing(Entry entry) =>
-        IsShuffled ? Pass(Upcoming.Where(other => other.Id != entry.Id).Prepend(entry)) : StartingAt(entry);
+        IsShuffled ? Pass(InOrder.Where(other => other.Id != entry.Id).Prepend(entry), entry) : StartingAt(entry);
 
     /// <summary>
     /// One pass over what plays: <paramref name="order"/>, then with <see cref="RepeatMode.All"/> the rest of the
-    /// list from its first Entry, or of a new random order; no further than <see cref="StopAfter"/>.
+    /// list from its first Entry, or of a new random order; no further than <see cref="StopAfter"/>, also if that is
+    /// skipped. Skipped Entries are left out, but for <paramref name="started"/>.
     /// </summary>
-    private IEnumerable<Entry> Pass(IEnumerable<Entry> order) =>
-        Through(StopAfter, Repeat == RepeatMode.All ? order.UnionBy(NextRound(), entry => entry.Id) : order);
+    private IEnumerable<Entry> Pass(IEnumerable<Entry> order, Entry? started = null) =>
+        WithoutSkipped(Through(StopAfter, Repeat == RepeatMode.All ? order.UnionBy(NextRound(), entry => entry.Id) : order), started);
 
     /// <summary>All Entries as they play once <see cref="Upcoming"/> has run out. A new random order is made only when it is read.</summary>
     private IEnumerable<Entry> NextRound()
@@ -152,14 +159,14 @@ internal sealed partial class EntryList(ShuffleOrder shuffle)
         FindAnotherAlbum(Following.Take(NextAlbumReach), albumsOf)?.Entry;
 
     /// <summary>
-    /// The list's first Entry of the album before: that of the nearest of the 250 Entries before the
+    /// The list's first Entry of the album before that is not skipped: that of the nearest of the 250 Entries before the
     /// playing one with another album than it; null without one.
     /// </summary>
     /// <param name="albumsOf">As for <see cref="FindNextAlbum"/>.</param>
     public Entry? FindPreviousAlbum(Func<IReadOnlyList<Entry>, IReadOnlyList<Album?>> albumsOf)
     {
         if (FindAnotherAlbum(Earlier.Take(PreviousAlbumReach), albumsOf) is not { } before) return null;
-        foreach (var chunk in entries.Chunk(AlbumReadChunk))
+        foreach (var chunk in WithoutSkipped(entries).Chunk(AlbumReadChunk))
         {
             var at = albumsOf(chunk).ToList().IndexOf(before.Album);
             if (at >= 0) return chunk[at];
@@ -192,6 +199,7 @@ internal sealed partial class EntryList(ShuffleOrder shuffle)
         outside = null;
         StopAfter = null;
         queued = [];
+        if (skipped.Count > 0) SetSkipped([]);
         onceQueued.Clear();
         queuedSinceStart = 0;
         playing = IndexOf(start);
@@ -227,19 +235,20 @@ internal sealed partial class EntryList(ShuffleOrder shuffle)
     }
 
     /// <summary>
-    /// Takes a saved list with its <b>Queued entries</b>. The playing Entry is the one at <paramref name="savedIndex"/> if it still has
+    /// Takes a saved list with its <b>Queued entries</b> and <b>Skip list</b>. The playing Entry is the one at <paramref name="savedIndex"/> if it still has
     /// <paramref name="savedPath"/>, else the first with that path, else none.
     /// </summary>
-    public void Restore(Entry[] savedEntries, int? savedIndex, string? savedPath, Entry[] savedQueued)
+    public void Restore(Entry[] savedEntries, int? savedIndex, string? savedPath, Entry[] savedQueued, Entry[] savedSkipped)
     {
         entries = savedEntries;
         playing = savedIndex is { } index && index >= 0 && index < entries.Length && entries[index].Path == savedPath
             ? index
             : Array.FindIndex(entries, entry => entry.Path == savedPath);
-        queued = [.. savedQueued.Where(entry => entry != Playing)];
+        SetSkipped([.. savedSkipped.Select(entry => entry.Id)]);
+        queued = [.. savedQueued.Where(entry => entry != Playing && !IsSkipped(entry))];
         onceQueued.UnionWith(queued.Select(entry => entry.Id));
         // Going back from the playing Entry must not lose it to what is queued after it.
-        if (queued.Length > 0 && Playing is { } current) onceQueued.Add(current.Id);
+        if (queued.Length > 0 && Playing is { } current && !IsSkipped(current)) onceQueued.Add(current.Id);
     }
 
     /// <summary>
@@ -259,6 +268,7 @@ internal sealed partial class EntryList(ShuffleOrder shuffle)
         if (removed.Count == 0) return;
         playing -= entries.Take(playing).Count(entry => removed.Contains(entry.Id));
         entries = [.. entries.Where(entry => !removed.Contains(entry.Id))];
+        KeepSkipped(id => !removed.Contains(id));
         ForgetStopAfterIfGone();
     }
 
@@ -268,11 +278,12 @@ internal sealed partial class EntryList(ShuffleOrder shuffle)
     /// the front of the queue again, so they still play next.
     /// </summary>
     /// <param name="goesBack">The user goes back to it; false when it comes after the playing one, also from the end of the list to its start.</param>
-    /// <param name="isChosen">The user chose it in the list: when shuffled nothing has played before it any more, and the rest of the order stays.</param>
+    /// <param name="isChosen">The user chose it in the list: when shuffled nothing has played before it any more, and the rest of the order stays. It leaves the <b>Skip list</b>.</param>
     public void MoveTo(Entry entry, bool goesBack = false, bool isChosen = false)
     {
         if (entry.Id == outside?.Id) return;
         outside = null;
+        if (isChosen) KeepSkipped(id => id != entry.Id);
         var place = Array.FindIndex(queued, other => other.Id == entry.Id);
         if (entry.Id == selected?.Id) entries = [.. entries, entry];
         // When shuffled, neither what the user chose in the list nor what they selected uses up what comes before it.
@@ -337,13 +348,13 @@ internal sealed partial class EntryList(ShuffleOrder shuffle)
 
     /// <summary>
     /// As <see cref="QueueNext"/>, but with nothing queued yet and not shuffled, the <paramref name="playFirst"/> Entries
-    /// after the playing one become <b>Queued entries</b> before the new ones, where they are.
+    /// that play after the playing one become <b>Queued entries</b> before the new ones, where they are.
     /// </summary>
     public void QueueAlbumNext(IReadOnlyList<Entry> added, int playFirst)
     {
         if (queued.Length == 0 && !IsShuffled)
         {
-            queued = entries[(playing + 1)..(playing + 1 + playFirst)];
+            queued = [.. Upcoming.Take(playFirst)];
             queuedSinceStart = playFirst;
             onceQueued.UnionWith(queued.Select(entry => entry.Id));
         }

@@ -622,6 +622,10 @@
     <value>Remove from Queue</value>
     <comment>An item of the Playing Tracks panel's context menu. The selected tracks, which were to play next, become ordinary ones; they stay in the list.</comment>
   </data>
+  <data name="PlayingTracks.Skip" xml:space="preserve">
+    <value>Skip Track</value>
+    <comment>An item of the Playing Tracks panel's context menu, ticked while on: the selected track stays in the list, but is passed over when its turn to play comes. Runs the command the Hotkeys list calls "Playback: Toggle Skip Track".</comment>
+  </data>
   <data name="PlayingTracks.StopAfter" xml:space="preserve">
     <value>Stop After Track</value>
     <comment>An item of the Playing Tracks panel's context menu. Playback stops when the selected track ends. Ticked while such a track is set; then it clears that.</comment>

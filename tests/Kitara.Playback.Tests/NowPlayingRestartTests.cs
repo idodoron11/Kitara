@@ -559,4 +559,50 @@ public sealed class NowPlayingRestartTests : IDisposable
         third.Recorder.WaitFor(s => s.State == PlayerState.Playing && Title(s) == "X");
         Assert.Equal([w, y], third.Now.Queued.Select(entry => entry.Track!.Value));
     }
+    [Fact]
+    public async Task The_list_the_playing_entry_the_queue_order_and_the_skip_marks_are_the_same_after_a_restart()
+    {
+        var first = Start();
+        var tracks = await AddTracksAsync("A", "B", "C", "D", "E");
+        await first.NowPlaying.PlayNowAsync([tracks[0], tracks[1], tracks[2], tracks[1], tracks[0]], 1);
+        await first.NowPlaying.QueueNextAsync([tracks[3]]);
+        first.NowPlaying.Next(); // plays D
+        await first.NowPlaying.QueueNextAsync([tracks[4], tracks[2]]);
+        first.NowPlaying.Previous(); // D is queued again, in front
+        first.NowPlaying.ToggleSkip([first.Now.Entries[0].Id, first.Now.Entries[^2].Id]);
+        await first.NowPlaying.QueueNextAsync([]);
+        var before = Picture(first.Now);
+        Assert.Equal("ABDECCBA B queued:2,3,4 skipped:0,6", before);
+
+        var second = Start();
+        second.Restored();
+        Assert.Equal(before, Picture(second.Now));
+
+        // Only the marks change.
+        second.NowPlaying.ToggleSkip([second.Now.Entries[0].Id, second.Now.Entries[5].Id, second.Now.Entries[1].Id]);
+        await second.NowPlaying.QueueNextAsync([]);
+        var changed = Picture(second.Now);
+        Assert.EndsWith("skipped:1,5,6", changed);
+        var third = Start();
+        third.Restored();
+        Assert.Equal(changed, Picture(third.Now));
+
+        // A queued one leaves the queue with it.
+        third.NowPlaying.ToggleSkip([third.Now.Entries[3].Id, third.Now.Entries[1].Id]);
+        await third.NowPlaying.QueueNextAsync([]);
+        var last = Picture(third.Now);
+        Assert.EndsWith("queued:2,4 skipped:3,5,6", last);
+        var fourth = Start();
+        fourth.Restored();
+        Assert.Equal(last, Picture(fourth.Now));
+
+        // The titles, the playing Entry's, the places of the queued ones in play order and of the skipped.
+        static string Picture(NowPlayingSnapshot now)
+        {
+            var ids = now.Entries.Select(entry => entry.Id).ToList();
+            return $"{string.Concat(now.Entries.Select(entry => Path.GetFileNameWithoutExtension(entry.Path)))} {Title(now)} "
+                + $"queued:{string.Join(",", now.Queued.Select(entry => ids.IndexOf(entry.Id)))} "
+                + $"skipped:{string.Join(",", now.Skipped.Select(id => ids.IndexOf(id)).Order())}";
+        }
+    }
 }

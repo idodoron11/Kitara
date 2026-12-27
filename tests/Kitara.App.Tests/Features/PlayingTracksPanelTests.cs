@@ -8,6 +8,7 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Kitara.App.Commands;
 using Kitara.App.Controls.TrackList;
 using Kitara.App.Features.NowPlaying;
 using Kitara.App.Features.PlayingTracks;
@@ -184,6 +185,60 @@ public sealed class PlayingTracksPanelTests : PlaybackTestBase
         WaitUntilPlays(panel, 2);
         Assert.Equal(Indent(0), Indent(1));
         Assert.True(Indent(2) >= Indent(0) + 8, $"{Indent(2)} against {Indent(0)}");
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task A_skipped_entry_has_a_box_with_a_dash_unless_it_plays()
+    {
+        var tracks = await AddAsync("One");
+        var window = ShowWindow();
+        var panel = PanelOf(window);
+        await _nowPlaying.PlayNowAsync([tracks[0], tracks[0], tracks[0]], 0);
+        WaitUntilPlays(panel, 0);
+        WaitForTitles(panel, "One", "One", "One");
+        var speaker = MarkOf(0);
+
+        _nowPlaying.ToggleSkip([panel.Entries[0].Id, panel.Entries[1].Id]);
+        UiWaitUntil(() => panel.Skipped!.Count == 2, "they are skipped");
+
+        Assert.Equal(speaker, MarkOf(0));
+        var skipped = MarkOf(1);
+        Assert.NotEqual(speaker, skipped);
+        Assert.NotEqual(MarkOf(2), skipped);
+        Assert.Equal(Left(MarkOf(0), 1), Left(skipped, 1)); // both lines are indented as for the speaker
+        Assert.True(Left(skipped, 1) >= Left(MarkOf(2), 1) + 8);
+
+        _nowPlaying.ToggleSkip([panel.Entries[1].Id]);
+        UiWaitUntil(() => panel.Skipped!.Count == 1, "one is not any more");
+        Assert.Equal(MarkOf(2), MarkOf(1));
+        window.Close();
+
+        // The pixels drawn at the left of a row, from its corner; its lower half is the artist line.
+        HashSet<(double X, double Y)> MarkOf(int row)
+        {
+            RenderFrames();
+            var rect = RectOf(panel, row);
+            return [.. RenderedFrame.Capture(window).Where(new Rect(rect.X, rect.Y, 40, rect.Height - 1), c => !RenderedFrame.Near(Token("K.PanelListBg"), c, 24)).Select(p => (p.X - rect.X, p.Y - rect.Y))];
+        }
+
+        double Left(HashSet<(double X, double Y)> pixels, int line) => pixels.Where(p => p.Y >= line * panel.RowHeight / 2).Min(p => p.X);
+    }
+
+    [AvaloniaFact]
+    public async Task The_selected_entries_are_skipped_by_hotkey()
+    {
+        var tracks = await AddAsync("One", "Two");
+        _settings.Set(HotkeySettings.Keys, [new StoredHotkey("PlaybackToggleSkip", "F9", false)]);
+        var window = ShowWindow();
+        var panel = PanelOf(window);
+        await _nowPlaying.PlayNowAsync(tracks, 0);
+        WaitForTitles(panel, "One", "Two");
+        Click(panel, 1);
+
+        Press(window, Key.F9, PhysicalKey.F9);
+
+        UiWaitUntil(() => panel.Skipped!.SetEquals([panel.Entries[1].Id]), "it is skipped");
         window.Close();
     }
 

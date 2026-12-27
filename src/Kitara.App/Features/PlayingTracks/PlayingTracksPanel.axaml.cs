@@ -44,6 +44,9 @@ public sealed partial class PlayingTracksPanel : UserControl
     /// <summary>Makes the <b>Queued entries</b> among the selected ordinary ones.</summary>
     public void RemoveSelectedFromQueue() => ViewModel?.RemoveFromQueue(Rows.SelectedEntries());
 
+    /// <summary>Puts each of the selected <b>Entries</b> on the <b>Skip list</b>, or takes it off.</summary>
+    public void ToggleSkipSelected() => ViewModel?.ToggleSkip(Rows.SelectedEntries());
+
     /// <summary>Takes out all <b>Entries</b> before the first selected one; nothing when none is selected.</summary>
     public void ClearBeforeSelected() => ViewModel?.ClearBefore(Rows.SelectedEntries());
 
