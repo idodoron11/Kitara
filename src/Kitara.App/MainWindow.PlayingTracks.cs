@@ -18,6 +18,7 @@ public sealed partial class MainWindow
     {
         Commands.Register(CommandNames.NowPlayingListClear, () => ViewModel?.PlayingTracks.Clear());
         Commands.Register(CommandNames.NowPlayingListClearBefore, PlayingTracks.ClearBeforeSelected);
+        Commands.Register(CommandNames.PlaybackToggleSkip, PlayingTracks.ToggleSkipSelected);
         Run(PlayingTracksMenu.RemoveFromQueue, PlayingTracks.RemoveSelectedFromQueue);
         Run(PlayingTracksMenu.StopAfter, PlayingTracks.ToggleStopAfterSelected);
         Run(PlayingTracksMenu.Remove, PlayingTracks.RemoveSelected);

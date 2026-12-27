@@ -5,7 +5,8 @@ namespace Kitara.Library.Storage;
 /// <summary>
 /// The <b>Now Playing list</b> in <c>library.db</c> (ADR 0004): <c>now_playing_entry</c>, one row per
 /// <b>Entry</b> keyed by its place from 0; <c>now_playing_queued</c>, the places of the <b>Queued
-/// entries</b> in the order they play; and <c>now_playing_playback</c>, one row at most.
+/// entries</b> in the order they play; <c>now_playing_skipped</c>, the places of those on the
+/// <b>Skip list</b>; and <c>now_playing_playback</c>, one row at most.
 /// </summary>
 internal static class NowPlayingTables
 {
@@ -36,6 +37,13 @@ internal static class NowPlayingTables
             while (reader.Read()) queued.Add(reader.GetInt32(0));
         }
 
+        var skipped = new List<int>();
+        command.CommandText = "SELECT entry FROM now_playing_skipped ORDER BY entry";
+        using (var reader = command.ExecuteReader())
+        {
+            while (reader.Read()) skipped.Add(reader.GetInt32(0));
+        }
+
         command.CommandText = "SELECT playing, playing_path, elapsed, state FROM now_playing_playback";
         using (var reader = command.ExecuteReader())
         {
@@ -46,7 +54,7 @@ internal static class NowPlayingTables
                     TimeSpan.FromTicks(reader.GetInt64(2)),
                     (SavedPlaybackState)reader.GetInt32(3))
                 : SavedPlayback.None;
-            return new SavedNowPlaying(entries, playback) { Queued = queued };
+            return new SavedNowPlaying(entries, playback) { Queued = queued, Skipped = skipped };
         }
     }
 
@@ -85,6 +93,7 @@ internal static class NowPlayingTables
         }
 
         ReplaceQueued(connection, nowPlaying.Queued, transaction);
+        ReplaceSkipped(connection, nowPlaying.Skipped, transaction);
         WritePlayback(connection, nowPlaying.Playback, transaction);
         transaction.Commit();
         return nowPlaying.Entries.Count;
@@ -114,6 +123,32 @@ internal static class NowPlayingTables
         {
             position.Value = i;
             entry.Value = queued[i];
+            command.ExecuteNonQuery();
+        }
+    }
+
+    /// <summary>Replaces the saved <b>Skip list</b> and the playback row; returns how many are on it.</summary>
+    public static int WriteSkipped(SqliteConnection connection, IReadOnlyList<int> skipped, SavedPlayback playback)
+    {
+        using var transaction = connection.BeginTransaction();
+        ReplaceSkipped(connection, skipped, transaction);
+        WritePlayback(connection, playback, transaction);
+        transaction.Commit();
+        return skipped.Count;
+    }
+
+    private static void ReplaceSkipped(SqliteConnection connection, IReadOnlyList<int> skipped, SqliteTransaction transaction)
+    {
+        using var command = connection.CreateCommand();
+        command.Transaction = transaction;
+        command.CommandText = "DELETE FROM now_playing_skipped";
+        command.ExecuteNonQuery();
+
+        command.CommandText = "INSERT INTO now_playing_skipped (entry) VALUES ($entry)";
+        var entry = command.Parameters.Add("$entry", SqliteType.Integer);
+        foreach (var place in skipped)
+        {
+            entry.Value = place;
             command.ExecuteNonQuery();
         }
     }

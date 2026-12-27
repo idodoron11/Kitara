@@ -130,7 +130,7 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
     }
 
     [AvaloniaFact]
-    public async Task The_playing_tracks_with_one_playing_and_one_selected_match_their_baselines()
+    public async Task The_playing_tracks_with_one_playing_one_selected_and_two_skipped_match_their_baselines()
     {
         var window = ShowWindow();
         await FillAsync(window);
@@ -144,6 +144,8 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
         window.MouseDown(point, MouseButton.Left);
         window.MouseUp(point, MouseButton.Left);
         window.MouseMove(new Point(400, 700)); // no hover
+        _nowPlaying.ToggleSkip([panel.Entries[3].Id, panel.Entries[4].Id]);
+        UiWaitUntil(() => panel.Skipped!.Count == 2, "two are skipped");
 
         CheckAtEveryScaling(window, "playing-tracks");
         window.Close();

@@ -67,6 +67,17 @@ internal sealed partial class ShuffleOrder(
     /// <summary>Used by the next order that is made; see <see cref="Rearrange"/>.</summary>
     public ShuffleSettings Settings { get; set; } = new();
 
+    /// <summary>The Entries on the <b>Skip list</b>. They are in the order like all others; whoever plays it passes over them.</summary>
+    public IReadOnlySet<EntryId> Skipped
+    {
+        get;
+        set
+        {
+            field = value;
+            nextRound = null;
+        }
+    } = new HashSet<EntryId>();
+
     /// <summary>The Entries still to play, in order.</summary>
     public IEnumerable<Entry> ToPlay => order.Skip(place + 1);
 
@@ -100,13 +111,16 @@ internal sealed partial class ShuffleOrder(
     /// <summary>
     /// The order that follows when this one has run out: all of <paramref name="entries"/>, the list. It stays the same
     /// until it begins or the list changes. When it can, it begins with another album, sequence or
-    /// Track than this one ends with.
+    /// Track than this one ends with. The skipped ones come last.
     /// </summary>
     public IReadOnlyList<Entry> NextRound(IReadOnlyList<Entry> entries)
     {
         if (nextRound is null || !ReferenceEquals(entries, nextRoundOf))
         {
-            nextRound = Arrange(entries, first: null, last: place < 0 ? null : order[place]);
+            var last = place < 0 ? null : order[place];
+            nextRound = Skipped.Count == 0
+                ? Arrange(entries, first: null, last: last)
+                : [.. Arrange([.. entries.Where(entry => !IsSkipped(entry))], first: null, last: last), .. Arrange([.. entries.Where(IsSkipped)], first: null)];
             nextRoundOf = entries;
         }
 
@@ -114,18 +128,19 @@ internal sealed partial class ShuffleOrder(
     }
 
     /// <summary>Whether the playing <paramref name="entry"/> plays again because this order ran out and the next begins with it.</summary>
-    public bool BeginsAgainWith(Entry entry) => place == order.Length - 1 && nextRound is [var first, ..] && first.Id == entry.Id;
+    public bool BeginsAgainWith(Entry entry) => ToPlay.All(IsSkipped) && nextRound is [var first, ..] && first.Id == entry.Id;
 
     /// <summary>
     /// Moves on to <paramref name="entry"/>: one still to play, one of the next round, or a <b>Queued
-    /// entry</b>. Those it passes over do not play any more in this round.
+    /// entry</b>. Those it passes over do not play any more in this round, but the skipped ones play at
+    /// its end if they are taken off the <b>Skip list</b> before.
     /// </summary>
     public void MoveOnTo(Entry entry)
     {
         var played = order[..(place + 1)];
         if (IndexOf(entry, order, place + 1) is >= 0 and var next)
         {
-            if (next > place + 1) order = [.. played, .. order[next..]];
+            if (next > place + 1) order = [.. played, .. order[next..], .. order[(place + 1)..next].Where(IsSkipped)];
         }
         else if (nextRound is not null && IndexOf(entry, nextRound, 0) is >= 0 and var start)
         {
@@ -346,6 +361,8 @@ internal sealed partial class ShuffleOrder(
         var albums = fieldsOf([entry, .. played], Album.Fields).Select(Album.Of).ToArray();
         return albums[0] is { } album && Array.IndexOf(albums, album, 1) is >= 0 and var found ? place - found : -1;
     }
+
+    private bool IsSkipped(Entry entry) => Skipped.Contains(entry.Id);
 
     private static int IndexOf(Entry entry, Entry[] entries, int from) =>
         from >= entries.Length ? -1 : Array.FindIndex(entries, from, other => other.Id == entry.Id);

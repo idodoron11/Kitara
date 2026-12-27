@@ -47,6 +47,10 @@ public sealed partial class PlayingTracksViewModel : NowPlayingViewModel
     [ObservableProperty]
     public partial EntryId? PlayingEntry { get; private set; }
 
+    /// <summary>The <b>Entries</b> on the <b>Skip list</b>. The same object until they change.</summary>
+    [ObservableProperty]
+    public partial IReadOnlySet<EntryId> Skipped { get; private set; } = NowPlayingSnapshot.Empty.Skipped;
+
     /// <summary>The playing <b>Entry</b> is paused or stopped.</summary>
     [ObservableProperty]
     public partial bool IsSilent { get; private set; }
@@ -91,6 +95,9 @@ public sealed partial class PlayingTracksViewModel : NowPlayingViewModel
     /// <summary>Makes <b>Queued entries</b> ordinary ones.</summary>
     public void RemoveFromQueue(IReadOnlyCollection<EntryId> entries) => NowPlaying.RemoveFromQueue(entries);
 
+    /// <summary>Puts each of the <b>Entries</b> on the <b>Skip list</b>, or takes it off.</summary>
+    public void ToggleSkip(IReadOnlyCollection<EntryId> entries) => NowPlaying.ToggleSkip(entries);
+
     /// <summary>Takes every <b>Entry</b> out of the list.</summary>
     public void Clear() => NowPlaying.Clear();
 
@@ -115,6 +122,7 @@ public sealed partial class PlayingTracksViewModel : NowPlayingViewModel
         {
             Count = selected.Count,
             HasQueued = now.Queued.Select(entry => entry.Id).Intersect(selected).Any(),
+            IsSkipped = selected is [var first, ..] && now.Skipped.Contains(first),
             WillPlay = selected is [var only] && (now.IsShuffled || now.Repeat == RepeatMode.All || !IsBeforePlaying(only)),
             StopsAfter = stopAfter is null ? null : Texts.Of(stopAfter) is { Title.Length: > 0 } text ? text.Title : Path.GetFileName(stopAfter.Path),
         };
@@ -139,6 +147,7 @@ public sealed partial class PlayingTracksViewModel : NowPlayingViewModel
     {
         ShowEntries(snapshot);
         PlayingEntry = snapshot.Playing?.Entry.Id;
+        Skipped = snapshot.Skipped;
         IsSilent = snapshot.State != PlayerState.Playing;
         if (snapshot.LastChange == _lastChange) return;
         _lastChange = snapshot.LastChange;
