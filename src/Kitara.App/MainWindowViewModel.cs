@@ -1,11 +1,14 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Kitara.App.Features.Messages;
+using Kitara.App.Features.NowPlaying;
 using Kitara.App.Features.PlayerBar;
+using Kitara.App.Features.PlayingTracks;
 using Kitara.App.Features.Scanning;
 using Kitara.App.Features.TrackList;
 using Kitara.Library;
 using Kitara.Playback;
+using Kitara.Settings;
 
 namespace Kitara.App;
 
@@ -16,16 +19,27 @@ namespace Kitara.App;
 /// </summary>
 public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 {
-    private readonly IPlayer player;
-
-    public MainWindowViewModel(IPlayer player, ILibrary library)
+    /// <param name="settings">What Now Playing's <b>Preferences</b> are kept in; without it they last as long as Kitara runs.</param>
+    public MainWindowViewModel(INowPlaying nowPlaying, ILibrary library, ISettingsStore? settings = null)
     {
-        this.player = player;
-        PlayerBar = new PlayerBarViewModel(player);
-        Message = new MessageBarViewModel(player);
+        NowPlaying = nowPlaying;
+        Library = library;
+        NowPlayingPreferences = new NowPlayingPreferences(nowPlaying, settings);
+        PlayerBar = new PlayerBarViewModel(nowPlaying, NowPlayingPreferences);
+        Message = new MessageBarViewModel(nowPlaying);
         Scanner = new LibraryScanner(library, Message);
-        TrackList = new TrackListViewModel(library, player, PlayerBar, Scanner);
+        TrackList = new TrackListViewModel(library, nowPlaying, Scanner, settings);
+        PlayingTracks = new PlayingTracksViewModel(nowPlaying, library, settings);
     }
+
+    /// <summary>What Kitara plays; its creator disposes it.</summary>
+    public INowPlaying NowPlaying { get; }
+
+    /// <summary>What Now Playing keeps to: Repeat, Shuffle and the shuffle settings.</summary>
+    public NowPlayingPreferences NowPlayingPreferences { get; }
+
+    /// <summary>The open <b>Library</b>; its creator disposes it.</summary>
+    public ILibrary Library { get; }
 
     public PlayerBarViewModel PlayerBar { get; }
 
@@ -38,22 +52,26 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     /// <summary>The track list over the open <b>Library</b>.</summary>
     public TrackListViewModel TrackList { get; }
 
+    /// <summary>The Playing Tracks <b>Panel</b>.</summary>
+    public PlayingTracksViewModel PlayingTracks { get; }
+
+    /// <summary>The user selected <b>Tracks</b> in the track list; see <see cref="NowPlayingPreferences.OnUserSelected"/>.</summary>
+    public void OnUserSelected(Func<TrackId?> first) => NowPlayingPreferences.OnUserSelected(first);
+
     /// <summary>
-    /// Opens the file at the path (it starts playing) without adding it to the Library; the player
-    /// bar shows its file name. Failures land in Playback's snapshot.
+    /// Plays the file at the path as the only <b>Entry</b> of the <b>Now Playing list</b>, without
+    /// adding it to the Library. Failures land in Now Playing's snapshot.
     /// </summary>
     [RelayCommand]
-    private Task OpenAsync(string path)
-    {
-        PlayerBar.ForgetTrack();
-        return player.OpenAsync(path);
-    }
+    private Task OpenAsync(string path) => NowPlaying.PlayFileAsync(path);
 
     public void Dispose()
     {
+        PlayingTracks.Dispose();
         TrackList.Dispose();
         Scanner.Dispose();
         Message.Dispose();
         PlayerBar.Dispose();
+        NowPlayingPreferences.Dispose();
     }
 }

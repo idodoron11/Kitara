@@ -1,0 +1,78 @@
+using Kitara.App.Features.Startup;
+using Kitara.Audio;
+using Kitara.Library;
+using Kitara.Playback;
+using Kitara.Settings;
+using Kitara.Tags;
+using Microsoft.Extensions.Logging;
+
+namespace Kitara.App;
+
+/// <summary>
+/// The modules under the windows: the <b>Library</b>, Audio, Playback and Now Playing, over the open
+/// settings. <see cref="Dispose"/> is Kitara's exit order: each part closes while what it still
+/// needs is open. The composition root disposes it once every window has closed.
+/// </summary>
+public sealed partial class KitaraModules : IDisposable
+{
+    private readonly ILogger<KitaraModules> _logger;
+    private readonly SettingsStore _settings;
+    private readonly IAudioOutput _output;
+    private readonly AudioEngine _engine;
+    private readonly Player _player;
+    private readonly NowPlaying _nowPlaying;
+    private readonly SqliteLibrary _library;
+
+    private KitaraModules(SettingsStore settings, SqliteLibrary library, IAudioOutput output, ILoggerFactory loggers)
+    {
+        _logger = loggers.CreateLogger<KitaraModules>();
+        _settings = settings;
+        _library = library;
+        _output = output;
+        _engine = new AudioEngine(output, loggers.CreateLogger<AudioEngine>());
+        _player = new Player(_engine, loggers.CreateLogger<Player>());
+        _nowPlaying = new NowPlaying(_player, library, loggers.CreateLogger<NowPlaying>(), startUp: StartAndCloseSettings.StartUpModeOf(settings));
+    }
+
+    public ILibrary Library => _library;
+
+    public INowPlaying NowPlaying => _nowPlaying;
+
+    /// <summary>
+    /// Opens the Library in <paramref name="libraryFolder"/> (created on first start) and builds the
+    /// rest over it. Dispose then also closes <paramref name="settings"/> and the output.
+    /// </summary>
+    /// <param name="createOutput">Makes the audio output, once the Library is open.</param>
+    /// <exception cref="LibraryOpenException">The Library could not be opened; the settings stay open.</exception>
+    public static KitaraModules Open(SettingsStore settings, string libraryFolder, Func<IAudioOutput> createOutput, ILoggerFactory loggers)
+    {
+        var library = SqliteLibrary.Open(libraryFolder, new TagReader(), loggers.CreateLogger<SqliteLibrary>(), probe: new FFmpegAudioProbe());
+        return new KitaraModules(settings, library, createOutput(), loggers);
+    }
+
+    /// <summary>Closes every module in the exit order; one that fails is logged and does not keep the others open.</summary>
+    public void Dispose()
+    {
+        Close(_nowPlaying); // saves the list and where playback is, which needs the Library
+        Close(_player);
+        Close(_engine);
+        Close(_output);
+        Close(_library);
+        Close(_settings); // last: any part may still change a setting as it closes
+    }
+
+    private void Close(IDisposable module)
+    {
+        try
+        {
+            module.Dispose();
+        }
+        catch (Exception ex)
+        {
+            LogCloseFailed(_logger, ex, module.GetType().Name);
+        }
+    }
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "{Module} failed to close")]
+    private static partial void LogCloseFailed(ILogger logger, Exception exception, string module);
+}

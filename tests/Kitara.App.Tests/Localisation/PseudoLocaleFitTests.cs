@@ -40,7 +40,7 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
     [AvaloniaFact]
     public void The_main_window_with_an_empty_library_fits()
     {
-        using var viewModel = new MainWindowViewModel(_player, _library);
+        using var viewModel = new MainWindowViewModel(_nowPlaying, _library);
         var window = Show(viewModel);
 
         var texts = ShownTexts(window);
@@ -54,7 +54,7 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
     [AvaloniaFact]
     public void The_main_menu_and_every_submenu_fit()
     {
-        using var viewModel = new MainWindowViewModel(_player, _library);
+        using var viewModel = new MainWindowViewModel(_nowPlaying, _library);
         // With settings, so View > Import/Export's snapshot items show.
         using var settings = SettingsStore.Open(Path.Combine(_folder, "settings"), NullLogger<SettingsStore>.Instance);
         // The Title button's menu, as on Windows and Linux. On macOS the main menu is the global menu
@@ -76,7 +76,7 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
     [AvaloniaFact]
     public void The_quick_menu_and_its_theme_list_fit()
     {
-        using var viewModel = new MainWindowViewModel(_player, _library);
+        using var viewModel = new MainWindowViewModel(_nowPlaying, _library);
         // With settings, so Theme shows. The Menu button's menu, as on Windows and Linux; macOS has none.
         using var settings = SettingsStore.Open(Path.Combine(_folder, "settings"), NullLogger<SettingsStore>.Instance);
         var window = Show(viewModel, HostOs.Windows, settings);
@@ -97,7 +97,7 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
     {
         var music = Directory.CreateDirectory(Path.Combine(_folder, "music")).FullName;
         TaggedMedia.Mp3(music, "a.mp3", new TestTags(Title: "A title", Artist: "An artist"));
-        using var viewModel = new MainWindowViewModel(_player, _library);
+        using var viewModel = new MainWindowViewModel(_nowPlaying, _library);
         var window = Show(viewModel);
         var list = window.GetVisualDescendants().OfType<TrackListView>().Single();
 
@@ -114,7 +114,7 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
     [AvaloniaFact]
     public void The_empty_track_list_headers_fit()
     {
-        using var viewModel = new MainWindowViewModel(_player, _library);
+        using var viewModel = new MainWindowViewModel(_nowPlaying, _library);
         var window = Show(viewModel);
 
         AssertHeadersFit(window.GetVisualDescendants().OfType<TrackListView>().Single());
@@ -126,7 +126,7 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
     {
         using var settings = SettingsStore.Open(Path.Combine(_folder, "settings"), NullLogger<SettingsStore>.Instance);
         var languages = Languages.For(PseudoLocale.Culture, pseudoLocaleListed: true);
-        using var viewModel = new MainWindowViewModel(_player, _library);
+        using var viewModel = new MainWindowViewModel(_nowPlaying, _library);
         var exit = new NoExit();
         MainWindow window = null!;
         window = new MainWindow
@@ -134,7 +134,7 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
             DataContext = viewModel,
             Settings = settings,
             Preferences = new PreferencesDialog(new PreferencesContext(settings, exit), () =>
-                [new LanguageSection(languages), new ThemeModeSection(), new FontSection(), new HotkeysSection(window.Commands, window.HostOs)]),
+                [new LanguageSection(languages), new ThemeModeSection(), new FontSection(), new HotkeysSection(window.Commands, window.HostOs), new OnStartupSection(), new NowPlayingSection(window.Commands), new ShuffleSection(), new PlaybackSection(), new ConfirmCloseSection()]),
         };
         window.Show();
         Dispatcher.UIThread.RunJobs();
@@ -178,6 +178,26 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
         AssertTranslated([.. hotkeyTexts.Where(t => !keys.Contains(t.Text))]);
         preferences.KeyRelease(Key.S, HotkeyModifier, PhysicalKey.None, null);
         Dispatcher.UIThread.RunJobs();
+
+        // Player and Now Playing, with the note about Queue Next.
+        foreach (var tab in new[] { 3, 4 })
+        {
+            tabs.SelectedIndex = tab;
+            Dispatcher.UIThread.RunJobs();
+            if (tab == 4) preferences.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "DoubleClickWhenPlaying").SelectedIndex = 1;
+            Dispatcher.UIThread.RunJobs();
+            var pageTexts = ShownTexts(preferences);
+            Assert.Contains(pageTexts, t => t.Block.GetVisualAncestors().Any(c => c is RadioButton or CheckBox));
+            AssertTranslated([.. pageTexts.Where(t => !t.Block.GetVisualAncestors().OfType<NumericUpDown>().Any())]);
+            // A page higher than the dialog scrolls: each of its texts fits when it is scrolled into view.
+            foreach (var text in pageTexts)
+            {
+                text.Block.BringIntoView();
+                Dispatcher.UIThread.RunJobs();
+                AssertFit([text]);
+            }
+        }
+
         tabs.SelectedIndex = 0;
         Dispatcher.UIThread.RunJobs();
 
@@ -199,7 +219,7 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
     [AvaloniaFact]
     public void The_header_bars_menus_and_its_button_editor_fit()
     {
-        using var viewModel = new MainWindowViewModel(_player, _library);
+        using var viewModel = new MainWindowViewModel(_nowPlaying, _library);
         var window = Show(viewModel);
         window.Commands.Register("ToolsRipCd", () => { }); // a longer label among the commands
 

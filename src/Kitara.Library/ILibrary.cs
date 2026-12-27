@@ -64,6 +64,66 @@ public interface ILibrary : IDisposable
     /// <summary>Reads the <b>Tracks</b> for the track list: ordered rows with their values held as value pools.</summary>
     Task<TrackList> ReadTrackListAsync(TrackListQuery query, CancellationToken cancellationToken = default);
 
-    /// <summary>The file path of the <b>Track</b>, for playback; null when the Library has no such Track.</summary>
-    Task<string?> FindPathAsync(TrackId track, CancellationToken cancellationToken = default);
+    /// <summary>The file path of each of the <b>Tracks</b>, for playback; a Track the Library does not have is left out.</summary>
+    Task<IReadOnlyDictionary<TrackId, string>> FindPathsAsync(IReadOnlyList<TrackId> tracks, CancellationToken cancellationToken = default);
+
+    /// <summary>The given stored <b>Fields</b> (not Derived ones) of every Music <b>Track</b>, in the order they were added.</summary>
+    Task<IReadOnlyList<KeyValuePair<TrackId, FieldValues>>> ReadAllFieldsAsync(IReadOnlyList<FieldCode> fields, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The given stored <b>Fields</b> (not Derived ones) of one <b>Track</b>; no values when the
+    /// Library has no such Track.
+    /// </summary>
+    Task<FieldValues> ReadFieldsAsync(TrackId track, IReadOnlyList<FieldCode> fields, CancellationToken cancellationToken = default);
+
+    /// <summary>As the other overload, for many <b>Tracks</b> in one read; a Track the Library does not have is left out.</summary>
+    Task<IReadOnlyDictionary<TrackId, FieldValues>> ReadFieldsAsync(IReadOnlyList<TrackId> tracks, IReadOnlyList<FieldCode> fields, CancellationToken cancellationToken = default);
+
+    /// <summary>The <b>Tracks</b> tagged to be kept in sequence when shuffled, in no order.</summary>
+    Task<IReadOnlyList<TrackId>> FindTracksKeptInSequenceAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// The <b>Tracks</b> of the album <paramref name="track"/> is on (<see cref="Album"/>), itself
+    /// included, by disc and track number; none when it names no album or the Library does not have it.
+    /// </summary>
+    Task<IReadOnlyList<TrackId>> FindAlbumTracksAsync(TrackId track, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Reads the File and Prop <b>Fields</b> of a file as a <b>Scan</b> would, without adding it to the
+    /// Library; a file without a title has none. No values when the file cannot be read.
+    /// </summary>
+    Task<FieldValues> ReadFileFieldsAsync(string path, CancellationToken cancellationToken = default);
+
+    /// <summary>The <b>Now Playing list</b> last saved in this Library; empty in a new one.</summary>
+    Task<SavedNowPlaying> ReadNowPlayingAsync(CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Saves the <b>Now Playing list</b> with where playback is in it, replacing the saved one. Runs on
+    /// the Library's writer thread. An <b>Entry</b> whose <b>Track</b> the Library does not have is kept as a file.
+    /// </summary>
+    /// <param name="nowPlaying">Read later on another thread: do not change it after the call.</param>
+    Task SaveNowPlayingAsync(SavedNowPlaying nowPlaying);
+
+    /// <summary>
+    /// Saves only the <b>Queued entries</b> of the saved <b>Now Playing list</b> and where playback is in
+    /// it. Runs on the Library's writer thread.
+    /// </summary>
+    /// <param name="queued">As <see cref="SavedNowPlaying.Queued"/>. Read later on another thread: do not change it after the call.</param>
+    Task SaveQueuedAsync(IReadOnlyList<int> queued, SavedPlayback playback);
+
+    /// <summary>
+    /// Removes <b>Entries</b> from the saved <b>Now Playing list</b>, without writing those that stay, and
+    /// saves the <b>Queued entries</b>, the <b>Skip list</b> and where playback is in what is left. Runs on the Library's writer thread.
+    /// </summary>
+    /// <param name="removed">Their places in the saved list, ascending. Read later on another thread: do not change it after the call.</param>
+    /// <param name="queued">As for <see cref="SaveQueuedAsync"/>, by the places after the removal.</param>
+    /// <param name="skipped">As for <see cref="SaveSkippedAsync"/>, by the places after the removal.</param>
+    Task SaveRemovedAsync(IReadOnlyList<int> removed, IReadOnlyList<int> queued, IReadOnlyList<int> skipped, SavedPlayback playback);
+
+    /// <summary>As <see cref="SaveQueuedAsync"/>, for the <b>Skip list</b>.</summary>
+    /// <param name="skipped">As <see cref="SavedNowPlaying.Skipped"/>. Read later on another thread: do not change it after the call.</param>
+    Task SaveSkippedAsync(IReadOnlyList<int> skipped, SavedPlayback playback);
+
+    /// <summary>Saves only where playback is in the saved <b>Now Playing list</b>. Runs on the Library's writer thread.</summary>
+    Task SavePlaybackAsync(SavedPlayback playback);
 }

@@ -39,7 +39,7 @@ public sealed class MenuAndHotkeyTests : PlaybackTestBase
 
     public MenuAndHotkeyTests()
     {
-        _viewModel = new MainWindowViewModel(_player, _library);
+        _viewModel = new MainWindowViewModel(_nowPlaying, _library);
         _settings = SettingsStore.Open(Path.Combine(_folder, "settings"), NullLogger<SettingsStore>.Instance);
     }
 
@@ -500,7 +500,8 @@ public sealed class MenuAndHotkeyTests : PlaybackTestBase
         var bound = DefaultHotkeys.For(window.HostOs)
             .Where(b => b.Hotkey.Mouse == MouseButton.None && window.Commands.IsVisible(b.Command))
             .ToList();
-        Assert.Equal(["FileScanNewMedia", "EditSelectAll", "EditPreferences", "PlaybackPlayPause", "PlaybackStop"], bound.Select(b => b.Command));
+        Assert.Equal(["FileScanNewMedia", "EditSelectAll", "EditPreferences", "MultiMediaNext", "MultiMediaPlayPause", "MultiMediaPrevious", "MultiMediaStop",
+                "PlaybackPlayNow", "PlaybackNextTrack", "PlaybackPlayLast", "PlaybackPlayNext", "PlaybackPlayPause", "PlaybackPreviousTrack", "PlaybackStop"], bound.Select(b => b.Command));
         // Preferences last: its dialog takes the keyboard from the main window.
         bound = [.. bound.OrderBy(b => b.Command == "EditPreferences")];
 
@@ -586,10 +587,14 @@ public sealed class MenuAndHotkeyTests : PlaybackTestBase
 
         Assert.Equal(
             [
-                "EditSelectAll", "EditPreferences", "FileScanNewMedia", "FileOpenUrl", "GeneralRestart", "GeneralExitApplication",
-                "PlaybackPlayPause", "PlaybackSkipBack", "PlaybackSkipForward", "PlaybackMediumSkipBack",
-                "PlaybackMediumSkipForward", "PlaybackLargeSkipBack", "PlaybackLargeSkipForward", "PlaybackStop",
-                "ViewApplicationMinimise", "ViewToggleShowHeaderBar", "ViewToolbarSeparator",
+                "EditSelectAll", "EditPreferences", "FileScanNewMedia", "FileOpenUrl", "GeneralGotoNowPlayingTrack", "GeneralRestart", "GeneralExitApplication",
+                "MultiMediaNext", "MultiMediaPlayPause", "MultiMediaPrevious", "MultiMediaStop",
+                "NowPlayingListClear", "NowPlayingListClearBefore",
+                "PlaybackNextTrack", "PlaybackJumpToRandom", "PlaybackNextAlbum", "PlaybackPlayPause", "PlaybackPreviousTrack", "PlaybackPreviousAlbum",
+                "PlaybackSkipBack", "PlaybackSkipForward", "PlaybackMediumSkipBack",
+                "PlaybackMediumSkipForward", "PlaybackLargeSkipBack", "PlaybackLargeSkipForward", "PlaybackStop", "PlaybackStopAfterCurrent",
+                "PlaybackPlayNow", "PlaybackPlayAlbumNow", "PlaybackPlayNext", "PlaybackPlayLast", "PlaybackToggleSkip", "PlaybackPlayAllShuffled", "PlaybackPlayAllInPanelShuffled", "GeneralToggleShuffle", "GeneralToggleRepeatMode",
+                "ViewApplicationMinimise", "ViewToggleShowHeaderBar", "ViewToggleShowUpcomingTracks", "ViewToolbarSeparator",
             ],
             window.Commands.Visible.Select(c => c.Name));
         window.Close();

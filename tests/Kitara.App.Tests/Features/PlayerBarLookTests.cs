@@ -21,7 +21,7 @@ public sealed class PlayerBarLookTests : PlaybackTestBase
 
     public PlayerBarLookTests()
     {
-        _viewModel = new MainWindowViewModel(_player, _library);
+        _viewModel = new MainWindowViewModel(_nowPlaying, _library);
     }
 
     public override void Dispose()
@@ -82,6 +82,8 @@ public sealed class PlayerBarLookTests : PlaybackTestBase
         var window = ShowWindow();
         AssertColour("#787878", DarkestPixel(window, Part<Icon>(window, "PlayIcon")), "play, no file (PlayerFlat.Control.Disabled)");
         AssertColour("#787878", DarkestPixel(window, Part<Icon>(window, "StopIcon")), "stop, no file");
+        AssertColour("#787878", DarkestPixel(window, Part<Icon>(window, "PreviousIcon")), "previous, no file");
+        AssertColour("#787878", DarkestPixel(window, Part<Icon>(window, "NextIcon")), "next, no file");
 
         await _viewModel.OpenCommand.ExecuteAsync(TestMedia.WriteToneWav(_folder, "tone.wav", 48000, 48000));
         var deadline = DateTime.UtcNow.AddSeconds(10);
@@ -94,6 +96,8 @@ public sealed class PlayerBarLookTests : PlaybackTestBase
 
         AssertColour("#282828", DarkestPixel(window, Part<Icon>(window, "PauseIcon")), "pause, playing (PlayerFlat.Control.Default)");
         AssertColour("#282828", DarkestPixel(window, Part<Icon>(window, "StopIcon")), "stop, playing");
+        AssertColour("#282828", DarkestPixel(window, Part<Icon>(window, "PreviousIcon")), "previous, playing");
+        AssertColour("#282828", DarkestPixel(window, Part<Icon>(window, "NextIcon")), "next, playing");
         window.Close();
     }
 
@@ -119,8 +123,10 @@ public sealed class PlayerBarLookTests : PlaybackTestBase
         var window = ShowWindow();
 
         // A 20 px icon with a 4 px gap above and below it.
-        Assert.Equal(28, Part<Button>(window, "PlayPauseButton").Bounds.Height);
-        Assert.Equal(28, Part<Button>(window, "StopButton").Bounds.Height);
+        string[] buttons = ["PreviousButton", "PlayPauseButton", "NextButton", "StopButton", "RepeatButton", "ShuffleButton"];
+        Assert.All(buttons, name => Assert.Equal(28, Part<Button>(window, name).Bounds.Height));
+        // Previous, play/pause and next stand together, in that order; stop follows, and repeat and shuffle are at the far end.
+        Assert.Equal(buttons, buttons.OrderBy(name => Part<Button>(window, name).Bounds.X));
         window.Close();
     }
 

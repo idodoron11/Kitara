@@ -29,7 +29,7 @@ public sealed class BaseFontTests : PlaybackTestBase
     public BaseFontTests()
     {
         _settings = SettingsStore.Open(Path.Combine(_folder, "settings"), NullLogger<SettingsStore>.Instance);
-        _viewModel = new MainWindowViewModel(_player, _library);
+        _viewModel = new MainWindowViewModel(_nowPlaying, _library);
     }
 
     public override void Dispose()

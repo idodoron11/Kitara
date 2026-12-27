@@ -2,39 +2,49 @@ using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Kitara.App.Controls.TrackList;
+using Kitara.App.Features.NowPlaying;
 using Kitara.Fields;
 using Kitara.Library;
 using Kitara.Playback;
+using Kitara.Settings;
 
 namespace Kitara.App.Features.TrackList;
 
 /// <summary>
 /// The track list's state: one immutable <see cref="TrackListRows"/> snapshot of the
 /// <b>Library</b>, re-read off the UI thread whenever the Library changes and swapped in whole
-/// (no view model per row). Adds music (a <b>Scan</b>), plays a row, and names the playing
+/// (no view model per row). Adds music (a <b>Scan</b>), plays a random row, and names the playing
 /// <b>Track</b> for the Status column's marker. UI-thread-only; disposed by its creator.
 /// </summary>
 public sealed partial class TrackListViewModel : ObservableObject, IDisposable
 {
     private readonly ILibrary library;
-    private readonly IPlayer player;
-    private readonly IPlayingTrackDisplay playerBar;
+    private readonly INowPlaying nowPlaying;
     private readonly IMusicScans scanner;
     private readonly TrackListQuery query;
-    private (TrackId Track, string Path)? opened;
+    private readonly ISettingsStore? settings;
     private bool refreshing;
     private bool refreshPending;
     private bool disposed;
 
-    public TrackListViewModel(ILibrary library, IPlayer player, IPlayingTrackDisplay playerBar, IMusicScans scanner)
+    /// <param name="settings">Holds how the playing Track is set off; without it, at its <b>Default</b>.</param>
+    public TrackListViewModel(ILibrary library, INowPlaying nowPlaying, IMusicScans scanner, ISettingsStore? settings = null)
     {
         this.library = library;
-        this.player = player;
-        this.playerBar = playerBar;
+        this.nowPlaying = nowPlaying;
         this.scanner = scanner;
-        query = new TrackListQuery([.. Columns.Select(c => c.Field).OfType<FieldCode>()]);
+        query = new TrackListQuery(
+            [.. Columns.Select(c => c.Field).OfType<FieldCode>().Append(FieldCode.Album).Distinct()]); // Album: the context menu asks for it
         library.Changed += OnLibraryChanged;
-        player.Changed += OnPlayerChanged;
+        nowPlaying.Changed += OnNowPlayingChanged;
+        this.settings = settings;
+        if (settings is not null)
+        {
+            settings.Changed += OnSettingsChanged;
+            Highlight = settings.Get(NowPlayingSettings.HighlightInMainPanel);
+        }
+
+        ShowPlaying(nowPlaying.Current);
         Refresh();
     }
 
@@ -50,56 +60,47 @@ public sealed partial class TrackListViewModel : ObservableObject, IDisposable
     public bool IsEmpty => Rows.Count == 0;
 
     /// <summary>
-    /// The <b>Track</b> this list asked to play while it plays or is paused; null once it stops or
-    /// anything else plays.
+    /// The playing <b>Entry</b>'s <b>Track</b> while it plays or is paused; null when stopped or when
+    /// a file outside the Library plays.
     /// </summary>
     [ObservableProperty]
     public partial TrackId? PlayingTrack { get; private set; }
+
+    /// <summary>How the playing <b>Track</b> is set off (a <b>Preference</b>).</summary>
+    [ObservableProperty]
+    public partial PlayingHighlight Highlight { get; private set; }
 
     public void Dispose()
     {
         disposed = true;
         library.Changed -= OnLibraryChanged;
-        player.Changed -= OnPlayerChanged;
+        nowPlaying.Changed -= OnNowPlayingChanged;
+        if (settings is not null) settings.Changed -= OnSettingsChanged;
     }
 
     /// <summary>Adds the folders (scanned recursively) and files to the Library; the message bar shows the <b>Scan</b>.</summary>
     [RelayCommand(AllowConcurrentExecutions = true)]
     private Task AddAsync(IReadOnlyList<string> paths) => scanner.ScanAsync(paths);
 
-    /// <summary>Plays the <b>Track</b> in <paramref name="row"/>, replacing what plays; the player bar shows "Artist - Title".</summary>
+    /// <summary>Fills the <b>Now Playing list</b> with every <b>Track</b> in the view and plays a random one.</summary>
     [RelayCommand]
-    private async Task PlayAsync(int row)
-    {
-        var rows = Rows;
-        if (row < 0 || row >= rows.Count) return;
-        var track = rows.TrackAt(row);
-        var path = await library.FindPathAsync(track);
-        if (path is null || disposed) return;
-        opened = (track, path);
-        playerBar.ShowTrack(path, TextOf(rows, row, FieldCode.Artist), TextOf(rows, row, FieldCode.Title));
-        await player.OpenAsync(path);
-    }
+    private Task PlayRandomAsync() => nowPlaying.PlayRandomAsync(Rows.Tracks);
 
-    private string TextOf(TrackListRows rows, int row, FieldCode field)
-    {
-        for (var c = 0; c < Columns.Count; c++)
-        {
-            if (Columns[c].Field == field) return rows.Text(row, c);
-        }
-
-        return "";
-    }
-
-    // Raised on Playback's thread.
-    private void OnPlayerChanged(object? sender, PlayerSnapshot snapshot) =>
+    // Raised on Now Playing's thread.
+    private void OnNowPlayingChanged(object? sender, NowPlayingSnapshot snapshot) =>
         Dispatcher.UIThread.Post(() =>
         {
             if (!disposed) ShowPlaying(snapshot);
         });
 
-    private void ShowPlaying(PlayerSnapshot snapshot) =>
-        PlayingTrack = opened is { } track && snapshot.IsPlayingOrPaused && snapshot.Path == track.Path ? track.Track : null;
+    private void ShowPlaying(NowPlayingSnapshot snapshot) =>
+        PlayingTrack = snapshot.IsPlayingOrPaused ? snapshot.Playing?.Entry.Track : null;
+
+    private void OnSettingsChanged(object? sender, SettingsChange change)
+    {
+        if (!change.ChangedIds.Contains(NowPlayingSettings.HighlightInMainPanel.Id)) return;
+        Dispatcher.UIThread.Post(() => Highlight = settings!.Get(NowPlayingSettings.HighlightInMainPanel));
+    }
 
     // Raised on the Library's writer thread.
     private void OnLibraryChanged(object? sender, LibraryChange change) => Dispatcher.UIThread.Post(Refresh);

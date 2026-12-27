@@ -1,0 +1,113 @@
+using Kitara.App.Features.Startup;
+using Kitara.App.Theme;
+using Kitara.Audio;
+using Kitara.Audio.Tests;
+using Kitara.Library;
+using Kitara.Playback;
+using Kitara.Settings;
+using Kitara.Tags.Tests;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Kitara.App.Tests;
+
+/// <summary>Kitara's modules opened, closed in the exit order and opened again over the same folders.</summary>
+public sealed class KitaraModulesTests : IDisposable
+{
+    private readonly string _folder = TestMedia.TempFolder();
+    private KitaraModules? _modules;
+
+    public void Dispose()
+    {
+        _modules?.Dispose();
+        SqliteConnection.ClearAllPools();
+        Directory.Delete(_folder, recursive: true);
+    }
+
+    private (KitaraModules Modules, SettingsStore Settings) Open()
+    {
+        var settings = SettingsStore.Open(Path.Combine(_folder, "settings"), NullLogger<SettingsStore>.Instance);
+        _modules = KitaraModules.Open(settings, Path.Combine(_folder, "library"), () => new CaptureAudioOutput(), NullLoggerFactory.Instance);
+        return (_modules, settings);
+    }
+
+    [Fact]
+    public async Task What_is_saved_at_exit_survives_a_reopen()
+    {
+        var path = TaggedMedia.Mp3(_folder, "song.mp3", new TestTags(Title: "Song"));
+        var (modules, settings) = Open();
+        await modules.NowPlaying.PlayFileAsync(path);
+        using (var sought = new ManualResetEventSlim())
+        {
+            modules.NowPlaying.Changed += (_, s) => { if (s.State == PlayerState.Paused && s.Position == TimeSpan.FromSeconds(2)) sought.Set(); };
+            modules.NowPlaying.Pause();
+            modules.NowPlaying.Seek(TimeSpan.FromSeconds(2));
+            Assert.True(sought.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        }
+
+        settings.Set(FontSettings.Size, 17);
+        modules.Dispose();
+
+        (modules, settings) = Open();
+        var saved = await modules.Library.ReadNowPlayingAsync(TestContext.Current.CancellationToken);
+        Assert.Equal([new SavedEntry(null, path)], saved.Entries);
+        Assert.Equal(new SavedPlayback(0, path, TimeSpan.FromSeconds(2), SavedPlaybackState.Paused), saved.Playback);
+        Assert.Equal(17, settings.Get(FontSettings.Size));
+    }
+
+    public static TheoryData<Setting<bool>?, bool, PlayerState> Restarts => new()
+    {
+        { null, true, PlayerState.Stopped },
+        { StartAndCloseSettings.ResumePosition, true, PlayerState.Paused },
+        { StartAndCloseSettings.ResumePlayback, true, PlayerState.Playing },
+        { StartAndCloseSettings.ResumePlayback, false, PlayerState.Paused },
+        { StartAndCloseSettings.ClearListOnRestart, true, PlayerState.NoFile },
+    };
+
+    [Theory]
+    [MemberData(nameof(Restarts), DisableDiscoveryEnumeration = true)]
+    public async Task Kitara_closed_at_1_23_starts_as_the_start_up_choice_says(Setting<bool>? choice, bool isPlaying, PlayerState expected)
+    {
+        var at = new TimeSpan(0, 1, 23);
+        var path = TestMedia.WriteToneWav(_folder, "song.wav", 8000, 120 * 8000);
+        var (modules, settings) = Open();
+        await modules.NowPlaying.PlayFileAsync(path);
+        if (!isPlaying) modules.NowPlaying.Pause();
+        modules.NowPlaying.Seek(at);
+        await WaitForAsync(modules.NowPlaying, s => s.Position == at);
+        if (choice is not null) settings.Set(choice, true); // applies at the next start
+        Assert.Equal(isPlaying ? PlayerState.Playing : PlayerState.Paused, modules.NowPlaying.Current.State);
+        modules.Dispose();
+
+        (modules, _) = Open();
+
+        await modules.NowPlaying.PlayRandomAsync([]); // the start has run
+        await WaitForAsync(modules.NowPlaying, s => s.State == expected);
+        var now = modules.NowPlaying.Current;
+        Assert.Equal(expected == PlayerState.NoFile ? null : path, now.Playing?.Entry.Path);
+        Assert.Equal(expected is PlayerState.Paused or PlayerState.Playing ? at : TimeSpan.Zero, now.Position);
+    }
+
+    private static async Task WaitForAsync(INowPlaying nowPlaying, Func<NowPlayingSnapshot, bool> match)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(10);
+        while (!match(nowPlaying.Current))
+        {
+            Assert.True(DateTime.UtcNow < deadline, $"still {nowPlaying.Current.State} at {nowPlaying.Current.Position}");
+            await Task.Delay(1, TestContext.Current.CancellationToken);
+        }
+    }
+
+    [Fact]
+    public void A_library_that_cannot_be_opened_leaves_the_settings_open_and_makes_no_output()
+    {
+        Open();
+        using var settings = SettingsStore.Open(Path.Combine(_folder, "other settings"), NullLogger<SettingsStore>.Instance);
+
+        Assert.Throws<LibraryOpenException>(() => KitaraModules.Open(
+            settings, _modules!.Library.Folder, () => throw new InvalidOperationException("an output was made"), NullLoggerFactory.Instance));
+
+        settings.Set(FontSettings.Size, 17);
+        Assert.Equal(17, settings.Get(FontSettings.Size));
+    }
+}

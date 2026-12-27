@@ -21,16 +21,19 @@ public abstract class PlaybackTestBase : IDisposable
     protected readonly AudioEngine _engine;
     protected readonly Player _player;
     protected readonly SqliteLibrary _library;
+    protected readonly NowPlaying _nowPlaying;
 
     protected PlaybackTestBase()
     {
         _engine = new AudioEngine(_capture, NullLogger<AudioEngine>.Instance);
         _player = new Player(_engine, NullLogger<Player>.Instance);
         _library = SqliteLibrary.Open(Path.Combine(_folder, "library"), new TagReader(), NullLogger<SqliteLibrary>.Instance, probe: new FFmpegAudioProbe());
+        _nowPlaying = new NowPlaying(_player, _library, NullLogger<NowPlaying>.Instance);
     }
 
     public virtual void Dispose()
     {
+        _nowPlaying.Dispose();
         _library.Dispose();
         _player.Dispose();
         _engine.Dispose();

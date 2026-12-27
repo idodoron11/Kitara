@@ -127,7 +127,7 @@ public sealed class HotkeysSection(CommandDispatcher commands, HostOs os) : Pref
 
         private static Control RowView(string? action, string? hotkey, bool header)
         {
-            var actionText = new TextBlock { Text = action, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+            var actionText = new TextBlock { Text = action, TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center };
             var keyText = new TextBlock { Text = hotkey, VerticalAlignment = VerticalAlignment.Center };
             Grid.SetColumn(keyText, 1);
             var grid = new Grid

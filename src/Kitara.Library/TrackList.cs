@@ -28,6 +28,9 @@ public sealed class TrackList
     /// <summary>The fields the list was read with.</summary>
     public IReadOnlyList<FieldCode> Fields { get; }
 
+    /// <summary>The <b>Tracks</b> of every row, in order.</summary>
+    public IReadOnlyList<TrackId> Tracks => tracks;
+
     /// <summary>The <b>Track</b> shown in <paramref name="row"/>.</summary>
     public TrackId TrackAt(int row) => tracks[row];
 

@@ -8,25 +8,45 @@ namespace Kitara.Fields;
 /// </summary>
 public sealed class FieldValues
 {
-    private readonly Dictionary<FieldCode, FieldValue[]> values;
+    private readonly FieldCode[] codes;
+    private readonly FieldValue[][] lists; // one for each of the codes; empty when it is not set
 
-    private FieldValues(Dictionary<FieldCode, FieldValue[]> values) => this.values = values;
+    private FieldValues(FieldCode[] codes, FieldValue[][] lists)
+    {
+        this.codes = codes;
+        this.lists = lists;
+    }
 
     /// <summary>No values.</summary>
-    public static FieldValues Empty { get; } = new([]);
+    public static FieldValues Empty { get; } = new([], []);
 
     /// <summary>The fields that hold at least one value, in no particular order.</summary>
-    public IEnumerable<FieldCode> Codes => values.Keys;
+    public IEnumerable<FieldCode> Codes => codes.Where((_, i) => lists[i].Length > 0);
 
     /// <summary>How many fields hold a value.</summary>
-    public int Count => values.Count;
+    public int Count => lists.Count(list => list.Length > 0);
 
     /// <summary>The field's first value; <see cref="FieldValue.Empty"/> when it is not set.</summary>
-    public FieldValue this[FieldCode code] => values.TryGetValue(code, out var list) ? list[0] : FieldValue.Empty;
+    public FieldValue this[FieldCode code] => ListOf(code) is [var first, ..] ? first : FieldValue.Empty;
 
     /// <summary>The field's values in order; empty when it is not set.</summary>
-    public IReadOnlyList<FieldValue> GetList(FieldCode code) =>
-        values.TryGetValue(code, out var list) ? list : [];
+    public IReadOnlyList<FieldValue> GetList(FieldCode code) => ListOf(code);
+
+    /// <summary>
+    /// The values of many <b>Tracks</b> read with the same fields: they can share
+    /// <paramref name="codes"/>, and equal lists. The arrays are kept as they are: do not change them after the call.
+    /// </summary>
+    /// <param name="codes">The fields, each once.</param>
+    /// <param name="lists">The values of each of the fields in order, none of them empty; no values for a field that is not set.</param>
+    public static FieldValues FromLists(FieldCode[] codes, FieldValue[][] lists)
+    {
+        ArgumentNullException.ThrowIfNull(codes);
+        ArgumentNullException.ThrowIfNull(lists);
+        if (codes.Length != lists.Length) throw new ArgumentException("Each field needs a list.", nameof(lists));
+        return new FieldValues(codes, lists);
+    }
+
+    private FieldValue[] ListOf(FieldCode code) => Array.IndexOf(codes, code) is >= 0 and var i ? lists[i] : [];
 
     /// <summary>Builds a <see cref="FieldValues"/>. Empty values are dropped.</summary>
     public sealed class Builder
@@ -54,6 +74,6 @@ public sealed class FieldValues
         }
 
         /// <summary>The values set so far, as an immutable <see cref="FieldValues"/>.</summary>
-        public FieldValues Build() => new(new Dictionary<FieldCode, FieldValue[]>(values));
+        public FieldValues Build() => new([.. values.Keys], [.. values.Values]);
     }
 }

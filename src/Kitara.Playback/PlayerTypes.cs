@@ -20,7 +20,11 @@ public enum PlayerState
 /// <param name="Error">The typed error from Audio.</param>
 /// <param name="Path">The file it happened with.</param>
 /// <param name="Message">A human-readable detail.</param>
-public sealed record PlayerError(AudioError Error, string Path, string Message);
+public sealed record PlayerError(AudioError Error, string Path, string Message)
+{
+    /// <summary>The output failed, not the file: another file would fail the same way.</summary>
+    public bool IsOfOutput => Error is AudioError.NoOutputDevice or AudioError.DeviceLost or AudioError.OutputFailed;
+}
 
 /// <summary>An immutable picture of the player at one moment.</summary>
 /// <param name="State">What the player is doing.</param>
@@ -31,6 +35,15 @@ public sealed record PlayerError(AudioError Error, string Path, string Message);
 public sealed record PlayerSnapshot(PlayerState State, string? Path, TimeSpan Duration, TimeSpan Position, PlayerError? LastError)
 {
     public static PlayerSnapshot Empty { get; } = new(PlayerState.NoFile, null, TimeSpan.Zero, TimeSpan.Zero, null);
+
+    /// <summary>
+    /// Which open this belongs to: the player counts its opens, so a snapshot of an earlier open
+    /// (even of the same file) has a lower number.
+    /// </summary>
+    public int OpenId { get; init; }
+
+    /// <summary>Whether the player stopped because the file played to its end, not because it was told to stop or failed.</summary>
+    public bool HasEnded { get; init; }
 
     /// <summary>A file is open, or stopped and ready to play again (not one that failed).</summary>
     [MemberNotNullWhen(true, nameof(Path))]

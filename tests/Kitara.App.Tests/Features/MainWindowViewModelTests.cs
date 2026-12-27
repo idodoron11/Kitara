@@ -15,7 +15,7 @@ public sealed class MainWindowViewModelTests : PlaybackTestBase
     public async Task The_open_command_with_a_path_starts_playback_and_the_player_bar_shows_the_file_name()
     {
         var path = TestMedia.WriteToneWav(_folder, "Some Song.wav", 48000, 96_000);
-        using var viewModel = new MainWindowViewModel(_player, _library);
+        using var viewModel = new MainWindowViewModel(_nowPlaying, _library);
         Assert.False(viewModel.PlayerBar.IsPlaying);
         Assert.False(viewModel.PlayerBar.PlayPauseCommand.CanExecute(null));
 
@@ -32,7 +32,7 @@ public sealed class MainWindowViewModelTests : PlaybackTestBase
     public async Task The_play_pause_command_toggles_between_paused_and_playing()
     {
         var path = TestMedia.WriteToneWav(_folder, "tone.wav", 48000, 96_000);
-        using var viewModel = new MainWindowViewModel(_player, _library);
+        using var viewModel = new MainWindowViewModel(_nowPlaying, _library);
         await viewModel.OpenCommand.ExecuteAsync(path);
         UiWaitUntil(() => viewModel.PlayerBar.IsPlaying, "playing");
 
@@ -48,7 +48,7 @@ public sealed class MainWindowViewModelTests : PlaybackTestBase
     [AvaloniaFact]
     public void With_no_file_open_the_transport_commands_are_disabled_and_the_time_is_blank()
     {
-        using var viewModel = new MainWindowViewModel(_player, _library);
+        using var viewModel = new MainWindowViewModel(_nowPlaying, _library);
         var bar = viewModel.PlayerBar;
 
         Assert.False(bar.PlayPauseCommand.CanExecute(null));
@@ -63,7 +63,7 @@ public sealed class MainWindowViewModelTests : PlaybackTestBase
     public async Task The_player_bar_shows_elapsed_and_total_time_and_progress()
     {
         var path = TestMedia.WriteToneWav(_folder, "tone.wav", 48000, 75 * 48000 / 10); // 7.5 s
-        using var viewModel = new MainWindowViewModel(_player, _library);
+        using var viewModel = new MainWindowViewModel(_nowPlaying, _library);
         var bar = viewModel.PlayerBar;
         await viewModel.OpenCommand.ExecuteAsync(path);
         UiWaitUntil(() => bar.IsPlaying, "playing");
@@ -83,7 +83,7 @@ public sealed class MainWindowViewModelTests : PlaybackTestBase
     public async Task The_stop_command_stops_at_the_start_and_play_then_starts_from_there()
     {
         var path = TestMedia.WriteToneWav(_folder, "tone.wav", 48000, 5 * 48000);
-        using var viewModel = new MainWindowViewModel(_player, _library);
+        using var viewModel = new MainWindowViewModel(_nowPlaying, _library);
         var bar = viewModel.PlayerBar;
         await viewModel.OpenCommand.ExecuteAsync(path);
         UiWaitUntil(() => bar.IsPlaying, "playing");
@@ -112,14 +112,14 @@ public sealed class MainWindowViewModelTests : PlaybackTestBase
         Assert.Equal(expected, PlayerBarViewModel.FormatTime(TimeSpan.FromSeconds(seconds)));
 
     [AvaloniaFact]
-    public void Disposing_the_view_model_ends_its_subscription_to_playback()
+    public void Disposing_the_view_model_ends_its_subscription_to_now_playing()
     {
-        var viewModel = new MainWindowViewModel(_player, _library);
+        var viewModel = new MainWindowViewModel(_nowPlaying, _library);
         var changes = 0;
         viewModel.PlayerBar.PropertyChanged += (_, _) => changes++;
         viewModel.Dispose();
 
-        _player.OpenAsync(TestMedia.WriteToneWav(_folder, "tone.wav", 48000, 4800)).Wait(TestContext.Current.CancellationToken);
+        _nowPlaying.PlayFileAsync(TestMedia.WriteToneWav(_folder, "tone.wav", 48000, 4800)).Wait(TestContext.Current.CancellationToken);
         Thread.Sleep(50);
         Dispatcher.UIThread.RunJobs();
 

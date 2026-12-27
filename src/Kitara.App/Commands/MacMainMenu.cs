@@ -4,7 +4,7 @@ namespace Kitara.App.Commands;
 
 /// <summary>
 /// The main menu model as a macOS global menu bar: File, Edit and the rest beside the application
-/// menu, each leaf with its key equivalent.
+/// menu, each leaf with its key equivalent and check mark.
 /// </summary>
 public static class MacMainMenu
 {
@@ -31,7 +31,13 @@ public static class MacMainMenu
             },
             leaf: entry =>
             {
-                var item = new NativeMenuItem(entry.Label) { Gesture = entry.Hotkey?.ToKeyGesture() };
+                var item = new NativeMenuItem(entry.Label)
+                {
+                    Gesture = entry.Hotkey?.ToKeyGesture(),
+                    ToggleType = entry.ToggleType,
+                    IsChecked = entry.IsChecked,
+                    IsEnabled = entry.IsEnabled,
+                };
                 item.Click += (_, _) => _ = run(entry);
                 return item;
             });

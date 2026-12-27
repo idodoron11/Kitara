@@ -2,7 +2,7 @@ using Avalonia.Controls;
 
 namespace Kitara.App.Commands;
 
-/// <summary>A menu model drawn as Avalonia menu items: the <b>Main menu</b> and the <b>Quick menu</b> on Windows and Linux.</summary>
+/// <summary>A menu model drawn as Avalonia menu items: the <b>Main menu</b> and the <b>Quick menu</b> on Windows and Linux, and the track list's context menu.</summary>
 public static class MenuItems
 {
     /// <summary>One menu item per entry; clicking a leaf runs it through <paramref name="run"/>.</summary>
@@ -25,9 +25,11 @@ public static class MenuItems
 
     private static MenuItem Item(MenuEntry entry) => new()
     {
-        Header = entry.Label,
+        Header = entry.Text is { } text ? text.Replace("_", "__", StringComparison.Ordinal) : entry.Label, // a single one marks an access key
         InputGesture = entry.Hotkey?.ToKeyGesture(),
-        ToggleType = entry.Kind == MenuEntryKind.Choice ? MenuItemToggleType.Radio : MenuItemToggleType.None,
+        ToggleType = entry.ToggleType,
+        GroupName = entry.Group,
         IsChecked = entry.IsChecked,
+        IsEnabled = entry.IsEnabled,
     };
 }

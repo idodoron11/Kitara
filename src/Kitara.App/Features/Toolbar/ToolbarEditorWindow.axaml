@@ -9,7 +9,7 @@
         Title="{x:Static l:Strings.ToolbarEditorTitle}"
         RequestedThemeVariant="Dark"
         FontSize="{DynamicResource K.FontSize}"
-        Width="760" Height="480"
+        Width="790" Height="480"
         CanResize="False"
         ShowInTaskbar="False"
         WindowStartupLocation="CenterOwner">

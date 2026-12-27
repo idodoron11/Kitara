@@ -20,11 +20,11 @@ public sealed class UnplayableTypeTests : PlaybackTestBase
         File.WriteAllBytes(path, [.. "OFR "u8, .. new byte[30_000]]);
         TaggedMedia.Edit(path, file =>
             ((TagLib.Ape.Tag)file.GetTag(TagLib.TagTypes.Ape, create: true)).SetValue("Title", "Frog Song"));
-        using var viewModel = new MainWindowViewModel(_player, _library);
+        using var viewModel = new MainWindowViewModel(_nowPlaying, _library);
         await viewModel.TrackList.AddCommand.ExecuteAsync(new[] { music });
         UiWaitUntil(() => viewModel.TrackList.Rows?.Count == 1, "the OptimFROG track is listed");
 
-        await viewModel.TrackList.PlayCommand.ExecuteAsync(0);
+        await _nowPlaying.PlayNowAsync(viewModel.TrackList.Rows.Tracks, 0);
 
         UiWaitUntil(() => viewModel.Message.IsVisible && viewModel.Message.Text.StartsWith("Can't play", StringComparison.Ordinal), "the message shows");
         Assert.Equal("Can't play “Frog Song.ofr”: its format is not supported.", viewModel.Message.Text);

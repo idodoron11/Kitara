@@ -10,6 +10,7 @@
         xmlns:app="using:Kitara.App"
         xmlns:playerBar="using:Kitara.App.Features.PlayerBar"
         xmlns:messages="using:Kitara.App.Features.Messages"
+        xmlns:playingTracks="using:Kitara.App.Features.PlayingTracks"
         xmlns:trackList="using:Kitara.App.Controls.TrackList"
         x:Class="Kitara.App.MainWindow"
         x:DataType="app:MainWindowViewModel"
@@ -25,6 +26,7 @@
     <DockPanel x:Name="Frame">
       <playerBar:PlayerBarView DockPanel.Dock="Bottom" DataContext="{Binding PlayerBar}" />
       <messages:MessageBarView DockPanel.Dock="Top" DataContext="{Binding Message}" />
+      <Grid x:Name="Columns" ColumnDefinitions="*,Auto,250">
       <!-- The content area: the track list over the Library. A drop here adds to the Library (folders
            are scanned); while the Library is empty it also shows how to add music or open a file. -->
       <Border x:Name="ContentArea" Background="{DynamicResource K.ContentBg}">
@@ -32,8 +34,8 @@
           <trackList:TrackListView x:Name="TrackList"
                                    Rows="{Binding TrackList.Rows}"
                                    Columns="{Binding TrackList.Columns}"
-                                   ActivateCommand="{Binding TrackList.PlayCommand}"
-                                   PlayingTrack="{Binding TrackList.PlayingTrack}" />
+                                   PlayingTrack="{Binding TrackList.PlayingTrack}"
+                                   Highlight="{Binding TrackList.Highlight}" />
           <!-- While the Library is empty: how to add music. -->
           <TextBlock x:Name="OpenHint" IsVisible="{Binding TrackList.IsEmpty}"
                      Foreground="{DynamicResource K.ContentFg2}" HorizontalAlignment="Center" VerticalAlignment="Center"
@@ -41,6 +43,13 @@
                      Text="{x:Static l:Strings.EmptyLibraryHint}" />
         </Panel>
       </Border>
+      <!-- The right-hand column, resized by dragging the line before it: the splitter reaches two
+           pixels over each side of the line, so it is easy to grab. -->
+      <Border Grid.Column="1" Width="1" Background="{DynamicResource K.PanelBorder}" />
+      <playingTracks:PlayingTracksPanel x:Name="PlayingTracks" Grid.Column="2" DataContext="{Binding PlayingTracks}" />
+      <GridSplitter x:Name="PlayingTracksSplitter" Grid.Column="1" ResizeDirection="Columns" ResizeBehavior="PreviousAndNext"
+                    Width="5" MinWidth="5" Margin="-2,0" Background="Transparent" />
+      </Grid>
     </DockPanel>
   </ThemeVariantScope>
 </Window>

@@ -12,8 +12,8 @@ namespace Kitara.LibraryGen;
 /// Writes a <b>Library</b> of generated <b>Tracks</b>: albums by artists from a realistic vocabulary
 /// (solo names, bands, accented Latin, about one artist in eight Hebrew, a few Japanese, some
 /// "feat." multi-artist tracks), each album with a year, genre, one or two discs, numbered tracks,
-/// titles of one to six words, ratings on about four tracks in ten, and file paths. No files.
-/// The same seed gives the same Library.
+/// titles of one to six words, ratings on about four tracks in ten, and file paths. The files are
+/// written only when asked for. The same seed gives the same Library.
 /// </summary>
 internal static class GeneratedLibrary
 {
@@ -28,9 +28,11 @@ internal static class GeneratedLibrary
     ];
 
     /// <summary>Creates the Library in <paramref name="folder"/> (no database may exist there) and writes <paramref name="count"/> Tracks.</summary>
+    /// <param name="writesFiles">Also writes each Track's file, in <c>Generated Music</c> in the folder: a few milliseconds of silence that can play.</param>
     /// <returns>The number of Tracks written.</returns>
-    public static int Create(string folder, int count, int seed, Action<int> progress)
+    public static int Create(string folder, int count, int seed, bool writesFiles, Action<int> progress)
     {
+        var musicRoot = writesFiles ? Path.Combine(folder, "Generated Music") : Vocabulary.MusicRoot;
         // The Library creates its folder and schema; the Tracks are then written straight to the table.
         SqliteLibrary.Open(folder, new TagReader(), NullLogger<SqliteLibrary>.Instance).Dispose();
         var connectionString = new SqliteConnectionStringBuilder
@@ -53,7 +55,7 @@ internal static class GeneratedLibrary
 
         var written = 0;
         SqliteTransaction? transaction = null;
-        foreach (var track in new TrackSource(seed).Take(count))
+        foreach (var track in new TrackSource(seed, musicRoot).Take(count))
         {
             if (written % BatchSize == 0)
             {
@@ -64,7 +66,9 @@ internal static class GeneratedLibrary
                 progress(written);
             }
 
-            key.Value = PathKey.Of(track.GetList(FieldCode.FilePath)[0].Text!);
+            var path = track.GetList(FieldCode.FilePath)[0].Text!;
+            if (writesFiles) WriteSilence(path);
+            key.Value = PathKey.Of(path);
             for (var c = 0; c < Columns.Length; c++)
             {
                 parameters[c].Value = ColumnValues.ToColumn(definitions[c], track.GetList(Columns[c]));
@@ -80,6 +84,27 @@ internal static class GeneratedLibrary
         return written;
     }
 
+    /// <summary>Writes a short WAV file, whatever the extension says: FFmpeg goes by what a file holds.</summary>
+    private static void WriteSilence(string path)
+    {
+        const int sampleRate = 44100, bytesPerFrame = 4, dataBytes = 512 * bytesPerFrame; // stereo, 16-bit
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        using var writer = new BinaryWriter(File.Create(path));
+        writer.Write("RIFF"u8);
+        writer.Write(36 + dataBytes);
+        writer.Write("WAVEfmt "u8);
+        writer.Write(16);
+        writer.Write((short)1); // PCM
+        writer.Write((short)2);
+        writer.Write(sampleRate);
+        writer.Write(sampleRate * bytesPerFrame);
+        writer.Write((short)bytesPerFrame);
+        writer.Write((short)16);
+        writer.Write("data"u8);
+        writer.Write(dataBytes);
+        writer.Write(new byte[dataBytes]);
+    }
+
     private static void Execute(SqliteConnection connection, string sql)
     {
         using var command = connection.CreateCommand();
@@ -88,7 +113,7 @@ internal static class GeneratedLibrary
     }
 
     /// <summary>An endless, seeded stream of generated Tracks, album by album.</summary>
-    private sealed class TrackSource(int seed)
+    private sealed class TrackSource(int seed, string musicRoot)
     {
         private readonly Random random = new(seed);
         private readonly Dictionary<string, int> albumFolders = new(StringComparer.OrdinalIgnoreCase);
@@ -136,7 +161,7 @@ internal static class GeneratedLibrary
         {
             var title = AlbumTitle(artist);
             // Paths are unique: a second album of the same name by the same artist gets its own folder.
-            var folder = Path.Combine(Vocabulary.MusicRoot, Safe(artist.Name), Safe(title));
+            var folder = Path.Combine(musicRoot, Safe(artist.Name), Safe(title));
             var copies = albumFolders.GetValueOrDefault(folder) + 1;
             albumFolders[folder] = copies;
             if (copies > 1) folder += $" ({copies.ToString(CultureInfo.InvariantCulture)})";

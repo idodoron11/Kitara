@@ -1,5 +1,8 @@
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Kitara.App.Commands;
+using Kitara.App.Features.NowPlaying;
 using Kitara.App.Theme;
 using Kitara.Platform;
 
@@ -40,11 +43,18 @@ public sealed partial class MainWindow
 
     /// <summary>The main menu as it shows now, with the <b>Hotkeys</b> in effect.</summary>
     private IReadOnlyList<MenuEntry> BuildMenu() =>
-        MainMenu.Build(Commands.IsVisible, IsActionShown, Hotkeys());
+        MenuTree.With(MainMenu.Build(Commands.IsVisible, Commands.IsOn, IsActionShown, IsActionChecked, Hotkeys()), MainMenu.UndoNowPlayingList, WithLastChange);
+
+    /// <summary>The item that undoes the last change of the <b>Now Playing list</b>: it names the change, and is disabled without one.</summary>
+    private MenuEntry WithLastChange(MenuEntry item) => item with { Text = ViewModel?.PlayingTracks.LastChangeText, IsEnabled = ViewModel?.PlayingTracks.LastChangeText is not null };
+
+    /// <summary>Whether the menu-only action is the choice in effect of its set.</summary>
+    private bool IsActionChecked(string action) =>
+        ViewModel is { } viewModel && ShuffleChoice.Find(action)?.IsInEffect(viewModel.NowPlayingPreferences.ShuffleSettings) == true;
 
     /// <summary>The <b>Quick menu</b> as it shows now, with the <b>Hotkeys</b> and the <b>Theme mode</b> in effect.</summary>
     private IReadOnlyList<MenuEntry> BuildQuickMenu() =>
-        QuickMenu.Build(Commands.IsVisible, IsActionShown, _settings?.Get(ThemeSettings.Mode), Hotkeys());
+        QuickMenu.Build(Commands.IsVisible, Commands.IsOn, IsActionShown, _settings?.Get(ThemeSettings.Mode), Hotkeys());
 
     /// <summary>
     /// The <b>Quick menu</b>'s Theme ▸ items, once the window has settings: each sets its
@@ -60,6 +70,51 @@ public sealed partial class MainWindow
                 return Task.CompletedTask;
             };
         }
+    }
+
+    /// <summary>The Controls ▸ Shuffle Settings items: each changes the shuffle settings, which apply at once.</summary>
+    private void RegisterShuffleActions()
+    {
+        foreach (var choice in ShuffleChoice.All)
+        {
+            _menuActions[choice.Action] = () =>
+            {
+                if (ViewModel?.NowPlayingPreferences is { } preferences) preferences.SetShuffleSettings(choice.Choose(preferences.ShuffleSettings));
+                return Task.CompletedTask;
+            };
+        }
+    }
+
+    /// <summary>
+    /// Opens the track list's context menu for the selected Tracks: at the pointer over a row, or at
+    /// the focused row when a key asks for it. Off the rows, or with nothing selected, the window's
+    /// own context menu opens instead.
+    /// </summary>
+    private void OpenTrackListMenu(object? sender, ContextRequestedEventArgs e)
+    {
+        var atPointer = e.TryGetPosition(TrackList, out var point);
+        if (atPointer && !TrackList.IsOnRow(point)) return;
+        if (TrackList.SelectedTracks is not { FirstRow: >= 0 } selected) return;
+        OpenMenu(e, TrackList, TrackList.MenuAnchor, TrackListMenu.Build(Commands.IsVisible, IsActionShown, selected.IsFirstOnAlbum, Hotkeys()));
+    }
+
+    /// <summary>Opens the Playing Tracks <b>Panel</b>'s context menu: at the pointer, or at the focused row when a key asks for it.</summary>
+    private void OpenPlayingTracksMenu(object? sender, ContextRequestedEventArgs e) =>
+        OpenMenu(e, PlayingTracks, PlayingTracks.MenuAnchor, PlayingTracksMenu.Build(Commands.IsVisible, Commands.IsOn, IsActionShown, PlayingTracks.SelectionForMenu(), Hotkeys()));
+
+    /// <summary>Opens a context menu of <paramref name="entries"/> on <paramref name="list"/>: at the pointer, or under <paramref name="focusedRow"/> when a key asked for it.</summary>
+    private void OpenMenu(ContextRequestedEventArgs e, Control list, Rect focusedRow, IReadOnlyList<MenuEntry> entries)
+    {
+        var menu = new ContextMenu();
+        if (!e.TryGetPosition(list, out _))
+        {
+            menu.Placement = PlacementMode.BottomEdgeAlignedLeft;
+            menu.PlacementRect = focusedRow;
+        }
+
+        foreach (var item in MenuItems.Build(entries, RunAsync)) menu.Items.Add(item);
+        menu.Open(list);
+        e.Handled = true;
     }
 
     /// <summary>

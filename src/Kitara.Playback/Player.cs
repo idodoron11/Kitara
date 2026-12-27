@@ -36,15 +36,19 @@ public sealed partial class Player : IPlayer
 
     public event EventHandler<PlayerSnapshot>? Changed;
 
-    public Task OpenAsync(string path)
+    public Task<PlayerSnapshot> OpenAsync(string path) => OpenAsync(() => OpenAndPlay(path));
+
+    public Task<PlayerSnapshot> OpenPausedAsync(string path, TimeSpan position) => OpenAsync(() => OpenAndPause(path, position));
+
+    private Task<PlayerSnapshot> OpenAsync(Action open)
     {
-        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var done = new TaskCompletionSource<PlayerSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
         if (!TryPost(() =>
             {
-                try { OpenAndPlay(path); }
-                finally { done.SetResult(); }
+                try { open(); }
+                finally { done.SetResult(_current); }
             }))
-            done.SetResult();
+            done.SetResult(Current);
         return done.Task;
     }
 
@@ -58,7 +62,7 @@ public sealed partial class Player : IPlayer
         else DoPlay();
     });
 
-    public void Stop() => TryPost(DoStop);
+    public void Stop() => TryPost(() => DoStop());
 
     public void Seek(TimeSpan position) => TryPost(() => DoSeek(position));
 
@@ -99,19 +103,31 @@ public sealed partial class Player : IPlayer
 
     private void OpenAndPlay(string path)
     {
+        if (OpenFile(path) is not { } file || !StartOutput(path)) return;
+        LogPlaying(_logger, path);
+        Publish(new PlayerSnapshot(PlayerState.Playing, path, file.Duration, TimeSpan.Zero, null));
+    }
+
+    private void OpenAndPause(string path, TimeSpan position)
+    {
+        if (OpenFile(path) is not { } file) return;
+        // A seek to the end would end the file.
+        if (file.Duration == TimeSpan.Zero || position < file.Duration) _engine.Seek(position);
+        var reached = _engine.Position;
+        if (reached == TimeSpan.Zero) _engine.Close();
+        Publish(new PlayerSnapshot(reached == TimeSpan.Zero ? PlayerState.Stopped : PlayerState.Paused, path, file.Duration, reached, null));
+    }
+
+    /// <summary>Opens the file in the engine; null when that failed, which is then published.</summary>
+    private AudioFileInfo? OpenFile(string path)
+    {
         // From here on, what the Audio threads report (a failure, a length) belongs to this file;
         // a report read before (the previous file's, queued behind this open) is stale.
         Interlocked.Increment(ref _openGeneration);
         var opened = _engine.Open(path);
-        if (!opened.Succeeded)
-        {
-            Fail(new PlayerError(opened.Error, path, opened.Message ?? opened.Error.ToString()));
-            return;
-        }
-        var duration = opened.File!.Duration;
-        if (!StartOutput(path)) return;
-        LogPlaying(_logger, path);
-        Publish(new PlayerSnapshot(PlayerState.Playing, path, duration, TimeSpan.Zero, null));
+        if (opened.Succeeded) return opened.File;
+        Fail(new PlayerError(opened.Error, path, opened.Message ?? opened.Error.ToString()));
+        return null;
     }
 
     private void DoPlay()
@@ -144,11 +160,11 @@ public sealed partial class Player : IPlayer
         Publish(_current with { State = PlayerState.Paused, Position = _engine.Position });
     }
 
-    private void DoStop()
+    private void DoStop(bool hasEnded = false)
     {
         if (!_current.IsPlayingOrPaused) return;
         _engine.Close();
-        Publish(_current with { State = PlayerState.Stopped, Position = TimeSpan.Zero });
+        Publish(_current with { State = PlayerState.Stopped, Position = TimeSpan.Zero, HasEnded = hasEnded });
     }
 
     private void DoSeek(TimeSpan position)
@@ -177,6 +193,7 @@ public sealed partial class Player : IPlayer
 
     private void Publish(PlayerSnapshot snapshot)
     {
+        snapshot = snapshot with { OpenId = _openGeneration };
         _lastPositionUpdate = Stopwatch.GetTimestamp();
         Volatile.Write(ref _current, snapshot);
         Changed?.Invoke(this, snapshot);
@@ -187,7 +204,7 @@ public sealed partial class Player : IPlayer
     // A seek, stop or open queued before this runs makes the Ended stale: HasEnded then says false.
     private void OnEnded(object? sender, EventArgs e) => TryPost(() =>
     {
-        if (_engine.HasEnded) DoStop();
+        if (_engine.HasEnded) DoStop(hasEnded: true);
     });
 
     private void OnFailed(object? sender, AudioFailedEventArgs e)

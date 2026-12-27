@@ -22,7 +22,7 @@ public sealed class DatabaseFormatTests : IDisposable
     }
 
     [Fact]
-    public void A_new_database_is_schema_version_1_in_wal_mode_with_one_track_column_per_stored_field()
+    public void A_new_database_is_schema_version_2_in_wal_mode_with_one_track_column_per_stored_field()
     {
         using (SqliteLibrary.Open(_folder, new TagReader(), NullLogger<SqliteLibrary>.Instance))
         {
@@ -30,7 +30,7 @@ public sealed class DatabaseFormatTests : IDisposable
 
         using var connection = new SqliteConnection($"Data Source={Path.Combine(_folder, "library.db")};Pooling=False");
         connection.Open();
-        Assert.Equal(1L, Scalar(connection, "PRAGMA user_version"));
+        Assert.Equal(2L, Scalar(connection, "PRAGMA user_version"));
         Assert.Equal("wal", Scalar(connection, "PRAGMA journal_mode"));
 
         var columns = new HashSet<string>(StringComparer.Ordinal);

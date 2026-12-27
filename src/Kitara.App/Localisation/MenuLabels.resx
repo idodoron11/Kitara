@@ -135,6 +135,14 @@
     <value>Configure Custom Tags…</value>
     <comment>An item of the main menu, in Edit. Runs the command the Hotkeys list calls "Edit: Configure Custom / Virtual Tags". The ending "…" means it opens a dialog; keep it.</comment>
   </data>
+  <data name="Menu.Edit.Undo" xml:space="preserve">
+    <value>Undo</value>
+    <comment>A submenu of the main menu, in Edit. Its items each name a kind of change that can be undone.</comment>
+  </data>
+  <data name="Edit.UndoNowPlayingList" xml:space="preserve">
+    <value>Playing Tracks List: No Changes</value>
+    <comment>An item of the main menu, in Edit &gt; Undo, while there is no change of the list of playing tracks to undo. With one it names the change, as in "Playing Tracks List: Add 3".</comment>
+  </data>
   <data name="Menu.View" xml:space="preserve">
     <value>View</value>
     <comment>A menu of the main menu.</comment>
@@ -323,25 +331,33 @@
     <value>Shuffle Settings</value>
     <comment>A submenu of the main menu, in Controls.</comment>
   </data>
+  <data name="Controls.ShuffleRandomly" xml:space="preserve">
+    <value>Shuffle Randomly</value>
+    <comment>An item of the main menu, in Controls &gt; Shuffle Settings; one of five choices of what shuffle prefers: nothing.</comment>
+  </data>
   <data name="Controls.ShuffleHigherRatedFirst" xml:space="preserve">
-    <value>Higher Rated Tracks First</value>
-    <comment>An item of the main menu, in Controls &gt; Shuffle Settings.</comment>
+    <value>Shuffle with Higher Rated Tracks First</value>
+    <comment>An item of the main menu, in Controls &gt; Shuffle Settings; one of five choices of what shuffle prefers.</comment>
   </data>
   <data name="Controls.ShuffleRecentFirst" xml:space="preserve">
-    <value>Recent Tracks First</value>
-    <comment>An item of the main menu, in Controls &gt; Shuffle Settings.</comment>
+    <value>Shuffle with Recent Tracks First</value>
+    <comment>An item of the main menu, in Controls &gt; Shuffle Settings; one of five choices of what shuffle prefers: tracks added to the library recently.</comment>
+  </data>
+  <data name="Controls.ShuffleSameArtist" xml:space="preserve">
+    <value>Shuffle with Same Artist Bias</value>
+    <comment>An item of the main menu, in Controls &gt; Shuffle Settings; one of five choices of what shuffle prefers: tracks by the artist that plays.</comment>
+  </data>
+  <data name="Controls.ShuffleDifferentArtist" xml:space="preserve">
+    <value>Shuffle with Different Artist Bias</value>
+    <comment>An item of the main menu, in Controls &gt; Shuffle Settings; one of five choices of what shuffle prefers: tracks by another artist than the one that plays.</comment>
   </data>
   <data name="Controls.ShuffleIndividually" xml:space="preserve">
-    <value>Play Tracks Individually</value>
-    <comment>An item of the main menu, in Controls &gt; Shuffle Settings.</comment>
+    <value>Shuffle Tracks Individually</value>
+    <comment>An item of the main menu, in Controls &gt; Shuffle Settings; one of two choices of what shuffle picks: single tracks.</comment>
   </data>
   <data name="Controls.ShuffleByAlbum" xml:space="preserve">
-    <value>Play Tracks by Album</value>
-    <comment>An item of the main menu, in Controls &gt; Shuffle Settings.</comment>
-  </data>
-  <data name="Controls.ShuffleByGrouping" xml:space="preserve">
-    <value>Play Tracks by Grouping</value>
-    <comment>An item of the main menu, in Controls &gt; Shuffle Settings.</comment>
+    <value>Shuffle Tracks by Album</value>
+    <comment>An item of the main menu, in Controls &gt; Shuffle Settings; one of two choices of what shuffle picks: whole albums.</comment>
   </data>
   <data name="Menu.Tools" xml:space="preserve">
     <value>Tools</value>
@@ -571,5 +587,63 @@
   <data name="Quick.ViewJumpList" xml:space="preserve">
     <value>Show Now Playing Assistant</value>
     <comment>An item of the quick menu. Runs the command the Hotkeys list calls "View: Show Now Playing Assistant".</comment>
+  </data>
+  <!-- The track list's context menu: right-click on tracks. -->
+  <data name="Tracks.PlayNow" xml:space="preserve">
+    <value>Play Now</value>
+    <comment>An item of the track list's context menu (right-click on tracks). Plays the selected tracks at once. Runs the command the Hotkeys list calls "Playback: Play Now".</comment>
+  </data>
+  <data name="Tracks.QueueNext" xml:space="preserve">
+    <value>Queue Next</value>
+    <comment>An item of the track list's context menu (right-click on tracks). Plays the selected tracks after the playing one. Runs the command the Hotkeys list calls "Playback: Queue Next".</comment>
+  </data>
+  <data name="Tracks.QueueLast" xml:space="preserve">
+    <value>Queue Last</value>
+    <comment>An item of the track list's context menu (right-click on tracks). Adds the selected tracks at the end of the list that plays. Runs the command the Hotkeys list calls "Playback: Queue Last".</comment>
+  </data>
+  <data name="Tracks.PlayAlbumNow" xml:space="preserve">
+    <value>Play Album Now</value>
+    <comment>An item of the track list's context menu (right-click on tracks). Plays the whole album of the selected track. Runs the command the Hotkeys list calls "Playback: Play Album Now".</comment>
+  </data>
+  <data name="Tracks.QueueAlbumNext" xml:space="preserve">
+    <value>Queue Album Next</value>
+    <comment>An item of the track list's context menu (right-click on tracks). Plays the whole album of the selected track when the playing album ends.</comment>
+  </data>
+  <data name="Tracks.PlayShuffled" xml:space="preserve">
+    <value>Play Shuffled</value>
+    <comment>An item of the track list's context menu (right-click on tracks). Plays the listed tracks in random order. Runs the command the Hotkeys list calls "Playback: Play Displayed Files Shuffled".</comment>
+  </data>
+  <!-- The context menu of the Playing Tracks panel. -->
+  <data name="PlayingTracks.ShowUpcoming" xml:space="preserve">
+    <value>Show Upcoming Tracks</value>
+    <comment>An item of the Playing Tracks panel's context menu, ticked while on: the panel shows only the playing track and those that play after it. Runs the command the Hotkeys list calls "View: Show/Hide Upcoming Tracks".</comment>
+  </data>
+  <data name="PlayingTracks.RemoveFromQueue" xml:space="preserve">
+    <value>Remove from Queue</value>
+    <comment>An item of the Playing Tracks panel's context menu. The selected tracks, which were to play next, become ordinary ones; they stay in the list.</comment>
+  </data>
+  <data name="PlayingTracks.Skip" xml:space="preserve">
+    <value>Skip Track</value>
+    <comment>An item of the Playing Tracks panel's context menu, ticked while on: the selected track stays in the list, but is passed over when its turn to play comes. Runs the command the Hotkeys list calls "Playback: Toggle Skip Track".</comment>
+  </data>
+  <data name="PlayingTracks.StopAfter" xml:space="preserve">
+    <value>Stop After Track</value>
+    <comment>An item of the Playing Tracks panel's context menu. Playback stops when the selected track ends. Ticked while such a track is set; then it clears that.</comment>
+  </data>
+  <data name="Menu.PlayingTracks.List" xml:space="preserve">
+    <value>List</value>
+    <comment>A submenu of the Playing Tracks panel's context menu: what it holds changes the whole list of playing tracks.</comment>
+  </data>
+  <data name="PlayingTracks.Clear" xml:space="preserve">
+    <value>Clear List</value>
+    <comment>An item of the Playing Tracks panel's context menu. Removes every track from the list. Runs the command the Hotkeys list calls "Now Playing List: Clear".</comment>
+  </data>
+  <data name="PlayingTracks.ClearBefore" xml:space="preserve">
+    <value>Clear List Before Selected</value>
+    <comment>An item of the Playing Tracks panel's context menu. Removes the tracks above the first selected one from the list. Runs the command the Hotkeys list calls "Now Playing List: Clear Before Selected Track".</comment>
+  </data>
+  <data name="PlayingTracks.Remove" xml:space="preserve">
+    <value>Remove</value>
+    <comment>An item of the Playing Tracks panel's context menu. Removes the selected tracks from the list, not from the library or the disk.</comment>
   </data>
 </root>

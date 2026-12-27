@@ -26,6 +26,12 @@ public sealed partial class SqliteLibrary : ILibrary
     private const int ScanBatchSize = 100;
     private const int StatusOk = 0;
 
+    /// <summary>How many Track ids one read names.</summary>
+    private const int TrackReadChunk = 1_000;
+
+    /// <summary>In how many parts at most the Tracks of one call are read at the same time; more gain nothing.</summary>
+    private const int ReadParts = 4;
+
     private readonly string connectionString;
     private readonly WriterThread writer;
     private readonly FileStream lockFile; // held open: the Library's lock (Storage/LibraryLock)
@@ -129,16 +135,195 @@ public sealed partial class SqliteLibrary : ILibrary
     }
 
     /// <inheritdoc />
-    public Task<string?> FindPathAsync(TrackId track, CancellationToken cancellationToken = default) =>
-        ReadAsync(
+    public Task<IReadOnlyDictionary<TrackId, string>> FindPathsAsync(IReadOnlyList<TrackId> tracks, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(tracks);
+        return ReadTracksAsync<string>(tracks, [FieldCode.FilePath], () => reader => reader.GetString(1), cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<KeyValuePair<TrackId, FieldValues>>> ReadAllFieldsAsync(IReadOnlyList<FieldCode> fields, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(fields);
+        FieldCode[] codes = [.. fields.Distinct()];
+        var lastId = await ReadAsync(connection => Convert.ToInt64(Scalar(connection, "SELECT coalesce(max(id), 0) FROM track"), CultureInfo.InvariantCulture), cancellationToken).ConfigureAwait(false);
+        var partSize = (lastId + ReadParts) / ReadParts; // of ids, from 0
+        var parts = await Task.WhenAll(Enumerable.Range(0, ReadParts).Select(part => ReadAsync(
             connection =>
             {
                 using var command = connection.CreateCommand();
-                command.CommandText = $"SELECT {Schema.Column(FieldCode.FilePath)} FROM track WHERE id = $id";
-                command.Parameters.AddWithValue("$id", track.Value);
-                return command.ExecuteScalar() as string;
+                command.CommandText =
+                    $"SELECT id, {Columns(codes)} FROM track " +
+                    $"WHERE section = {(int)Section.Music} AND id >= $from AND id < $end ORDER BY id";
+                command.Parameters.AddWithValue("$from", part * partSize);
+                command.Parameters.AddWithValue("$end", (part + 1) * partSize);
+                using var reader = command.ExecuteReader();
+                var values = new RowValues(codes);
+                var tracks = new List<KeyValuePair<TrackId, FieldValues>>();
+                while (reader.Read()) tracks.Add(new(new TrackId(reader.GetInt64(0)), values.Of(reader)));
+                return tracks;
+            },
+            cancellationToken))).ConfigureAwait(false);
+        return [.. parts.SelectMany(part => part)];
+    }
+
+    /// <inheritdoc />
+    public async Task<FieldValues> ReadFieldsAsync(TrackId track, IReadOnlyList<FieldCode> fields, CancellationToken cancellationToken = default) =>
+        (await ReadFieldsAsync([track], fields, cancellationToken).ConfigureAwait(false)).GetValueOrDefault(track, FieldValues.Empty);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyDictionary<TrackId, FieldValues>> ReadFieldsAsync(IReadOnlyList<TrackId> tracks, IReadOnlyList<FieldCode> fields, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(tracks);
+        ArgumentNullException.ThrowIfNull(fields);
+        FieldCode[] codes = [.. fields.Distinct()];
+        return ReadTracksAsync<FieldValues>(tracks, codes, () => new RowValues(codes).Of, cancellationToken);
+    }
+
+    /// <summary>
+    /// Reads <paramref name="fields"/> (the columns after the id, column 0) of each of the <b>Tracks</b> the
+    /// Library has. Many are read in parts at the same time, or the user would hear a big list start late.
+    /// </summary>
+    /// <param name="createRead">Makes what turns the current row into a value; one is made for each part.</param>
+    private async Task<IReadOnlyDictionary<TrackId, T>> ReadTracksAsync<T>(
+        IReadOnlyList<TrackId> tracks, IReadOnlyList<FieldCode> fields, Func<Func<SqliteDataReader, T>> createRead, CancellationToken cancellationToken)
+    {
+        var partSize = Math.Max(TrackReadChunk, (tracks.Count + ReadParts - 1) / ReadParts);
+        var parts = await Task.WhenAll(tracks.OrderBy(track => track.Value).Chunk(partSize).Select(part => ReadAsync(
+            connection =>
+            {
+                var read = createRead();
+                var found = new List<KeyValuePair<TrackId, T>>(part.Length);
+                foreach (var chunk in part.Chunk(TrackReadChunk))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    using var command = connection.CreateCommand();
+                    command.CommandText =
+                        $"SELECT id, {Columns(fields)} FROM track " +
+                        $"WHERE id IN ({string.Join(",", chunk.Select(track => track.Value.ToString(CultureInfo.InvariantCulture)))})";
+                    using var reader = command.ExecuteReader();
+                    while (reader.Read()) found.Add(new(new TrackId(reader.GetInt64(0)), read(reader)));
+                }
+
+                return found;
+            },
+            cancellationToken))).ConfigureAwait(false);
+
+        var all = new Dictionary<TrackId, T>(tracks.Count);
+        foreach (var (track, value) in parts.SelectMany(part => part)) all[track] = value; // a Track asked for twice can be in two parts
+        return all;
+    }
+
+    private static string Columns(IReadOnlyList<FieldCode> fields) => string.Join(", ", fields.Select(Schema.Column));
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<TrackId>> FindTracksKeptInSequenceAsync(CancellationToken cancellationToken = default) =>
+        ReadAsync<IReadOnlyList<TrackId>>(
+            connection =>
+            {
+                using var command = connection.CreateCommand();
+                command.CommandText = $"SELECT id FROM track WHERE {Schema.Column(FieldCode.KeepTracksInSequence)} = 1";
+                using var reader = command.ExecuteReader();
+                var tracks = new List<TrackId>();
+                while (reader.Read()) tracks.Add(new TrackId(reader.GetInt64(0)));
+                return tracks;
             },
             cancellationToken);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<TrackId>> FindAlbumTracksAsync(TrackId track, CancellationToken cancellationToken = default)
+    {
+        var fields = await ReadFieldsAsync(track, Album.Fields, cancellationToken).ConfigureAwait(false);
+        if (Album.Of(fields) is not { } album) return [];
+        return await ReadAsync<IReadOnlyList<TrackId>>(
+            connection =>
+            {
+                // The database picks the Tracks with the album's name; Album decides which are of the same album.
+                connection.CreateCollation("ANY_CASE", (x, y) => string.Compare(x, y, StringComparison.OrdinalIgnoreCase));
+                using var command = connection.CreateCommand();
+                command.CommandText =
+                    $"SELECT id, {Columns(Album.Fields)} FROM track WHERE {Schema.Column(FieldCode.Album)} = $name COLLATE ANY_CASE " +
+                    $"ORDER BY {Schema.Column(FieldCode.DiscNo)}, {Schema.Column(FieldCode.TrackNo)}, {Schema.Column(FieldCode.FilePath)}";
+                command.Parameters.AddWithValue("$name", fields[FieldCode.Album].Text);
+                using var reader = command.ExecuteReader();
+                var values = new RowValues([.. Album.Fields]);
+                var tracks = new List<TrackId>();
+                while (reader.Read())
+                {
+                    if (Album.Of(values.Of(reader)) == album) tracks.Add(new TrackId(reader.GetInt64(0)));
+                }
+
+                return tracks;
+            },
+            cancellationToken).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public Task<FieldValues> ReadFileFieldsAsync(string path, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(path);
+        return Task.Run(
+            () =>
+            {
+                try
+                {
+                    var result = ReadFile(path);
+                    if (result.Outcome != TagReadOutcome.Unreadable) return FileFields(new FileInfo(path), result).Build();
+                    LogFileUnreadable(logger, path, result.Error);
+                }
+                catch (Exception ex) when (ex is not (OutOfMemoryException or InsufficientExecutionStackException))
+                {
+                    LogFileUnreadableThrew(logger, ex, path); // as in a Scan: whatever reading one file throws
+                }
+
+                return FieldValues.Empty;
+            },
+            cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public Task<SavedNowPlaying> ReadNowPlayingAsync(CancellationToken cancellationToken = default) =>
+        ReadAsync(connection => NowPlayingTables.Read(connection, cancellationToken), cancellationToken);
+
+    /// <inheritdoc />
+    public Task SaveNowPlayingAsync(SavedNowPlaying nowPlaying)
+    {
+        ArgumentNullException.ThrowIfNull(nowPlaying);
+        return writer.RunAsync(connection => NowPlayingTables.Write(connection, nowPlaying));
+    }
+
+    /// <inheritdoc />
+    public Task SaveQueuedAsync(IReadOnlyList<int> queued, SavedPlayback playback)
+    {
+        ArgumentNullException.ThrowIfNull(queued);
+        ArgumentNullException.ThrowIfNull(playback);
+        return writer.RunAsync(connection => NowPlayingTables.WriteQueued(connection, queued, playback));
+    }
+
+    /// <inheritdoc />
+    public Task SaveRemovedAsync(IReadOnlyList<int> removed, IReadOnlyList<int> queued, IReadOnlyList<int> skipped, SavedPlayback playback)
+    {
+        ArgumentNullException.ThrowIfNull(removed);
+        ArgumentNullException.ThrowIfNull(queued);
+        ArgumentNullException.ThrowIfNull(skipped);
+        ArgumentNullException.ThrowIfNull(playback);
+        return writer.RunAsync(connection => NowPlayingTables.Remove(connection, removed, queued, skipped, playback));
+    }
+
+    /// <inheritdoc />
+    public Task SaveSkippedAsync(IReadOnlyList<int> skipped, SavedPlayback playback)
+    {
+        ArgumentNullException.ThrowIfNull(skipped);
+        ArgumentNullException.ThrowIfNull(playback);
+        return writer.RunAsync(connection => NowPlayingTables.WriteSkipped(connection, skipped, playback));
+    }
+
+    /// <inheritdoc />
+    public Task SavePlaybackAsync(SavedPlayback playback)
+    {
+        ArgumentNullException.ThrowIfNull(playback);
+        return writer.RunAsync(connection => NowPlayingTables.WritePlayback(connection, playback));
+    }
 
     /// <summary>
     /// Finishes queued writes, waits for running reads, closes the database and releases the
@@ -307,7 +492,7 @@ public sealed partial class SqliteLibrary : ILibrary
     /// <summary>A new Track's columns: its File and Prop fields from the file, date added, Music, OK.</summary>
     private TrackRow NewTrackRow(FileInfo file, TagReadResult result)
     {
-        var fields = FileFields(file, result)
+        var fields = TrackFields(file, result)
             .Set(FieldCode.FileDateAdded, FieldValue.FromDate(time.GetLocalNow().DateTime, DatePrecision.Full))
             .Build();
         var row = new Dictionary<string, object>(StringComparer.Ordinal)
@@ -331,7 +516,7 @@ public sealed partial class SqliteLibrary : ILibrary
     /// </summary>
     private static TrackRow UpdatedTrackRow(FileInfo file, TagReadResult result)
     {
-        var fields = FileFields(file, result).Build();
+        var fields = TrackFields(file, result).Build();
         var row = new Dictionary<string, object>(StringComparer.Ordinal);
         foreach (var field in FieldRegistry.All)
         {
@@ -345,21 +530,28 @@ public sealed partial class SqliteLibrary : ILibrary
     }
 
     /// <summary>
-    /// A file's File fields from its tags and its Prop fields from the file system and the audio
-    /// properties. A file with no tag block at all (an untagged type such as <c>.mka</c>, or a file
-    /// stripped of tags) takes its file name, without extension, as title.
+    /// A <b>Track</b>'s File and Prop fields (<see cref="FileFields"/>). A file with no tag block at all
+    /// (an untagged type such as <c>.mka</c>, or a file stripped of tags) takes its file name, without
+    /// extension, as title.
     /// </summary>
+    private static FieldValues.Builder TrackFields(FileInfo file, TagReadResult result)
+    {
+        var values = FileFields(file, result);
+        if (result.Blocks == TagBlocks.None && result.Fields[FieldCode.Title].IsEmpty)
+        {
+            values.Set(FieldCode.Title, FieldValue.FromString(Path.GetFileNameWithoutExtension(file.Name)));
+        }
+
+        return values;
+    }
+
+    /// <summary>A file's File fields from its tags and its Prop fields from the file system and the audio properties.</summary>
     private static FieldValues.Builder FileFields(FileInfo file, TagReadResult result)
     {
         var values = new FieldValues.Builder();
         foreach (var code in result.Fields.Codes)
         {
             if (FieldRegistry.Get(code).StorageClass == StorageClass.File) values.SetList(code, result.Fields.GetList(code));
-        }
-
-        if (result.Blocks == TagBlocks.None && result.Fields[FieldCode.Title].IsEmpty)
-        {
-            values.Set(FieldCode.Title, FieldValue.FromString(Path.GetFileNameWithoutExtension(file.Name)));
         }
 
         values.Set(FieldCode.FilePath, FieldValue.FromString(file.FullName))
@@ -478,6 +670,12 @@ public sealed partial class SqliteLibrary : ILibrary
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Scan skipped {Path}: reading it threw")]
     private static partial void LogUnreadableThrew(ILogger logger, Exception exception, string path);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The tags of {Path} could not be read ({Reason})")]
+    private static partial void LogFileUnreadable(ILogger logger, string path, string? reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Reading the tags of {Path} threw")]
+    private static partial void LogFileUnreadableThrew(ILogger logger, Exception exception, string path);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Scan finished: {Added} added, {Updated} re-read, {Skipped} unchanged, {Unreadable} unreadable (cancelled: {Cancelled})")]
     private static partial void LogScanned(ILogger logger, int added, int updated, int skipped, int unreadable, bool cancelled);
