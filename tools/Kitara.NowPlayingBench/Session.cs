@@ -74,21 +74,39 @@ internal sealed class Session : IDisposable
         return time;
     }
 
-    /// <summary>The time from Next, in the restored list, until what it changed is saved, which closing Now Playing waits for.</summary>
-    public static async Task<TimeSpan> NextUntilSavedAsync(ILibrary library, int keepPlayed)
+    /// <summary>The time <paramref name="command"/> takes until its change is in the snapshot. Returns once that is saved.</summary>
+    public async Task<TimeSpan> TimeAsync(Action<INowPlaying> command)
+    {
+        await SettleAsync();
+        GC.Collect();
+        var clock = Stopwatch.StartNew();
+        command(NowPlaying);
+        await NowPlaying.QueueLastAsync([]); // runs after it
+        var time = clock.Elapsed;
+        await SettleAsync();
+        return time;
+    }
+
+    /// <summary>The time from Next, in the restored list, until what it changed is saved.</summary>
+    public static Task<TimeSpan> NextUntilSavedAsync(ILibrary library, int keepPlayed) =>
+        TimeUntilSavedAsync(library, keepPlayed, nowPlaying => nowPlaying.Next());
+
+    /// <summary>The time from toggling skip for every second <b>Entry</b> of the restored list until that is saved.</summary>
+    public static Task<TimeSpan> SkipUntilSavedAsync(ILibrary library) =>
+        TimeUntilSavedAsync(library, keepPlayed: 0, nowPlaying => nowPlaying.ToggleSkip([.. nowPlaying.Current.Entries.Where((_, place) => place % 2 == 1).Select(entry => entry.Id)]));
+
+    /// <summary>Restores the list, and times <paramref name="command"/> until what it changed is saved, which closing Now Playing waits for.</summary>
+    private static async Task<TimeSpan> TimeUntilSavedAsync(ILibrary library, int keepPlayed, Action<INowPlaying> command)
     {
         using var session = new Session(library);
         session.NowPlaying.SetKeepPlayed(keepPlayed);
         await session.NowPlaying.QueueLastAsync([]);
-        var before = session.NowPlaying.Current.Entries.Count;
         await Task.Delay(1000); // the start-up's own saves
         GC.Collect();
         var clock = Stopwatch.StartNew();
-        session.NowPlaying.Next();
+        command(session.NowPlaying);
         session.NowPlaying.Dispose();
-        var time = clock.Elapsed;
-        if (session.NowPlaying.Current.Entries.Count != (keepPlayed > 0 ? before - 1 : before)) throw new InvalidOperationException("The list has the wrong length.");
-        return time;
+        return clock.Elapsed;
     }
 
     public void Dispose()

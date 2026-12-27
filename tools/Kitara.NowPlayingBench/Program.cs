@@ -74,12 +74,16 @@ using (var session = new Session(library))
     }
 
     await session.PlayAsync(nowPlaying => nowPlaying.PlayNowAsync(view, view.Count / 2));
+    var everySecond = session.NowPlaying.Current.Entries.Where((_, place) => place % 2 == 1).Select(entry => entry.Id).ToHashSet();
+    await ReportAsync("Skip on or off for every second Entry, until shown", target: null, _ => session.TimeAsync(nowPlaying => nowPlaying.ToggleSkip(everySecond)));
+    if (session.NowPlaying.Current.Skipped.Count > 0) await session.TimeAsync(nowPlaying => nowPlaying.ToggleSkip(everySecond));
 }
 
 await ReportAsync("Restore at start-up, to the list and its Entry paused", toRestore, _ => Session.RestoreAsync(library, view.Count));
 
 using (var session = new Session(library)) await session.PlayAsync(nowPlaying => nowPlaying.PlayNowAsync(view, 10));
 await ReportAsync("Next, until saved", target: null, _ => Session.NextUntilSavedAsync(library, keepPlayed: 0));
+await ReportAsync("Skip on or off for every second Entry, until saved", target: null, _ => Session.SkipUntilSavedAsync(library));
 await ReportAsync("Next with the last 10 kept, until saved", target: null, _ => Session.NextUntilSavedAsync(library, keepPlayed: 10));
 return 0;
 
