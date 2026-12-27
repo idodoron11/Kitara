@@ -598,6 +598,82 @@ public sealed class ListEditingTests : IDisposable
         Assert.Equal("ACDE", string.Concat(Upcoming.Order()));
     }
 
+    // ------------------------------------------------------------------ the Skip list
+
+    private string Skipped => Titled(Now.Entries.Where(entry => Now.Skipped.Contains(entry.Id)));
+
+    private Task ToggleSkipAsync(string titles) => DoAsync(() => _nowPlaying.ToggleSkip(Ids(titles)));
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Undo_keeps_the_marks_of_entries_that_stayed_and_brings_the_others_back_without(bool shuffled)
+    {
+        await PlayAsync("ABCDEF", 'A');
+        if (shuffled) await ShuffleAsync();
+        await ToggleSkipAsync("BC");
+        await DoAsync(() => _nowPlaying.Remove(Ids("CD")));
+        Assert.Equal("B", Skipped);
+        Assert.Single(Now.Skipped);
+        await ToggleSkipAsync("E"); // no change to undo of its own
+
+        await UndoAsync();
+
+        Assert.Equal(("ABCDEF", "BE"), (List, Skipped));
+        Assert.Equal("CDF", string.Concat(Upcoming.Order()));
+
+        await DoAsync(_nowPlaying.Clear);
+        Assert.Empty(Now.Skipped);
+        await UndoAsync();
+        Assert.Equal(("ABCDEF", ""), (List, Skipped));
+    }
+
+    [Fact]
+    public async Task Removing_the_playing_entry_starts_the_next_that_is_not_skipped()
+    {
+        await PlayAsync("ABCD", 'A');
+        await ToggleSkipAsync("BC");
+
+        await DoAsync(() => _nowPlaying.Remove(Ids("A")));
+
+        Assert.Equal(("BCD", "D"), (List, Playing));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_skipped_entry_among_the_upcoming_keeps_its_place_when_others_are_moved(bool shuffled)
+    {
+        await PlayAsync("ABCDEF", 'A');
+        if (shuffled) await ShuffleAsync();
+        await QueueNextAsync("GH");
+        var order = Upcoming; // G H and five others
+        await ToggleSkipAsync(order[3..4]);
+
+        await DoAsync(() => _nowPlaying.Move(Ids(order[5..6]), Id('G'), inUpcoming: true));
+        Assert.Equal(($"G{order[5]}H", $"G{order[5]}H{order[2]}{order[4]}{order[6]}"), (Queued, Upcoming));
+        await ToggleSkipAsync(order[3..4]);
+        Assert.Equal($"G{order[5]}H{order[2..5]}{order[6]}", Upcoming);
+
+        await ToggleSkipAsync(order[3..4]);
+        await UndoAsync();
+        Assert.Equal(("GH", $"{order[..3]}{order[4..]}"), (Queued, Upcoming));
+    }
+
+    [Fact]
+    public async Task A_skipped_entry_dropped_among_the_queued_ones_is_not_queued()
+    {
+        await PlayAsync("ABC", 'A');
+        await QueueNextAsync("EF");
+        await ToggleSkipAsync("B");
+
+        await DoAsync(() => _nowPlaying.Move(Ids("B"), Id('E')));
+
+        Assert.Equal(("AEBFC", "EF", "EFC", "B"), (List, Queued, Upcoming, Skipped));
+        await DoAsync(() => _nowPlaying.Move(Ids("C"), Id('E'))); // the queue still plays in list order
+        Assert.Equal(("AECBF", "ECF"), (List, Queued));
+    }
+
     // ------------------------------------------------------------------ all together
 
     [Theory]
@@ -619,7 +695,7 @@ public sealed class ListEditingTests : IDisposable
             EntryId? any = Now.Entries.Count == 0 || random.Next(5) == 0 ? null : Now.Entries[random.Next(Now.Entries.Count)].Id;
             var tracks = Tracks(Titles[random.Next(8)] + Titles[random.Next(8)]);
             var before = Now;
-            var kind = random.Next(16);
+            var kind = random.Next(18);
             await DoAsync(kind switch
             {
                 0 => () => _nowPlaying.Remove(some),
@@ -635,6 +711,7 @@ public sealed class ListEditingTests : IDisposable
                 12 => _nowPlaying.Next,
                 13 => _nowPlaying.Previous,
                 14 when any is { } chosen => random.Next(2) == 0 ? () => _nowPlaying.SetStopAfter(chosen) : () => _nowPlaying.PlayEntry(chosen),
+                16 or 17 => () => _nowPlaying.ToggleSkip(some),
                 15 => () => _nowPlaying.PlayNowAsync(Tracks("ABCDEFGH"), 3),
                 _ => _nowPlaying.Undo,
             });
@@ -660,11 +737,11 @@ public sealed class ListEditingTests : IDisposable
         }
 
         if (PlayingIndex is null) await PlayAsync("ABCDEFGH", 'A'); // what played outside the list may be found in it again
-        var (list, queued) = (List, Queued);
+        var (list, queued, skipped) = (List, Queued, Skipped);
         _nowPlaying.Dispose();
         _nowPlaying = Start(seed);
         await _nowPlaying.QueueLastAsync([]);
-        Assert.Equal((list, queued), (List, Queued));
+        Assert.Equal((list, queued, skipped), (List, Queued, Skipped));
         Assert.Null(Now.LastChange);
     }
 
@@ -674,6 +751,9 @@ public sealed class ListEditingTests : IDisposable
         Assert.True(ids.Count == Now.Entries.Count, what);
         Assert.True(Now.Queued.All(entry => ids.Contains(entry.Id)), what);
         Assert.True(Now.Upcoming.All(entry => ids.Contains(entry.Id)), what);
+        Assert.True(Now.Skipped.All(ids.Contains), what);
+        Assert.True(!Now.Upcoming.Any(entry => Now.Skipped.Contains(entry.Id)), what);
+        Assert.True(Now.Next is not { } next || !Now.Skipped.Contains(next.Id), what);
         Assert.True(Now.Upcoming.DistinctBy(entry => entry.Id).Count() == Now.Upcoming.Count, what);
         Assert.True(Now.Upcoming.Take(Now.Queued.Count).SequenceEqual(Now.Queued), what);
         Assert.True(Now.StopAfter is not { } target || ids.Contains(target) || target == Now.Playing?.Entry.Id, what);

@@ -33,8 +33,9 @@ public sealed partial class NowPlaying : INowPlaying
     private readonly NowPlayingSaver _saver;
     private readonly StartUpMode _startUp;
     private readonly ITimer _positionSaveTimer;
-    private IReadOnlyList<Entry>? _savedEntries; // the list, Queued entries and playing Entry last given to the saver
+    private IReadOnlyList<Entry>? _savedEntries; // the list, Queued entries, Skip list and playing Entry last given to the saver
     private IReadOnlyList<Entry>? _savedQueued;
+    private IReadOnlySet<EntryId>? _savedSkipped;
     private Entry? _savedPlaying;
     private SavedPlaybackState _savedState;
     private bool _isSavingPosition; // the timer runs
@@ -64,7 +65,8 @@ public sealed partial class NowPlaying : INowPlaying
         _library = library;
         _logger = logger;
         _saver = new NowPlayingSaver(library, logger);
-        (_savedEntries, _savedQueued) = (_list.Entries, _list.Queued);
+        _saver.StartFrom(_list.Entries, _list.Queued, _list.Skipped, SavedPlayback.None); // what a new Library holds
+        (_savedEntries, _savedQueued, _savedSkipped) = (_list.Entries, _list.Queued, _list.Skipped);
         _player.Changed += OnPlayerChanged;
         _queue.Add(Restore); // before any command
         _thread = new Thread(Run) { IsBackground = true, Name = ThreadName };
@@ -304,7 +306,7 @@ public sealed partial class NowPlaying : INowPlaying
     {
         if (_startUp == StartUpMode.ClearList)
         {
-            _saver.StartFrom(entries: null, queued: [], SavedPlayback.None);
+            _saver.StartFrom(entries: null, queued: [], _list.Skipped, SavedPlayback.None);
             Save();
             return;
         }
@@ -313,9 +315,10 @@ public sealed partial class NowPlaying : INowPlaying
         if (saved.Entries.Count == 0) return;
         Entry[] entries = [.. saved.Entries.Select(entry => _list.Create(entry.Track, entry.Path))];
         Entry[] queued = [.. saved.Queued.Where(place => place >= 0 && place < entries.Length).Select(place => entries[place])];
-        _list.Restore(entries, saved.Playback.PlayingIndex, saved.Playback.PlayingPath, queued);
-        _saver.StartFrom(_list.Entries, _list.Queued, saved.Playback);
-        (_savedEntries, _savedQueued, _savedPlaying, _savedState) = (_list.Entries, _list.Queued, _list.Playing, saved.Playback.State);
+        Entry[] skipped = [.. saved.Skipped.Where(place => place >= 0 && place < entries.Length).Select(place => entries[place])];
+        _list.Restore(entries, saved.Playback.PlayingIndex, saved.Playback.PlayingPath, queued, skipped);
+        _saver.StartFrom(_list.Entries, _list.Queued, _list.Skipped, saved.Playback);
+        (_savedEntries, _savedQueued, _savedSkipped, _savedPlaying, _savedState) = (_list.Entries, _list.Queued, _list.Skipped, _list.Playing, saved.Playback.State);
         if (_list.Playing is { } entry)
         {
             _playing = new PlayingEntry(entry, FieldsOf(entry));
@@ -611,6 +614,7 @@ public sealed partial class NowPlaying : INowPlaying
             _list.Entries, _playing, _list.AfterPlaying, _playerState.State, _playerState.Duration, _playerState.Position, _playerState.LastError)
         {
             Queued = _list.Queued,
+            Skipped = _list.Skipped,
             Upcoming = UpcomingNow(),
             PassedOver = _passedOver,
             Repeat = _list.Repeat,
@@ -622,7 +626,7 @@ public sealed partial class NowPlaying : INowPlaying
         Volatile.Write(ref _current, snapshot);
         Changed?.Invoke(this, snapshot);
         if (!ReferenceEquals(_list.Entries, _savedEntries) || !ReferenceEquals(_list.Queued, _savedQueued)
-            || !ReferenceEquals(_list.Playing, _savedPlaying) || PlaybackNow().State != _savedState) Save();
+            || !ReferenceEquals(_list.Skipped, _savedSkipped) || !ReferenceEquals(_list.Playing, _savedPlaying) || PlaybackNow().State != _savedState) Save();
     }
 
     /// <summary>The first <b>Upcoming entries</b>: the same object as in the last snapshot while they are the same.</summary>
@@ -645,8 +649,8 @@ public sealed partial class NowPlaying : INowPlaying
     private void Save()
     {
         var playback = PlaybackNow();
-        (_savedEntries, _savedQueued, _savedPlaying, _savedState) = (_list.Entries, _list.Queued, _list.Playing, playback.State);
-        _saver.Save(_list.Entries, _list.Queued, playback);
+        (_savedEntries, _savedQueued, _savedSkipped, _savedPlaying, _savedState) = (_list.Entries, _list.Queued, _list.Skipped, _list.Playing, playback.State);
+        _saver.Save(_list.Entries, _list.Queued, _list.Skipped, playback);
     }
 
     private SavedPlayback PlaybackNow()

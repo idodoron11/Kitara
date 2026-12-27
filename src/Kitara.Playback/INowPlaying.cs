@@ -200,6 +200,14 @@ public interface INowPlaying : IDisposable
     /// <summary>Makes <b>Queued entries</b> among <paramref name="entries"/> ordinary ones, where they are; with shuffle on they play after all others. It is not undone.</summary>
     void RemoveFromQueue(IReadOnlyCollection<EntryId> entries);
 
+    /// <summary>
+    /// Puts each of <paramref name="entries"/> on the <b>Skip list</b>, or takes it off when it is on it.
+    /// Those on it stay in the list, but whatever moves on or back passes over them, and they are not
+    /// queued any more. The playing Entry plays on, and <see cref="RepeatMode.One"/> and <see cref="Play"/>
+    /// still start it again. <see cref="PlayEntry"/> takes the one it starts off. It is not undone.
+    /// </summary>
+    void ToggleSkip(IReadOnlyCollection<EntryId> entries);
+
     /// <summary>Takes every Entry out of the list. What plays or is paused goes on to its end.</summary>
     void Clear();
 

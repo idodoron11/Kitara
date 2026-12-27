@@ -110,11 +110,16 @@ public sealed record NowPlayingSnapshot(
     /// <summary>The <b>Queued entries</b>, in the order they play. The same object until they change.</summary>
     public IReadOnlyList<Entry> Queued { get; init; } = [];
 
+    /// <summary>The Entries of the list that are on the <b>Skip list</b>. The same object until they change.</summary>
+    public IReadOnlySet<EntryId> Skipped { get; init; } = EmptySkipList;
+
     /// <summary>
     /// The first <see cref="NowPlaying.UpcomingLimit"/> <b>Upcoming entries</b>, in the order they play.
     /// They do not wrap with <see cref="RepeatMode.All"/>. The same object until they change.
     /// </summary>
     public IReadOnlyList<Entry> Upcoming { get; init; } = [];
+
+    private static readonly IReadOnlySet<EntryId> EmptySkipList = new HashSet<EntryId>();
 
     public static NowPlayingSnapshot Empty { get; } = new([], null, null, PlayerState.NoFile, TimeSpan.Zero, TimeSpan.Zero, null);
 

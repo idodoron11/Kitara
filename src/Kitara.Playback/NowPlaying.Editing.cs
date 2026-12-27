@@ -40,6 +40,11 @@ public sealed partial class NowPlaying
         if (_list.RemoveFromQueue(ids)) Publish();
     });
 
+    public void ToggleSkip(IReadOnlyCollection<EntryId> entries) => Edit(entries, ids =>
+    {
+        if (_list.ToggleSkip(ids)) Publish();
+    });
+
     public void Clear() => TryPost(() =>
     {
         if (_list.Clear(playsOn: !IsStopped)) FollowEditedList();

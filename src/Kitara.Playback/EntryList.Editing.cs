@@ -79,20 +79,20 @@ internal sealed partial class EntryList
 
         // Queued entries elsewhere than right after the playing one do not play in list order anyway.
         var playsInOrder = !IsShuffled && queued.Length > 0
-            && entries.Skip(playing + 1).Take(queued.Length).Select(entry => entry.Id).SequenceEqual(queued.Select(entry => entry.Id));
-        Remember(ListChangeKind.Move, entries.Count(entry => ids.Contains(entry.Id)), playsInOrder ? [.. Upcoming] : null);
+            && WithoutSkipped(entries.Skip(playing + 1)).Take(queued.Length).Select(entry => entry.Id).SequenceEqual(queued.Select(entry => entry.Id));
+        Remember(ListChangeKind.Move, entries.Count(entry => ids.Contains(entry.Id)), playsInOrder ? [.. InOrder] : null);
         SetEntries(moved);
-        if (playsInOrder) QueueIn(entries[(playing + 1)..], ids);
+        if (playsInOrder) QueueIn([.. WithoutSkipped(entries.Skip(playing + 1))], ids);
         return true;
     }
 
     private bool MoveUpcoming(HashSet<EntryId> ids, EntryId? after)
     {
-        Entry[] upcoming = [.. Upcoming];
+        Entry[] upcoming = [.. InOrder];
         if (Moved(upcoming, ids, after) is not { } moved) return false;
         Remember(ListChangeKind.Move, upcoming.Count(entry => ids.Contains(entry.Id)), upcoming);
-        QueueIn(moved, ids);
-        if (IsShuffled) shuffle.PlayNext(moved[queued.Length..]);
+        QueueIn([.. WithoutSkipped(moved)], ids);
+        if (IsShuffled) shuffle.PlayNext([.. moved.ExceptBy(queued.Select(entry => entry.Id), entry => entry.Id)]);
         else SetEntries(Moved(entries, ids, after ?? Place?.Id) ?? entries);
         return true;
     }
@@ -117,7 +117,7 @@ internal sealed partial class EntryList
             : PathKey.Comparer.Equals(step.Place?.Path, current.Path) ? step.Place
             : Array.FindLast(step.Entries, entry => PathKey.Comparer.Equals(entry.Path, current.Path));
         var place = same ?? entries.Take(playing + 1).LastOrDefault(IsBack) ?? step.Place;
-        var stillToPlay = step.Upcoming is null ? [] : Upcoming.ToArray();
+        var stillToPlay = step.Upcoming is null ? [] : InOrder.ToArray();
 
         outside = same is null && playsOn ? current : null;
         KeepQueued(entry => IsBack(entry) && entry.Id != same?.Id);
@@ -130,6 +130,7 @@ internal sealed partial class EntryList
         }
 
         entries = step.Entries;
+        KeepSkipped(before.Contains);
         playing = place is null ? -1 : IndexOf(place);
         if (step.Upcoming is not null) PlayAsBefore(step, stillToPlay);
         ForgetStopAfterIfGone();
@@ -141,7 +142,7 @@ internal sealed partial class EntryList
     {
         var left = stillToPlay.Select(entry => entry.Id).ToHashSet();
         if (!IsShuffled) left.UnionWith(entries.Skip(playing + 1).Select(entry => entry.Id)); // the playing one may have been moved past them
-        Entry[] queuedBefore = [.. step.Queued.Where(entry => left.Contains(entry.Id) && entry.Id != Playing?.Id)];
+        Entry[] queuedBefore = [.. step.Queued.Where(entry => left.Contains(entry.Id) && entry.Id != Playing?.Id && !IsSkipped(entry))];
         if (IsShuffled)
         {
             // What was not to play then was gone back over since, so it comes first.
@@ -183,6 +184,7 @@ internal sealed partial class EntryList
             entries = [.. entries.Where(entry => !isTaken(entry))];
         }
 
+        if (skipped.Count > 0) KeepSkipped(entries.Select(entry => entry.Id).ToHashSet().Contains);
         ForgetStopAfterIfGone();
     }
 
