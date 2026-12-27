@@ -22,7 +22,7 @@ public sealed partial class MainWindow
         Run(PlayingTracksMenu.RemoveFromQueue, PlayingTracks.RemoveSelectedFromQueue);
         Run(PlayingTracksMenu.StopAfter, PlayingTracks.ToggleStopAfterSelected);
         Run(PlayingTracksMenu.Remove, PlayingTracks.RemoveSelected);
-        Run(MainMenu.UndoPlayingTracks, () => ViewModel?.PlayingTracks.Undo());
+        Run(MainMenu.UndoNowPlayingList, () => ViewModel?.PlayingTracks.Undo());
 
         void Run(string action, Action run) => _menuActions[action] = () =>
         {
