@@ -122,6 +122,26 @@ public sealed partial class NowPlayingTests
     }
 
     [Fact]
+    public async Task While_repeat_all_is_on_the_played_entries_all_stay_and_the_older_ones_leave_after_it_is_off()
+    {
+        await _nowPlaying.PlayNowAsync(await AddTracksAsync("One", "Two", "Three", "Four", "Five"), 0);
+        _nowPlaying.SetRepeat(RepeatMode.All);
+        _nowPlaying.SetKeepPlayed(1);
+
+        foreach (var title in new[] { "Two", "Three", "Four", "Five", "One", "Two", "Three" })
+        {
+            _nowPlaying.Next();
+            Assert.Equal(5, _recorder.WaitFor(s => Plays(s, title)).Entries.Count);
+            _recorder.Clear();
+        }
+
+        _nowPlaying.SetRepeat(RepeatMode.Off);
+        Assert.Equal(5, _recorder.WaitFor(s => s.Repeat == RepeatMode.Off).Entries.Count); // not at once: another click may turn it on again
+        _nowPlaying.Next();
+        Assert.Equal(["Three", "Four", "Five"], TitlesOf(_recorder.WaitFor(s => Plays(s, "Four")).Entries));
+    }
+
+    [Fact]
     public async Task The_track_the_user_selected_plays_next_once()
     {
         var tracks = await AddTracksAsync("One", "Two", "Three", "Four");

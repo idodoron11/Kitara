@@ -72,24 +72,23 @@ public interface INowPlaying : IDisposable
     /// <summary>
     /// Adds <paramref name="tracks"/>, in their order, as <b>Queued entries</b> after the playing
     /// Entry and everything queued since it started; with shuffle on, after everything queued. <b>Tracks</b> the <b>Library</b> no longer has are
-    /// left out. Nothing starts by itself. Completes once they are in the list.
+    /// left out; those already in the list are added again. Nothing starts by itself. Completes once they are in the list.
     /// </summary>
     /// <param name="tracks">Read later on another thread: do not change it after the call.</param>
-    /// <returns>With <see cref="DuplicateTracks.Report"/>, those already in the list, when that kept all from being added; else none.</returns>
-    Task<IReadOnlyList<TrackId>> QueueNextAsync(IReadOnlyList<TrackId> tracks, DuplicateTracks duplicates = DuplicateTracks.Add);
+    Task QueueNextAsync(IReadOnlyList<TrackId> tracks);
 
     /// <summary>
     /// Adds <paramref name="tracks"/> as <b>Queued entries</b> directly after the playing Entry and
     /// starts the first of them that can play; what was queued plays after them. Otherwise as
     /// <see cref="QueueNextAsync"/>.
     /// </summary>
-    Task<IReadOnlyList<TrackId>> QueueNextAndPlayAsync(IReadOnlyList<TrackId> tracks, DuplicateTracks duplicates = DuplicateTracks.Add);
+    Task QueueNextAndPlayAsync(IReadOnlyList<TrackId> tracks);
 
     /// <summary>
     /// Adds <paramref name="tracks"/>, in their order, at the end of the list. They are ordinary
     /// Entries, not Queued ones; with shuffle on, they play after all others. Otherwise as <see cref="QueueNextAsync"/>.
     /// </summary>
-    Task<IReadOnlyList<TrackId>> QueueLastAsync(IReadOnlyList<TrackId> tracks, DuplicateTracks duplicates = DuplicateTracks.Add);
+    Task QueueLastAsync(IReadOnlyList<TrackId> tracks);
 
     /// <summary>
     /// Adds the whole album of <paramref name="track"/>, by disc and track number, as <b>Queued
@@ -97,7 +96,7 @@ public interface INowPlaying : IDisposable
     /// play first: they become Queued entries before it, where they are. Otherwise the album goes
     /// where <see cref="QueueNextAsync"/> puts Tracks. Does nothing for a Track without an album.
     /// </summary>
-    Task<IReadOnlyList<TrackId>> QueueAlbumNextAsync(TrackId track, DuplicateTracks duplicates = DuplicateTracks.Add);
+    Task QueueAlbumNextAsync(TrackId track);
 
     /// <summary>
     /// Starts <paramref name="entry"/>; when it cannot play, the next that can. The <b>Queued entries</b>
@@ -116,7 +115,8 @@ public interface INowPlaying : IDisposable
 
     /// <summary>
     /// Keeps only <paramref name="count"/> <b>Played entries</b>: as each Entry starts, and at once, the
-    /// older ones leave the list, except those still queued. 0, as at first, keeps them all.
+    /// older ones leave the list, except those still queued. While <see cref="RepeatMode.All"/> repeats
+    /// the list none leave, as they play again. 0, as at first, keeps them all.
     /// </summary>
     void SetKeepPlayed(int count);
 

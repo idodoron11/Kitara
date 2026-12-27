@@ -76,49 +76,15 @@ public sealed partial class QueueingTests
     }
 
     [Fact]
-    public async Task Tracks_already_in_the_list_are_reported_instead_of_added_when_asked()
+    public async Task Tracks_already_in_the_list_are_added_again()
     {
-        await AddAsync(["A1", "A2", "B1", "B2"]);
+        await AddAsync(["A1", "A2"]);
         await PlayAsync("A1", "A2");
 
-        Assert.Equal(Tracks("A2", "A1"), await _nowPlaying.QueueNextAsync(Tracks("A2", "B1", "A1"), DuplicateTracks.Report));
-        Assert.Equal(Tracks("A2"), await _nowPlaying.QueueLastAsync(Tracks("A2"), DuplicateTracks.Report));
-        Assert.Equal(Tracks("A1", "A2"), await _nowPlaying.QueueAlbumNextAsync(_tracks["A2"], DuplicateTracks.Report));
-        Assert.Equal(Tracks("A2"), await _nowPlaying.QueueNextAndPlayAsync(Tracks("A2"), DuplicateTracks.Report));
-        Assert.Equal(["A1", "A2"], List);
-        Assert.Equal("A1", Playing);
+        await _nowPlaying.QueueLastAsync(Tracks("A1"));
+        await _nowPlaying.QueueNextAsync(Tracks("A2", "A1"));
 
-        Assert.Empty(await _nowPlaying.QueueLastAsync(Tracks("B1", "B2"), DuplicateTracks.Report));
-        Assert.Equal(["A1", "A2", "B1", "B2"], List);
-    }
-
-    [Fact]
-    public async Task Tracks_already_in_the_list_can_be_left_out_or_added_again()
-    {
-        await AddAsync(["A1", "A2", "B1", "B2"]);
-        await PlayAsync("A1", "B1");
-
-        Assert.Empty(await _nowPlaying.QueueLastAsync(Tracks("A1", "A2"), DuplicateTracks.LeaveOut));
-        Assert.Equal(["A1", "B1", "A2"], List);
-        await _nowPlaying.QueueAlbumNextAsync(_tracks["B1"], DuplicateTracks.LeaveOut);
-        Assert.Equal(["A1", "B2", "B1", "A2"], List);
-        await _nowPlaying.QueueNextAndPlayAsync(Tracks("A1"), DuplicateTracks.LeaveOut);
-        Assert.Equal("A1", Playing);
-        Assert.Equal(["A1", "B2", "B1", "A2"], List);
-
-        await _nowPlaying.QueueLastAsync(Tracks("A1"), DuplicateTracks.Add);
-        Assert.Equal(["A1", "B2", "B1", "A2", "A1"], List);
-    }
-
-    [Fact]
-    public async Task A_file_that_was_played_from_outside_the_library_is_a_duplicate_of_its_track()
-    {
-        var path = Kitara.Tags.Tests.TaggedMedia.Mp3(_music, "A.mp3", new Kitara.Tags.Tests.TestTags(Title: "A"));
-        await _nowPlaying.PlayFileAsync(path);
-        await _library.ScanAsync([_music], TestContext.Current.CancellationToken);
-        var track = (await _library.ReadTrackListAsync(new TrackListQuery([Kitara.Fields.FieldCode.Title]), TestContext.Current.CancellationToken)).TrackAt(0);
-
-        Assert.Equal([track], await _nowPlaying.QueueNextAsync([track], DuplicateTracks.Report));
+        Assert.Equal(["A1", "A2", "A1", "A2", "A1"], List);
     }
 
     [Fact]

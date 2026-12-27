@@ -70,18 +70,15 @@ public sealed class NowPlayingTabTests : IDisposable
         Assert.Equal(
             [("Clear list and play selected tracks only", false), ("Clear list and play album only", false), ("Clear list and play all tracks", true), ("Queue selected tracks next and play now", false)],
             window.GetVisualDescendants().OfType<RadioButton>().Where(b => b.GroupName == "PlayNowAction").Select(b => (((TextBlock)b.Content!).Text!, b.IsChecked == true)));
-        Assert.True(Part<CheckBox>(window, "WarnAboutDuplicates").IsChecked);
 
         Part<ComboBox>(window, "DoubleClickWhenStopped").SelectedItem = "Queue Last";
         Part<ComboBox>(window, "DoubleClickWhenPlaying").SelectedItem = "Queue Next";
         Part<RadioButton>(window, "PlayNowAlbum").IsChecked = true;
-        Part<CheckBox>(window, "WarnAboutDuplicates").IsChecked = false;
         Save(window);
 
         Assert.Equal(DoubleClickAction.QueueLast, _settings.Get(PlayActionSettings.DoubleClickWhenStopped));
         Assert.Equal(DoubleClickAction.QueueNext, _settings.Get(PlayActionSettings.DoubleClickWhenPlaying));
         Assert.Equal(PlayNowAction.PlayAlbum, _settings.Get(PlayActionSettings.PlayNow));
-        Assert.Equal(DuplicateWarning.AddAll, _settings.Get(PlayActionSettings.Duplicates));
         window = Open();
         Assert.Equal("Queue Next", Part<ComboBox>(window, "DoubleClickWhenPlaying").SelectedItem);
         Assert.True(Part<RadioButton>(window, "PlayNowAlbum").IsChecked);
@@ -177,20 +174,5 @@ public sealed class NowPlayingTabTests : IDisposable
         Assert.True(_settings.Get(NowPlayingSettings.FollowCursor));
         Assert.Equal(PlayingHighlight.SelectRow, _settings.Get(NowPlayingSettings.HighlightInPlayingTracks));
         Assert.Equal(PlayingHighlight.ColourText, _settings.Get(NowPlayingSettings.HighlightInMainPanel));
-    }
-
-    [AvaloniaFact]
-    public void A_kept_answer_to_leave_duplicates_out_shows_as_no_warning_and_stays()
-    {
-        _settings.Set(PlayActionSettings.Duplicates, DuplicateWarning.LeaveOut);
-        var window = Open();
-        Assert.False(Part<CheckBox>(window, "WarnAboutDuplicates").IsChecked);
-        Save(window);
-        Assert.Equal(DuplicateWarning.LeaveOut, _settings.Get(PlayActionSettings.Duplicates));
-
-        window = Open();
-        Part<CheckBox>(window, "WarnAboutDuplicates").IsChecked = true;
-        Save(window);
-        Assert.Equal(DuplicateWarning.Ask, _settings.Get(PlayActionSettings.Duplicates));
     }
 }

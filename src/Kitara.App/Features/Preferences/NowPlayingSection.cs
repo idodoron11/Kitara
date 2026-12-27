@@ -13,8 +13,8 @@ using Kitara.Settings;
 namespace Kitara.App.Features.Preferences;
 
 /// <summary>
-/// Now Playing: what double-clicking a <b>Track</b> does, what Play Now plays, the warning about
-/// duplicates, whether each start begins with an empty <b>Now Playing list</b>, and how many <b>Played
+/// Now Playing: what double-clicking a <b>Track</b> does, what Play Now plays,
+/// whether each start begins with an empty <b>Now Playing list</b>, and how many <b>Played
 /// entries</b> stay in it. A change applies at once, the one about each start at the next.
 /// </summary>
 /// <param name="commands">Says which double-click actions work: those whose <b>Command</b> has a handler.</param>
@@ -45,10 +45,6 @@ public sealed class NowPlayingSection(CommandDispatcher commands) : PreferencesS
         whenPlaying.SelectionChanged += (_, _) => ShowNote();
         ShowNote();
 
-        // Unticked also after "Do not ask again", whichever answer that kept; ticking and unticking it forgets the answer.
-        var warn = new CheckBox { Name = "WarnAboutDuplicates", Content = Wrapped(Strings.WarnAboutDuplicates), IsChecked = edit.Get(PlayActionSettings.Duplicates) == DuplicateWarning.Ask };
-        warn.IsCheckedChanged += (_, _) => edit.Set(PlayActionSettings.Duplicates, warn.IsChecked == true ? DuplicateWarning.Ask : DuplicateWarning.AddAll);
-
         return new StackPanel
         {
             Spacing = 8,
@@ -73,7 +69,6 @@ public sealed class NowPlayingSection(CommandDispatcher commands) : PreferencesS
                 },
                 Wrapped(Strings.PlayNowActionLabel),
                 Radios(edit, PlayActionSettings.PlayNow, PlayNowChoices, TextOf, "PlayNowAction"),
-                warn,
                 Check(edit, StartAndCloseSettings.ClearListOnRestart, Strings.ClearListOnRestart, "ClearListOnRestart"),
                 KeepPlayed(edit),
             },

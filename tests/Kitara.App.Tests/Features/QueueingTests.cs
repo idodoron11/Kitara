@@ -206,7 +206,6 @@ public sealed partial class QueueingTests : PlaybackTestBase
     [AvaloniaFact]
     public async Task The_menu_queues_the_selected_tracks_next_and_last_and_the_album_next()
     {
-        _settings.Set(PlayActionSettings.Duplicates, DuplicateWarning.AddAll);
         await FillAsync();
         await _nowPlaying.PlayNowAsync([.. _list.Rows!.Tracks.Take(3)], 0);
 

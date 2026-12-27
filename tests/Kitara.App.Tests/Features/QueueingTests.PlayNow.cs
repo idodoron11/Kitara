@@ -1,19 +1,14 @@
-using Avalonia;
-using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
-using Avalonia.Interactivity;
 using Avalonia.Threading;
-using Avalonia.VisualTree;
-using Kitara.App.Features.Messages;
 using Kitara.App.Features.NowPlaying;
 using Kitara.Fields;
 using Kitara.Playback;
 
 namespace Kitara.App.Tests.Features;
 
-// Play Now, double-click and the question about duplicates, as the user's Preferences say.
+// Play Now and double-click, as the user's Preferences say.
 public sealed partial class QueueingTests
 {
     private void DoubleClick(int row, RawInputModifiers modifiers = RawInputModifiers.None)
@@ -33,22 +28,6 @@ public sealed partial class QueueingTests
     {
         WaitForList(list);
         UiWaitUntil(() => _nowPlaying.Current is { State: PlayerState.Playing, Playing: { } playing } && playing.Fields[FieldCode.Title].Text == title, $"{title} plays");
-    }
-
-    private MessageDialog WaitForQuestion()
-    {
-        UiWaitUntil(() => _window.OwnedWindows.OfType<MessageDialog>().Any(), "the question shows");
-        Dispatcher.UIThread.RunJobs();
-        return _window.OwnedWindows.OfType<MessageDialog>().Single();
-    }
-
-    private static T Part<T>(Visual root, string name) where T : Control => root.GetVisualDescendants().OfType<T>().Single(c => c.Name == name);
-
-    private static void Answer(MessageDialog question, string button, bool doNotAskAgain = false)
-    {
-        Part<CheckBox>(question, "OptionBox").IsChecked = doNotAskAgain;
-        Part<Button>(question, button).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Dispatcher.UIThread.RunJobs();
     }
 
     [AvaloniaFact]
@@ -185,57 +164,18 @@ public sealed partial class QueueingTests
     }
 
     [AvaloniaFact]
-    public async Task Queueing_tracks_already_in_the_list_asks_whether_to_add_them()
+    public async Task Queueing_tracks_already_in_the_list_adds_them_again_without_a_question()
     {
         await FillAsync();
         await _nowPlaying.PlayNowAsync([.. _list.Rows!.Tracks.Take(2)], 0);
         Click(1);
         Click(2, Command);
 
-        _ = _window.Commands.RunAsync("PlaybackPlayLast");
-        var question = WaitForQuestion();
-        Assert.Equal("Duplicate track detected - do you want to add the track to the playing tracks list?", question.Text);
-        Assert.Equal("1 - A2", Part<TextBlock>(question, "DetailsText").Text);
-        question.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
-        Dispatcher.UIThread.RunJobs();
-        Assert.Empty(_window.OwnedWindows);
-        WaitForList("A1", "A2"); // closed: nothing was added
-
-        _ = _window.Commands.RunAsync("PlaybackPlayLast");
-        Answer(WaitForQuestion(), "NoButton");
-        WaitForList("A1", "A2", "B1");
-
-        _ = _window.Commands.RunAsync("PlaybackPlayNext");
-        question = WaitForQuestion();
-        Assert.Equal("Duplicate tracks detected - do you want to add the tracks to the playing tracks list?", question.Text);
-        _ = _window.Commands.RunAsync("PlaybackPlayNext"); // its Hotkey works over the question, but asks nothing more
-        Dispatcher.UIThread.RunJobs();
-        Answer(question, "YesButton");
-        WaitForList("A1", "A2", "B1", "A2", "B1");
-        Assert.Empty(_window.OwnedWindows);
-        Assert.Equal(DuplicateWarning.Ask, _settings.Get(PlayActionSettings.Duplicates));
-    }
-
-    [AvaloniaFact]
-    public async Task Do_not_ask_again_keeps_the_answer()
-    {
-        await FillAsync();
-        await _nowPlaying.PlayNowAsync([.. _list.Rows!.Tracks.Take(2)], 0);
-        Click(1);
-        Click(2, Command);
-
-        _ = _window.Commands.RunAsync("PlaybackPlayLast");
-        Answer(WaitForQuestion(), "NoButton", doNotAskAgain: true);
-        WaitForList("A1", "A2", "B1");
         await _window.Commands.RunAsync("PlaybackPlayLast");
-        WaitForList("A1", "A2", "B1");
-
-        _settings.Set(PlayActionSettings.Duplicates, DuplicateWarning.Ask);
-        _ = _window.Commands.RunAsync("PlaybackPlayLast");
-        Answer(WaitForQuestion(), "YesButton", doNotAskAgain: true);
-        WaitForList("A1", "A2", "B1", "A2", "B1");
+        WaitForList("A1", "A2", "A2", "B1");
         await _window.Commands.RunAsync("PlaybackPlayNext");
-        WaitForList("A1", "A2", "B1", "A2", "B1", "A2", "B1");
+        WaitForList("A1", "A2", "B1", "A2", "A2", "B1");
+
         Assert.Empty(_window.OwnedWindows);
     }
 }

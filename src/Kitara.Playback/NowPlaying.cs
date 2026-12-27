@@ -164,33 +164,33 @@ public sealed partial class NowPlaying : INowPlaying
         });
     }
 
-    public Task<IReadOnlyList<TrackId>> QueueNextAsync(IReadOnlyList<TrackId> tracks, DuplicateTracks duplicates = DuplicateTracks.Add)
+    public Task QueueNextAsync(IReadOnlyList<TrackId> tracks)
     {
         ArgumentNullException.ThrowIfNull(tracks);
-        return RunAsync(() => Add(tracks, duplicates, _list.QueueNext), whenFailed: []);
+        return RunAsync(() => Add(tracks, _list.QueueNext));
     }
 
-    public Task<IReadOnlyList<TrackId>> QueueNextAndPlayAsync(IReadOnlyList<TrackId> tracks, DuplicateTracks duplicates = DuplicateTracks.Add)
+    public Task QueueNextAndPlayAsync(IReadOnlyList<TrackId> tracks)
     {
         ArgumentNullException.ThrowIfNull(tracks);
-        return RunAsync(() => Add(tracks, duplicates, entries =>
+        return RunAsync(() => Add(tracks, entries =>
         {
             _list.QueueFirst(entries);
             Skip(() => _list.StartingAt(entries[0]));
-        }), whenFailed: []);
+        }));
     }
 
-    public Task<IReadOnlyList<TrackId>> QueueLastAsync(IReadOnlyList<TrackId> tracks, DuplicateTracks duplicates = DuplicateTracks.Add)
+    public Task QueueLastAsync(IReadOnlyList<TrackId> tracks)
     {
         ArgumentNullException.ThrowIfNull(tracks);
-        return RunAsync(() => Add(tracks, duplicates, _list.QueueLast), whenFailed: []);
+        return RunAsync(() => Add(tracks, _list.QueueLast));
     }
 
-    public Task<IReadOnlyList<TrackId>> QueueAlbumNextAsync(TrackId track, DuplicateTracks duplicates = DuplicateTracks.Add) => RunAsync(() =>
+    public Task QueueAlbumNextAsync(TrackId track) => RunAsync(() =>
     {
         var album = Wait(_library.FindAlbumTracksAsync(track));
-        return Add(album, duplicates, entries => _list.QueueAlbumNext(entries, _list.Queued.Count == 0 && !_list.IsShuffled ? RestOfPlayingAlbum() : 0));
-    }, whenFailed: []);
+        Add(album, entries => _list.QueueAlbumNext(entries, _list.Queued.Count == 0 && !_list.IsShuffled ? RestOfPlayingAlbum() : 0));
+    });
 
     public void PlayEntry(EntryId entry) => TryPost(() =>
     {
@@ -391,24 +391,14 @@ public sealed partial class NowPlaying : INowPlaying
 
     /// <summary>
     /// Gives new Entries for <paramref name="tracks"/> to <paramref name="add"/>, which puts them in the
-    /// list, and raises the change. Gives back what <see cref="DuplicateTracks.Report"/> asks for.
+    /// list, and raises the change.
     /// </summary>
-    private IReadOnlyList<TrackId> Add(IReadOnlyList<TrackId> tracks, DuplicateTracks duplicates, Action<IReadOnlyList<Entry>> add)
+    private void Add(IReadOnlyList<TrackId> tracks, Action<IReadOnlyList<Entry>> add)
     {
         Entry[] entries = [.. CreateEntries(tracks).OfType<Entry>()];
-        if (duplicates != DuplicateTracks.Add)
-        {
-            var tracksInList = _list.Entries.Select(entry => entry.Track).OfType<TrackId>().ToHashSet();
-            var filesInList = _list.Entries.Where(entry => entry.Track is null).Select(entry => entry.Path).ToHashSet(PathKey.Comparer);
-            var found = entries.ToLookup(entry => tracksInList.Contains(entry.Track!.Value) || filesInList.Contains(entry.Path));
-            if (duplicates == DuplicateTracks.Report && found[true].Any()) return [.. found[true].Select(entry => entry.Track!.Value)];
-            entries = [.. found[false]];
-        }
-
-        if (entries.Length == 0) return [];
+        if (entries.Length == 0) return;
         add(entries);
         Publish();
-        return [];
     }
 
     /// <summary>How many Entries directly after the playing one are on its album; asked while nothing is queued.</summary>
@@ -551,7 +541,8 @@ public sealed partial class NowPlaying : INowPlaying
 
     private void KeepPlayed()
     {
-        if (_keepPlayed > 0) _list.KeepPlayed(_keepPlayed);
+        // With Repeat All they play again: without them, each round would be shorter than the last.
+        if (_keepPlayed > 0 && _list.Repeat != RepeatMode.All) _list.KeepPlayed(_keepPlayed);
     }
 
     /// <summary>Stops at the list's playing Entry, which can play again unless it failed: after a pass that found nothing to play, or when that Entry is another now.</summary>
@@ -701,23 +692,15 @@ public sealed partial class NowPlaying : INowPlaying
     private void OnPlayerChanged(object? sender, PlayerSnapshot snapshot) => TryPost(() => FollowPlayer(snapshot));
 
     /// <summary>Queues <paramref name="command"/>; the task completes once it has run (or failed, which is logged), or at once after Dispose.</summary>
-    private Task RunAsync(Action command) => RunAsync(() =>
+    private Task RunAsync(Action command)
     {
-        command();
-        return true;
-    }, whenFailed: false);
-
-    /// <summary>As the other overload, with what <paramref name="command"/> gives, or <paramref name="whenFailed"/> when it did not finish.</summary>
-    private Task<T> RunAsync<T>(Func<T> command, T whenFailed)
-    {
-        var done = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         if (!TryPost(() =>
             {
-                var result = whenFailed;
-                try { result = command(); }
-                finally { done.SetResult(result); }
+                try { command(); }
+                finally { done.SetResult(); }
             }))
-            done.SetResult(whenFailed);
+            done.SetResult();
         return done.Task;
     }
 

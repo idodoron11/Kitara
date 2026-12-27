@@ -28,19 +28,6 @@ public enum PlayNowAction
     PlayAlbum,
 }
 
-/// <summary>What happens when Tracks to queue are already in the <b>Now Playing list</b>.</summary>
-public enum DuplicateWarning
-{
-    /// <summary>The user is asked.</summary>
-    Ask,
-
-    /// <summary>They are added again.</summary>
-    AddAll,
-
-    /// <summary>Only the others are added.</summary>
-    LeaveOut,
-}
-
 /// <summary>The <b>Preferences</b> about playing and queueing what the track list has selected, on Now Playing.</summary>
 public static class PlayActionSettings
 {
@@ -55,15 +42,10 @@ public static class PlayActionSettings
     /// <summary>What Play Now plays. <b>Default</b>: the whole view.</summary>
     public static readonly Setting<PlayNowAction> PlayNow =
         Setting.Preference("nowPlaying.playNowAction", PlayNowAction.PlayAll, PlayActionJson.Default.PlayNowAction, PreferencesTab.NowPlaying);
-
-    /// <summary>What happens to duplicates; the question's "Do not ask again" keeps its answer here. <b>Default</b>: ask.</summary>
-    public static readonly Setting<DuplicateWarning> Duplicates =
-        Setting.Preference("nowPlaying.duplicates", DuplicateWarning.Ask, PlayActionJson.Default.DuplicateWarning, PreferencesTab.NowPlaying);
 }
 
 /// <summary>The source-generated serialisers of these settings (no reflection).</summary>
 [JsonSourceGenerationOptions(UseStringEnumConverter = true)]
 [JsonSerializable(typeof(DoubleClickAction))]
 [JsonSerializable(typeof(PlayNowAction))]
-[JsonSerializable(typeof(DuplicateWarning))]
 internal sealed partial class PlayActionJson : JsonSerializerContext;

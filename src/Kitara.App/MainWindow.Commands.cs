@@ -63,7 +63,7 @@ public sealed partial class MainWindow
         {
             Commands.Register(name, () => ViewModel?.PlayerBar.Skip(TimeSpan.FromSeconds(seconds)));
         }
-        var playActions = new PlayActions(() => ViewModel, () => Settings, () => TrackList.SelectedTracks, AskAboutDuplicatesAsync);
+        var playActions = new PlayActions(() => ViewModel, () => Settings, () => TrackList.SelectedTracks);
         NowPlayingCommands.Register(Commands, () => ViewModel, playActions);
         TrackList.ActivateCommand = new AsyncRelayCommand(() => Commands.RunAsync(playActions.DoubleClickCommand()));
         TrackList.UserSelected += (_, _) => ViewModel?.OnUserSelected(() => TrackList.SelectedTracks.First);
@@ -83,13 +83,6 @@ public sealed partial class MainWindow
             if (_hostOs == HostOs.MacOS) ShowMacMenu();
         };
         _menuActions[TrackListMenu.QueueAlbumNext] = playActions.QueueAlbumNextAsync;
-    }
-
-    /// <summary>Asks whether to add <b>Tracks</b> that are already in the <b>Now Playing list</b>; null when closed unanswered.</summary>
-    private async Task<DuplicateAnswer?> AskAboutDuplicatesAsync(string question, string names)
-    {
-        var (answer, doNotAskAgain) = await MessageDialog.AskYesNoAsync(this, question, names, Strings.DoNotAskAgain);
-        return answer == MessageAnswer.Cancel ? null : new DuplicateAnswer(AddAll: answer == MessageAnswer.Yes, Remember: doNotAskAgain);
     }
 
     private PlayerBarViewModel? _followedPlayerBar;

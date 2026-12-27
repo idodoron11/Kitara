@@ -217,23 +217,6 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
     }
 
     [AvaloniaFact]
-    public void The_question_about_duplicates_fits()
-    {
-        var owner = new Window();
-        owner.Show();
-        _ = MessageDialog.AskYesNoAsync(owner, Message.Format(Strings.DuplicatesQuestion, ("count", 11)), Message.Format(Strings.DuplicatesMore, ("count", 1)), Strings.DoNotAskAgain);
-        Dispatcher.UIThread.RunJobs();
-        var question = owner.OwnedWindows.OfType<MessageDialog>().Single();
-
-        var texts = ShownTexts(question);
-        Assert.Contains(texts, t => t.Text == Strings.DoNotAskAgain);
-        AssertFit(texts);
-        AssertTranslated(texts);
-        question.Close();
-        owner.Close();
-    }
-
-    [AvaloniaFact]
     public void The_header_bars_menus_and_its_button_editor_fit()
     {
         using var viewModel = new MainWindowViewModel(_nowPlaying, _library);

@@ -145,20 +145,21 @@ public sealed partial class ShuffleTests : NowPlayingTestBase
     }
 
     [Fact]
-    public async Task Keeping_the_last_played_never_removes_what_plays_again()
+    public async Task Keeping_the_last_played_removes_nothing_while_repeat_all_is_on_and_never_what_plays_again()
     {
         await AddAsync(Ten);
         await _nowPlaying.PlayNowAsync(Tracks(Ten), 0);
         await ShuffleAsync();
         _nowPlaying.SetRepeat(RepeatMode.All);
         _nowPlaying.SetKeepPlayed(3);
-        await PlayOnAsync(9);
-        var left = List;
-        Assert.Equal(4, left.Length);
+        Assert.Equal(14, (await PlayOnAsync(14)).Count); // into the second round
+        Assert.Equal(Ten, List);
 
-        Assert.Equal(12, (await PlayOnAsync(12)).Count);
+        _nowPlaying.SetRepeat(RepeatMode.Off);
+        var last = await PlayOnAsync();
 
-        Assert.Equal(left, List);
+        Assert.Equal(5, last.Count); // the rest of the round, with none of it removed
+        Assert.Equal(4, List.Length);
     }
 
     [Fact]

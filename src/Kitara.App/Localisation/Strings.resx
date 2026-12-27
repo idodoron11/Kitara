@@ -360,24 +360,6 @@
     <value>Queue selected tracks next and play now</value>
     <comment>Preferences dialog, Now Playing tab, after "Play Now action:": the playing tracks list is kept, and the selected tracks are put after the playing one and started.</comment>
   </data>
-  <data name="WarnAboutDuplicates" xml:space="preserve">
-    <value>Warn when duplicates are added to the playing tracks list</value>
-    <comment>Preferences dialog, Now Playing tab: check box. While it is ticked, queueing tracks that are already in the list asks first.</comment>
-  </data>
-
-  <!-- Queueing tracks that are already in the list -->
-  <data name="DuplicatesQuestion" xml:space="preserve">
-    <value>{count, plural, one {Duplicate track detected - do you want to add the track to the playing tracks list?} other {Duplicate tracks detected - do you want to add the tracks to the playing tracks list?}}</value>
-    <comment>Question with Yes and No when tracks to queue are already in the list of playing tracks; the tracks are listed under it. Yes adds them again, No adds only the other tracks. {count} is how many are already in the list.</comment>
-  </data>
-  <data name="DuplicatesMore" xml:space="preserve">
-    <value>{count, plural, one {and {count, number} more} other {and {count, number} more}}</value>
-    <comment>Last line of the tracks listed under the question about duplicate tracks, when there are too many to list. {count} is how many are not listed.</comment>
-  </data>
-  <data name="DoNotAskAgain" xml:space="preserve">
-    <value>Do not ask again</value>
-    <comment>Check box in the question about duplicate tracks: the same answer is used from now on.</comment>
-  </data>
 
   <!-- Start-up and closing, in Preferences -->
   <data name="ConfirmCloseWhilePlaying" xml:space="preserve">
