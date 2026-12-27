@@ -204,18 +204,22 @@ public sealed partial class NowPlayingTests
         Assert.Equal(3, two.Entries.Count);
     }
 
+    /// <summary>Takes Tracks out of the Library, as nothing in Kitara does yet; their files stay.</summary>
+    private void DeleteFromLibrary(IReadOnlyCollection<TrackId> tracks)
+    {
+        using var database = new SqliteConnection($"Data Source={Path.Combine(_library.Folder, SqliteLibrary.DatabaseFileName)}");
+        database.Open();
+        using var delete = database.CreateCommand();
+        delete.CommandText = $"DELETE FROM track WHERE id IN ({string.Join(",", tracks.Select(track => track.Value))})";
+        Assert.Equal(tracks.Count, delete.ExecuteNonQuery());
+    }
+
     [Fact]
     public async Task A_track_that_left_the_library_plays_by_its_path_with_its_files_tags()
     {
         var tracks = await AddTracksAsync("One", "Two");
         await _nowPlaying.PlayNowAsync(tracks, 0);
-        using (var database = new SqliteConnection($"Data Source={Path.Combine(_library.Folder, SqliteLibrary.DatabaseFileName)}"))
-        {
-            database.Open();
-            using var delete = database.CreateCommand();
-            delete.CommandText = $"DELETE FROM track WHERE id = {tracks[1].Value}";
-            Assert.Equal(1, delete.ExecuteNonQuery());
-        }
+        DeleteFromLibrary([tracks[1]]);
 
         _nowPlaying.Next();
 

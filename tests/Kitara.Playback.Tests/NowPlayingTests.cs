@@ -630,6 +630,19 @@ public sealed partial class NowPlayingTests : IDisposable
         Assert.Equal("A1", Title(_nowPlaying.Current));
     }
 
+    [Fact]
+    public async Task Album_jumps_know_the_albums_of_tracks_that_left_the_library()
+    {
+        var tracks = await AddAlbumsAsync("A1", "A2", "B1");
+        await PlayListAsync(tracks, ["A1", "A2", "B1"], 0);
+        DeleteFromLibrary(tracks.Values);
+
+        _nowPlaying.NextAlbum();
+        _recorder.WaitFor(s => Plays(s, "B1"));
+
+        Assert.Equal(["B1", "A1"], StartedBy(_nowPlaying.PreviousAlbum));
+    }
+
     [Theory]
     [InlineData(127, true)]
     [InlineData(128, false)]

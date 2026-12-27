@@ -583,16 +583,18 @@ public sealed partial class NowPlaying : INowPlaying
 
     private FieldValues FieldsOf(Entry entry)
     {
-        if (entry.FileFields is { } fields) return fields;
         if (entry.Track is { } track && Wait(_library.ReadFieldsAsync([track], DisplayFields)).TryGetValue(track, out var found)) return found;
-        return Wait(_library.ReadFileFieldsAsync(entry.Path)); // a file from the last session, or a Track that left the Library
+        return FileFieldsOf(entry);
     }
 
-    /// <summary>The <paramref name="fields"/> of each of <paramref name="entries"/>, in order, read in one go (more for a file outside the Library).</summary>
+    /// <summary>The Fields from the file's tags, for one that the Library does not know: a file outside it, or a Track that left it.</summary>
+    private FieldValues FileFieldsOf(Entry entry) => entry.FileFields ?? Wait(_library.ReadFileFieldsAsync(entry.Path));
+
+    /// <summary>The <paramref name="fields"/> of each of <paramref name="entries"/>, in order, read from the Library in one go (more for a file that it does not know).</summary>
     private FieldValues[] FieldsOf(IReadOnlyList<Entry> entries, IReadOnlyList<FieldCode> fields)
     {
         var read = Wait(_library.ReadFieldsAsync([.. entries.Select(entry => entry.Track).OfType<TrackId>().Distinct()], fields));
-        return [.. entries.Select(entry => entry.Track is { } track ? read.GetValueOrDefault(track, FieldValues.Empty) : FieldsOf(entry))];
+        return [.. entries.Select(entry => entry.Track is { } track && read.TryGetValue(track, out var found) ? found : FileFieldsOf(entry))];
     }
 
     /// <summary>The album of each of <paramref name="entries"/>, in order; null for one without.</summary>
