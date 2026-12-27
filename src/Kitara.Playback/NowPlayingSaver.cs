@@ -6,7 +6,8 @@ namespace Kitara.Playback;
 /// <summary>
 /// Saves the <b>Now Playing list</b> in the <b>Library</b>, one write at a time: what changes while a
 /// write runs is saved when it is done, only as it is then. A list that did not change is not
-/// written again, only its <b>Queued entries</b> and its <b>Skip list</b> if they did, and where playback is. A failed write is logged, and tried again with the next save.
+/// written again, only its <b>Queued entries</b> and its <b>Skip list</b> if they did, and where playback
+/// is; from one that only lost <b>Entries</b> those are removed. A failed write is logged, and tried again with the next save.
 /// </summary>
 internal sealed partial class NowPlayingSaver(ILibrary library, ILogger logger)
 {
@@ -72,7 +73,11 @@ internal sealed partial class NowPlayingSaver(ILibrary library, ILogger logger)
 
             try
             {
-                if (!ReferenceEquals(entries, _savedEntries))
+                if (_savedEntries is not null && !ReferenceEquals(entries, _savedEntries) && FindRemoved(_savedEntries, entries) is { } removed)
+                {
+                    await library.SaveRemovedAsync(removed, PlacesOf(queued, entries), PlacesOf(skipped, entries), playback).ConfigureAwait(false);
+                }
+                else if (!ReferenceEquals(entries, _savedEntries))
                 {
                     var saved = entries.Select(entry => new SavedEntry(entry.Track, entry.Path)).ToArray();
                     await library.SaveNowPlayingAsync(new SavedNowPlaying(saved, playback) { Queued = PlacesOf(queued, entries), Skipped = PlacesOf(skipped, entries) }).ConfigureAwait(false);
@@ -97,6 +102,23 @@ internal sealed partial class NowPlayingSaver(ILibrary library, ILogger logger)
                 LogNotSaved(logger, ex);
             }
         }
+    }
+
+    /// <summary>The places in <paramref name="before"/> of the Entries that <paramref name="now"/> lacks; null when it differs in another way, or lacks most of them.</summary>
+    private static List<int>? FindRemoved(IReadOnlyList<Entry> before, IReadOnlyList<Entry> now)
+    {
+        var count = before.Count - now.Count;
+        if (count <= 0 || count > now.Count) return null;
+        var removed = new List<int>(count);
+        for (var place = 0; place < before.Count; place++)
+        {
+            var kept = place - removed.Count;
+            if (kept < now.Count && ReferenceEquals(before[place], now[kept])) continue;
+            if (removed.Count == count) return null;
+            removed.Add(place);
+        }
+
+        return removed;
     }
 
     private static int[] PlacesOf(IReadOnlyList<Entry> queued, IReadOnlyList<Entry> entries)

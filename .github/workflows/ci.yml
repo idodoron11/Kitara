@@ -107,6 +107,16 @@ jobs:
           dotnet publish tests/Kitara.Tags.AotCheck/Kitara.Tags.AotCheck.csproj -c Release -r "$RID" -o "out/aotcheck/$RID"
           "out/aotcheck/$RID/Kitara.Tags.AotCheck" external/taglib-sharp/src/TaglibSharp.Tests/samples
 
+      # How long the user waits with 100,000 Entries in the Now Playing list, as a table in the run's
+      # summary. A time over its target is marked MISSED there but does not fail the run: a runner's
+      # speed changes too much from run to run. Only a benchmark that cannot do its work fails.
+      - name: Now Playing with 100,000 Entries (timings, Native AOT)
+        run: |
+          dotnet run --project tools/Kitara.LibraryGen -c Release -- out/bench/library 100k --files
+          dotnet publish tools/Kitara.NowPlayingBench/Kitara.NowPlayingBench.csproj -c Release -r "$RID" -o "out/bench/$RID"
+          { echo "## Now Playing with 100,000 Entries ($RID)"; echo; } >> "$GITHUB_STEP_SUMMARY"
+          "out/bench/$RID/Kitara.NowPlayingBench" out/bench/library --runs 3 | tee -a "$GITHUB_STEP_SUMMARY"
+
       - name: Publish (Native AOT)
         run: dotnet publish src/Kitara.App/Kitara.App.csproj -c Release -r "$RID" -o "out/publish/$RID"
 

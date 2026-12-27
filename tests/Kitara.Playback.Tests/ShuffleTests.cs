@@ -123,6 +123,18 @@ public sealed partial class ShuffleTests : IDisposable
     }
 
     [Fact]
+    public async Task Play_shuffled_leaves_out_tracks_the_library_does_not_have_and_still_begins_with_the_chosen_one()
+    {
+        await AddAsync("A1", "B1", "C1", "D1");
+        var unknown = new TrackId(long.MaxValue);
+
+        await _nowPlaying.PlayShuffledAsync([unknown, _tracks["A1"], unknown, .. Tracks("B1", "C1", "D1")], first: 4);
+
+        Assert.Equal("C1", Playing);
+        Assert.Equal(["A1", "B1", "C1", "D1"], List.Order());
+    }
+
+    [Fact]
     public async Task An_entry_chosen_in_the_list_starts_the_history_over_and_the_rest_of_the_order_stays()
     {
         await AddAsync(Ten);

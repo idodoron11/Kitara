@@ -27,7 +27,10 @@ public sealed partial class SqliteLibrary : ILibrary
     private const int StatusOk = 0;
 
     /// <summary>How many Track ids one read names.</summary>
-    private const int TrackReadChunk = 5_000;
+    private const int TrackReadChunk = 1_000;
+
+    /// <summary>In how many parts at most the Tracks of one call are read at the same time; more gain nothing.</summary>
+    private const int ReadParts = 4;
 
     private readonly string connectionString;
     private readonly WriterThread writer;
@@ -135,14 +138,33 @@ public sealed partial class SqliteLibrary : ILibrary
     public Task<IReadOnlyDictionary<TrackId, string>> FindPathsAsync(IReadOnlyList<TrackId> tracks, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(tracks);
-        return ReadAsync<IReadOnlyDictionary<TrackId, string>>(
+        return ReadTracksAsync<string>(tracks, [FieldCode.FilePath], () => reader => reader.GetString(1), cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<KeyValuePair<TrackId, FieldValues>>> ReadAllFieldsAsync(IReadOnlyList<FieldCode> fields, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(fields);
+        FieldCode[] codes = [.. fields.Distinct()];
+        var lastId = await ReadAsync(connection => Convert.ToInt64(Scalar(connection, "SELECT coalesce(max(id), 0) FROM track"), CultureInfo.InvariantCulture), cancellationToken).ConfigureAwait(false);
+        var partSize = (lastId + ReadParts) / ReadParts; // of ids, from 0
+        var parts = await Task.WhenAll(Enumerable.Range(0, ReadParts).Select(part => ReadAsync(
             connection =>
             {
-                var paths = new Dictionary<TrackId, string>(tracks.Count);
-                ReadTracks(connection, tracks, Schema.Column(FieldCode.FilePath), (track, reader) => paths[track] = reader.GetString(1), cancellationToken);
-                return paths;
+                using var command = connection.CreateCommand();
+                command.CommandText =
+                    $"SELECT id, {Columns(codes)} FROM track " +
+                    $"WHERE section = {(int)Section.Music} AND id >= $from AND id < $end ORDER BY id";
+                command.Parameters.AddWithValue("$from", part * partSize);
+                command.Parameters.AddWithValue("$end", (part + 1) * partSize);
+                using var reader = command.ExecuteReader();
+                var values = new RowValues(codes);
+                var tracks = new List<KeyValuePair<TrackId, FieldValues>>();
+                while (reader.Read()) tracks.Add(new(new TrackId(reader.GetInt64(0)), values.Of(reader)));
+                return tracks;
             },
-            cancellationToken);
+            cancellationToken))).ConfigureAwait(false);
+        return [.. parts.SelectMany(part => part)];
     }
 
     /// <inheritdoc />
@@ -154,45 +176,45 @@ public sealed partial class SqliteLibrary : ILibrary
     {
         ArgumentNullException.ThrowIfNull(tracks);
         ArgumentNullException.ThrowIfNull(fields);
-        return ReadAsync<IReadOnlyDictionary<TrackId, FieldValues>>(
-            connection =>
-            {
-                var found = new Dictionary<TrackId, FieldValues>(tracks.Count);
-                ReadTracks(connection, tracks, Columns(fields), (track, reader) => found[track] = FieldsOf(reader, fields), cancellationToken);
-                return found;
-            },
-            cancellationToken);
+        FieldCode[] codes = [.. fields.Distinct()];
+        return ReadTracksAsync<FieldValues>(tracks, codes, () => new RowValues(codes).Of, cancellationToken);
     }
 
-    /// <summary>Reads <paramref name="columns"/> (after the id, column 0) of each of the <b>Tracks</b> the Library has, in no order.</summary>
-    private static void ReadTracks(
-        SqliteConnection connection, IReadOnlyList<TrackId> tracks, string columns, Action<TrackId, SqliteDataReader> row, CancellationToken cancellationToken)
+    /// <summary>
+    /// Reads <paramref name="fields"/> (the columns after the id, column 0) of each of the <b>Tracks</b> the
+    /// Library has. Many are read in parts at the same time, or the user would hear a big list start late.
+    /// </summary>
+    /// <param name="createRead">Makes what turns the current row into a value; one is made for each part.</param>
+    private async Task<IReadOnlyDictionary<TrackId, T>> ReadTracksAsync<T>(
+        IReadOnlyList<TrackId> tracks, IReadOnlyList<FieldCode> fields, Func<Func<SqliteDataReader, T>> createRead, CancellationToken cancellationToken)
     {
-        foreach (var chunk in tracks.Chunk(TrackReadChunk))
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            using var command = connection.CreateCommand();
-            command.CommandText =
-                $"SELECT id, {columns} FROM track " +
-                $"WHERE id IN ({string.Join(",", chunk.Select(track => track.Value.ToString(CultureInfo.InvariantCulture)))})";
-            using var reader = command.ExecuteReader();
-            while (reader.Read()) row(new TrackId(reader.GetInt64(0)), reader);
-        }
+        var partSize = Math.Max(TrackReadChunk, (tracks.Count + ReadParts - 1) / ReadParts);
+        var parts = await Task.WhenAll(tracks.OrderBy(track => track.Value).Chunk(partSize).Select(part => ReadAsync(
+            connection =>
+            {
+                var read = createRead();
+                var found = new List<KeyValuePair<TrackId, T>>(part.Length);
+                foreach (var chunk in part.Chunk(TrackReadChunk))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    using var command = connection.CreateCommand();
+                    command.CommandText =
+                        $"SELECT id, {Columns(fields)} FROM track " +
+                        $"WHERE id IN ({string.Join(",", chunk.Select(track => track.Value.ToString(CultureInfo.InvariantCulture)))})";
+                    using var reader = command.ExecuteReader();
+                    while (reader.Read()) found.Add(new(new TrackId(reader.GetInt64(0)), read(reader)));
+                }
+
+                return found;
+            },
+            cancellationToken))).ConfigureAwait(false);
+
+        var all = new Dictionary<TrackId, T>(tracks.Count);
+        foreach (var (track, value) in parts.SelectMany(part => part)) all[track] = value; // a Track asked for twice can be in two parts
+        return all;
     }
 
     private static string Columns(IReadOnlyList<FieldCode> fields) => string.Join(", ", fields.Select(Schema.Column));
-
-    /// <summary>The values of <paramref name="fields"/> in the current row, whose columns follow the id, column 0.</summary>
-    private static FieldValues FieldsOf(SqliteDataReader reader, IReadOnlyList<FieldCode> fields)
-    {
-        var values = new FieldValues.Builder();
-        for (var i = 0; i < fields.Count; i++)
-        {
-            values.SetList(fields[i], ListValues.Split(ColumnValues.FromColumn(FieldRegistry.Get(fields[i]).DataType, reader.GetValue(i + 1))));
-        }
-
-        return values.Build();
-    }
 
     /// <inheritdoc />
     public Task<IReadOnlyList<TrackId>> FindTracksKeptInSequenceAsync(CancellationToken cancellationToken = default) =>
@@ -224,10 +246,11 @@ public sealed partial class SqliteLibrary : ILibrary
                     $"ORDER BY {Schema.Column(FieldCode.DiscNo)}, {Schema.Column(FieldCode.TrackNo)}, {Schema.Column(FieldCode.FilePath)}";
                 command.Parameters.AddWithValue("$name", fields[FieldCode.Album].Text);
                 using var reader = command.ExecuteReader();
+                var values = new RowValues([.. Album.Fields]);
                 var tracks = new List<TrackId>();
                 while (reader.Read())
                 {
-                    if (Album.Of(FieldsOf(reader, Album.Fields)) == album) tracks.Add(new TrackId(reader.GetInt64(0)));
+                    if (Album.Of(values.Of(reader)) == album) tracks.Add(new TrackId(reader.GetInt64(0)));
                 }
 
                 return tracks;
@@ -275,6 +298,16 @@ public sealed partial class SqliteLibrary : ILibrary
         ArgumentNullException.ThrowIfNull(queued);
         ArgumentNullException.ThrowIfNull(playback);
         return writer.RunAsync(connection => NowPlayingTables.WriteQueued(connection, queued, playback));
+    }
+
+    /// <inheritdoc />
+    public Task SaveRemovedAsync(IReadOnlyList<int> removed, IReadOnlyList<int> queued, IReadOnlyList<int> skipped, SavedPlayback playback)
+    {
+        ArgumentNullException.ThrowIfNull(removed);
+        ArgumentNullException.ThrowIfNull(queued);
+        ArgumentNullException.ThrowIfNull(skipped);
+        ArgumentNullException.ThrowIfNull(playback);
+        return writer.RunAsync(connection => NowPlayingTables.Remove(connection, removed, queued, skipped, playback));
     }
 
     /// <inheritdoc />

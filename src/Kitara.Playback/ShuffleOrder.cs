@@ -59,13 +59,38 @@ internal sealed partial class ShuffleOrder(
 
     private static readonly FieldCode[] AlbumTrackFields = [.. Album.Fields, FieldCode.DiscNo, FieldCode.TrackNo];
 
-    private Entry[] order = []; // replaced, never changed in place: sequences read it later
+    private Lazy<Entry[]> making = Made([]); // replaced, never changed in place: sequences read it later
     private int place = -1; // the playing Entry's in it; -1 when none plays
     private Entry[]? nextRound;
     private IReadOnlyList<Entry>? nextRoundOf; // the list it was made for
 
     /// <summary>Used by the next order that is made; see <see cref="Rearrange"/>.</summary>
     public ShuffleSettings Settings { get; set; } = new();
+
+    /// <summary>What <see cref="Arrange"/> reads of every Entry with the <see cref="Settings"/>, all in one go.</summary>
+    public IReadOnlyList<FieldCode> FieldsNeeded =>
+        Settings.Mode == ShuffleMode.Artist ? [FieldCode.Artist]
+        : Settings.By == ShuffleBy.Album ? [.. AlbumTrackFields, .. RankFields]
+        : RankFields;
+
+    /// <summary>What <see cref="PreferBest"/> goes by.</summary>
+    private FieldCode[] RankFields => Settings.Mode switch
+    {
+        ShuffleMode.RecentlyAdded => [FieldCode.FileDateAdded],
+        ShuffleMode.HigherRated when Settings.By == ShuffleBy.Album => [FieldCode.RatingAlbum],
+        ShuffleMode.HigherRated => [FieldCode.Rating, FieldCode.RatingLoveBan],
+        _ => [],
+    };
+
+    /// <summary>
+    /// The Entries that played, the playing one and those still to play. A new order is only made when
+    /// something asks for it, so the Entry it begins with can start before: with a big list it takes a while.
+    /// </summary>
+    private Entry[] Order
+    {
+        get => making.Value;
+        set => making = Made(value);
+    }
 
     /// <summary>The Entries on the <b>Skip list</b>. They are in the order like all others; whoever plays it passes over them.</summary>
     public IReadOnlySet<EntryId> Skipped
@@ -79,10 +104,22 @@ internal sealed partial class ShuffleOrder(
     } = new HashSet<EntryId>();
 
     /// <summary>The Entries still to play, in order.</summary>
-    public IEnumerable<Entry> ToPlay => order.Skip(place + 1);
+    public IEnumerable<Entry> ToPlay
+    {
+        get
+        {
+            var (from, next) = (making, place + 1);
+            return Rest();
+
+            IEnumerable<Entry> Rest()
+            {
+                foreach (var entry in from.Value.Skip(next)) yield return entry;
+            }
+        }
+    }
 
     /// <summary>The Entries that played before the playing one, latest first.</summary>
-    public IEnumerable<Entry> Played => order.Take(Math.Max(place, 0)).Reverse();
+    public IEnumerable<Entry> Played => Order.Take(Math.Max(place, 0)).Reverse();
 
     /// <summary>
     /// Makes a new order of <paramref name="entries"/>, in which nothing has played before
@@ -90,8 +127,13 @@ internal sealed partial class ShuffleOrder(
     /// </summary>
     public void Begin(IReadOnlyList<Entry> entries, Entry? playing, IReadOnlyList<Entry> queued)
     {
-        var waiting = queued.Select(entry => entry.Id).ToHashSet();
-        order = Arrange([.. entries.Where(entry => !waiting.Contains(entry.Id))], playing, finishesUnit: queued.Count == 0);
+        making = new Lazy<Entry[]>(
+            () =>
+            {
+                var waiting = queued.Select(entry => entry.Id).ToHashSet();
+                return Arrange([.. entries.Where(entry => !waiting.Contains(entry.Id))], playing, finishesUnit: queued.Count == 0);
+            },
+            LazyThreadSafetyMode.PublicationOnly); // a read that failed is tried again
         place = playing is null ? -1 : 0;
         nextRound = null;
     }
@@ -100,13 +142,13 @@ internal sealed partial class ShuffleOrder(
     /// <param name="finishesUnit">As for <see cref="Arrange"/>.</param>
     public void Rearrange(bool finishesUnit)
     {
-        var playing = place < 0 ? null : order[place];
-        order = [.. order.Take(place), .. Arrange([.. order.Skip(Math.Max(place, 0)).DistinctBy(entry => entry.Id)], playing, finishesUnit)];
+        var playing = place < 0 ? null : Order[place];
+        Order = [.. Order.Take(place), .. Arrange([.. Order.Skip(Math.Max(place, 0)).DistinctBy(entry => entry.Id)], playing, finishesUnit)];
         nextRound = null;
     }
 
     /// <summary>Adds Entries that are new in the list; they play after all others.</summary>
-    public void Append(IReadOnlyList<Entry> added) => order = [.. order, .. added];
+    public void Append(IReadOnlyList<Entry> added) => Order = [.. Order, .. added];
 
     /// <summary>
     /// The order that follows when this one has run out: all of <paramref name="entries"/>, the list. It stays the same
@@ -117,7 +159,7 @@ internal sealed partial class ShuffleOrder(
     {
         if (nextRound is null || !ReferenceEquals(entries, nextRoundOf))
         {
-            var last = place < 0 ? null : order[place];
+            var last = place < 0 ? null : Order[place];
             nextRound = Skipped.Count == 0
                 ? Arrange(entries, first: null, last: last)
                 : [.. Arrange([.. entries.Where(entry => !IsSkipped(entry))], first: null, last: last), .. Arrange([.. entries.Where(IsSkipped)], first: null)];
@@ -128,7 +170,7 @@ internal sealed partial class ShuffleOrder(
     }
 
     /// <summary>Whether the playing <paramref name="entry"/> plays again because this order ran out and the next begins with it.</summary>
-    public bool BeginsAgainWith(Entry entry) => ToPlay.All(IsSkipped) && nextRound is [var first, ..] && first.Id == entry.Id;
+    public bool BeginsAgainWith(Entry entry) => nextRound is [var first, ..] && first.Id == entry.Id && ToPlay.All(IsSkipped);
 
     /// <summary>
     /// Moves on to <paramref name="entry"/>: one still to play, one of the next round, or a <b>Queued
@@ -137,20 +179,20 @@ internal sealed partial class ShuffleOrder(
     /// </summary>
     public void MoveOnTo(Entry entry)
     {
-        var played = order[..(place + 1)];
-        if (IndexOf(entry, order, place + 1) is >= 0 and var next)
+        var played = Order[..(place + 1)];
+        if (IndexOf(entry, Order, place + 1) is >= 0 and var next)
         {
-            if (next > place + 1) order = [.. played, .. order[next..], .. order[(place + 1)..next].Where(IsSkipped)];
+            if (next > place + 1) Order = [.. played, .. Order[next..], .. Order[(place + 1)..next].Where(IsSkipped)];
         }
         else if (nextRound is not null && IndexOf(entry, nextRound, 0) is >= 0 and var start)
         {
             played = played[^Math.Min(played.Length, nextRound.Length)..]; // or repeating a list would keep ever more
-            order = [.. played, .. nextRound[start..]];
+            Order = [.. played, .. nextRound[start..]];
             nextRound = null;
         }
         else
         {
-            order = [.. played, entry, .. ToPlay];
+            Order = [.. played, entry, .. ToPlay];
         }
 
         place = played.Length;
@@ -160,8 +202,8 @@ internal sealed partial class ShuffleOrder(
     /// <param name="forgetsPlayed">Nothing has played before it any more.</param>
     public void JumpTo(Entry entry, bool forgetsPlayed)
     {
-        Entry[] played = forgetsPlayed ? [] : order[..(place + 1)];
-        order = [.. played, entry, .. ToPlay.Where(other => other.Id != entry.Id)];
+        Entry[] played = forgetsPlayed ? [] : Order[..(place + 1)];
+        Order = [.. played, entry, .. ToPlay.Where(other => other.Id != entry.Id)];
         place = played.Length;
         nextRound = null;
     }
@@ -172,10 +214,10 @@ internal sealed partial class ShuffleOrder(
     {
         var surplus = place - count;
         if (surplus <= 0) return [];
-        var forgotten = order[..surplus];
-        order = order[surplus..];
+        var forgotten = Order[..surplus];
+        Order = Order[surplus..];
         place = count;
-        return [.. forgotten.Except(order)];
+        return [.. forgotten.Except(Order)];
     }
 
     /// <summary>
@@ -188,17 +230,17 @@ internal sealed partial class ShuffleOrder(
     public Entry[] GoBackTo(Entry entry, Func<Entry, bool> isQueued)
     {
         var hasPlayed = true;
-        var target = place <= 0 ? -1 : Array.FindLastIndex(order, place - 1, other => other.Id == entry.Id);
+        var target = place <= 0 ? -1 : Array.FindLastIndex(Order, place - 1, other => other.Id == entry.Id);
         if (target < 0)
         {
             hasPlayed = false;
             target = LatestOfAlbum(entry) is >= 0 and var latest ? latest : place + 1;
         }
 
-        var over = order[(hasPlayed ? target + 1 : target)..(place + 1)];
+        var over = Order[(hasPlayed ? target + 1 : target)..(place + 1)];
         var toPlay = hasPlayed ? ToPlay : ToPlay.Where(other => other.Id != entry.Id);
         var left = over.Where(isQueued).ToArray();
-        order = [.. order[..target], entry, .. over.Except(left), .. toPlay];
+        Order = [.. Order[..target], entry, .. over.Except(left), .. toPlay];
         place = target;
         return left;
     }
@@ -210,11 +252,13 @@ internal sealed partial class ShuffleOrder(
     /// <param name="first">One of the entries, which comes first whatever the numbers say.</param>
     /// <param name="finishesUnit">What comes after <paramref name="first"/> in its album or sequence follows it directly.</param>
     /// <param name="last">Its album, sequence or Track does not come first, if there is another.</param>
-    public Entry[] Arrange(IReadOnlyList<Entry> entries, Entry? first, bool finishesUnit = true, Entry? last = null)
+    /// <param name="fields">The <see cref="FieldsNeeded"/> of each of the entries; null to read them.</param>
+    public Entry[] Arrange(IReadOnlyList<Entry> entries, Entry? first, bool finishesUnit = true, Entry? last = null, IReadOnlyList<FieldValues>? fields = null)
     {
-        if (Settings.Mode == ShuffleMode.Artist) return ArrangeByArtist(entries, first, last);
+        fields ??= FieldsNeeded.Count == 0 ? [] : fieldsOf(entries, FieldsNeeded);
+        if (Settings.Mode == ShuffleMode.Artist) return ArrangeByArtist(entries, fields, first, last);
 
-        var units = UnitsOf(entries);
+        var units = UnitsOf(entries, fields);
         var shufflesTracks = Settings is { By: ShuffleBy.Album, ShuffleAlbumTracks: true };
         if (shufflesTracks)
         {
@@ -234,7 +278,7 @@ internal sealed partial class ShuffleOrder(
         }
 
         random.Shuffle(units);
-        if (Settings.Mode is ShuffleMode.HigherRated or ShuffleMode.RecentlyAdded) units = PreferBest(units);
+        if (Settings.Mode is ShuffleMode.HigherRated or ShuffleMode.RecentlyAdded) units = PreferBest(units, entries, fields);
         if (last is not null && units.Length > 1 && UnitWith(last) == 0)
         {
             var other = Settings.Mode == ShuffleMode.Random ? random.Next(1, units.Length) : 1; // the next best
@@ -250,15 +294,10 @@ internal sealed partial class ShuffleOrder(
     /// The shuffled <paramref name="units"/> with the best tending to come first, in no strict order: from
     /// best to worst they fall into equal bands, and the lower a unit's band number times a random number, the earlier it comes.
     /// </summary>
-    private Entry[][] PreferBest(Entry[][] units)
+    private Entry[][] PreferBest(Entry[][] units, IReadOnlyList<Entry> entries, IReadOnlyList<FieldValues> fields)
     {
         units = [.. units.Where(unit => unit.Length > 0)];
-        FieldCode[] rankFields =
-            Settings.Mode == ShuffleMode.RecentlyAdded ? [FieldCode.FileDateAdded]
-            : Settings.By == ShuffleBy.Album ? [FieldCode.RatingAlbum]
-            : [FieldCode.Rating, FieldCode.RatingLoveBan];
-        Entry[] entries = [.. units.SelectMany(unit => unit)];
-        var ranks = entries.Zip(fieldsOf(entries, rankFields)).ToDictionary(pair => pair.First.Id, pair => RankOf(pair.Second));
+        var ranks = entries.Zip(fields).ToDictionary(pair => pair.First.Id, pair => RankOf(pair.Second));
 
         var bandSize = (units.Length + PreferenceBands - 1) / PreferenceBands;
         return
@@ -271,11 +310,11 @@ internal sealed partial class ShuffleOrder(
         ];
 
         // Without a rating or date an Entry is as good as the worst.
-        long RankOf(FieldValues fields) =>
-            Settings.Mode == ShuffleMode.RecentlyAdded ? fields[FieldCode.FileDateAdded].Date?.Ticks ?? 0
-            : Settings.By == ShuffleBy.Album ? fields[FieldCode.RatingAlbum].Rating ?? 0
-            : fields[FieldCode.RatingLoveBan].Text == "L" ? HighestRating
-            : fields[FieldCode.Rating].Rating ?? 0;
+        long RankOf(FieldValues values) =>
+            Settings.Mode == ShuffleMode.RecentlyAdded ? values[FieldCode.FileDateAdded].Date?.Ticks ?? 0
+            : Settings.By == ShuffleBy.Album ? values[FieldCode.RatingAlbum].Rating ?? 0
+            : values[FieldCode.RatingLoveBan].Text == "L" ? HighestRating
+            : values[FieldCode.Rating].Rating ?? 0;
     }
 
     /// <summary>
@@ -284,13 +323,13 @@ internal sealed partial class ShuffleOrder(
     /// </summary>
     /// <param name="first">As for <see cref="Arrange"/>; its artist is the one that goes on.</param>
     /// <param name="last">As for <see cref="Arrange"/>.</param>
-    private Entry[] ArrangeByArtist(IReadOnlyList<Entry> entries, Entry? first, Entry? last)
+    private Entry[] ArrangeByArtist(IReadOnlyList<Entry> entries, IReadOnlyList<FieldValues> fields, Entry? first, Entry? last)
     {
         var artistOfFirst = "";
         var shuffled = new List<(Entry Entry, string Artist)>(entries.Count);
-        foreach (var (entry, fields) in entries.Zip(fieldsOf(entries, [FieldCode.Artist])))
+        foreach (var (entry, values) in entries.Zip(fields))
         {
-            var artist = fields[FieldCode.Artist].Text ?? "";
+            var artist = values[FieldCode.Artist].Text ?? "";
             if (entry.Id == first?.Id) artistOfFirst = artist;
             else shuffled.Add((entry, artist));
         }
@@ -330,20 +369,29 @@ internal sealed partial class ShuffleOrder(
     }
 
     /// <summary>What is picked as one, each by disc and track number (those without come first, then as they are listed).</summary>
-    private Entry[][] UnitsOf(IReadOnlyList<Entry> entries)
+    /// <param name="fields">As for <see cref="Arrange"/>, not null.</param>
+    private Entry[][] UnitsOf(IReadOnlyList<Entry> entries, IReadOnlyList<FieldValues> fields)
     {
-        var grouped = Settings.By == ShuffleBy.Album ? entries : KeptInSequence(entries);
-        if (grouped.Count == 0) return [.. entries.Select(entry => new[] { entry })];
+        var grouped = entries;
+        IEnumerable<Entry> singles = [];
+        if (Settings.By == ShuffleBy.Track)
+        {
+            grouped = KeptInSequence(entries);
+            if (grouped.Count == 0) return [.. entries.Select(entry => new[] { entry })];
+            fields = fieldsOf(grouped, AlbumTrackFields);
+            singles = entries.ExceptBy(grouped.Select(entry => entry.Id), entry => entry.Id);
+        }
 
-        var fields = grouped.Zip(fieldsOf(grouped, AlbumTrackFields)).ToDictionary(pair => pair.First.Id, pair => pair.Second);
         return
         [
-            .. entries
-                .GroupBy(entry => fields.TryGetValue(entry.Id, out var values) && Album.Of(values) is { } album ? album : (object)entry.Id)
-                .Select(unit => unit.OrderBy(entry => NumberOf(entry, FieldCode.DiscNo)).ThenBy(entry => NumberOf(entry, FieldCode.TrackNo)).ToArray()),
+            .. grouped.Zip(fields, (entry, values) => (Entry: entry, Fields: values))
+                .GroupBy(track => Album.Of(track.Fields) is { } album ? album : (object)track.Entry.Id)
+                .Select(unit => unit
+                    .OrderBy(track => track.Fields[FieldCode.DiscNo].Number ?? 0)
+                    .ThenBy(track => track.Fields[FieldCode.TrackNo].Number ?? 0)
+                    .Select(track => track.Entry).ToArray()),
+            .. singles.Select(entry => new[] { entry }),
         ];
-
-        double NumberOf(Entry entry, FieldCode field) => fields.GetValueOrDefault(entry.Id)?[field].Number ?? 0;
     }
 
     /// <summary>The Entries whose Tracks are tagged to be kept in sequence; a file outside the <b>Library</b> cannot be.</summary>
@@ -361,6 +409,8 @@ internal sealed partial class ShuffleOrder(
         var albums = fieldsOf([entry, .. played], Album.Fields).Select(Album.Of).ToArray();
         return albums[0] is { } album && Array.IndexOf(albums, album, 1) is >= 0 and var found ? place - found : -1;
     }
+
+    private static Lazy<Entry[]> Made(Entry[] order) => new(order);
 
     private bool IsSkipped(Entry entry) => Skipped.Contains(entry.Id);
 

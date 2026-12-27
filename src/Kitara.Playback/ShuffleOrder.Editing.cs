@@ -7,21 +7,21 @@ internal sealed partial class ShuffleOrder
     /// <param name="Place">The playing Entry's place in it; -1 when none plays.</param>
     public sealed record State(Entry[] Order, int Place);
 
-    public State Now => new(order, place);
+    public State Now => new(Order, place);
 
     /// <summary>The playing Entry, or the last that played when that one is not in the order; null without either.</summary>
-    public Entry? Current => place < 0 ? null : order[place];
+    public Entry? Current => place < 0 ? null : Order[place];
 
     /// <summary>Takes Entries out of what played and what is still to play.</summary>
     public void TakeOut(Func<Entry, bool> isTaken)
     {
-        place = order.Take(place + 1).Count(entry => !isTaken(entry)) - 1;
-        order = [.. order.Where(entry => !isTaken(entry))];
+        place = Order.Take(place + 1).Count(entry => !isTaken(entry)) - 1;
+        Order = [.. Order.Where(entry => !isTaken(entry))];
         nextRound = null;
     }
 
     /// <summary>Has exactly <paramref name="entries"/> still to play, in their order.</summary>
-    public void PlayNext(Entry[] entries) => order = [.. order[..(place + 1)], .. entries];
+    public void PlayNext(Entry[] entries) => Order = [.. Order[..(place + 1)], .. entries];
 
     /// <summary>
     /// Takes the Entries of <paramref name="listBefore"/>, which is the list again: those that come back go
@@ -34,12 +34,12 @@ internal sealed partial class ShuffleOrder
     {
         var stays = listBefore.Select(entry => entry.Id).ToHashSet();
         var comesBack = stays.Except(listNow.Select(entry => entry.Id)).ToHashSet();
-        var played = Merge(before.Order[..(before.Place + 1)], order[..(place + 1)]);
-        var toPlay = Merge(before.Order[(before.Place + 1)..], order[(place + 1)..]);
+        var played = Merge(before.Order[..(before.Place + 1)], Order[..(place + 1)]);
+        var toPlay = Merge(before.Order[(before.Place + 1)..], Order[(place + 1)..]);
 
         // Those that were queued then are in neither.
         var known = played.Concat(toPlay).Concat(queued).Select(entry => entry.Id).ToHashSet();
-        order = [.. played, .. toPlay, .. listBefore.Where(entry => comesBack.Contains(entry.Id) && !known.Contains(entry.Id))];
+        Order = [.. played, .. toPlay, .. listBefore.Where(entry => comesBack.Contains(entry.Id) && !known.Contains(entry.Id))];
         place = playing is null ? played.Count - 1 : played.FindLastIndex(entry => entry.Id == playing.Id);
         nextRound = null;
 

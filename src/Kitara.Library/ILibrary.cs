@@ -67,6 +67,9 @@ public interface ILibrary : IDisposable
     /// <summary>The file path of each of the <b>Tracks</b>, for playback; a Track the Library does not have is left out.</summary>
     Task<IReadOnlyDictionary<TrackId, string>> FindPathsAsync(IReadOnlyList<TrackId> tracks, CancellationToken cancellationToken = default);
 
+    /// <summary>The given stored <b>Fields</b> (not Derived ones) of every Music <b>Track</b>, in the order they were added.</summary>
+    Task<IReadOnlyList<KeyValuePair<TrackId, FieldValues>>> ReadAllFieldsAsync(IReadOnlyList<FieldCode> fields, CancellationToken cancellationToken = default);
+
     /// <summary>
     /// The given stored <b>Fields</b> (not Derived ones) of one <b>Track</b>; no values when the
     /// Library has no such Track.
@@ -107,6 +110,15 @@ public interface ILibrary : IDisposable
     /// </summary>
     /// <param name="queued">As <see cref="SavedNowPlaying.Queued"/>. Read later on another thread: do not change it after the call.</param>
     Task SaveQueuedAsync(IReadOnlyList<int> queued, SavedPlayback playback);
+
+    /// <summary>
+    /// Removes <b>Entries</b> from the saved <b>Now Playing list</b>, without writing those that stay, and
+    /// saves the <b>Queued entries</b>, the <b>Skip list</b> and where playback is in what is left. Runs on the Library's writer thread.
+    /// </summary>
+    /// <param name="removed">Their places in the saved list, ascending. Read later on another thread: do not change it after the call.</param>
+    /// <param name="queued">As for <see cref="SaveQueuedAsync"/>, by the places after the removal.</param>
+    /// <param name="skipped">As for <see cref="SaveSkippedAsync"/>, by the places after the removal.</param>
+    Task SaveRemovedAsync(IReadOnlyList<int> removed, IReadOnlyList<int> queued, IReadOnlyList<int> skipped, SavedPlayback playback);
 
     /// <summary>As <see cref="SaveQueuedAsync"/>, for the <b>Skip list</b>.</summary>
     /// <param name="skipped">As <see cref="SavedNowPlaying.Skipped"/>. Read later on another thread: do not change it after the call.</param>

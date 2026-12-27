@@ -242,6 +242,41 @@ public sealed class LibraryTests : IDisposable
     }
 
     [Fact]
+    public async Task Fields_and_paths_of_a_big_list_are_those_of_a_small_one()
+    {
+        string[] files = ["one", "two", "three"];
+        foreach (var name in files) TaggedMedia.Mp3(_music, name + ".mp3", new TestTags(Title: name, Album: "Shared"));
+        await Library.ScanAsync([_music], TestContext.Current.CancellationToken);
+        var tracks = (await Library.ReadTrackListAsync(new TrackListQuery([FieldCode.Title]), TestContext.Current.CancellationToken)).Tracks;
+        // Enough ids for several reads: the Tracks far apart, among many the Library does not have.
+        TrackId[] many = [.. tracks.SelectMany((track, place) => Enumerable.Range(0, 4_000).Select(i => new TrackId(1_000_000 + (place * 10_000) + i)).Prepend(track)), tracks[0]];
+
+        var fields = await Library.ReadFieldsAsync(many, [FieldCode.Title, FieldCode.Album, FieldCode.Title], TestContext.Current.CancellationToken);
+        var paths = await Library.FindPathsAsync(many, TestContext.Current.CancellationToken);
+
+        Assert.Equal(files.Order(), fields.Values.Select(values => values[FieldCode.Title].Text!).Order());
+        Assert.All(fields.Values, values => Assert.Equal((2, "Shared"), (values.Count, values[FieldCode.Album].Text)));
+        Assert.Equal(tracks.ToHashSet(), paths.Keys.ToHashSet());
+        Assert.All(fields, pair => Assert.Equal(Path.Combine(_music, pair.Value[FieldCode.Title].Text + ".mp3"), paths[pair.Key]));
+    }
+
+    [Fact]
+    public async Task The_fields_of_all_tracks_are_read_in_the_order_they_were_added()
+    {
+        FieldCode[] codes = [FieldCode.Title, FieldCode.FilePath];
+        Assert.Empty(await Library.ReadAllFieldsAsync(codes, TestContext.Current.CancellationToken));
+        string[] added = [.. new[] { "c", "a", "d", "b", "e", "f" }.Select(name => TaggedMedia.Mp3(_music, name + ".mp3", new TestTags(Title: name)))];
+        foreach (var path in added) await Library.ScanAsync([path], TestContext.Current.CancellationToken);
+
+        var all = await Library.ReadAllFieldsAsync(codes, TestContext.Current.CancellationToken);
+
+        Assert.Equal(added, all.Select(track => track.Value[FieldCode.FilePath].Text));
+        Assert.Equal(["c", "a", "d", "b", "e", "f"], all.Select(track => track.Value[FieldCode.Title].Text));
+        var found = await Library.FindPathsAsync([.. all.Select(track => track.Key)], TestContext.Current.CancellationToken);
+        Assert.All(all, track => Assert.Equal(found[track.Key], track.Value[FieldCode.FilePath].Text));
+    }
+
+    [Fact]
     public async Task An_albums_tracks_are_those_with_its_name_and_album_artist_in_disc_and_track_order()
     {
         void Add(string title, string? album, string artist, string? albumArtist, uint disc, uint track) =>
