@@ -106,7 +106,7 @@ public static class MainMenu
     public const string UndoSettingsLoad = "View.UndoSettingsLoad";
 
     /// <summary>Edit ▸ Undo ▸ Playing Tracks List: takes back the last change of the <b>Now Playing list</b>.</summary>
-    public const string UndoPlayingTracks = "Edit.UndoPlayingTracks";
+    public const string UndoNowPlayingList = "Edit.UndoNowPlayingList";
 
     // Controls ▸ Shuffle Settings: two sets of choices, what shuffle prefers and what it picks.
     public const string ShuffleRandomly = "Controls.ShuffleRandomly";
@@ -171,7 +171,7 @@ public static class MainMenu
             C(CommandNames.EditPreferences),
             C("EditConfigureCustomTags"),
             Sub("Menu.Edit.Undo",
-                A(UndoPlayingTracks))),
+                A(UndoNowPlayingList))),
         Sub("Menu.View",
             A("View.MainPlayer"),
             C("ViewToggleLockDown"),
@@ -208,13 +208,13 @@ public static class MainMenu
             C(CommandNames.PlaybackPlayPause),
             C("PlaybackStop"),
             C("PlaybackNextTrack"),
-            C("PlaybackStopAfterCurrent"),
+            C(CommandNames.PlaybackStopAfterCurrent),
             Sep,
             C("GeneralToggleEqualiser"),
             C("GeneralToggleDsp"),
             Sep,
-            C("GeneralToggleRepeatMode"),
-            C("GeneralToggleShuffle"),
+            C(CommandNames.GeneralToggleRepeatMode),
+            C(CommandNames.GeneralToggleShuffle),
             C("GeneralToggleScrobbling"),
             A("Controls.Crossfade"),
             Sep,

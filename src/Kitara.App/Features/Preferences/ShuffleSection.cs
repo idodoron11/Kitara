@@ -16,15 +16,7 @@ public sealed class ShuffleSection() : PreferencesSection(PreferencesTab.NowPlay
     {
         ArgumentNullException.ThrowIfNull(edit);
 
-        RadioButton Choice(ShuffleMode mode, string text, string name)
-        {
-            var choice = new RadioButton { Name = name, Content = Wrapped(text), GroupName = "ShuffleMode", IsChecked = edit.Get(NowPlayingSettings.ShuffleMode) == mode };
-            choice.IsCheckedChanged += (_, _) =>
-            {
-                if (choice.IsChecked == true) edit.Set(NowPlayingSettings.ShuffleMode, mode);
-            };
-            return choice;
-        }
+        RadioButton Choice(ShuffleMode mode, string text, string name) => Radio(edit, NowPlayingSettings.ShuffleMode, mode, text, name, "ShuffleMode");
 
         var artist = Choice(ShuffleMode.Artist, Strings.ShuffleDifferentArtist, "ShuffleArtist");
         AutomationProperties.SetName(artist, Strings.ShuffleArtistName);

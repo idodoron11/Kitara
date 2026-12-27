@@ -226,7 +226,7 @@ public interface INowPlaying : IDisposable
     /// <summary>
     /// Resumes when paused; starts the playing Entry from its start when stopped (the first to play
     /// when there is none), or the one after it when playback stopped at its end because of
-    /// <see cref="NowPlayingSnapshot.StopAfter"/>.
+    /// <see cref="NowPlayingSnapshot.StopAfter"/>, also in the last session. What failed before is tried again.
     /// </summary>
     void Play();
 

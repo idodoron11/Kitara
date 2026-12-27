@@ -66,7 +66,7 @@ public sealed class NowPlayingStorageTests : IDisposable
             new(tracks[0], Path.Combine(_music, "One.mp3"), CueTrack: 3),
             new(tracks[1], Path.Combine(_music, "Two.mp3")),
         ];
-        var playback = new SavedPlayback(1, entries[1].Path, TimeSpan.FromSeconds(83.25), SavedPlaybackState.Playing);
+        var playback = new SavedPlayback(1, entries[1].Path, TimeSpan.FromSeconds(83.25), SavedPlaybackState.Playing) { QueuedSinceStart = 2, PlayGoesOn = true };
 
         await _library!.SaveNowPlayingAsync(new SavedNowPlaying(entries, playback));
         Reopen();

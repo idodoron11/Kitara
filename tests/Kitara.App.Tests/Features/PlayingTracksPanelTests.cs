@@ -1,4 +1,3 @@
-using System.Reflection;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -41,10 +40,8 @@ public sealed class PlayingTracksPanelTests : PlaybackTestBase
     public PlayingTracksPanelTests()
     {
         _settings = SettingsStore.Open(Path.Combine(_folder, "settings"), NullLogger<SettingsStore>.Instance);
-        var library = DispatchProxy.Create<ILibrary, CountingLibrary>();
-        _counted = (CountingLibrary)library;
-        _counted.Inner = _library;
-        _viewModel = new MainWindowViewModel(_nowPlaying, library, _settings);
+        _counted = new CountingLibrary(_library);
+        _viewModel = new MainWindowViewModel(_nowPlaying, _counted, _settings);
         _music = Directory.CreateDirectory(Path.Combine(_folder, "music")).FullName;
     }
 
@@ -56,17 +53,45 @@ public sealed class PlayingTracksPanelTests : PlaybackTestBase
     }
 
     /// <summary>The real Library, noting how many <b>Tracks</b> each batch of <b>Fields</b> was asked for.</summary>
-    public class CountingLibrary : DispatchProxy
+    private sealed class CountingLibrary(ILibrary inner) : ILibrary
     {
-        public ILibrary Inner { get; set; } = null!;
-
         public List<int> Batches { get; } = [];
 
-        protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+        public string Folder => inner.Folder;
+
+        public Task<IReadOnlyDictionary<TrackId, FieldValues>> ReadFieldsAsync(IReadOnlyList<TrackId> tracks, IReadOnlyList<FieldCode> fields, CancellationToken cancellationToken = default)
         {
-            if (targetMethod!.Name == nameof(ILibrary.ReadFieldsAsync) && args![0] is IReadOnlyList<TrackId> tracks) Batches.Add(tracks.Count);
-            return targetMethod.Invoke(Inner, args);
+            Batches.Add(tracks.Count);
+            return inner.ReadFieldsAsync(tracks, fields, cancellationToken);
         }
+
+        public event EventHandler<LibraryChange>? Changed
+        {
+            add => inner.Changed += value;
+            remove => inner.Changed -= value;
+        }
+
+        public event EventHandler<ScanProgress>? ScanProgressed
+        {
+            add => inner.ScanProgressed += value;
+            remove => inner.ScanProgressed -= value;
+        }
+
+        public Task<ScanSummary> ScanAsync(IReadOnlyList<string> paths, CancellationToken cancellationToken = default) => inner.ScanAsync(paths, cancellationToken);
+        public Task<TrackList> ReadTrackListAsync(TrackListQuery query, CancellationToken cancellationToken = default) => inner.ReadTrackListAsync(query, cancellationToken);
+        public Task<IReadOnlyDictionary<TrackId, string>> FindPathsAsync(IReadOnlyList<TrackId> tracks, CancellationToken cancellationToken = default) => inner.FindPathsAsync(tracks, cancellationToken);
+        public Task<IReadOnlyList<KeyValuePair<TrackId, FieldValues>>> ReadAllFieldsAsync(IReadOnlyList<FieldCode> fields, CancellationToken cancellationToken = default) => inner.ReadAllFieldsAsync(fields, cancellationToken);
+        public Task<FieldValues> ReadFieldsAsync(TrackId track, IReadOnlyList<FieldCode> fields, CancellationToken cancellationToken = default) => inner.ReadFieldsAsync(track, fields, cancellationToken);
+        public Task<IReadOnlyList<TrackId>> FindTracksKeptInSequenceAsync(CancellationToken cancellationToken = default) => inner.FindTracksKeptInSequenceAsync(cancellationToken);
+        public Task<IReadOnlyList<TrackId>> FindAlbumTracksAsync(TrackId track, CancellationToken cancellationToken = default) => inner.FindAlbumTracksAsync(track, cancellationToken);
+        public Task<FieldValues> ReadFileFieldsAsync(string path, CancellationToken cancellationToken = default) => inner.ReadFileFieldsAsync(path, cancellationToken);
+        public Task<SavedNowPlaying> ReadNowPlayingAsync(CancellationToken cancellationToken = default) => inner.ReadNowPlayingAsync(cancellationToken);
+        public Task SaveNowPlayingAsync(SavedNowPlaying nowPlaying) => inner.SaveNowPlayingAsync(nowPlaying);
+        public Task SaveQueuedAsync(IReadOnlyList<int> queued, SavedPlayback playback) => inner.SaveQueuedAsync(queued, playback);
+        public Task SaveRemovedAsync(IReadOnlyList<int> removed, IReadOnlyList<int> queued, IReadOnlyList<int> skipped, SavedPlayback playback) => inner.SaveRemovedAsync(removed, queued, skipped, playback);
+        public Task SaveSkippedAsync(IReadOnlyList<int> skipped, SavedPlayback playback) => inner.SaveSkippedAsync(skipped, playback);
+        public Task SavePlaybackAsync(SavedPlayback playback) => inner.SavePlaybackAsync(playback);
+        public void Dispose() { } // the test class owns the inner one
     }
 
     private MainWindow ShowWindow(double width = 1280)

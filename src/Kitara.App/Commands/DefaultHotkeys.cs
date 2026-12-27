@@ -48,7 +48,7 @@ public static class DefaultHotkeys
         ("MediaPlayPause", "MultiMediaPlayPause", true),
         ("MediaPreviousTrack", "MultiMediaPrevious", true),
         ("MediaStop", "MultiMediaStop", true),
-        ("Alt+Enter", "PlaybackPlayNow", false),
+        ("Alt+Enter", CommandNames.PlaybackPlayNow, false),
         ("Ctrl+N", "PlaybackNextTrack", false),
         ("Ctrl+Alt+V", "PlaybackVolumeMute", false),
         ("Ctrl+Alt+Up", "PlaybackVolumeUp", false),

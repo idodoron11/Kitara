@@ -15,9 +15,8 @@ namespace Kitara.App.Controls.TrackList;
 /// from the word shape cache (<see cref="CellText"/>). The selection is kept by <b>Track</b>.
 /// </summary>
 /// <remarks>
-/// Milestone 02: the factory columns fitted to the panel (<see cref="ColumnFit"/>); the playing marker
-/// in the Status column; read-only rating stars. Milestone 07 adds sorting, grouping, column changes
-/// and rating clicks.
+/// It fits the columns to its width (<see cref="ColumnFit"/>), marks the playing <b>Track</b> in the Status
+/// column and shows ratings as stars. The user cannot sort, group, change the columns or rate in it yet.
 /// </remarks>
 public sealed class TrackListView : RowsView<TrackId>
 {

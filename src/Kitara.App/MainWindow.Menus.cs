@@ -1,3 +1,4 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Kitara.App.Commands;
@@ -42,7 +43,7 @@ public sealed partial class MainWindow
 
     /// <summary>The main menu as it shows now, with the <b>Hotkeys</b> in effect.</summary>
     private IReadOnlyList<MenuEntry> BuildMenu() =>
-        MenuTree.With(MainMenu.Build(Commands.IsVisible, Commands.IsOn, IsActionShown, IsActionChecked, Hotkeys()), MainMenu.UndoPlayingTracks, WithLastChange);
+        MenuTree.With(MainMenu.Build(Commands.IsVisible, Commands.IsOn, IsActionShown, IsActionChecked, Hotkeys()), MainMenu.UndoNowPlayingList, WithLastChange);
 
     /// <summary>The item that undoes the last change of the <b>Now Playing list</b>: it names the change, and is disabled without one.</summary>
     private MenuEntry WithLastChange(MenuEntry item) => item with { Text = ViewModel?.PlayingTracks.LastChangeText, IsEnabled = ViewModel?.PlayingTracks.LastChangeText is not null };
@@ -94,30 +95,25 @@ public sealed partial class MainWindow
         var atPointer = e.TryGetPosition(TrackList, out var point);
         if (atPointer && !TrackList.IsOnRow(point)) return;
         if (TrackList.SelectedTracks is not { FirstRow: >= 0 } selected) return;
-        var menu = new ContextMenu();
-        if (!atPointer)
-        {
-            menu.Placement = PlacementMode.BottomEdgeAlignedLeft;
-            menu.PlacementRect = TrackList.MenuAnchor;
-        }
-
-        foreach (var item in MenuItems.Build(TrackListMenu.Build(Commands.IsVisible, IsActionShown, selected.IsFirstOnAlbum, Hotkeys()), RunAsync)) menu.Items.Add(item);
-        menu.Open(TrackList);
-        e.Handled = true;
+        OpenMenu(e, TrackList, TrackList.MenuAnchor, TrackListMenu.Build(Commands.IsVisible, IsActionShown, selected.IsFirstOnAlbum, Hotkeys()));
     }
 
     /// <summary>Opens the Playing Tracks <b>Panel</b>'s context menu: at the pointer, or at the focused row when a key asks for it.</summary>
-    private void OpenPlayingTracksMenu(object? sender, ContextRequestedEventArgs e)
+    private void OpenPlayingTracksMenu(object? sender, ContextRequestedEventArgs e) =>
+        OpenMenu(e, PlayingTracks, PlayingTracks.MenuAnchor, PlayingTracksMenu.Build(Commands.IsVisible, Commands.IsOn, IsActionShown, PlayingTracks.SelectionForMenu(), Hotkeys()));
+
+    /// <summary>Opens a context menu of <paramref name="entries"/> on <paramref name="list"/>: at the pointer, or under <paramref name="focusedRow"/> when a key asked for it.</summary>
+    private void OpenMenu(ContextRequestedEventArgs e, Control list, Rect focusedRow, IReadOnlyList<MenuEntry> entries)
     {
         var menu = new ContextMenu();
-        if (!e.TryGetPosition(PlayingTracks, out _))
+        if (!e.TryGetPosition(list, out _))
         {
             menu.Placement = PlacementMode.BottomEdgeAlignedLeft;
-            menu.PlacementRect = PlayingTracks.MenuAnchor;
+            menu.PlacementRect = focusedRow;
         }
 
-        foreach (var item in MenuItems.Build(PlayingTracksMenu.Build(Commands.IsVisible, Commands.IsOn, IsActionShown, PlayingTracks.SelectionForMenu(), Hotkeys()), RunAsync)) menu.Items.Add(item);
-        menu.Open(PlayingTracks);
+        foreach (var item in MenuItems.Build(entries, RunAsync)) menu.Items.Add(item);
+        menu.Open(list);
         e.Handled = true;
     }
 

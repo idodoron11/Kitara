@@ -1,11 +1,6 @@
-using Kitara.Audio;
-using Kitara.Audio.Tests;
 using Kitara.Fields;
 using Kitara.Library;
-using Kitara.Tags;
 using Kitara.Tags.Tests;
-using Microsoft.Data.Sqlite;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Kitara.Playback.Tests;
 
@@ -13,48 +8,26 @@ namespace Kitara.Playback.Tests;
 /// Shuffle through the public interface, from seeded random numbers, with the real player and Audio
 /// engine over capture output and a real <b>Library</b> in a temporary folder.
 /// </summary>
-public sealed partial class ShuffleTests : IDisposable
+public sealed partial class ShuffleTests : NowPlayingTestBase
 {
     private static readonly string[] Ten = ["A1", "B1", "C1", "D1", "E1", "F1", "G1", "H1", "I1", "J1"];
     private static readonly string[] Albums = ["A1", "A2", "A3", "B1", "B2", "B3", "C1", "C2", "C3", "D1", "D2", "D3"];
 
-    private readonly string _folder = TestMedia.TempFolder();
-    private readonly string _music;
-    private readonly CaptureAudioOutput _capture = new();
-    private readonly AudioEngine _engine;
-    private readonly Player _player;
-    private readonly SqliteLibrary _library;
-    private readonly Dictionary<string, TrackId> _tracks = [];
-    private readonly Dictionary<TrackId, string> _titles = [];
     private NowPlaying _nowPlaying;
 
-    public ShuffleTests()
-    {
-        _music = Directory.CreateDirectory(Path.Combine(_folder, "music")).FullName;
-        _engine = new AudioEngine(_capture, NullLogger<AudioEngine>.Instance);
-        _player = new Player(_engine, NullLogger<Player>.Instance);
-        _library = SqliteLibrary.Open(Path.Combine(_folder, "library"), new TagReader(), NullLogger<SqliteLibrary>.Instance);
-        _nowPlaying = Seeded(1);
-    }
+    public ShuffleTests() => _nowPlaying = Start(1);
 
-    public void Dispose()
+    public override void Dispose()
     {
         _nowPlaying.Dispose();
-        _player.Dispose();
-        _engine.Dispose();
-        _capture.Dispose();
-        _library.Dispose();
-        SqliteConnection.ClearAllPools();
-        Directory.Delete(_folder, recursive: true);
+        base.Dispose();
     }
-
-    private NowPlaying Seeded(int seed) => new(_player, _library, NullLogger<NowPlaying>.Instance, new Random(seed));
 
     /// <summary>Starts Now Playing over with other random numbers; the list comes back.</summary>
     private void StartOver(int seed)
     {
         _nowPlaying.Dispose();
-        _nowPlaying = Seeded(seed);
+        _nowPlaying = Start(seed);
     }
 
     /// <summary>Adds a Track per title: its album is the title's first letter, its track number the last digit and its disc the digit between, if any.</summary>
@@ -67,14 +40,7 @@ public sealed partial class ShuffleTests : IDisposable
                 DiscNo: title.Length > 2 ? (uint)(title[1] - '0') : 0, TrackNo: (uint)(title[^1] - '0')));
         }
 
-        await _library.ScanAsync([_music], TestContext.Current.CancellationToken);
-        var list = await _library.ReadTrackListAsync(new TrackListQuery([FieldCode.Title]), TestContext.Current.CancellationToken);
-        for (var row = 0; row < list.Count; row++)
-        {
-            var title = list.Value(row, FieldCode.Title).Text!;
-            _tracks[title] = list.TrackAt(row);
-            _titles[list.TrackAt(row)] = title;
-        }
+        await ScanAsync();
     }
 
     private TrackId[] Tracks(params string[] titles) => [.. titles.Select(title => _tracks[title])];
@@ -283,6 +249,49 @@ public sealed partial class ShuffleTests : IDisposable
     }
 
     [Fact]
+    public async Task Going_back_into_the_order_before_leaves_every_other_entry_to_play_once()
+    {
+        await AddAsync("A1", "B1", "C1", "D1", "X1");
+        await _nowPlaying.PlayNowAsync(Tracks("A1", "B1", "C1", "D1"), 0);
+        await ShuffleAsync();
+        _nowPlaying.SetRepeat(RepeatMode.All);
+        await _nowPlaying.QueueNextAsync(Tracks("X1"));
+        await PlayOnAsync(6); // the last two are of the new order
+
+        for (var back = 0; back < 6; back++)
+        {
+            await PreviousAsync();
+            Assert.Equal(List.Except([Playing!]).Order(), _nowPlaying.Current.Upcoming.Select(entry => TitleOf(entry)!).Order());
+        }
+
+        Assert.Equal("A1", Playing);
+        Assert.Equal(["X1"], _nowPlaying.Current.Queued.Select(TitleOf)); // was queued when it played
+        Assert.Equal(["B1", "C1", "D1", "X1"], (await PlayOnAsync(4)).Order());
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Removing_the_first_of_a_new_order_does_not_have_the_last_of_the_order_before_play_twice(bool stopped)
+    {
+        await AddAsync("A1", "B1", "C1", "D1");
+        await _nowPlaying.PlayNowAsync(Tracks("A1", "B1", "C1", "D1"), 0);
+        await ShuffleAsync();
+        _nowPlaying.SetRepeat(RepeatMode.All);
+        await SettleAsync();
+        await PlayOnAsync(4);
+        if (stopped) _nowPlaying.Stop();
+
+        _nowPlaying.Remove([_nowPlaying.Current.Playing!.Entry.Id]);
+        await SettleAsync();
+
+        Assert.Equal(stopped ? 2 : 1, _nowPlaying.Current.Upcoming.Count);
+        Assert.DoesNotContain(_nowPlaying.Current.Playing!.Entry, _nowPlaying.Current.Upcoming);
+        Assert.Equal(3, List.Length);
+        await PlayOnAsync(6);
+    }
+
+    [Fact]
     public async Task A_new_order_starts_by_itself_at_the_end_of_the_last_with_repeat_all()
     {
         await AddAsync("A1", "B1");
@@ -290,15 +299,14 @@ public sealed partial class ShuffleTests : IDisposable
         await ShuffleAsync();
         _nowPlaying.SetRepeat(RepeatMode.All);
 
-        var buffer = new float[4800 * 2];
-        var deadline = DateTime.UtcNow.AddSeconds(20);
         var played = new List<string>();
-        while (played.Count < 4)
-        {
-            Assert.True(DateTime.UtcNow < deadline, "timed out");
-            if (_capture.Drain(buffer) == 0) Thread.Sleep(1);
-            if (Playing != played.LastOrDefault()) played.Add(Playing!);
-        }
+        PlayOut(
+            () =>
+            {
+                if (Playing != played.LastOrDefault()) played.Add(Playing!);
+                return played.Count == 4;
+            },
+            "two orders have played");
 
         Assert.Equal(["A1", "B1", "A1", "B1"], played);
     }
@@ -364,6 +372,23 @@ public sealed partial class ShuffleTests : IDisposable
 
         Assert.Equal("X1", played[0]);
         Assert.Equal(Ten[1..], played[1..].Order());
+    }
+
+    [Fact]
+    public async Task With_shuffle_turned_off_the_playing_entry_is_not_upcoming_though_a_queued_one_before_it_in_the_list_is()
+    {
+        await AddAsync("A1", "B1", "C1", "X1");
+        await _nowPlaying.PlayNowAsync(Tracks("A1", "B1", "C1"), 2);
+        await ShuffleAsync();
+        await _nowPlaying.QueueNextAsync(Tracks("X1"));
+        _nowPlaying.Move([_nowPlaying.Current.Queued[0].Id], after: null);
+        await SettleAsync();
+        Assert.Equal(["X1", "A1", "B1", "C1"], List);
+
+        await ShuffleAsync(on: false);
+
+        Assert.Equal(["X1", "A1", "B1"], _nowPlaying.Current.Upcoming.Select(TitleOf));
+        Assert.Equal(["X1", "A1", "B1"], await PlayOnAsync(3));
     }
 
     [Fact]
@@ -562,6 +587,29 @@ public sealed partial class ShuffleTests : IDisposable
         // It took the place of the one that played: nothing played before it, and the rest follows.
         Assert.Equal("A1", await PreviousAsync());
         Assert.Equal(["A2", second, second[0] + "2", second[0] + "3"], await PlayOnAsync(4));
+    }
+
+    [Fact]
+    public async Task Next_album_to_a_queued_entry_keeps_the_rest_of_the_order_with_repeat_all()
+    {
+        await AddAsync([.. Ten, "K1", "L1"]);
+        for (var seed = 0; seed < 5; seed++)
+        {
+            StartOver(seed);
+            await _nowPlaying.PlayNowAsync(Tracks(Ten), 0);
+            await ShuffleAsync();
+            _nowPlaying.SetRepeat(RepeatMode.All);
+            await _nowPlaying.QueueNextAsync(Tracks("K1", "L1"));
+            string[] upcoming = [.. _nowPlaying.Current.Upcoming.Select(entry => TitleOf(entry)!)];
+
+            _nowPlaying.NextAlbum();
+            await SettleAsync();
+
+            Assert.Equal("K1", Playing);
+            Assert.Equal(upcoming[1..], _nowPlaying.Current.Upcoming.Select(TitleOf));
+            Assert.Equal(upcoming[1..], await PlayOnAsync(upcoming.Length - 1));
+            Assert.NotEqual(upcoming[^1], TitleOf(_nowPlaying.Current.Next)); // the new order does not begin with what just played
+        }
     }
 
     [Fact]

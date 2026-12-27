@@ -66,7 +66,7 @@ public abstract class PreferencesSection
     protected static CheckBox Check(PreferencesEdit edit, Setting<bool> setting, string text, string name)
     {
         ArgumentNullException.ThrowIfNull(edit);
-        var box = new CheckBox { Name = name, Content = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap }, IsChecked = edit.Get(setting) };
+        var box = new CheckBox { Name = name, Content = Wrapped(text), IsChecked = edit.Get(setting) };
         box.IsCheckedChanged += (_, _) => edit.Set(setting, box.IsChecked == true);
         return box;
     }
@@ -75,21 +75,24 @@ public abstract class PreferencesSection
     /// <param name="group">Tells them apart from other radio buttons in the dialog.</param>
     protected static StackPanel Radios<T>(PreferencesEdit edit, Setting<T> setting, IEnumerable<(T Value, string Name)> choices, Func<T, string> textOf, string group)
     {
-        ArgumentNullException.ThrowIfNull(edit);
         ArgumentNullException.ThrowIfNull(choices);
         ArgumentNullException.ThrowIfNull(textOf);
         var panel = new StackPanel { Spacing = 2, Margin = Indent };
-        foreach (var (value, name) in choices)
-        {
-            var choice = new RadioButton { Name = name, Content = Wrapped(textOf(value)), GroupName = group, IsChecked = EqualityComparer<T>.Default.Equals(edit.Get(setting), value) };
-            choice.IsCheckedChanged += (_, _) =>
-            {
-                if (choice.IsChecked == true) edit.Set(setting, value);
-            };
-            panel.Children.Add(choice);
-        }
-
+        panel.Children.AddRange(choices.Select(choice => Radio(edit, setting, choice.Value, textOf(choice.Value), choice.Name, group)));
         return panel;
+    }
+
+    /// <summary>The radio button that picks <paramref name="value"/> for <paramref name="setting"/>; the pick is written to <paramref name="edit"/> at once.</summary>
+    /// <param name="group">As for <see cref="Radios"/>.</param>
+    protected static RadioButton Radio<T>(PreferencesEdit edit, Setting<T> setting, T value, string text, string name, string group)
+    {
+        ArgumentNullException.ThrowIfNull(edit);
+        var radio = new RadioButton { Name = name, Content = Wrapped(text), GroupName = group, IsChecked = EqualityComparer<T>.Default.Equals(edit.Get(setting), value) };
+        radio.IsCheckedChanged += (_, _) =>
+        {
+            if (radio.IsChecked == true) edit.Set(setting, value);
+        };
+        return radio;
     }
 
     /// <summary>How far what belongs under a control or label is set in.</summary>

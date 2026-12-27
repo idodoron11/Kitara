@@ -1,11 +1,5 @@
-using Kitara.Audio;
-using Kitara.Audio.Tests;
-using Kitara.Fields;
 using Kitara.Library;
-using Kitara.Tags;
 using Kitara.Tags.Tests;
-using Microsoft.Data.Sqlite;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Kitara.Playback.Tests;
 
@@ -14,50 +8,25 @@ namespace Kitara.Playback.Tests;
 /// queue, and Undo, in list order and shuffled: through the public interface, with the real player over
 /// capture output and a real <b>Library</b> in a temporary folder.
 /// </summary>
-public sealed class ListEditingTests : IDisposable
+public sealed class ListEditingTests : NowPlayingTestBase
 {
     private static readonly string[] Titles = ["A", "B", "C", "D", "E", "F", "G", "H"];
 
-    private readonly string _folder = TestMedia.TempFolder();
-    private readonly CaptureAudioOutput _capture = new();
-    private readonly AudioEngine _engine;
-    private readonly Player _player;
-    private readonly SqliteLibrary _library;
-    private readonly Dictionary<string, TrackId> _tracks = [];
-    private readonly Dictionary<TrackId, string> _titles = [];
     private NowPlaying _nowPlaying;
 
     public ListEditingTests()
     {
-        _engine = new AudioEngine(_capture, NullLogger<AudioEngine>.Instance);
-        _player = new Player(_engine, NullLogger<Player>.Instance);
-        _library = SqliteLibrary.Open(Path.Combine(_folder, "library"), new TagReader(), NullLogger<SqliteLibrary>.Instance);
         _nowPlaying = Start(1);
 
-        var music = Directory.CreateDirectory(Path.Combine(_folder, "music")).FullName;
-        foreach (var title in Titles) TaggedMedia.Mp3(music, title + ".mp3", new TestTags(Title: title, Artist: "Artist"));
-        _library.ScanAsync([music]).GetAwaiter().GetResult();
-        var list = _library.ReadTrackListAsync(new TrackListQuery([FieldCode.Title])).GetAwaiter().GetResult();
-        for (var row = 0; row < list.Count; row++)
-        {
-            var title = list.Value(row, FieldCode.Title).Text!;
-            _tracks[title] = list.TrackAt(row);
-            _titles[list.TrackAt(row)] = title;
-        }
+        foreach (var title in Titles) TaggedMedia.Mp3(_music, title + ".mp3", new TestTags(Title: title, Artist: "Artist"));
+        ScanAsync().GetAwaiter().GetResult();
     }
 
-    public void Dispose()
+    public override void Dispose()
     {
         _nowPlaying.Dispose();
-        _player.Dispose();
-        _engine.Dispose();
-        _capture.Dispose();
-        _library.Dispose();
-        SqliteConnection.ClearAllPools();
-        Directory.Delete(_folder, recursive: true);
+        base.Dispose();
     }
-
-    private NowPlaying Start(int seed) => new(_player, _library, NullLogger<NowPlaying>.Instance, new Random(seed));
 
     private TrackId[] Tracks(string titles) => [.. titles.Select(title => _tracks[title.ToString()])];
 
@@ -96,18 +65,6 @@ public sealed class ListEditingTests : IDisposable
     private Task ShuffleAsync() => DoAsync(() => _nowPlaying.SetShuffle(true));
 
     private Task UndoAsync() => DoAsync(_nowPlaying.Undo);
-
-    /// <summary>Takes what plays from the output until <paramref name="until"/> holds.</summary>
-    private void PlayOut(Func<bool> until, string what)
-    {
-        var buffer = new float[4800 * 2];
-        var deadline = DateTime.UtcNow.AddSeconds(20);
-        while (!until())
-        {
-            Assert.True(DateTime.UtcNow < deadline, $"timed out waiting until {what}");
-            if (_capture.Drain(buffer) == 0) Thread.Sleep(1);
-        }
-    }
 
     // ------------------------------------------------------------------ remove
 

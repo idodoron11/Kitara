@@ -16,8 +16,8 @@ public sealed partial class NowPlaying : INowPlaying
     /// <summary>The name of Now Playing's own thread, where commands run and events are raised.</summary>
     public const string ThreadName = "kitara-now-playing";
 
-    /// <summary>How many Entries at a time are asked for their album: most albums end within one read.</summary>
-    private const int AlbumReadChunk = 100;
+    /// <summary>How many of the Entries that follow are asked for their album at a time: most albums end within one read.</summary>
+    private const int RestOfAlbumChunk = 100;
 
     private readonly IPlayer _player;
     private readonly ILibrary _library;
@@ -33,11 +33,7 @@ public sealed partial class NowPlaying : INowPlaying
     private readonly NowPlayingSaver _saver;
     private readonly StartUpMode _startUp;
     private readonly ITimer _positionSaveTimer;
-    private IReadOnlyList<Entry>? _savedEntries; // the list, Queued entries, Skip list and playing Entry last given to the saver
-    private IReadOnlyList<Entry>? _savedQueued;
-    private IReadOnlySet<EntryId>? _savedSkipped;
-    private Entry? _savedPlaying;
-    private SavedPlaybackState _savedState;
+    private SavedState _saved; // last given to the saver
     private bool _isSavingPosition; // the timer runs
     private PlayingEntry? _playing;
     private PlayerSnapshot _playerState = PlayerSnapshot.Empty;
@@ -65,8 +61,8 @@ public sealed partial class NowPlaying : INowPlaying
         _library = library;
         _logger = logger;
         _saver = new NowPlayingSaver(library, logger);
-        _saver.StartFrom(_list.Entries, _list.Queued, _list.Skipped, SavedPlayback.None); // what a new Library holds
-        (_savedEntries, _savedQueued, _savedSkipped) = (_list.Entries, _list.Queued, _list.Skipped);
+        _saved = StateNow(); // empty, as a new Library
+        _saver.StartFrom(_saved);
         _player.Changed += OnPlayerChanged;
         _queue.Add(Restore); // before any command
         _thread = new Thread(Run) { IsBackground = true, Name = ThreadName };
@@ -220,13 +216,19 @@ public sealed partial class NowPlaying : INowPlaying
 
     public void Next() => TryPost(() => Skip(() => _list.AfterNext));
 
-    public void Previous() => TryPost(() => Skip(() => IsPastRestartThreshold ? _list.PlayingAndFollowing : _list.Earlier, goesBack: true));
+    public void Previous() => TryPost(() =>
+    {
+        if (IsPastRestartThreshold) Skip(() => _list.PlayingAndFollowing, goesBack: entry => entry.Id == _list.Playing?.Id);
+        else Skip(() => _list.Earlier, goesBack: _ => true);
+    });
 
     public void NextAlbum() => TryPost(() => Skip(() => StartingAt(_list.FindNextAlbum(AlbumsOf))));
 
     public void PreviousAlbum() => TryPost(() =>
     {
-        if (_list.Repeat != RepeatMode.One) Skip(() => StartingAt(_list.FindPreviousAlbum(AlbumsOf)), goesBack: true);
+        if (_list.Repeat == RepeatMode.One) return;
+        var target = _list.FindPreviousAlbum(AlbumsOf);
+        Skip(() => StartingAt(target), goesBack: entry => entry.Id == target?.Id || _list.IsUpToPlaying(entry));
     });
 
     public void SetRepeat(RepeatMode mode) => TryPost(() =>
@@ -320,7 +322,7 @@ public sealed partial class NowPlaying : INowPlaying
     {
         if (_startUp == StartUpMode.ClearList)
         {
-            _saver.StartFrom(entries: null, queued: [], _list.Skipped, SavedPlayback.None);
+            _saver.StartFrom(null);
             Save();
             return;
         }
@@ -330,11 +332,12 @@ public sealed partial class NowPlaying : INowPlaying
         Entry[] entries = [.. saved.Entries.Select(entry => _list.Create(entry.Track, entry.Path))];
         Entry[] queued = [.. saved.Queued.Where(place => place >= 0 && place < entries.Length).Select(place => entries[place])];
         Entry[] skipped = [.. saved.Skipped.Where(place => place >= 0 && place < entries.Length).Select(place => entries[place])];
-        _list.Restore(entries, saved.Playback.PlayingIndex, saved.Playback.PlayingPath, queued, skipped);
-        _saver.StartFrom(_list.Entries, _list.Queued, _list.Skipped, saved.Playback);
-        (_savedEntries, _savedQueued, _savedSkipped, _savedPlaying, _savedState) = (_list.Entries, _list.Queued, _list.Skipped, _list.Playing, saved.Playback.State);
+        _list.Restore(entries, saved.Playback.PlayingIndex, saved.Playback.PlayingPath, queued, saved.Playback.QueuedSinceStart, skipped);
+        _saved = StateNow() with { Playback = saved.Playback };
+        _saver.StartFrom(_saved);
         if (_list.Playing is { } entry)
         {
+            _playGoesOn = saved.Playback.PlayGoesOn;
             _playing = new PlayingEntry(entry, FieldsOf(entry));
             _playerState = _playerState with { State = PlayerState.Stopped, Path = entry.Path, Duration = _playing.Fields[FieldCode.FileDuration].Time ?? TimeSpan.Zero };
             if (_startUp is StartUpMode.ResumePosition or StartUpMode.ResumePlayback && saved.Playback.Position > TimeSpan.Zero)
@@ -413,7 +416,7 @@ public sealed partial class NowPlaying : INowPlaying
     {
         if (_list.Playing is not { } playing || AlbumsOf([playing])[0] is not { } album) return 0;
         var count = 0;
-        foreach (var chunk in _list.Upcoming.Chunk(AlbumReadChunk))
+        foreach (var chunk in _list.Upcoming.Chunk(RestOfAlbumChunk))
         {
             var same = AlbumsOf(chunk).TakeWhile(other => other == album).Count();
             count += same;
@@ -462,9 +465,9 @@ public sealed partial class NowPlaying : INowPlaying
     private IEnumerable<Entry> StartingAt(Entry? entry) => entry is null ? [] : _list.StartingAt(entry);
 
     /// <summary>Moves to the first of the <paramref name="candidates"/> that can play because the user asks for it.</summary>
-    /// <param name="goesBack">As for <see cref="EntryList.MoveTo"/>.</param>
+    /// <param name="goesBack">Which of them, as for <see cref="EntryList.MoveTo"/>; null for none.</param>
     /// <param name="isChosen">As for <see cref="EntryList.MoveTo"/>.</param>
-    private void Skip(Func<IEnumerable<Entry>> candidates, bool goesBack = false, bool isChosen = false)
+    private void Skip(Func<IEnumerable<Entry>> candidates, Func<Entry, bool>? goesBack = null, bool isChosen = false)
     {
         _broken.Clear();
         SetStopAfterNow(null);
@@ -480,8 +483,14 @@ public sealed partial class NowPlaying : INowPlaying
 
     private void DoPlay()
     {
-        if (!IsStopped) _player.Play();
-        else if (_playGoesOn || _playerState.LastError is null) StartFirstPlayable(EntriesToPlay());
+        if (!IsStopped)
+        {
+            _player.Play();
+            return;
+        }
+
+        _broken.Clear(); // what failed may be there again
+        StartFirstPlayable(EntriesToPlay());
     }
 
     /// <summary>What Play tries while stopped: the playing Entry from its start (or the first to play), or after a stop that was asked for at its end, what follows it (if anything).</summary>
@@ -495,9 +504,9 @@ public sealed partial class NowPlaying : INowPlaying
     /// A failed output stops at the Entry it failed with: the others would fail too.
     /// </summary>
     /// <param name="passedOver">Why the playing Entry stopped playing, when that is what starts another.</param>
-    /// <param name="goesBack">As for <see cref="EntryList.MoveTo"/>.</param>
+    /// <param name="goesBack">As for <see cref="Skip"/>.</param>
     /// <param name="isChosen">As for <see cref="EntryList.MoveTo"/>.</param>
-    private void StartFirstPlayable(IEnumerable<Entry> candidates, PlayerError? passedOver = null, bool goesBack = false, bool isChosen = false)
+    private void StartFirstPlayable(IEnumerable<Entry> candidates, PlayerError? passedOver = null, Func<Entry, bool>? goesBack = null, bool isChosen = false)
     {
         var files = new FileCheck();
         PlayerError? playingFailed = null;
@@ -514,7 +523,7 @@ public sealed partial class NowPlaying : INowPlaying
                 if (error is null || error.IsOfOutput)
                 {
                     if (passed > 0) LogPassedOver(_logger, passed, passedOver!.Path, passedOver.Message);
-                    _list.MoveTo(entry, goesBack, isChosen);
+                    _list.MoveTo(entry, goesBack?.Invoke(entry) ?? false, isChosen);
                     KeepPlayed();
                     _playing = new PlayingEntry(entry, fields);
                     _passedOver = passedOver;
@@ -533,8 +542,10 @@ public sealed partial class NowPlaying : INowPlaying
 
         if (passedOver is null) return; // no candidates
         if (passed > 0) LogPassedOver(_logger, passed, passedOver.Path, passedOver.Message);
+        var stillGoesOn = _playGoesOn && _playing?.Entry.Id == _list.Playing?.Id; // what follows a stop at an Entry's end did not start
         StopAtPlaying(playingFailed, passedOver);
         TakeStopAfter();
+        _playGoesOn |= stillGoesOn;
         Publish();
     }
 
@@ -569,16 +580,18 @@ public sealed partial class NowPlaying : INowPlaying
 
     private FieldValues FieldsOf(Entry entry)
     {
-        if (entry.FileFields is { } fields) return fields;
         if (entry.Track is { } track && Wait(_library.ReadFieldsAsync([track], DisplayFields)).TryGetValue(track, out var found)) return found;
-        return Wait(_library.ReadFileFieldsAsync(entry.Path)); // a file from the last session, or a Track that left the Library
+        return FileFieldsOf(entry);
     }
 
-    /// <summary>The <paramref name="fields"/> of each of <paramref name="entries"/>, in order, read in one go (more for a file outside the Library).</summary>
+    /// <summary>The Fields from the file's tags, for one that the Library does not know: a file outside it, or a Track that left it.</summary>
+    private FieldValues FileFieldsOf(Entry entry) => entry.FileFields ?? Wait(_library.ReadFileFieldsAsync(entry.Path));
+
+    /// <summary>The <paramref name="fields"/> of each of <paramref name="entries"/>, in order, read from the Library in one go (more for a file that it does not know).</summary>
     private FieldValues[] FieldsOf(IReadOnlyList<Entry> entries, IReadOnlyList<FieldCode> fields)
     {
         var read = Wait(_library.ReadFieldsAsync([.. entries.Select(entry => entry.Track).OfType<TrackId>().Distinct()], fields));
-        return [.. entries.Select(entry => entry.Track is { } track ? read.GetValueOrDefault(track, FieldValues.Empty) : FieldsOf(entry))];
+        return [.. entries.Select(entry => entry.Track is { } track && read.TryGetValue(track, out var found) ? found : FileFieldsOf(entry))];
     }
 
     /// <summary>The album of each of <paramref name="entries"/>, in order; null for one without.</summary>
@@ -640,8 +653,7 @@ public sealed partial class NowPlaying : INowPlaying
         TimePositionSaves();
         Volatile.Write(ref _current, snapshot);
         Changed?.Invoke(this, snapshot);
-        if (!ReferenceEquals(_list.Entries, _savedEntries) || !ReferenceEquals(_list.Queued, _savedQueued)
-            || !ReferenceEquals(_list.Skipped, _savedSkipped) || !ReferenceEquals(_list.Playing, _savedPlaying) || PlaybackNow().State != _savedState) Save();
+        if (!StateNow().IsSameButPosition(_saved)) Save();
     }
 
     /// <summary>The first <b>Upcoming entries</b>: the same object as in the last snapshot while they are the same.</summary>
@@ -663,12 +675,11 @@ public sealed partial class NowPlaying : INowPlaying
     /// <summary>Has the list and where playback is saved; the Library writes them on its own thread.</summary>
     private void Save()
     {
-        var playback = PlaybackNow();
-        (_savedEntries, _savedQueued, _savedSkipped, _savedPlaying, _savedState) = (_list.Entries, _list.Queued, _list.Skipped, _list.Playing, playback.State);
-        _saver.Save(_list.Entries, _list.Queued, _list.Skipped, playback);
+        _saved = StateNow();
+        _saver.Save(_saved);
     }
 
-    private SavedPlayback PlaybackNow()
+    private SavedState StateNow()
     {
         var (state, position) = _playerState.State switch
         {
@@ -676,7 +687,9 @@ public sealed partial class NowPlaying : INowPlaying
             PlayerState.Paused when !_stopRequested => (SavedPlaybackState.Paused, _playerState.Position),
             _ => (SavedPlaybackState.Stopped, TimeSpan.Zero),
         };
-        return new SavedPlayback(_list.PlayingIndex, _list.Playing?.Path, position, state);
+        return new SavedState(
+            _list.Entries, _list.Queued, _list.Skipped,
+            new SavedPlayback(_list.PlayingIndex, _list.Playing?.Path, position, state) { QueuedSinceStart = _list.QueuedSinceStart, PlayGoesOn = _playGoesOn });
     }
 
     /// <summary>Waits for the Library or the player: this thread takes one command at a time, so nothing overtakes it.</summary>

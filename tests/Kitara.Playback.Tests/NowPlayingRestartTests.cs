@@ -86,6 +86,9 @@ public sealed class NowPlayingRestartTests : IDisposable
             Recorder.WaitFor(s => s.Position == TimeSpan.FromSeconds(seconds));
         }
 
+        /// <summary>Takes what plays from the output until playback stops.</summary>
+        public void PlayOut() => _capture.PlayOut(() => Now.State == PlayerState.Stopped, "playback has stopped");
+
         /// <summary>Ends as a killed process does: nothing more reaches the Library.</summary>
         public void Crash()
         {
@@ -198,6 +201,51 @@ public sealed class NowPlayingRestartTests : IDisposable
         first.Recorder.WaitFor(s => s.State == PlayerState.Playing && Title(s) == "Two");
 
         Assert.Equal("Two", Title(Start().Restored()));
+    }
+
+    [Theory]
+    [InlineData(false, new[] { "Three", "Four", "Two" })]
+    [InlineData(true, new[] { "Four", "Three", "Two" })] // Three was queued before the playing Entry started
+    public async Task Queue_next_goes_where_it_would_have_gone_without_the_restart(bool moved, string[] expected)
+    {
+        var first = Start();
+        var tracks = await AddTracksAsync("One", "Two", "Three", "Four");
+        var byTitle = await first.Library.ReadFieldsAsync(tracks, [FieldCode.Title], TestContext.Current.CancellationToken);
+        TrackId Track(string title) => byTitle.Single(pair => pair.Value[FieldCode.Title].Text == title).Key;
+        await first.NowPlaying.PlayNowAsync([Track("One"), Track("Two")], 0);
+        await first.NowPlaying.QueueNextAsync(moved ? [Track("One"), Track("Three")] : [Track("Three")]);
+        if (moved) first.NowPlaying.Next();
+
+        var second = Start();
+        second.Restored();
+        await second.NowPlaying.QueueNextAsync([Track("Four")]);
+
+        Assert.Equal(expected[..2].Select(Mp3), second.Now.Queued.Select(entry => entry.Path));
+        Assert.Equal(expected.Select(Mp3), second.Now.Upcoming.Select(entry => entry.Path));
+    }
+
+    [Fact]
+    public async Task Play_after_a_stop_at_an_entrys_end_and_a_restart_starts_what_follows_it()
+    {
+        var first = Start();
+        await first.NowPlaying.PlayNowAsync(await AddTracksAsync("One", "Three", "Two"), 0);
+        first.NowPlaying.ToggleStopAfterCurrent();
+        first.PlayOut();
+
+        for (var restart = 0; restart < 2; restart++)
+        {
+            var next = Start(startUp: StartUpMode.ResumePlayback);
+            var now = next.Restored();
+            Assert.Equal((PlayerState.Stopped, "One"), (now.State, Title(now)));
+        }
+
+        _session!.NowPlaying.Play();
+        _session.Recorder.WaitFor(s => s.State == PlayerState.Playing && Title(s) == "Three");
+
+        var last = Start(); // that one was not at its end
+        last.Restored();
+        last.NowPlaying.Play();
+        last.Recorder.WaitFor(s => s.State == PlayerState.Playing && Title(s) == "Three");
     }
 
     [Fact]

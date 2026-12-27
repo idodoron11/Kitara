@@ -21,6 +21,12 @@ public enum SavedPlaybackState
 /// <param name="State">What playback was doing.</param>
 public sealed record SavedPlayback(int? PlayingIndex, string? PlayingPath, TimeSpan Position, SavedPlaybackState State)
 {
+    /// <summary>How many of the <b>Queued entries</b>, from the first, were queued since the playing Entry started: Queue Next goes on after them.</summary>
+    public int QueuedSinceStart { get; init; }
+
+    /// <summary>Playback stopped at the playing Entry's end because the user asked for that: Play starts the one that follows.</summary>
+    public bool PlayGoesOn { get; init; }
+
     /// <summary>Nothing plays: what a new Library holds.</summary>
     public static SavedPlayback None { get; } = new(null, null, TimeSpan.Zero, SavedPlaybackState.Stopped);
 }

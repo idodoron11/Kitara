@@ -139,7 +139,7 @@
     <value>Undo</value>
     <comment>A submenu of the main menu, in Edit. Its items each name a kind of change that can be undone.</comment>
   </data>
-  <data name="Edit.UndoPlayingTracks" xml:space="preserve">
+  <data name="Edit.UndoNowPlayingList" xml:space="preserve">
     <value>Playing Tracks List: No Changes</value>
     <comment>An item of the main menu, in Edit &gt; Undo, while there is no change of the list of playing tracks to undo. With one it names the change, as in "Playing Tracks List: Add 3".</comment>
   </data>
