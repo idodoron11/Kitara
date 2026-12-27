@@ -13,6 +13,7 @@
     <playingTracks:PlayingTracksView x:Name="Rows"
                                      Entries="{Binding Entries}"
                                      PlayingEntry="{Binding PlayingEntry}"
+                                     Skipped="{Binding Skipped}"
                                      IsSilent="{Binding IsSilent}"
                                      Highlight="{Binding Highlight}"
                                      ShowsUpcoming="{Binding ShowsUpcoming}"

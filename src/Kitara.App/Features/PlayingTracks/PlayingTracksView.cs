@@ -11,7 +11,7 @@ namespace Kitara.App.Features.PlayingTracks;
 /// <summary>
 /// The rows of the Playing Tracks <b>Panel</b>: an <b>Entry</b> each, its title and time over its
 /// artist. The playing Entry has a speaker before its title, with both lines indented by it; the same
-/// <b>Track</b> in another Entry has none. Rows are known by Entry, so selecting one of two Entries of
+/// <b>Track</b> in another Entry has none. An Entry on the <b>Skip list</b> has a box with a dash there. Rows are known by Entry, so selecting one of two Entries of
 /// a Track leaves the other alone. A double-click or Enter runs <see cref="PlayCommand"/>, Delete
 /// removes the selected Entries, and dragging moves them.
 /// </summary>
@@ -26,14 +26,18 @@ public sealed partial class PlayingTracksView() : RowsView<EntryId>("PlayingTrac
     /// <summary>How many rows are read at a time, so a scroll reads seldom.</summary>
     private const int ReadBlock = 100;
 
-    /// <summary>The size of the grid the speaker is drawn on.</summary>
-    private const double SpeakerGrid = 12;
+    /// <summary>The size of the grid the speaker and the skip mark are drawn on.</summary>
+    private const double MarkGrid = 12;
 
     public static readonly StyledProperty<IReadOnlyList<Entry>> EntriesProperty =
         AvaloniaProperty.Register<PlayingTracksView, IReadOnlyList<Entry>>(nameof(Entries), []);
 
     public static readonly StyledProperty<EntryId?> PlayingEntryProperty =
         AvaloniaProperty.Register<PlayingTracksView, EntryId?>(nameof(PlayingEntry));
+
+    /// <summary>The <b>Entries</b> on the <b>Skip list</b>.</summary>
+    public static readonly StyledProperty<IReadOnlySet<EntryId>?> SkippedProperty =
+        AvaloniaProperty.Register<PlayingTracksView, IReadOnlySet<EntryId>?>(nameof(Skipped));
 
     /// <summary>Whether the playing <b>Entry</b>'s speaker is silent: it does not play now.</summary>
     public static readonly StyledProperty<bool> IsSilentProperty =
@@ -52,8 +56,10 @@ public sealed partial class PlayingTracksView() : RowsView<EntryId>("PlayingTrac
     private static readonly Geometry Speaker = Geometry.Parse("M0.5 4.5 H2.5 L5.5 1.5 V10.5 L2.5 7.5 H0.5 Z");
     private static readonly Geometry Waves = Geometry.Parse("M7.5 4 A2.8 2.8 0 0 1 7.5 8 M9 2 A5.4 5.4 0 0 1 9 10");
 
+    private static readonly Geometry SkipMark = Geometry.Parse("M0.5 0.5 H11.5 V11.5 H0.5 Z M3.5 6 H8.5");
+
     private double gap;
-    private double speakerSize;
+    private double markSize;
     private (int First, int Last) read = (0, -1); // the blocks last asked for
     private (int First, int Count) shown;
 
@@ -68,6 +74,12 @@ public sealed partial class PlayingTracksView() : RowsView<EntryId>("PlayingTrac
     {
         get => GetValue(PlayingEntryProperty);
         set => SetValue(PlayingEntryProperty, value);
+    }
+
+    public IReadOnlySet<EntryId>? Skipped
+    {
+        get => GetValue(SkippedProperty);
+        set => SetValue(SkippedProperty, value);
     }
 
     public bool IsSilent
@@ -140,6 +152,10 @@ public sealed partial class PlayingTracksView() : RowsView<EntryId>("PlayingTrac
             RedrawRowsOf(PlayingEntry);
             SelectPlaying();
         }
+        else if (change.Property == SkippedProperty)
+        {
+            Body.InvalidateRows(_ => true);
+        }
         else if (change.Property == IsSilentProperty)
         {
             RedrawRowsOf(PlayingEntry);
@@ -176,7 +192,7 @@ public sealed partial class PlayingTracksView() : RowsView<EntryId>("PlayingTrac
         gap = Math.Max(1, Math.Round(lineHeight / 4));
         // Two lines, with a gap above and below.
         RowHeight = (2 * Math.Ceiling(lineHeight)) + (2 * gap);
-        speakerSize = Math.Max(5, Math.Round(lineHeight * 3 / 4));
+        markSize = Math.Max(5, Math.Round(lineHeight * 3 / 4));
     }
 
     private protected override void DrawRow(DrawingContext context, int row, Size size)
@@ -196,10 +212,10 @@ public sealed partial class PlayingTracksView() : RowsView<EntryId>("PlayingTrac
         var right = size.Width - (2 * gap);
         var timeWidth = Text.WidthOf(text.Time);
         Text.Draw(context, Brush(foreground), text.Time, new Rect(Math.Max(left, right - timeWidth), gap, Math.Min(timeWidth, Math.Max(0, right - left)), line), HorizontalAlignment.Right);
-        if (playing)
+        if (playing || Skipped?.Contains(entry.Id) == true)
         {
-            DrawSpeaker(context, Brush(foreground), new Point(left, gap + Math.Round((line - speakerSize) / 2)));
-            left += speakerSize + gap;
+            DrawMark(context, Brush(foreground), new Point(left, gap + Math.Round((line - markSize) / 2)), playing ? IsSilent ? [Speaker] : [Speaker, Waves] : [SkipMark]);
+            left += markSize + gap;
         }
 
         var titleEnd = timeWidth > 0 ? right - timeWidth - (2 * gap) : right;
@@ -209,13 +225,12 @@ public sealed partial class PlayingTracksView() : RowsView<EntryId>("PlayingTrac
         DrawDropMark(context, row, size);
     }
 
-    private void DrawSpeaker(DrawingContext context, IBrush brush, Point at)
+    private void DrawMark(DrawingContext context, IBrush brush, Point at, ReadOnlySpan<Geometry> mark)
     {
         var pen = new Pen(brush, 1);
-        using (context.PushTransform(Matrix.CreateScale(speakerSize / SpeakerGrid, speakerSize / SpeakerGrid) * Matrix.CreateTranslation(at.X, at.Y)))
+        using (context.PushTransform(Matrix.CreateScale(markSize / MarkGrid, markSize / MarkGrid) * Matrix.CreateTranslation(at.X, at.Y)))
         {
-            context.DrawGeometry(null, pen, Speaker);
-            if (!IsSilent) context.DrawGeometry(null, pen, Waves);
+            foreach (var lines in mark) context.DrawGeometry(null, pen, lines);
         }
     }
 }
