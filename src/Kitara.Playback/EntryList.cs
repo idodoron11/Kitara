@@ -109,6 +109,9 @@ internal sealed partial class EntryList(ShuffleOrder shuffle)
         }
     }
 
+    /// <summary>Whether <paramref name="entry"/> is the playing one or before it in the list; never when shuffled, as the list then does not say what played.</summary>
+    public bool IsUpToPlaying(Entry entry) => !IsShuffled && IndexOf(entry) <= playing;
+
     /// <summary>The playing Entry, then those to move on to when it cannot play.</summary>
     public IEnumerable<Entry> PlayingAndFollowing => Playing is { } entry ? Pass(InOrder.Prepend(entry), entry) : Following;
 
@@ -277,7 +280,7 @@ internal sealed partial class EntryList(ShuffleOrder shuffle)
     /// which then joins it at the end. Moving on uses up the <b>Queued entries</b> up to it, played or passed over; moving back puts those it goes back over at
     /// the front of the queue again, so they still play next.
     /// </summary>
-    /// <param name="goesBack">The user goes back to it; false when it comes after the playing one, also from the end of the list to its start.</param>
+    /// <param name="goesBack">The user goes back to it, or starts the playing one again; false when it comes after the playing one, also from the end of the list to its start.</param>
     /// <param name="isChosen">The user chose it in the list: when shuffled nothing has played before it any more, and the rest of the order stays. It leaves the <b>Skip list</b>.</param>
     public void MoveTo(Entry entry, bool goesBack = false, bool isChosen = false)
     {
@@ -292,7 +295,7 @@ internal sealed partial class EntryList(ShuffleOrder shuffle)
         var index = IndexOf(entry);
         Entry[] goneBackOver = [];
         if (jumps && IsShuffled) shuffle.JumpTo(entry, forgetsPlayed: isChosen);
-        else if (index == playing && !(IsShuffled && shuffle.BeginsAgainWith(entry))) return;
+        else if (index == playing && (goesBack || !(IsShuffled && shuffle.BeginsAgainWith(entry)))) return;
         else if (IsShuffled && goesBack) goneBackOver = shuffle.GoBackTo(entry, other => onceQueued.Contains(other.Id));
         else if (IsShuffled) shuffle.MoveOnTo(entry, isQueued: place >= 0);
         else if (goesBack) goneBackOver = [.. entries[(index + 1)..(playing + 1)].Where(other => onceQueued.Contains(other.Id))];

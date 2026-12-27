@@ -220,13 +220,19 @@ public sealed partial class NowPlaying : INowPlaying
 
     public void Next() => TryPost(() => Skip(() => _list.AfterNext));
 
-    public void Previous() => TryPost(() => Skip(() => IsPastRestartThreshold ? _list.PlayingAndFollowing : _list.Earlier, goesBack: true));
+    public void Previous() => TryPost(() =>
+    {
+        if (IsPastRestartThreshold) Skip(() => _list.PlayingAndFollowing, goesBack: entry => entry.Id == _list.Playing?.Id);
+        else Skip(() => _list.Earlier, goesBack: _ => true);
+    });
 
     public void NextAlbum() => TryPost(() => Skip(() => StartingAt(_list.FindNextAlbum(AlbumsOf))));
 
     public void PreviousAlbum() => TryPost(() =>
     {
-        if (_list.Repeat != RepeatMode.One) Skip(() => StartingAt(_list.FindPreviousAlbum(AlbumsOf)), goesBack: true);
+        if (_list.Repeat == RepeatMode.One) return;
+        var target = _list.FindPreviousAlbum(AlbumsOf);
+        Skip(() => StartingAt(target), goesBack: entry => entry.Id == target?.Id || _list.IsUpToPlaying(entry));
     });
 
     public void SetRepeat(RepeatMode mode) => TryPost(() =>
@@ -462,9 +468,9 @@ public sealed partial class NowPlaying : INowPlaying
     private IEnumerable<Entry> StartingAt(Entry? entry) => entry is null ? [] : _list.StartingAt(entry);
 
     /// <summary>Moves to the first of the <paramref name="candidates"/> that can play because the user asks for it.</summary>
-    /// <param name="goesBack">As for <see cref="EntryList.MoveTo"/>.</param>
+    /// <param name="goesBack">Which of them, as for <see cref="EntryList.MoveTo"/>; null for none.</param>
     /// <param name="isChosen">As for <see cref="EntryList.MoveTo"/>.</param>
-    private void Skip(Func<IEnumerable<Entry>> candidates, bool goesBack = false, bool isChosen = false)
+    private void Skip(Func<IEnumerable<Entry>> candidates, Func<Entry, bool>? goesBack = null, bool isChosen = false)
     {
         _broken.Clear();
         SetStopAfterNow(null);
@@ -495,9 +501,9 @@ public sealed partial class NowPlaying : INowPlaying
     /// A failed output stops at the Entry it failed with: the others would fail too.
     /// </summary>
     /// <param name="passedOver">Why the playing Entry stopped playing, when that is what starts another.</param>
-    /// <param name="goesBack">As for <see cref="EntryList.MoveTo"/>.</param>
+    /// <param name="goesBack">As for <see cref="Skip"/>.</param>
     /// <param name="isChosen">As for <see cref="EntryList.MoveTo"/>.</param>
-    private void StartFirstPlayable(IEnumerable<Entry> candidates, PlayerError? passedOver = null, bool goesBack = false, bool isChosen = false)
+    private void StartFirstPlayable(IEnumerable<Entry> candidates, PlayerError? passedOver = null, Func<Entry, bool>? goesBack = null, bool isChosen = false)
     {
         var files = new FileCheck();
         PlayerError? playingFailed = null;
@@ -514,7 +520,7 @@ public sealed partial class NowPlaying : INowPlaying
                 if (error is null || error.IsOfOutput)
                 {
                     if (passed > 0) LogPassedOver(_logger, passed, passedOver!.Path, passedOver.Message);
-                    _list.MoveTo(entry, goesBack, isChosen);
+                    _list.MoveTo(entry, goesBack?.Invoke(entry) ?? false, isChosen);
                     KeepPlayed();
                     _playing = new PlayingEntry(entry, fields);
                     _passedOver = passedOver;
