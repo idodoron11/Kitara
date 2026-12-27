@@ -341,6 +341,7 @@ public sealed partial class NowPlaying : INowPlaying
         (_savedEntries, _savedQueued, _savedSkipped, _savedPlaying, _savedState) = (_list.Entries, _list.Queued, _list.Skipped, _list.Playing, saved.Playback.State);
         if (_list.Playing is { } entry)
         {
+            _playGoesOn = saved.Playback.PlayGoesOn;
             _playing = new PlayingEntry(entry, FieldsOf(entry));
             _playerState = _playerState with { State = PlayerState.Stopped, Path = entry.Path, Duration = _playing.Fields[FieldCode.FileDuration].Time ?? TimeSpan.Zero };
             if (_startUp is StartUpMode.ResumePosition or StartUpMode.ResumePlayback && saved.Playback.Position > TimeSpan.Zero)
@@ -692,7 +693,7 @@ public sealed partial class NowPlaying : INowPlaying
             PlayerState.Paused when !_stopRequested => (SavedPlaybackState.Paused, _playerState.Position),
             _ => (SavedPlaybackState.Stopped, TimeSpan.Zero),
         };
-        return new SavedPlayback(_list.PlayingIndex, _list.Playing?.Path, position, state) { QueuedSinceStart = _list.QueuedSinceStart };
+        return new SavedPlayback(_list.PlayingIndex, _list.Playing?.Path, position, state) { QueuedSinceStart = _list.QueuedSinceStart, PlayGoesOn = _playGoesOn };
     }
 
     /// <summary>Waits for the Library or the player: this thread takes one command at a time, so nothing overtakes it.</summary>

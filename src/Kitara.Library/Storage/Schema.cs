@@ -54,7 +54,8 @@ internal static class Schema
           playing_path TEXT,
           elapsed INTEGER NOT NULL,
           state INTEGER NOT NULL,
-          queued_since_start INTEGER NOT NULL
+          queued_since_start INTEGER NOT NULL,
+          play_goes_on INTEGER NOT NULL
         );
         CREATE INDEX track_kept_in_sequence ON track (id) WHERE @keep = 1;
         """.Replace("@keep", Column(FieldCode.KeepTracksInSequence), StringComparison.Ordinal);

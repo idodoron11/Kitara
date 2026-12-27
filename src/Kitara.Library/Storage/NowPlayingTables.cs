@@ -45,7 +45,7 @@ internal static class NowPlayingTables
             while (reader.Read()) skipped.Add(reader.GetInt32(0));
         }
 
-        command.CommandText = "SELECT playing, playing_path, elapsed, state, queued_since_start FROM now_playing_playback";
+        command.CommandText = "SELECT playing, playing_path, elapsed, state, queued_since_start, play_goes_on FROM now_playing_playback";
         using (var reader = command.ExecuteReader())
         {
             var playback = reader.Read()
@@ -53,7 +53,7 @@ internal static class NowPlayingTables
                     reader.IsDBNull(0) ? null : reader.GetInt32(0),
                     reader.IsDBNull(1) ? null : reader.GetString(1),
                     TimeSpan.FromTicks(reader.GetInt64(2)),
-                    (SavedPlaybackState)reader.GetInt32(3)) { QueuedSinceStart = reader.GetInt32(4) }
+                    (SavedPlaybackState)reader.GetInt32(3)) { QueuedSinceStart = reader.GetInt32(4), PlayGoesOn = reader.GetBoolean(5) }
                 : SavedPlayback.None;
             return new SavedNowPlaying(entries, playback) { Queued = queued, Skipped = skipped };
         }
@@ -191,13 +191,14 @@ internal static class NowPlayingTables
         using var command = connection.CreateCommand();
         command.Transaction = transaction;
         command.CommandText =
-            "INSERT OR REPLACE INTO now_playing_playback (id, playing, playing_path, elapsed, state, queued_since_start) " +
-            "VALUES (1, $playing, $playingPath, $elapsed, $state, $queuedSinceStart)";
+            "INSERT OR REPLACE INTO now_playing_playback (id, playing, playing_path, elapsed, state, queued_since_start, play_goes_on) " +
+            "VALUES (1, $playing, $playingPath, $elapsed, $state, $queuedSinceStart, $playGoesOn)";
         command.Parameters.AddWithValue("$playing", OrNull(playback.PlayingIndex));
         command.Parameters.AddWithValue("$playingPath", OrNull(playback.PlayingPath));
         command.Parameters.AddWithValue("$elapsed", playback.Position.Ticks);
         command.Parameters.AddWithValue("$state", (int)playback.State);
         command.Parameters.AddWithValue("$queuedSinceStart", playback.QueuedSinceStart);
+        command.Parameters.AddWithValue("$playGoesOn", playback.PlayGoesOn);
         return command.ExecuteNonQuery();
     }
 

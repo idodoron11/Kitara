@@ -86,6 +86,18 @@ public sealed class NowPlayingRestartTests : IDisposable
             Recorder.WaitFor(s => s.Position == TimeSpan.FromSeconds(seconds));
         }
 
+        /// <summary>Takes what plays from the output until playback stops.</summary>
+        public void PlayOut()
+        {
+            var buffer = new float[4800 * 2];
+            var deadline = DateTime.UtcNow.AddSeconds(20);
+            while (Now.State != PlayerState.Stopped)
+            {
+                Assert.True(DateTime.UtcNow < deadline, "timed out waiting until playback has stopped");
+                if (_capture.Drain(buffer) == 0) Thread.Sleep(1);
+            }
+        }
+
         /// <summary>Ends as a killed process does: nothing more reaches the Library.</summary>
         public void Crash()
         {
@@ -219,6 +231,30 @@ public sealed class NowPlayingRestartTests : IDisposable
 
         Assert.Equal(expected[..2].Select(Mp3), second.Now.Queued.Select(entry => entry.Path));
         Assert.Equal(expected.Select(Mp3), second.Now.Upcoming.Select(entry => entry.Path));
+    }
+
+    [Fact]
+    public async Task Play_after_a_stop_at_an_entrys_end_and_a_restart_starts_what_follows_it()
+    {
+        var first = Start();
+        await first.NowPlaying.PlayNowAsync(await AddTracksAsync("One", "Three", "Two"), 0);
+        first.NowPlaying.ToggleStopAfterCurrent();
+        first.PlayOut();
+
+        for (var restart = 0; restart < 2; restart++)
+        {
+            var next = Start(startUp: StartUpMode.ResumePlayback);
+            var now = next.Restored();
+            Assert.Equal((PlayerState.Stopped, "One"), (now.State, Title(now)));
+        }
+
+        _session!.NowPlaying.Play();
+        _session.Recorder.WaitFor(s => s.State == PlayerState.Playing && Title(s) == "Three");
+
+        var last = Start(); // that one was not at its end
+        last.Restored();
+        last.NowPlaying.Play();
+        last.Recorder.WaitFor(s => s.State == PlayerState.Playing && Title(s) == "Three");
     }
 
     [Fact]
