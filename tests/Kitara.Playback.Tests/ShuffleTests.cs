@@ -565,6 +565,29 @@ public sealed partial class ShuffleTests : IDisposable
     }
 
     [Fact]
+    public async Task Next_album_to_a_queued_entry_keeps_the_rest_of_the_order_with_repeat_all()
+    {
+        await AddAsync([.. Ten, "K1", "L1"]);
+        for (var seed = 0; seed < 5; seed++)
+        {
+            StartOver(seed);
+            await _nowPlaying.PlayNowAsync(Tracks(Ten), 0);
+            await ShuffleAsync();
+            _nowPlaying.SetRepeat(RepeatMode.All);
+            await _nowPlaying.QueueNextAsync(Tracks("K1", "L1"));
+            string[] upcoming = [.. _nowPlaying.Current.Upcoming.Select(entry => TitleOf(entry)!)];
+
+            _nowPlaying.NextAlbum();
+            await SettleAsync();
+
+            Assert.Equal("K1", Playing);
+            Assert.Equal(upcoming[1..], _nowPlaying.Current.Upcoming.Select(TitleOf));
+            Assert.Equal(upcoming[1..], await PlayOnAsync(upcoming.Length - 1));
+            Assert.NotEqual(upcoming[^1], TitleOf(_nowPlaying.Current.Next)); // the new order does not begin with what just played
+        }
+    }
+
+    [Fact]
     public async Task Play_shuffled_puts_the_list_itself_in_random_order_and_leaves_shuffle_as_it_is()
     {
         await AddAsync(Ten);

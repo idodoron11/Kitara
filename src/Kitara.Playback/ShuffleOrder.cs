@@ -63,6 +63,7 @@ internal sealed partial class ShuffleOrder(
     private int place = -1; // the playing Entry's in it; -1 when none plays
     private Entry[]? nextRound;
     private IReadOnlyList<Entry>? nextRoundOf; // the list it was made for
+    private Entry? nextRoundAfter; // the Entry it was made to follow
 
     /// <summary>Used by the next order that is made; see <see cref="Rearrange"/>.</summary>
     public ShuffleSettings Settings { get; set; } = new();
@@ -152,39 +153,41 @@ internal sealed partial class ShuffleOrder(
 
     /// <summary>
     /// The order that follows when this one has run out: all of <paramref name="entries"/>, the list. It stays the same
-    /// until it begins or the list changes. When it can, it begins with another album, sequence or
+    /// until it begins, another Entry plays or the list changes. When it can, it begins with another album, sequence or
     /// Track than this one ends with. The skipped ones come last.
     /// </summary>
     public IReadOnlyList<Entry> NextRound(IReadOnlyList<Entry> entries)
     {
-        if (nextRound is null || !ReferenceEquals(entries, nextRoundOf))
+        var last = Current;
+        if (nextRound is null || !ReferenceEquals(entries, nextRoundOf) || last?.Id != nextRoundAfter?.Id)
         {
-            var last = place < 0 ? null : Order[place];
             nextRound = Skipped.Count == 0
                 ? Arrange(entries, first: null, last: last)
                 : [.. Arrange([.. entries.Where(entry => !IsSkipped(entry))], first: null, last: last), .. Arrange([.. entries.Where(IsSkipped)], first: null)];
             nextRoundOf = entries;
+            nextRoundAfter = last;
         }
 
         return nextRound;
     }
 
     /// <summary>Whether the playing <paramref name="entry"/> plays again because this order ran out and the next begins with it.</summary>
-    public bool BeginsAgainWith(Entry entry) => nextRound is [var first, ..] && first.Id == entry.Id && ToPlay.All(IsSkipped);
+    public bool BeginsAgainWith(Entry entry) => nextRound is [var first, ..] && first.Id == entry.Id && nextRoundAfter?.Id == entry.Id && ToPlay.All(IsSkipped);
 
     /// <summary>
     /// Moves on to <paramref name="entry"/>: one still to play, one of the next round, or a <b>Queued
     /// entry</b>. Those it passes over do not play any more in this round, but the skipped ones play at
     /// its end if they are taken off the <b>Skip list</b> before.
     /// </summary>
-    public void MoveOnTo(Entry entry)
+    /// <param name="isQueued">It is a Queued entry, so it uses up nothing of this round, also when the next one holds it too.</param>
+    public void MoveOnTo(Entry entry, bool isQueued)
     {
         var played = Order[..(place + 1)];
         if (IndexOf(entry, Order, place + 1) is >= 0 and var next)
         {
             if (next > place + 1) Order = [.. played, .. Order[next..], .. Order[(place + 1)..next].Where(IsSkipped)];
         }
-        else if (nextRound is not null && IndexOf(entry, nextRound, 0) is >= 0 and var start)
+        else if (!isQueued && nextRound is not null && IndexOf(entry, nextRound, 0) is >= 0 and var start)
         {
             played = played[^Math.Min(played.Length, nextRound.Length)..]; // or repeating a list would keep ever more
             Order = [.. played, .. nextRound[start..]];

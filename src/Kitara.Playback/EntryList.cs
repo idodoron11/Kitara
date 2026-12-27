@@ -294,7 +294,7 @@ internal sealed partial class EntryList(ShuffleOrder shuffle)
         if (jumps && IsShuffled) shuffle.JumpTo(entry, forgetsPlayed: isChosen);
         else if (index == playing && !(IsShuffled && shuffle.BeginsAgainWith(entry))) return;
         else if (IsShuffled && goesBack) goneBackOver = shuffle.GoBackTo(entry, other => onceQueued.Contains(other.Id));
-        else if (IsShuffled) shuffle.MoveOnTo(entry);
+        else if (IsShuffled) shuffle.MoveOnTo(entry, isQueued: place >= 0);
         else if (goesBack) goneBackOver = [.. entries[(index + 1)..(playing + 1)].Where(other => onceQueued.Contains(other.Id))];
         if (jumps && index == playing) return;
 
