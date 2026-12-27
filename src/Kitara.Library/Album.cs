@@ -11,9 +11,9 @@ public sealed record Album
     /// <summary>The <b>Fields</b> that <see cref="Of"/> needs.</summary>
     public static IReadOnlyList<FieldCode> Fields { get; } = [FieldCode.Album, FieldCode.AlbumArtist, FieldCode.Artist];
 
-    private readonly string _key;
+    private readonly string key;
 
-    private Album(string key) => _key = key;
+    private Album(string key) => this.key = key;
 
     /// <summary>The album in <paramref name="fields"/>; null without one.</summary>
     public static Album? Of(FieldValues fields)

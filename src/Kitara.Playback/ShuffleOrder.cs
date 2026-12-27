@@ -59,11 +59,11 @@ internal sealed partial class ShuffleOrder(
 
     private static readonly FieldCode[] AlbumTrackFields = [.. Album.Fields, FieldCode.DiscNo, FieldCode.TrackNo];
 
-    private Lazy<Entry[]> making = Made([]); // replaced, never changed in place: sequences read it later
-    private int place = -1; // the playing Entry's in it; -1 when none plays
-    private Entry[]? nextRound;
-    private IReadOnlyList<Entry>? nextRoundOf; // the list it was made for
-    private Entry? nextRoundAfter; // the Entry it was made to follow
+    private Lazy<Entry[]> _making = Made([]); // replaced, never changed in place: sequences read it later
+    private int _place = -1; // the playing Entry's in it; -1 when none plays
+    private Entry[]? _nextRound;
+    private IReadOnlyList<Entry>? _nextRoundOf; // the list it was made for
+    private Entry? _nextRoundAfter; // the Entry it was made to follow
 
     /// <summary>Used by the next order that is made; see <see cref="Rearrange"/>.</summary>
     public ShuffleSettings Settings { get; set; } = new();
@@ -89,8 +89,8 @@ internal sealed partial class ShuffleOrder(
     /// </summary>
     private Entry[] Order
     {
-        get => making.Value;
-        set => making = Made(value);
+        get => _making.Value;
+        set => _making = Made(value);
     }
 
     /// <summary>The Entries on the <b>Skip list</b>. They are in the order like all others; whoever plays it passes over them.</summary>
@@ -100,7 +100,7 @@ internal sealed partial class ShuffleOrder(
         set
         {
             field = value;
-            nextRound = null;
+            _nextRound = null;
         }
     } = new HashSet<EntryId>();
 
@@ -109,7 +109,7 @@ internal sealed partial class ShuffleOrder(
     {
         get
         {
-            var (from, next) = (making, place + 1);
+            var (from, next) = (_making, _place + 1);
             return Rest();
 
             IEnumerable<Entry> Rest()
@@ -120,7 +120,7 @@ internal sealed partial class ShuffleOrder(
     }
 
     /// <summary>The Entries that played before the playing one, latest first.</summary>
-    public IEnumerable<Entry> Played => Order.Take(Math.Max(place, 0)).Reverse();
+    public IEnumerable<Entry> Played => Order.Take(Math.Max(_place, 0)).Reverse();
 
     /// <summary>
     /// Makes a new order of <paramref name="entries"/>, in which nothing has played before
@@ -128,24 +128,24 @@ internal sealed partial class ShuffleOrder(
     /// </summary>
     public void Begin(IReadOnlyList<Entry> entries, Entry? playing, IReadOnlyList<Entry> queued)
     {
-        making = new Lazy<Entry[]>(
+        _making = new Lazy<Entry[]>(
             () =>
             {
                 var waiting = queued.Select(entry => entry.Id).ToHashSet();
                 return Arrange([.. entries.Where(entry => !waiting.Contains(entry.Id))], playing, finishesUnit: queued.Count == 0);
             },
             LazyThreadSafetyMode.PublicationOnly); // a read that failed is tried again
-        place = playing is null ? -1 : 0;
-        nextRound = null;
+        _place = playing is null ? -1 : 0;
+        _nextRound = null;
     }
 
     /// <summary>Orders the Entries still to play again, for new <see cref="Settings"/>.</summary>
     /// <param name="finishesUnit">As for <see cref="Arrange"/>.</param>
     public void Rearrange(bool finishesUnit)
     {
-        var playing = place < 0 ? null : Order[place];
-        Order = [.. Order.Take(place), .. Arrange([.. Order.Skip(Math.Max(place, 0)).DistinctBy(entry => entry.Id)], playing, finishesUnit)];
-        nextRound = null;
+        var playing = _place < 0 ? null : Order[_place];
+        Order = [.. Order.Take(_place), .. Arrange([.. Order.Skip(Math.Max(_place, 0)).DistinctBy(entry => entry.Id)], playing, finishesUnit)];
+        _nextRound = null;
     }
 
     /// <summary>Adds Entries that are new in the list; they play after all others.</summary>
@@ -159,20 +159,20 @@ internal sealed partial class ShuffleOrder(
     public IReadOnlyList<Entry> NextRound(IReadOnlyList<Entry> entries)
     {
         var last = Current;
-        if (nextRound is null || !ReferenceEquals(entries, nextRoundOf) || last?.Id != nextRoundAfter?.Id)
+        if (_nextRound is null || !ReferenceEquals(entries, _nextRoundOf) || last?.Id != _nextRoundAfter?.Id)
         {
-            nextRound = Skipped.Count == 0
+            _nextRound = Skipped.Count == 0
                 ? Arrange(entries, first: null, last: last)
                 : [.. Arrange([.. entries.Where(entry => !IsSkipped(entry))], first: null, last: last), .. Arrange([.. entries.Where(IsSkipped)], first: null)];
-            nextRoundOf = entries;
-            nextRoundAfter = last;
+            _nextRoundOf = entries;
+            _nextRoundAfter = last;
         }
 
-        return nextRound;
+        return _nextRound;
     }
 
     /// <summary>Whether the playing <paramref name="entry"/> plays again because this order ran out and the next begins with it.</summary>
-    public bool BeginsAgainWith(Entry entry) => nextRound is [var first, ..] && first.Id == entry.Id && nextRoundAfter?.Id == entry.Id && ToPlay.All(IsSkipped);
+    public bool BeginsAgainWith(Entry entry) => _nextRound is [var first, ..] && first.Id == entry.Id && _nextRoundAfter?.Id == entry.Id && ToPlay.All(IsSkipped);
 
     /// <summary>
     /// Moves on to <paramref name="entry"/>: one still to play, one of the next round, or a <b>Queued
@@ -182,44 +182,44 @@ internal sealed partial class ShuffleOrder(
     /// <param name="isQueued">It is a Queued entry, so it uses up nothing of this round, also when the next one holds it too.</param>
     public void MoveOnTo(Entry entry, bool isQueued)
     {
-        var played = Order[..(place + 1)];
-        if (IndexOf(entry, Order, place + 1) is >= 0 and var next)
+        var played = Order[..(_place + 1)];
+        if (IndexOf(entry, Order, _place + 1) is >= 0 and var next)
         {
-            if (next > place + 1) Order = [.. played, .. Order[next..], .. Order[(place + 1)..next].Where(IsSkipped)];
+            if (next > _place + 1) Order = [.. played, .. Order[next..], .. Order[(_place + 1)..next].Where(IsSkipped)];
         }
-        else if (!isQueued && nextRound is not null && IndexOf(entry, nextRound, 0) is >= 0 and var start)
+        else if (!isQueued && _nextRound is not null && IndexOf(entry, _nextRound, 0) is >= 0 and var start)
         {
-            played = played[^Math.Min(played.Length, nextRound.Length)..]; // or repeating a list would keep ever more
-            Order = [.. played, .. nextRound[start..]];
-            nextRound = null;
+            played = played[^Math.Min(played.Length, _nextRound.Length)..]; // or repeating a list would keep ever more
+            Order = [.. played, .. _nextRound[start..]];
+            _nextRound = null;
         }
         else
         {
             Order = [.. played, entry, .. ToPlay];
         }
 
-        place = played.Length;
+        _place = played.Length;
     }
 
     /// <summary>Moves on to <paramref name="entry"/>, any in the list, ahead of all still to play, which stay in their order without it.</summary>
     /// <param name="forgetsPlayed">Nothing has played before it any more.</param>
     public void JumpTo(Entry entry, bool forgetsPlayed)
     {
-        Entry[] played = forgetsPlayed ? [] : Order[..(place + 1)];
+        Entry[] played = forgetsPlayed ? [] : Order[..(_place + 1)];
         Order = [.. played, entry, .. ToPlay.Where(other => other.Id != entry.Id)];
-        place = played.Length;
-        nextRound = null;
+        _place = played.Length;
+        _nextRound = null;
     }
 
     /// <summary>Forgets the Entries that played longest ago, so that <paramref name="count"/> stay before the playing one.</summary>
     /// <returns>Those that are not in the order any more: none that plays again.</returns>
     public Entry[] ForgetPlayed(int count)
     {
-        var surplus = place - count;
+        var surplus = _place - count;
         if (surplus <= 0) return [];
         var forgotten = Order[..surplus];
         Order = Order[surplus..];
-        place = count;
+        _place = count;
         return [.. forgotten.Except(Order)];
     }
 
@@ -233,19 +233,19 @@ internal sealed partial class ShuffleOrder(
     public Entry[] GoBackTo(Entry entry, Func<Entry, bool> isQueued)
     {
         var hasPlayed = true;
-        var target = place <= 0 ? -1 : Array.FindLastIndex(Order, place - 1, other => other.Id == entry.Id);
+        var target = _place <= 0 ? -1 : Array.FindLastIndex(Order, _place - 1, other => other.Id == entry.Id);
         if (target < 0)
         {
             hasPlayed = false;
-            target = LatestOfAlbum(entry) is >= 0 and var latest ? latest : place + 1;
+            target = LatestOfAlbum(entry) is >= 0 and var latest ? latest : _place + 1;
         }
 
-        var over = Order[(hasPlayed ? target + 1 : target)..(place + 1)];
+        var over = Order[(hasPlayed ? target + 1 : target)..(_place + 1)];
         Entry[] left = [.. over.Where(other => other.Id != entry.Id && isQueued(other)).DistinctBy(other => other.Id)];
         // Back in the round before, the round after it holds again what it goes back over, and the Entry itself.
         var seen = left.Append(entry).Select(other => other.Id).ToHashSet();
         Order = [.. Order[..target], entry, .. over.Concat(ToPlay).Where(other => seen.Add(other.Id))];
-        place = target;
+        _place = target;
         return left;
     }
 
@@ -411,7 +411,7 @@ internal sealed partial class ShuffleOrder(
         Entry[] played = [.. Played.Take(PreviousAlbumReach)];
         if (played.Length == 0) return -1;
         var albums = fieldsOf([entry, .. played], Album.Fields).Select(Album.Of).ToArray();
-        return albums[0] is { } album && Array.IndexOf(albums, album, 1) is >= 0 and var found ? place - found : -1;
+        return albums[0] is { } album && Array.IndexOf(albums, album, 1) is >= 0 and var found ? _place - found : -1;
     }
 
     private static Lazy<Entry[]> Made(Entry[] order) => new(order);
