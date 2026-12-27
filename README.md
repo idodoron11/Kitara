@@ -5,10 +5,11 @@ It aims to match the feature set of a full desktop music manager: playback of ev
 audio format, a large tagged library, static and smart playlists, format conversion,
 CD ripping and burning, and syncing to phones and other devices.
 
-> Status: early development (milestone 01, walking skeleton). Kitara opens one audio file at a
-> time (Ctrl+O / Cmd+O, the "Open file…" link, or a drop on the window) and plays it through the
-> default output device in shared mode, with play/pause (Space), stop and a seek bar. There is no
-> library or playlist yet.
+> Status: early development. Kitara scans folders and files into a library, lists its music by
+> artist and album, and plays it through the default output device in shared mode. The Now Playing
+> list has a queue, shuffle, repeat, a skip list and undo, and comes back after a restart.
+> Hotkeys, header-bar buttons, fonts, language, and a light and a dark theme can be set in
+> Preferences. There are no playlists, no tag editing, and no sorting or searching of the library yet.
 
 ## Build, test and run
 
