@@ -127,4 +127,91 @@ public sealed class FailureTests : IDisposable
         Assert.Equal(left[..1], Playing);
         Assert.Equal(upcoming[(upcoming.IndexOf(left[0], StringComparison.Ordinal) + 1)..], Titled(Now.Upcoming));
     }
+
+    private Task PlayAgainAsync()
+    {
+        Assert.True(Now.CanPlay);
+        return DoAsync(_nowPlaying.TogglePlayPause);
+    }
+
+    [Theory]
+    [InlineData('A', "B")]
+    [InlineData('C', "C")] // nothing follows it
+    public async Task After_the_entry_to_stop_after_has_failed_play_starts_what_follows_it_or_else_tries_it_again(char start, string expected)
+    {
+        await PlayAsync("ABC", start);
+        await DoAsync(_nowPlaying.ToggleStopAfterCurrent);
+
+        await DoAsync(() => _player.Break());
+        Assert.Equal(PlayerState.Stopped, Now.State);
+        await PlayAgainAsync();
+
+        Assert.Equal(expected, Playing);
+        Assert.Null(Now.LastError);
+    }
+
+    [Fact]
+    public async Task When_no_file_was_there_play_tries_them_again()
+    {
+        await PlayAsync("ABC", 'B');
+        await DoAsync(_nowPlaying.Stop);
+        Lose("ABC");
+
+        for (var i = 0; i < 2; i++)
+        {
+            await PlayAgainAsync();
+            Assert.Equal((PlayerState.Stopped, "B"), (Now.State, Titled([Now.Playing!.Entry])));
+            Assert.NotNull(Now.LastError);
+        }
+
+        BringBack("ABC");
+        await PlayAgainAsync();
+        Assert.Equal("B", Playing);
+    }
+
+    [Fact]
+    public async Task Play_after_a_stop_at_an_entrys_end_still_starts_what_follows_once_that_is_there_again()
+    {
+        await PlayAsync("ABC", 'A');
+        await DoAsync(_nowPlaying.ToggleStopAfterCurrent);
+        await DoAsync(_player.End);
+        Lose("BC");
+        await PlayAgainAsync();
+        Assert.Equal(PlayerState.Stopped, Now.State);
+
+        BringBack("BC");
+        await PlayAgainAsync();
+
+        Assert.Equal("B", Playing);
+    }
+
+    [Fact]
+    public async Task After_the_output_was_lost_play_starts_the_same_entry_again()
+    {
+        await PlayAsync("ABC", 'B');
+
+        await DoAsync(() => _player.Break(AudioError.DeviceLost));
+        Assert.Equal(PlayerState.Stopped, Now.State);
+        await PlayAgainAsync();
+
+        Assert.Equal("B", Playing);
+    }
+
+    [Fact]
+    public async Task Play_tries_files_again_that_broke_while_they_played_and_ends_when_all_break_again()
+    {
+        await DoAsync(() => _nowPlaying.SetRepeat(RepeatMode.All));
+        await PlayAsync("AB", 'A');
+
+        for (var i = 0; i < 2; i++)
+        {
+            await DoAsync(() => _player.Break());
+            Assert.Equal(i == 0 ? "B" : "A", Playing);
+            await DoAsync(() => _player.Break());
+            Assert.Equal(PlayerState.Stopped, Now.State);
+            await PlayAgainAsync();
+        }
+
+        Assert.Equal("A", Playing);
+    }
 }

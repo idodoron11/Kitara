@@ -148,8 +148,8 @@ public sealed record NowPlayingSnapshot(
     [MemberNotNullWhen(true, nameof(Playing))]
     public bool HasPlayableEntry => Playing is not null && LastError is null;
 
-    /// <summary>Whether <see cref="INowPlaying.Play"/> has something to play: the playing Entry, or one to start with.</summary>
-    public bool CanPlay => HasPlayableEntry || (Playing is null && Next is not null);
+    /// <summary>Whether <see cref="INowPlaying.Play"/> has an Entry to try: the playing one, also after it failed, or one to start with.</summary>
+    public bool CanPlay => Playing is not null || Next is not null;
 
     /// <summary>Playing or paused.</summary>
     public bool IsPlayingOrPaused => State is PlayerState.Playing or PlayerState.Paused;

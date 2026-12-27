@@ -27,11 +27,13 @@ public sealed class MessageBarTests : PlaybackTestBase
         UiWaitUntil(() => viewModel.Message.IsVisible, "the message shows");
         Assert.Equal("Can't play \u201cBroken Song.flac\u201d: the file is damaged.", viewModel.Message.Text);
         Assert.Equal(PlayerState.Stopped, _player.Current.State);
-        Assert.False(viewModel.PlayerBar.PlayPauseCommand.CanExecute(null));
 
         viewModel.Message.DismissCommand.Execute(null);
         Assert.False(viewModel.Message.IsVisible);
         Assert.False(viewModel.Message.DismissCommand.CanExecute(null));
+
+        viewModel.PlayerBar.PlayPauseCommand.Execute(null); // tries again
+        UiWaitUntil(() => viewModel.Message.IsVisible, "the message shows again");
     }
 
     [AvaloniaFact]

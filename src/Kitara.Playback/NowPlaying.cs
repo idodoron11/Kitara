@@ -486,8 +486,14 @@ public sealed partial class NowPlaying : INowPlaying
 
     private void DoPlay()
     {
-        if (!IsStopped) _player.Play();
-        else if (_playGoesOn || _playerState.LastError is null) StartFirstPlayable(EntriesToPlay());
+        if (!IsStopped)
+        {
+            _player.Play();
+            return;
+        }
+
+        _broken.Clear(); // what failed may be there again
+        StartFirstPlayable(EntriesToPlay());
     }
 
     /// <summary>What Play tries while stopped: the playing Entry from its start (or the first to play), or after a stop that was asked for at its end, what follows it (if anything).</summary>
@@ -539,8 +545,10 @@ public sealed partial class NowPlaying : INowPlaying
 
         if (passedOver is null) return; // no candidates
         if (passed > 0) LogPassedOver(_logger, passed, passedOver.Path, passedOver.Message);
+        var stillGoesOn = _playGoesOn && _playing?.Entry.Id == _list.Playing?.Id; // what follows a stop at an Entry's end did not start
         StopAtPlaying(playingFailed, passedOver);
         TakeStopAfter();
+        _playGoesOn |= stillGoesOn;
         Publish();
     }
 
