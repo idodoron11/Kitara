@@ -346,17 +346,26 @@ public sealed class ListEditingTests : PlaybackTestBase
     public async Task Edit_undo_names_the_last_change_and_takes_it_back_once()
     {
         const string None = "Playing Tracks List: No Changes";
+        // On macOS the menu is in the menu bar: see the next test.
+        var window = new MainWindow { HostOs = HostOs.Windows, DataContext = _viewModel, Width = 1280, Height = 800 };
+        window.Show();
+        void CloseMenu()
+        {
+            window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
+            Dispatcher.UIThread.RunJobs();
+        }
+
         MenuItem Item()
         {
-            var item = MainMenuDriver.Find(_window, "Edit", "Undo");
-            Press(Key.Escape, PhysicalKey.Escape);
+            var item = MainMenuDriver.Find(window, "Edit", "Undo");
+            CloseMenu();
             return item.Items.OfType<MenuItem>().Single();
         }
 
         void Undo(string change)
         {
-            MainMenuDriver.Click(_window, "Edit", "Undo", change);
-            Press(Key.Escape, PhysicalKey.Escape);
+            MainMenuDriver.Click(window, "Edit", "Undo", change);
+            CloseMenu();
         }
 
         void WaitForChange(string change) => UiWaitUntil(() => _viewModel.PlayingTracks.LastChangeText == change, change);
@@ -384,6 +393,7 @@ public sealed class ListEditingTests : PlaybackTestBase
         Assert.True(Item().IsEnabled);
         Undo("Playing Tracks List: Remove 1");
         WaitForRows("BACFADEF");
+        window.Close();
     }
 
     [AvaloniaFact]
