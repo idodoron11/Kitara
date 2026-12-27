@@ -54,9 +54,6 @@ public sealed partial class MainWindow
             if (PlayingTracks.IsKeyboardFocusWithin) PlayingTracks.SelectAll();
             else TrackList.SelectAll();
         });
-        Commands.Register(CommandNames.PlaybackPlayPause, () => Run(ViewModel?.PlayerBar.PlayPauseCommand));
-        Commands.Register("PlaybackStop", () => Run(ViewModel?.PlayerBar.StopCommand));
-        Commands.Register("PlaybackNextTrack", () => Run(ViewModel?.PlayerBar.NextCommand));
         foreach (var (name, seconds) in new[]
         {
             ("PlaybackSkipBack", -5), ("PlaybackSkipForward", 5),
@@ -86,11 +83,6 @@ public sealed partial class MainWindow
             if (_hostOs == HostOs.MacOS) ShowMacMenu();
         };
         _menuActions[TrackListMenu.QueueAlbumNext] = playActions.QueueAlbumNextAsync;
-
-        static void Run(System.Windows.Input.ICommand? command)
-        {
-            if (command is not null && command.CanExecute(null)) command.Execute(null);
-        }
     }
 
     /// <summary>Asks whether to add <b>Tracks</b> that are already in the <b>Now Playing list</b>; null when closed unanswered.</summary>

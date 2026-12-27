@@ -50,15 +50,18 @@ public static class CommandNames
 {
     public const string EditPreferences = nameof(EditPreferences);
     public const string FileScanNewMedia = nameof(FileScanNewMedia);
+    public const string GeneralToggleRepeatMode = nameof(GeneralToggleRepeatMode);
+    public const string GeneralToggleShuffle = nameof(GeneralToggleShuffle);
     public const string NowPlayingListClear = nameof(NowPlayingListClear);
     public const string NowPlayingListClearBefore = nameof(NowPlayingListClearBefore);
     public const string PlaybackPlayAlbumNow = nameof(PlaybackPlayAlbumNow);
     public const string PlaybackPlayAllInPanelShuffled = nameof(PlaybackPlayAllInPanelShuffled);
     public const string PlaybackPlayLast = nameof(PlaybackPlayLast);
-    public const string PlaybackToggleSkip = nameof(PlaybackToggleSkip);
     public const string PlaybackPlayNext = nameof(PlaybackPlayNext);
     public const string PlaybackPlayNow = nameof(PlaybackPlayNow);
     public const string PlaybackPlayPause = nameof(PlaybackPlayPause);
+    public const string PlaybackStopAfterCurrent = nameof(PlaybackStopAfterCurrent);
+    public const string PlaybackToggleSkip = nameof(PlaybackToggleSkip);
     public const string ViewJumpList = nameof(ViewJumpList);
     public const string ViewToggleMicroPlayer = nameof(ViewToggleMicroPlayer);
     public const string ViewToggleShowUpcomingTracks = nameof(ViewToggleShowUpcomingTracks);
@@ -159,17 +162,17 @@ public static class CommandCatalogue
         C("PlaybackLargeSkipBack", CommandGroup.Playback, F.Global),
         C("PlaybackLargeSkipForward", CommandGroup.Playback, F.Global),
         C("PlaybackStop", CommandGroup.Playback, F.Global),
-        C("PlaybackStopAfterCurrent", CommandGroup.Playback, F.Global | F.Toggle),
-        C("PlaybackPlayNow", CommandGroup.Playback),
-        C("PlaybackPlayAlbumNow", CommandGroup.Playback),
+        C(CommandNames.PlaybackStopAfterCurrent, CommandGroup.Playback, F.Global | F.Toggle),
+        C(CommandNames.PlaybackPlayNow, CommandGroup.Playback),
+        C(CommandNames.PlaybackPlayAlbumNow, CommandGroup.Playback),
         C(CommandNames.PlaybackPlayNext, CommandGroup.Playback),
         C(CommandNames.PlaybackPlayLast, CommandGroup.Playback),
         C(CommandNames.PlaybackToggleSkip, CommandGroup.Playback),
         C("PlaybackStartAutoDj", CommandGroup.Playback, F.Global),
         C("PlaybackPlayAllShuffled", CommandGroup.Playback, F.Global),
-        C("PlaybackPlayAllInPanelShuffled", CommandGroup.Playback),
-        C("GeneralToggleShuffle", CommandGroup.Player, F.Global | F.Toggle),
-        C("GeneralToggleRepeatMode", CommandGroup.Player, F.Global | F.Toggle),
+        C(CommandNames.PlaybackPlayAllInPanelShuffled, CommandGroup.Playback),
+        C(CommandNames.GeneralToggleShuffle, CommandGroup.Player, F.Global | F.Toggle),
+        C(CommandNames.GeneralToggleRepeatMode, CommandGroup.Player, F.Global | F.Toggle),
         C("PlaybackToggleReplayGain", CommandGroup.Playback, F.Global | F.Toggle),
         C("PlaybackReplayGainAlbum", CommandGroup.Playback, F.Global),
         C("PlaybackReplayGainSmart", CommandGroup.Playback, F.Global),
