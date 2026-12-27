@@ -12,8 +12,10 @@ namespace Kitara.Playback;
 internal sealed partial class EntryList(ShuffleOrder shuffle)
 {
     private const int NextAlbumReach = 128;
-    private const int PreviousAlbumReach = 250;
-    private const int AlbumReadChunk = 1_000;
+    private const int WholeListChunk = 1_000; // how many Entries at a time are asked for their album, when it may take all
+
+    /// <summary>How many Entries before the playing one going back an album looks at.</summary>
+    public const int PreviousAlbumReach = 250;
 
     private Entry[] _entries = []; // replaced, never changed in place: snapshots hold it
     private Entry[] _queued = []; // in play order; replaced, as _entries is
@@ -172,7 +174,7 @@ internal sealed partial class EntryList(ShuffleOrder shuffle)
     public Entry? FindPreviousAlbum(Func<IReadOnlyList<Entry>, IReadOnlyList<Album?>> albumsOf)
     {
         if (FindAnotherAlbum(Earlier.Take(PreviousAlbumReach), albumsOf) is not { } before) return null;
-        foreach (var chunk in WithoutSkipped(_entries).Chunk(AlbumReadChunk))
+        foreach (var chunk in WithoutSkipped(_entries).Chunk(WholeListChunk))
         {
             var at = albumsOf(chunk).ToList().IndexOf(before.Album);
             if (at >= 0) return chunk[at];

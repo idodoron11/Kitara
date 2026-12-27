@@ -17,9 +17,6 @@ namespace Kitara.App.Features.PlayingTracks;
 /// </summary>
 public sealed partial class PlayingTracksViewModel : NowPlayingViewModel
 {
-    /// <summary>The most rows the view of <b>Upcoming entries</b> has, the playing one included.</summary>
-    public const int UpcomingRows = 100;
-
     private readonly ISettingsStore? _settings;
     private ListChange? _lastChange; // what LastChangeText was made for
     private (Entry? Playing, IReadOnlyList<Entry> Upcoming)? _upcomingShown; // what Entries was made from, in that view
@@ -176,7 +173,7 @@ public sealed partial class PlayingTracksViewModel : NowPlayingViewModel
         var playing = snapshot.Playing?.Entry;
         if (_upcomingShown is { } shown && ReferenceEquals(shown.Playing, playing) && ReferenceEquals(shown.Upcoming, snapshot.Upcoming)) return;
         _upcomingShown = (playing, snapshot.Upcoming);
-        Entries = [.. (playing is null ? snapshot.Upcoming : snapshot.Upcoming.Prepend(playing)).Take(UpcomingRows)];
+        Entries = [.. (playing is null ? snapshot.Upcoming : snapshot.Upcoming.Prepend(playing)).Take(Kitara.Playback.NowPlaying.UpcomingLimit)];
     }
 
     private void OnSettingsChanged(object? sender, SettingsChange change)

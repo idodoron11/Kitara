@@ -53,7 +53,6 @@ internal sealed partial class ShuffleOrder(
     Func<IReadOnlyList<Entry>, IReadOnlyList<FieldCode>, IReadOnlyList<FieldValues>> fieldsOf,
     Func<IReadOnlyList<TrackId>> keptInSequence)
 {
-    private const int PreviousAlbumReach = 250;
     private const int PreferenceBands = 15;
     private const int HighestRating = 100;
 
@@ -408,7 +407,7 @@ internal sealed partial class ShuffleOrder(
     /// <summary>The place of the latest Entry before the playing one that is of <paramref name="entry"/>'s album; -1 without one.</summary>
     private int LatestOfAlbum(Entry entry)
     {
-        Entry[] played = [.. Played.Take(PreviousAlbumReach)];
+        Entry[] played = [.. Played.Take(EntryList.PreviousAlbumReach)];
         if (played.Length == 0) return -1;
         var albums = fieldsOf([entry, .. played], Album.Fields).Select(Album.Of).ToArray();
         return albums[0] is { } album && Array.IndexOf(albums, album, 1) is >= 0 and var found ? _place - found : -1;
