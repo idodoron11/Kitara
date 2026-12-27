@@ -283,6 +283,27 @@ public sealed partial class ShuffleTests : IDisposable
     }
 
     [Fact]
+    public async Task Going_back_into_the_order_before_leaves_every_other_entry_to_play_once()
+    {
+        await AddAsync("A1", "B1", "C1", "D1", "X1");
+        await _nowPlaying.PlayNowAsync(Tracks("A1", "B1", "C1", "D1"), 0);
+        await ShuffleAsync();
+        _nowPlaying.SetRepeat(RepeatMode.All);
+        await _nowPlaying.QueueNextAsync(Tracks("X1"));
+        await PlayOnAsync(6); // the last two are of the new order
+
+        for (var back = 0; back < 6; back++)
+        {
+            await PreviousAsync();
+            Assert.Equal(List.Except([Playing!]).Order(), _nowPlaying.Current.Upcoming.Select(entry => TitleOf(entry)!).Order());
+        }
+
+        Assert.Equal("A1", Playing);
+        Assert.Equal(["X1"], _nowPlaying.Current.Queued.Select(TitleOf)); // was queued when it played
+        Assert.Equal(["B1", "C1", "D1", "X1"], (await PlayOnAsync(4)).Order());
+    }
+
+    [Fact]
     public async Task A_new_order_starts_by_itself_at_the_end_of_the_last_with_repeat_all()
     {
         await AddAsync("A1", "B1");

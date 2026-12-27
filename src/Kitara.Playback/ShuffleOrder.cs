@@ -226,8 +226,8 @@ internal sealed partial class ShuffleOrder(
     /// <summary>
     /// Goes back to <paramref name="entry"/>: one that played, or another of an album that played, which
     /// then takes the place of the album's latest. What it goes back over plays again after it, in the
-    /// same order, except for those <paramref name="isQueued"/> holds for: they leave the order. An
-    /// Entry of neither kind follows the playing one, and uses up nothing.
+    /// same order, except for those <paramref name="isQueued"/> holds for: they leave the order. Each
+    /// Entry is only once among those still to play. An Entry of neither kind follows the playing one, and uses up nothing.
     /// </summary>
     /// <returns>Those that left it, in the order they played.</returns>
     public Entry[] GoBackTo(Entry entry, Func<Entry, bool> isQueued)
@@ -241,9 +241,10 @@ internal sealed partial class ShuffleOrder(
         }
 
         var over = Order[(hasPlayed ? target + 1 : target)..(place + 1)];
-        var toPlay = hasPlayed ? ToPlay : ToPlay.Where(other => other.Id != entry.Id);
-        var left = over.Where(isQueued).ToArray();
-        Order = [.. Order[..target], entry, .. over.Except(left), .. toPlay];
+        Entry[] left = [.. over.Where(other => other.Id != entry.Id && isQueued(other)).DistinctBy(other => other.Id)];
+        // Back in the round before, the round after it holds again what it goes back over, and the Entry itself.
+        var seen = left.Append(entry).Select(other => other.Id).ToHashSet();
+        Order = [.. Order[..target], entry, .. over.Concat(ToPlay).Where(other => seen.Add(other.Id))];
         place = target;
         return left;
     }
