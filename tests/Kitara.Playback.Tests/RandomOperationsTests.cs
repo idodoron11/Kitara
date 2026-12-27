@@ -39,8 +39,8 @@ public sealed class RandomOperationsTests : LibraryTestBase
         base.Dispose();
     }
 
-    /// <summary>With one that found a rare failure: undoing while the playing Entry is outside the list and the one before it is queued.</summary>
-    public static TheoryData<int> Seeds => [.. Enumerable.Range(1, SeedCount).Append(963)];
+    /// <summary>With two that found rare failures of Undo: with the playing Entry outside the list and the one before it queued, and in the second round of a random order.</summary>
+    public static TheoryData<int> Seeds => [.. Enumerable.Range(1, SeedCount).Concat([963, 2149])];
 
     private NowPlaying Start(int seed) => new(_player = new ScriptedPlayer(), _library, _log, new Random(seed));
 

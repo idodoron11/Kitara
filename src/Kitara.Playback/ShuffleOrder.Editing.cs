@@ -18,16 +18,17 @@ internal sealed partial class ShuffleOrder
         _place = Order.Take(_place + 1).Count(entry => !isTaken(entry)) - 1;
         Order = [.. Order.Where(entry => !isTaken(entry))];
         _nextRound = null;
-        LeaveOutCurrent();
+        KeepToPlayOnce();
     }
 
     /// <summary>
-    /// Without the first of a round the last of the round before is current, which this round holds
-    /// again: then it is left out of what is still to play.
+    /// Has what is still to play hold no Entry twice, nor the current one. An edit can leave that where a
+    /// round meets the one before, as each holds all: without the first of a round, the last of the one before is current.
     /// </summary>
-    private void LeaveOutCurrent()
+    private void KeepToPlayOnce()
     {
-        if (Current is { } current && IndexOf(current, Order, _place + 1) >= 0) PlayNext([.. ToPlay.Where(entry => entry.Id != current.Id)]);
+        var current = Current?.Id;
+        PlayNext([.. ToPlay.Where(entry => entry.Id != current).DistinctBy(entry => entry.Id)]);
     }
 
     /// <summary>Has exactly <paramref name="entries"/> still to play, in their order.</summary>
@@ -52,7 +53,7 @@ internal sealed partial class ShuffleOrder
         Order = [.. played, .. toPlay, .. listBefore.Where(entry => comesBack.Contains(entry.Id) && !known.Contains(entry.Id))];
         _place = playing is null ? played.Count - 1 : played.FindLastIndex(entry => entry.Id == playing.Id);
         _nextRound = null;
-        LeaveOutCurrent();
+        KeepToPlayOnce();
 
         // Each that comes back goes behind the one it was behind then, as far as that is still there.
         List<Entry> Merge(Entry[] then, Entry[] now)
