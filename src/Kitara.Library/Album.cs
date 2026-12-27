@@ -24,5 +24,6 @@ public sealed record Album
         return new Album((name + ListValues.Separator + artist).ToUpperInvariant());
     }
 
-    private static string? Text(FieldValues fields, FieldCode code) => ListValues.Display(fields.GetList(code).Select(value => value.Text));
+    private static string? Text(FieldValues fields, FieldCode code) =>
+        fields.GetList(code) is [var only] ? only.Text : ListValues.Display(fields.GetList(code).Select(value => value.Text));
 }

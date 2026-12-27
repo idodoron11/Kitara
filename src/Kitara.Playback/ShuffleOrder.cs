@@ -373,22 +373,25 @@ internal sealed partial class ShuffleOrder(
     private Entry[][] UnitsOf(IReadOnlyList<Entry> entries, IReadOnlyList<FieldValues> fields)
     {
         var grouped = entries;
+        IEnumerable<Entry> singles = [];
         if (Settings.By == ShuffleBy.Track)
         {
             grouped = KeptInSequence(entries);
             if (grouped.Count == 0) return [.. entries.Select(entry => new[] { entry })];
             fields = fieldsOf(grouped, AlbumTrackFields);
+            singles = entries.ExceptBy(grouped.Select(entry => entry.Id), entry => entry.Id);
         }
 
-        var fieldsById = grouped.Zip(fields).ToDictionary(pair => pair.First.Id, pair => pair.Second);
         return
         [
-            .. entries
-                .GroupBy(entry => fieldsById.TryGetValue(entry.Id, out var values) && Album.Of(values) is { } album ? album : (object)entry.Id)
-                .Select(unit => unit.OrderBy(entry => NumberOf(entry, FieldCode.DiscNo)).ThenBy(entry => NumberOf(entry, FieldCode.TrackNo)).ToArray()),
+            .. grouped.Zip(fields, (entry, values) => (Entry: entry, Fields: values))
+                .GroupBy(track => Album.Of(track.Fields) is { } album ? album : (object)track.Entry.Id)
+                .Select(unit => unit
+                    .OrderBy(track => track.Fields[FieldCode.DiscNo].Number ?? 0)
+                    .ThenBy(track => track.Fields[FieldCode.TrackNo].Number ?? 0)
+                    .Select(track => track.Entry).ToArray()),
+            .. singles.Select(entry => new[] { entry }),
         ];
-
-        double NumberOf(Entry entry, FieldCode field) => fieldsById.GetValueOrDefault(entry.Id)?[field].Number ?? 0;
     }
 
     /// <summary>The Entries whose Tracks are tagged to be kept in sequence; a file outside the <b>Library</b> cannot be.</summary>
