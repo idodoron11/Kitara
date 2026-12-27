@@ -92,7 +92,7 @@ internal sealed partial class EntryList(ShuffleOrder shuffle)
     /// <summary>
     /// The <b>Upcoming entries</b>, in the order they would play: the <b>Queued entries</b>, then the list
     /// after the last of them, or when shuffled what is left of the random order. Those on the <b>Skip list</b>
-    /// are left out. Like every sequence here, it stays as it is when the list changes.
+    /// are left out, and so is the playing one when the last Queued entry is before it in the list. Like every sequence here, it stays as it is when the list changes.
     /// </summary>
     public IEnumerable<Entry> Upcoming => WithoutSkipped(InOrder);
 
@@ -100,7 +100,7 @@ internal sealed partial class EntryList(ShuffleOrder shuffle)
     private IEnumerable<Entry> InOrder => IsShuffled ? queued.Concat(shuffle.ToPlay)
         : queued.Length == 0
         ? entries.Skip(playing + 1)
-        : queued.Concat(entries.Skip(IndexOf(queued[^1]) + 1).ExceptBy(queued.Select(entry => entry.Id), entry => entry.Id));
+        : queued.Concat(entries.Skip(IndexOf(queued[^1]) + 1).ExceptBy(queued.Select(entry => (EntryId?)entry.Id).Append(Playing?.Id), entry => entry.Id));
 
     /// <summary>The Entries before the playing one, nearest first; when shuffled those that played before it, latest first. Without the skipped ones.</summary>
     public IEnumerable<Entry> Earlier

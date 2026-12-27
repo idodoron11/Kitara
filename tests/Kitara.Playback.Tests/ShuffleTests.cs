@@ -303,6 +303,28 @@ public sealed partial class ShuffleTests : IDisposable
         Assert.Equal(["B1", "C1", "D1", "X1"], (await PlayOnAsync(4)).Order());
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Removing_the_first_of_a_new_order_does_not_have_the_last_of_the_order_before_play_twice(bool stopped)
+    {
+        await AddAsync("A1", "B1", "C1", "D1");
+        await _nowPlaying.PlayNowAsync(Tracks("A1", "B1", "C1", "D1"), 0);
+        await ShuffleAsync();
+        _nowPlaying.SetRepeat(RepeatMode.All);
+        await SettleAsync();
+        await PlayOnAsync(4);
+        if (stopped) _nowPlaying.Stop();
+
+        _nowPlaying.Remove([_nowPlaying.Current.Playing!.Entry.Id]);
+        await SettleAsync();
+
+        Assert.Equal(stopped ? 2 : 1, _nowPlaying.Current.Upcoming.Count);
+        Assert.DoesNotContain(_nowPlaying.Current.Playing!.Entry, _nowPlaying.Current.Upcoming);
+        Assert.Equal(3, List.Length);
+        await PlayOnAsync(6);
+    }
+
     [Fact]
     public async Task A_new_order_starts_by_itself_at_the_end_of_the_last_with_repeat_all()
     {
@@ -385,6 +407,23 @@ public sealed partial class ShuffleTests : IDisposable
 
         Assert.Equal("X1", played[0]);
         Assert.Equal(Ten[1..], played[1..].Order());
+    }
+
+    [Fact]
+    public async Task With_shuffle_turned_off_the_playing_entry_is_not_upcoming_though_a_queued_one_before_it_in_the_list_is()
+    {
+        await AddAsync("A1", "B1", "C1", "X1");
+        await _nowPlaying.PlayNowAsync(Tracks("A1", "B1", "C1"), 2);
+        await ShuffleAsync();
+        await _nowPlaying.QueueNextAsync(Tracks("X1"));
+        _nowPlaying.Move([_nowPlaying.Current.Queued[0].Id], after: null);
+        await SettleAsync();
+        Assert.Equal(["X1", "A1", "B1", "C1"], List);
+
+        await ShuffleAsync(on: false);
+
+        Assert.Equal(["X1", "A1", "B1"], _nowPlaying.Current.Upcoming.Select(TitleOf));
+        Assert.Equal(["X1", "A1", "B1"], await PlayOnAsync(3));
     }
 
     [Fact]

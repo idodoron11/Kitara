@@ -116,11 +116,13 @@ internal sealed partial class EntryList
             : current.Id == step.Outside?.Id ? null
             : PathKey.Comparer.Equals(step.Place?.Path, current.Path) ? step.Place
             : Array.FindLast(step.Entries, entry => PathKey.Comparer.Equals(entry.Path, current.Path));
-        var place = same ?? entries.Take(playing + 1).LastOrDefault(IsBack) ?? step.Place;
         var stillToPlay = step.Upcoming is null ? [] : InOrder.ToArray();
 
         outside = same is null && playsOn ? current : null;
         KeepQueued(entry => IsBack(entry) && entry.Id != same?.Id);
+        // One still queued plays later, so playback is not at it.
+        var waiting = queued.Select(entry => entry.Id).ToHashSet();
+        var place = same ?? entries.Take(playing + 1).Prepend(step.Place).LastOrDefault(entry => IsBack(entry) && !waiting.Contains(entry!.Id));
         if (IsShuffled)
         {
             if (step.Shuffled is { } shuffled) shuffle.BringBack(shuffled, entries, step.Entries, queued, IsBack(current) ? current : null);

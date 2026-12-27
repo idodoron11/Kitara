@@ -18,6 +18,16 @@ internal sealed partial class ShuffleOrder
         place = Order.Take(place + 1).Count(entry => !isTaken(entry)) - 1;
         Order = [.. Order.Where(entry => !isTaken(entry))];
         nextRound = null;
+        LeaveOutCurrent();
+    }
+
+    /// <summary>
+    /// Without the first of a round the last of the round before is current, which this round holds
+    /// again: then it is left out of what is still to play.
+    /// </summary>
+    private void LeaveOutCurrent()
+    {
+        if (Current is { } current && IndexOf(current, Order, place + 1) >= 0) PlayNext([.. ToPlay.Where(entry => entry.Id != current.Id)]);
     }
 
     /// <summary>Has exactly <paramref name="entries"/> still to play, in their order.</summary>
@@ -42,6 +52,7 @@ internal sealed partial class ShuffleOrder
         Order = [.. played, .. toPlay, .. listBefore.Where(entry => comesBack.Contains(entry.Id) && !known.Contains(entry.Id))];
         place = playing is null ? played.Count - 1 : played.FindLastIndex(entry => entry.Id == playing.Id);
         nextRound = null;
+        LeaveOutCurrent();
 
         // Each that comes back goes behind the one it was behind then, as far as that is still there.
         List<Entry> Merge(Entry[] then, Entry[] now)
