@@ -336,7 +336,7 @@ public sealed partial class NowPlaying : INowPlaying
         Entry[] entries = [.. saved.Entries.Select(entry => _list.Create(entry.Track, entry.Path))];
         Entry[] queued = [.. saved.Queued.Where(place => place >= 0 && place < entries.Length).Select(place => entries[place])];
         Entry[] skipped = [.. saved.Skipped.Where(place => place >= 0 && place < entries.Length).Select(place => entries[place])];
-        _list.Restore(entries, saved.Playback.PlayingIndex, saved.Playback.PlayingPath, queued, skipped);
+        _list.Restore(entries, saved.Playback.PlayingIndex, saved.Playback.PlayingPath, queued, saved.Playback.QueuedSinceStart, skipped);
         _saver.StartFrom(_list.Entries, _list.Queued, _list.Skipped, saved.Playback);
         (_savedEntries, _savedQueued, _savedSkipped, _savedPlaying, _savedState) = (_list.Entries, _list.Queued, _list.Skipped, _list.Playing, saved.Playback.State);
         if (_list.Playing is { } entry)
@@ -690,7 +690,7 @@ public sealed partial class NowPlaying : INowPlaying
             PlayerState.Paused when !_stopRequested => (SavedPlaybackState.Paused, _playerState.Position),
             _ => (SavedPlaybackState.Stopped, TimeSpan.Zero),
         };
-        return new SavedPlayback(_list.PlayingIndex, _list.Playing?.Path, position, state);
+        return new SavedPlayback(_list.PlayingIndex, _list.Playing?.Path, position, state) { QueuedSinceStart = _list.QueuedSinceStart };
     }
 
     /// <summary>Waits for the Library or the player: this thread takes one command at a time, so nothing overtakes it.</summary>

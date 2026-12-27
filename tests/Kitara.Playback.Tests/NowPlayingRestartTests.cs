@@ -200,6 +200,27 @@ public sealed class NowPlayingRestartTests : IDisposable
         Assert.Equal("Two", Title(Start().Restored()));
     }
 
+    [Theory]
+    [InlineData(false, new[] { "Three", "Four", "Two" })]
+    [InlineData(true, new[] { "Four", "Three", "Two" })] // Three was queued before the playing Entry started
+    public async Task Queue_next_goes_where_it_would_have_gone_without_the_restart(bool moved, string[] expected)
+    {
+        var first = Start();
+        var tracks = await AddTracksAsync("One", "Two", "Three", "Four");
+        var byTitle = await first.Library.ReadFieldsAsync(tracks, [FieldCode.Title], TestContext.Current.CancellationToken);
+        TrackId Track(string title) => byTitle.Single(pair => pair.Value[FieldCode.Title].Text == title).Key;
+        await first.NowPlaying.PlayNowAsync([Track("One"), Track("Two")], 0);
+        await first.NowPlaying.QueueNextAsync(moved ? [Track("One"), Track("Three")] : [Track("Three")]);
+        if (moved) first.NowPlaying.Next();
+
+        var second = Start();
+        second.Restored();
+        await second.NowPlaying.QueueNextAsync([Track("Four")]);
+
+        Assert.Equal(expected[..2].Select(Mp3), second.Now.Queued.Select(entry => entry.Path));
+        Assert.Equal(expected.Select(Mp3), second.Now.Upcoming.Select(entry => entry.Path));
+    }
+
     [Fact]
     public async Task A_file_outside_the_library_comes_back_by_its_path_with_its_own_tags()
     {

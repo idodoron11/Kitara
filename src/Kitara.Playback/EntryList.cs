@@ -42,6 +42,9 @@ internal sealed partial class EntryList(ShuffleOrder shuffle)
     /// <summary>The <b>Queued entries</b> in the order they play; a new object after every change.</summary>
     public IReadOnlyList<Entry> Queued => queued;
 
+    /// <summary>How many of <see cref="Queued"/>, from the first, were queued since the playing Entry started; <see cref="QueueNext"/> goes on after them.</summary>
+    public int QueuedSinceStart => queuedSinceStart;
+
     /// <summary>What starts by itself when an Entry ends.</summary>
     public RepeatMode Repeat { get; set; }
 
@@ -241,14 +244,17 @@ internal sealed partial class EntryList(ShuffleOrder shuffle)
     /// Takes a saved list with its <b>Queued entries</b> and <b>Skip list</b>. The playing Entry is the one at <paramref name="savedIndex"/> if it still has
     /// <paramref name="savedPath"/>, else the first with that path, else none.
     /// </summary>
-    public void Restore(Entry[] savedEntries, int? savedIndex, string? savedPath, Entry[] savedQueued, Entry[] savedSkipped)
+    /// <param name="savedSinceStart">The <see cref="QueuedSinceStart"/> then.</param>
+    public void Restore(Entry[] savedEntries, int? savedIndex, string? savedPath, Entry[] savedQueued, int savedSinceStart, Entry[] savedSkipped)
     {
         entries = savedEntries;
         playing = savedIndex is { } index && index >= 0 && index < entries.Length && entries[index].Path == savedPath
             ? index
             : Array.FindIndex(entries, entry => entry.Path == savedPath);
         SetSkipped([.. savedSkipped.Select(entry => entry.Id)]);
-        queued = [.. savedQueued.Where(entry => entry != Playing && !IsSkipped(entry))];
+        bool StaysQueued(Entry entry) => entry != Playing && !IsSkipped(entry);
+        queued = [.. savedQueued.Where(StaysQueued)];
+        queuedSinceStart = savedQueued.Take(savedSinceStart).Count(StaysQueued);
         onceQueued.UnionWith(queued.Select(entry => entry.Id));
         // Going back from the playing Entry must not lose it to what is queued after it.
         if (queued.Length > 0 && Playing is { } current && !IsSkipped(current)) onceQueued.Add(current.Id);
