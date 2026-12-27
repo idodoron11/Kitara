@@ -76,6 +76,7 @@ using (var session = new Session(library))
     await session.PlayAsync(nowPlaying => nowPlaying.PlayNowAsync(view, view.Count / 2));
     var everySecond = session.NowPlaying.Current.Entries.Where((_, place) => place % 2 == 1).Select(entry => entry.Id).ToHashSet();
     await ReportAsync("Skip on or off for every second Entry, until shown", target: null, _ => session.TimeAsync(nowPlaying => nowPlaying.ToggleSkip(everySecond)));
+    if (session.NowPlaying.Current.Skipped.Count != (runs % 2 == 0 ? everySecond.Count : 0)) throw new InvalidOperationException("The wrong Entries are skipped.");
     if (session.NowPlaying.Current.Skipped.Count > 0) await session.TimeAsync(nowPlaying => nowPlaying.ToggleSkip(everySecond));
 }
 
