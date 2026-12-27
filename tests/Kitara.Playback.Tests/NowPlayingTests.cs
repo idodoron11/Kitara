@@ -2,9 +2,7 @@ using Kitara.Audio;
 using Kitara.Audio.Tests;
 using Kitara.Fields;
 using Kitara.Library;
-using Kitara.Tags;
 using Kitara.Tags.Tests;
-using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Kitara.Playback.Tests;
@@ -13,37 +11,22 @@ namespace Kitara.Playback.Tests;
 /// The <b>Now Playing list</b> through its public interface, with the real player and Audio engine
 /// over capture output and a real <b>Library</b> in a temporary folder.
 /// </summary>
-public sealed partial class NowPlayingTests : IDisposable
+public sealed partial class NowPlayingTests : NowPlayingTestBase
 {
-    private readonly string _folder = TestMedia.TempFolder();
-    private readonly string _music;
-    private readonly CaptureAudioOutput _capture = new();
-    private readonly AudioEngine _engine;
-    private readonly Player _player;
-    private readonly SqliteLibrary _library;
     private readonly NowPlaying _nowPlaying;
     private readonly NowPlayingRecorder _recorder;
 
     public NowPlayingTests()
     {
-        _music = Directory.CreateDirectory(Path.Combine(_folder, "music")).FullName;
-        _engine = new AudioEngine(_capture, NullLogger<AudioEngine>.Instance);
-        _player = new Player(_engine, NullLogger<Player>.Instance);
-        _library = SqliteLibrary.Open(Path.Combine(_folder, "library"), new TagReader(), NullLogger<SqliteLibrary>.Instance);
         _nowPlaying = new NowPlaying(_player, _library, NullLogger<NowPlaying>.Instance);
         _recorder = new NowPlayingRecorder(_nowPlaying);
     }
 
-    public void Dispose()
+    public override void Dispose()
     {
         _recorder.Dispose();
         _nowPlaying.Dispose();
-        _player.Dispose();
-        _engine.Dispose();
-        _capture.Dispose();
-        _library.Dispose();
-        SqliteConnection.ClearAllPools();
-        Directory.Delete(_folder, recursive: true);
+        base.Dispose();
     }
 
     /// <summary>Adds an MP3 per title to the Library (Artist "Artist") and returns the Tracks in that order.</summary>
@@ -55,13 +38,6 @@ public sealed partial class NowPlayingTests : IDisposable
         }
 
         return await ScanAsync();
-    }
-
-    /// <summary>Scans the music folder and returns its Tracks in the track list's order.</summary>
-    private async Task<IReadOnlyList<TrackId>> ScanAsync()
-    {
-        await _library.ScanAsync([_music], TestContext.Current.CancellationToken);
-        return (await _library.ReadTrackListAsync(new TrackListQuery([FieldCode.Title]), TestContext.Current.CancellationToken)).Tracks;
     }
 
     private static string? Title(NowPlayingSnapshot snapshot) => snapshot.Playing?.Fields[FieldCode.Title].Text;
@@ -77,18 +53,6 @@ public sealed partial class NowPlayingTests : IDisposable
                 return played;
             })
             .Select(p => p.Fields[FieldCode.Title].Text!)];
-
-    /// <summary>Takes what plays from the output, as a device would but faster, until <paramref name="until"/> holds.</summary>
-    private void PlayOut(Func<bool> until, string what)
-    {
-        var buffer = new float[4800 * 2];
-        var deadline = DateTime.UtcNow.AddSeconds(20);
-        while (!until())
-        {
-            Assert.True(DateTime.UtcNow < deadline, $"timed out waiting until {what}");
-            if (_capture.Drain(buffer) == 0) Thread.Sleep(1);
-        }
-    }
 
     /// <summary>Holds Now Playing's thread while <paramref name="meanwhile"/> runs, so what it queues waits behind this.</summary>
     private void WhileHeld(Action meanwhile)

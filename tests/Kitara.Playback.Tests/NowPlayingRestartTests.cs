@@ -87,16 +87,7 @@ public sealed class NowPlayingRestartTests : IDisposable
         }
 
         /// <summary>Takes what plays from the output until playback stops.</summary>
-        public void PlayOut()
-        {
-            var buffer = new float[4800 * 2];
-            var deadline = DateTime.UtcNow.AddSeconds(20);
-            while (Now.State != PlayerState.Stopped)
-            {
-                Assert.True(DateTime.UtcNow < deadline, "timed out waiting until playback has stopped");
-                if (_capture.Drain(buffer) == 0) Thread.Sleep(1);
-            }
-        }
+        public void PlayOut() => _capture.PlayOut(() => Now.State == PlayerState.Stopped, "playback has stopped");
 
         /// <summary>Ends as a killed process does: nothing more reaches the Library.</summary>
         public void Crash()

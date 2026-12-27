@@ -1,11 +1,6 @@
-using Kitara.Audio;
-using Kitara.Audio.Tests;
 using Kitara.Fields;
 using Kitara.Library;
-using Kitara.Tags;
 using Kitara.Tags.Tests;
-using Microsoft.Data.Sqlite;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Kitara.Playback.Tests;
 
@@ -13,48 +8,26 @@ namespace Kitara.Playback.Tests;
 /// Shuffle through the public interface, from seeded random numbers, with the real player and Audio
 /// engine over capture output and a real <b>Library</b> in a temporary folder.
 /// </summary>
-public sealed partial class ShuffleTests : IDisposable
+public sealed partial class ShuffleTests : NowPlayingTestBase
 {
     private static readonly string[] Ten = ["A1", "B1", "C1", "D1", "E1", "F1", "G1", "H1", "I1", "J1"];
     private static readonly string[] Albums = ["A1", "A2", "A3", "B1", "B2", "B3", "C1", "C2", "C3", "D1", "D2", "D3"];
 
-    private readonly string _folder = TestMedia.TempFolder();
-    private readonly string _music;
-    private readonly CaptureAudioOutput _capture = new();
-    private readonly AudioEngine _engine;
-    private readonly Player _player;
-    private readonly SqliteLibrary _library;
-    private readonly Dictionary<string, TrackId> _tracks = [];
-    private readonly Dictionary<TrackId, string> _titles = [];
     private NowPlaying _nowPlaying;
 
-    public ShuffleTests()
-    {
-        _music = Directory.CreateDirectory(Path.Combine(_folder, "music")).FullName;
-        _engine = new AudioEngine(_capture, NullLogger<AudioEngine>.Instance);
-        _player = new Player(_engine, NullLogger<Player>.Instance);
-        _library = SqliteLibrary.Open(Path.Combine(_folder, "library"), new TagReader(), NullLogger<SqliteLibrary>.Instance);
-        _nowPlaying = Seeded(1);
-    }
+    public ShuffleTests() => _nowPlaying = Start(1);
 
-    public void Dispose()
+    public override void Dispose()
     {
         _nowPlaying.Dispose();
-        _player.Dispose();
-        _engine.Dispose();
-        _capture.Dispose();
-        _library.Dispose();
-        SqliteConnection.ClearAllPools();
-        Directory.Delete(_folder, recursive: true);
+        base.Dispose();
     }
-
-    private NowPlaying Seeded(int seed) => new(_player, _library, NullLogger<NowPlaying>.Instance, new Random(seed));
 
     /// <summary>Starts Now Playing over with other random numbers; the list comes back.</summary>
     private void StartOver(int seed)
     {
         _nowPlaying.Dispose();
-        _nowPlaying = Seeded(seed);
+        _nowPlaying = Start(seed);
     }
 
     /// <summary>Adds a Track per title: its album is the title's first letter, its track number the last digit and its disc the digit between, if any.</summary>
@@ -67,14 +40,7 @@ public sealed partial class ShuffleTests : IDisposable
                 DiscNo: title.Length > 2 ? (uint)(title[1] - '0') : 0, TrackNo: (uint)(title[^1] - '0')));
         }
 
-        await _library.ScanAsync([_music], TestContext.Current.CancellationToken);
-        var list = await _library.ReadTrackListAsync(new TrackListQuery([FieldCode.Title]), TestContext.Current.CancellationToken);
-        for (var row = 0; row < list.Count; row++)
-        {
-            var title = list.Value(row, FieldCode.Title).Text!;
-            _tracks[title] = list.TrackAt(row);
-            _titles[list.TrackAt(row)] = title;
-        }
+        await ScanAsync();
     }
 
     private TrackId[] Tracks(params string[] titles) => [.. titles.Select(title => _tracks[title])];
@@ -333,15 +299,14 @@ public sealed partial class ShuffleTests : IDisposable
         await ShuffleAsync();
         _nowPlaying.SetRepeat(RepeatMode.All);
 
-        var buffer = new float[4800 * 2];
-        var deadline = DateTime.UtcNow.AddSeconds(20);
         var played = new List<string>();
-        while (played.Count < 4)
-        {
-            Assert.True(DateTime.UtcNow < deadline, "timed out");
-            if (_capture.Drain(buffer) == 0) Thread.Sleep(1);
-            if (Playing != played.LastOrDefault()) played.Add(Playing!);
-        }
+        PlayOut(
+            () =>
+            {
+                if (Playing != played.LastOrDefault()) played.Add(Playing!);
+                return played.Count == 4;
+            },
+            "two orders have played");
 
         Assert.Equal(["A1", "B1", "A1", "B1"], played);
     }

@@ -1,11 +1,6 @@
-using Kitara.Audio.Tests;
-using Kitara.Fields;
 using Kitara.Library;
-using Kitara.Tags;
 using Kitara.Tags.Tests;
-using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Kitara.Playback.Tests;
 
@@ -13,7 +8,7 @@ namespace Kitara.Playback.Tests;
 /// What always holds, whatever the user does in whatever order: many random operations from seeded
 /// numbers, over a scripted player and a real <b>Library</b> in a temporary folder.
 /// </summary>
-public sealed class RandomOperationsTests : IDisposable
+public sealed class RandomOperationsTests : LibraryTestBase
 {
     private const string Titles = "ABCDEFGHIJKL";
 
@@ -22,10 +17,6 @@ public sealed class RandomOperationsTests : IDisposable
 
     private const int Steps = 250;
 
-    private readonly string _folder = TestMedia.TempFolder();
-    private readonly string _music;
-    private readonly SqliteLibrary _library;
-    private readonly Dictionary<char, TrackId> _tracks = [];
     private readonly HashSet<char> _lost = [];
     private readonly ErrorLog _log = new();
     private ScriptedPlayer _player = new();
@@ -33,25 +24,19 @@ public sealed class RandomOperationsTests : IDisposable
 
     public RandomOperationsTests()
     {
-        _music = Directory.CreateDirectory(Path.Combine(_folder, "music")).FullName;
-        _library = SqliteLibrary.Open(Path.Combine(_folder, "library"), new TagReader(), NullLogger<SqliteLibrary>.Instance);
         for (var i = 0; i < Titles.Length; i++)
         {
             TaggedMedia.Mp3(_music, Titles[i] + ".mp3", new TestTags(Title: Titles[i].ToString(), Artist: $"Artist {i % 4}", Album: $"Album {i / 3}", TrackNo: (uint)i + 1));
         }
 
-        _library.ScanAsync([_music]).GetAwaiter().GetResult();
-        var list = _library.ReadTrackListAsync(new TrackListQuery([FieldCode.Title])).GetAwaiter().GetResult();
-        for (var row = 0; row < list.Count; row++) _tracks[list.Value(row, FieldCode.Title).Text![0]] = list.TrackAt(row);
+        ScanAsync().GetAwaiter().GetResult();
         _nowPlaying = Start(0);
     }
 
-    public void Dispose()
+    public override void Dispose()
     {
         _nowPlaying.Dispose();
-        _library.Dispose();
-        SqliteConnection.ClearAllPools();
-        Directory.Delete(_folder, recursive: true);
+        base.Dispose();
     }
 
     /// <summary>With one that found a rare failure: undoing while the playing Entry is outside the list and the one before it is queued.</summary>
@@ -61,11 +46,9 @@ public sealed class RandomOperationsTests : IDisposable
 
     private NowPlayingSnapshot Now => _nowPlaying.Current;
 
-    private TrackId[] Tracks(string titles) => [.. titles.Select(title => _tracks[title])];
+    private TrackId[] Tracks(string titles) => [.. titles.Select(title => _tracks[title.ToString()])];
 
     private static string Titled(IEnumerable<Entry> entries) => string.Concat(entries.Select(entry => Path.GetFileNameWithoutExtension(entry.Path)));
-
-    private string Mp3(char title) => Path.Combine(_music, title + ".mp3");
 
     /// <summary>Runs <paramref name="action"/> and waits until what it led to has run.</summary>
     private async Task DoAsync(Action action)
@@ -161,8 +144,9 @@ public sealed class RandomOperationsTests : IDisposable
 
     private void LoseOrBringBack(char title)
     {
-        if (_lost.Remove(title)) File.Move(Mp3(title) + ".gone", Mp3(title));
-        else if (_lost.Add(title)) File.Move(Mp3(title), Mp3(title) + ".gone");
+        var path = Mp3(title.ToString());
+        if (_lost.Remove(title)) File.Move(path + ".gone", path);
+        else if (_lost.Add(title)) File.Move(path, path + ".gone");
     }
 
     /// <summary>Starts Now Playing over; the list comes back. Repeat and shuffle are off then.</summary>

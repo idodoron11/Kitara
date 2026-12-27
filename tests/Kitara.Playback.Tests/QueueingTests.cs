@@ -1,10 +1,5 @@
-using Kitara.Audio;
-using Kitara.Audio.Tests;
-using Kitara.Fields;
 using Kitara.Library;
-using Kitara.Tags;
 using Kitara.Tags.Tests;
-using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Kitara.Playback.Tests;
@@ -13,39 +8,22 @@ namespace Kitara.Playback.Tests;
 /// Queueing and the ways to play now through the public interface, with the real player
 /// and Audio engine over capture output and a real <b>Library</b> in a temporary folder.
 /// </summary>
-public sealed partial class QueueingTests : IDisposable
+public sealed partial class QueueingTests : NowPlayingTestBase
 {
-    private readonly string _folder = TestMedia.TempFolder();
-    private readonly string _music;
-    private readonly CaptureAudioOutput _capture = new();
-    private readonly AudioEngine _engine;
-    private readonly Player _player;
-    private readonly SqliteLibrary _library;
     private readonly NowPlaying _nowPlaying;
     private readonly NowPlayingRecorder _recorder;
-    private readonly Dictionary<string, TrackId> _tracks = [];
-    private readonly Dictionary<TrackId, string> _titles = [];
 
     public QueueingTests()
     {
-        _music = Directory.CreateDirectory(Path.Combine(_folder, "music")).FullName;
-        _engine = new AudioEngine(_capture, NullLogger<AudioEngine>.Instance);
-        _player = new Player(_engine, NullLogger<Player>.Instance);
-        _library = SqliteLibrary.Open(Path.Combine(_folder, "library"), new TagReader(), NullLogger<SqliteLibrary>.Instance);
         _nowPlaying = new NowPlaying(_player, _library, NullLogger<NowPlaying>.Instance);
         _recorder = new NowPlayingRecorder(_nowPlaying);
     }
 
-    public void Dispose()
+    public override void Dispose()
     {
         _recorder.Dispose();
         _nowPlaying.Dispose();
-        _player.Dispose();
-        _engine.Dispose();
-        _capture.Dispose();
-        _library.Dispose();
-        SqliteConnection.ClearAllPools();
-        Directory.Delete(_folder, recursive: true);
+        base.Dispose();
     }
 
     /// <summary>Adds a Track per title; the title's first letter names its album, unless <paramref name="album"/> says otherwise.</summary>
@@ -57,14 +35,7 @@ public sealed partial class QueueingTests : IDisposable
             TaggedMedia.Mp3(_music, title + ".mp3", new TestTags(Title: title, Artist: "Artist", Album: album is null ? title[..1] : album(title), TrackNo: ++number));
         }
 
-        await _library.ScanAsync([_music], TestContext.Current.CancellationToken);
-        var list = await _library.ReadTrackListAsync(new TrackListQuery([FieldCode.Title]), TestContext.Current.CancellationToken);
-        for (var row = 0; row < list.Count; row++)
-        {
-            var title = list.Value(row, FieldCode.Title).Text!;
-            _tracks[title] = list.TrackAt(row);
-            _titles[list.TrackAt(row)] = title;
-        }
+        await ScanAsync();
     }
 
     private TrackId[] Tracks(params string[] titles) => [.. titles.Select(title => _tracks[title])];

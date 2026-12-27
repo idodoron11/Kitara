@@ -1,10 +1,5 @@
 using Kitara.Audio;
-using Kitara.Audio.Tests;
-using Kitara.Fields;
-using Kitara.Library;
-using Kitara.Tags;
 using Kitara.Tags.Tests;
-using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Kitara.Playback.Tests;
@@ -13,32 +8,22 @@ namespace Kitara.Playback.Tests;
 /// What plays once a file or the output has failed: through the public interface, with a scripted
 /// player and a real <b>Library</b> in a temporary folder.
 /// </summary>
-public sealed class FailureTests : IDisposable
+public sealed class FailureTests : LibraryTestBase
 {
-    private readonly string _folder = TestMedia.TempFolder();
-    private readonly string _music;
     private readonly ScriptedPlayer _player = new();
-    private readonly SqliteLibrary _library;
     private readonly NowPlaying _nowPlaying;
-    private readonly Dictionary<char, TrackId> _tracks = [];
 
     public FailureTests()
     {
-        _music = Directory.CreateDirectory(Path.Combine(_folder, "music")).FullName;
-        _library = SqliteLibrary.Open(Path.Combine(_folder, "library"), new TagReader(), NullLogger<SqliteLibrary>.Instance);
         foreach (var title in "ABCDEF") TaggedMedia.Mp3(_music, title + ".mp3", new TestTags(Title: title.ToString(), Artist: "Artist", Album: "AABBCC"["ABCDEF".IndexOf(title, StringComparison.Ordinal)].ToString()));
-        _library.ScanAsync([_music]).GetAwaiter().GetResult();
-        var list = _library.ReadTrackListAsync(new TrackListQuery([FieldCode.Title])).GetAwaiter().GetResult();
-        for (var row = 0; row < list.Count; row++) _tracks[list.Value(row, FieldCode.Title).Text![0]] = list.TrackAt(row);
+        ScanAsync().GetAwaiter().GetResult();
         _nowPlaying = new NowPlaying(_player, _library, NullLogger<NowPlaying>.Instance, new Random(1));
     }
 
-    public void Dispose()
+    public override void Dispose()
     {
         _nowPlaying.Dispose();
-        _library.Dispose();
-        SqliteConnection.ClearAllPools();
-        Directory.Delete(_folder, recursive: true);
+        base.Dispose();
     }
 
     private NowPlayingSnapshot Now => _nowPlaying.Current;
@@ -57,7 +42,7 @@ public sealed class FailureTests : IDisposable
     }
 
     private Task PlayAsync(string titles, char start) =>
-        _nowPlaying.PlayNowAsync([.. titles.Select(title => _tracks[title])], titles.IndexOf(start, StringComparison.Ordinal));
+        _nowPlaying.PlayNowAsync([.. titles.Select(title => _tracks[title.ToString()])], titles.IndexOf(start, StringComparison.Ordinal));
 
     /// <summary>Runs <paramref name="action"/> and waits until what it led to has run.</summary>
     private async Task DoAsync(Action action)
@@ -69,12 +54,12 @@ public sealed class FailureTests : IDisposable
 
     private void Lose(string titles)
     {
-        foreach (var title in titles) File.Move(Path.Combine(_music, title + ".mp3"), Path.Combine(_music, title + ".gone"));
+        foreach (var title in titles) File.Move(Mp3(title.ToString()), Mp3(title.ToString()) + ".gone");
     }
 
     private void BringBack(string titles)
     {
-        foreach (var title in titles) File.Move(Path.Combine(_music, title + ".gone"), Path.Combine(_music, title + ".mp3"));
+        foreach (var title in titles) File.Move(Mp3(title.ToString()) + ".gone", Mp3(title.ToString()));
     }
 
     [Theory]
@@ -98,7 +83,7 @@ public sealed class FailureTests : IDisposable
     public async Task Previous_that_moves_on_to_a_queued_entry_uses_it_up()
     {
         await PlayAsync("ABC", 'B');
-        await _nowPlaying.QueueNextAsync([_tracks['D'], _tracks['E']]);
+        await _nowPlaying.QueueNextAsync([_tracks["D"], _tracks["E"]]);
         await DoAsync(() => _nowPlaying.Seek(TimeSpan.FromSeconds(25)));
         Lose("B");
 
