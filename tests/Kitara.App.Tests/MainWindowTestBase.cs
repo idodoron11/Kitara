@@ -87,7 +87,7 @@ public abstract class MainWindowTestBase : PlaybackTestBase
             ApplicationExit = _exit,
             Settings = _settings,
             ScreenList = screens,
-            Preferences = sections is null ? null : new PreferencesDialog(new PreferencesContext(_settings, _exit), () => sections(window)),
+            Preferences = sections is null ? null : new PreferencesDialog(new PreferencesContext(_settings, _exit, screens), () => sections(window)),
             ShowOpenFileDialog = _pickers.OpenFileAsync,
             ShowFolderDialog = _pickers.PickFolderAsync,
             ShowAddFilesDialog = _pickers.AddFilesAsync,
