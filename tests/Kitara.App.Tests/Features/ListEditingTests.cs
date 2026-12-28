@@ -3,11 +3,8 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
-using Avalonia.Interactivity;
-using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
-using Kitara.App.Commands;
 using Kitara.App.Features.PlayingTracks;
 using Kitara.App.Theme;
 using Kitara.Fields;
@@ -22,29 +19,18 @@ namespace Kitara.App.Tests.Features;
 /// Changing the <b>Now Playing list</b> in the Playing Tracks panel (dragging, Delete, its context menu
 /// and the <b>Commands</b>) and Edit ▸ Undo, headless over the real <b>Library</b> and Player.
 /// </summary>
-public sealed class ListEditingTests : PlaybackTestBase
+public sealed class ListEditingTests : MainWindowTestBase
 {
     private static readonly string[] Titles = ["A", "B", "C", "D", "E", "F"];
 
-    private readonly MainWindowViewModel _viewModel;
     private readonly MainWindow _window;
     private readonly PlayingTracksView _panel;
     private readonly Dictionary<string, TrackId> _tracks = [];
 
     public ListEditingTests()
     {
-        _viewModel = new MainWindowViewModel(_nowPlaying, _library);
-        _window = new MainWindow { DataContext = _viewModel, Width = 1280, Height = 800 };
-        _window.Show();
-        Dispatcher.UIThread.RunJobs();
+        _window = ShowWindow();
         _panel = _window.GetVisualDescendants().OfType<PlayingTracksView>().Single();
-    }
-
-    public override void Dispose()
-    {
-        _window.Close();
-        _viewModel.Dispose();
-        base.Dispose();
     }
 
     /// <summary>Adds the Tracks A to F, plays <paramref name="titles"/> from <paramref name="start"/> and waits until the panel shows them.</summary>
@@ -52,9 +38,8 @@ public sealed class ListEditingTests : PlaybackTestBase
     {
         if (_tracks.Count == 0)
         {
-            var music = Directory.CreateDirectory(Path.Combine(_folder, "music")).FullName;
-            foreach (var title in Titles) TaggedMedia.Mp3(music, title + ".mp3", new TestTags(Title: title, Artist: "Artist"));
-            await _library.ScanAsync([music]);
+            foreach (var title in Titles) TaggedMedia.Mp3(_music, title + ".mp3", new TestTags(Title: title, Artist: "Artist"));
+            await _library.ScanAsync([_music]);
             var list = await _library.ReadTrackListAsync(new TrackListQuery([FieldCode.Title]));
             for (var row = 0; row < list.Count; row++) _tracks[list.Value(row, FieldCode.Title).Text!] = list.TrackAt(row);
         }
@@ -77,12 +62,8 @@ public sealed class ListEditingTests : PlaybackTestBase
         return _panel.TranslatePoint(new Point(bounds.Center.X, bounds.Y + (fraction * bounds.Height)), _window)!.Value;
     }
 
-    private void Click(int row, RawInputModifiers modifiers = RawInputModifiers.None, MouseButton button = MouseButton.Left)
-    {
-        _window.MouseDown(PointAt(row), button, modifiers);
-        _window.MouseUp(PointAt(row), button, modifiers);
-        Dispatcher.UIThread.RunJobs();
-    }
+    private void Click(int row, RawInputModifiers modifiers = RawInputModifiers.None, MouseButton button = MouseButton.Left) =>
+        WindowDriver.Click(_window, PointAt(row), button, modifiers);
 
     private void Drag(int row, Point to, bool drops = true)
     {
@@ -98,14 +79,6 @@ public sealed class ListEditingTests : PlaybackTestBase
         Dispatcher.UIThread.RunJobs();
     }
 
-    private void Press(Key key, PhysicalKey physical, RawInputModifiers modifiers = RawInputModifiers.None)
-    {
-        _window.KeyPress(key, modifiers, physical, null);
-        Dispatcher.UIThread.RunJobs();
-    }
-
-    private static RawInputModifiers CommandKey => Host.Os == HostOs.MacOS ? RawInputModifiers.Meta : RawInputModifiers.Control;
-
     /// <summary>Opens the panel's context menu on <paramref name="row"/>, looks at it, clicks the item at <paramref name="path"/> and closes it.</summary>
     private void ChooseInMenu(int row, params string[] path)
     {
@@ -120,7 +93,7 @@ public sealed class ListEditingTests : PlaybackTestBase
         }
 
         Assert.True(item!.IsEnabled);
-        item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        WindowDriver.Click(item);
         menu.Close();
         Dispatcher.UIThread.RunJobs();
     }
@@ -130,7 +103,7 @@ public sealed class ListEditingTests : PlaybackTestBase
     {
         await PlayAsync("ABCDEF", 'C');
         Click(1);
-        Click(3, CommandKey);
+        Click(3, Command);
         Assert.Equal("BD", Selected);
 
         Drag(3, PointAt(4, 0.8));
@@ -159,7 +132,7 @@ public sealed class ListEditingTests : PlaybackTestBase
         Assert.Equal("C", Selected);
 
         Drag(2, PointAt(0, 0.1), drops: false);
-        Press(Key.Escape, PhysicalKey.Escape);
+        Press(_window, Key.Escape);
         Drop(PointAt(0, 0.1));
         Drag(2, PointAt(0) - new Point(600, 0)); // beside the panel
         await _nowPlaying.QueueLastAsync([]);
@@ -229,20 +202,20 @@ public sealed class ListEditingTests : PlaybackTestBase
     {
         await PlayAsync("ABCDEF", 'A');
         Click(1);
-        Click(2, CommandKey);
+        Click(2, Command);
 
-        Press(Key.Delete, PhysicalKey.Delete);
+        Press(_window, Key.Delete);
         WaitForRows("ADEF");
         Assert.Equal("D", Selected);
-        Press(Key.Delete, PhysicalKey.Delete);
+        Press(_window, Key.Delete);
         WaitForRows("AEF");
-        Press(Key.End, PhysicalKey.End);
-        Press(Key.Delete, PhysicalKey.Delete);
+        Press(_window, Key.End);
+        Press(_window, Key.Delete);
         WaitForRows("AE");
         Assert.Equal("E", Selected);
 
         Click(0);
-        Press(Key.Delete, PhysicalKey.Delete); // the playing one
+        Press(_window, Key.Delete); // the playing one
         WaitForRows("E");
         UiWaitUntil(() => Playing == 'E' && !_panel.IsSilent, "the next plays");
     }
@@ -252,14 +225,14 @@ public sealed class ListEditingTests : PlaybackTestBase
     {
         await PlayAsync("ABC", 'A');
         Click(0);
-        Press(Key.A, PhysicalKey.A, CommandKey);
+        Press(_window, Key.A, Command);
         Assert.Equal("ABC", Selected);
         await _nowPlaying.QueueLastAsync([_tracks["D"]]);
         WaitForRows("ABCD");
         Assert.Equal("ABC", Selected);
 
-        Press(Key.A, PhysicalKey.A, CommandKey);
-        Press(Key.Delete, PhysicalKey.Delete);
+        Press(_window, Key.A, Command);
+        Press(_window, Key.Delete);
         WaitForRows("");
         await PlayAsync("EF", 'E');
         Assert.Equal("", Selected);
@@ -294,7 +267,7 @@ public sealed class ListEditingTests : PlaybackTestBase
         UiWaitUntil(() => Skipped() == "B", "B is skipped");
         Assert.True(_viewModel.PlayingTracks.SelectionForMenu(_panel.SelectedEntries()).IsSkipped);
 
-        Click(2, CommandKey);
+        Click(2, Command);
         await _window.Commands.RunAsync("PlaybackToggleSkip");
         UiWaitUntil(() => Skipped() == "C", "B is not skipped any more, and C is");
 
@@ -333,7 +306,7 @@ public sealed class ListEditingTests : PlaybackTestBase
         await PlayAsync("ABCDE", 'C');
         await _window.Commands.RunAsync("NowPlayingListClearBefore"); // nothing is selected
         Click(3);
-        Click(1, CommandKey);
+        Click(1, Command);
 
         await _window.Commands.RunAsync("NowPlayingListClearBefore");
         WaitForRows("BCDE");
@@ -347,13 +320,8 @@ public sealed class ListEditingTests : PlaybackTestBase
     {
         const string None = "Playing Tracks List: No Changes";
         // On macOS the menu is in the menu bar: see the next test.
-        var window = new MainWindow { HostOs = HostOs.Windows, DataContext = _viewModel, Width = 1280, Height = 800 };
-        window.Show();
-        void CloseMenu()
-        {
-            window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
-            Dispatcher.UIThread.RunJobs();
-        }
+        var window = ShowWindow(HostOs.Windows);
+        void CloseMenu() => Press(window, Key.Escape);
 
         MenuItem Item()
         {
@@ -388,7 +356,7 @@ public sealed class ListEditingTests : PlaybackTestBase
         Assert.Equal((None, false), ((string?)Item().Header, Item().IsEnabled));
 
         Click(0);
-        Press(Key.Delete, PhysicalKey.Delete);
+        Press(_window, Key.Delete);
         WaitForChange("Playing Tracks List: Remove 1");
         Assert.True(Item().IsEnabled);
         Undo("Playing Tracks List: Remove 1");
@@ -399,7 +367,7 @@ public sealed class ListEditingTests : PlaybackTestBase
     [AvaloniaFact]
     public async Task The_macOS_menu_bar_names_the_change_too()
     {
-        var window = new MainWindow { DataContext = _viewModel, HostOs = HostOs.MacOS };
+        var window = CreateWindow(HostOs.MacOS);
         NativeMenuItem Undo() => NativeMenu.GetMenu(window)!.Items.OfType<NativeMenuItem>().Single(i => i.Header == "Edit")
             .Menu!.Items.OfType<NativeMenuItem>().Single(i => i.Header == "Undo").Menu!.Items.OfType<NativeMenuItem>().Single();
         Assert.False(Undo().IsEnabled);

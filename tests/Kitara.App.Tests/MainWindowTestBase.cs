@@ -1,0 +1,127 @@
+using System.Globalization;
+using Avalonia.Threading;
+using Kitara.App.Controls.TrackList;
+using Kitara.App.Features.Preferences;
+using Kitara.App.Frame;
+using Kitara.App.Localisation;
+using Kitara.Library;
+using Kitara.Platform;
+using Kitara.Settings;
+using Kitara.Tags;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Kitara.App.Tests;
+
+/// <summary>
+/// What tests of the main window stand on: the window and its view model over one real settings
+/// store in the temporary folder, as the composition root builds them, and a <b>Library</b> the test
+/// can fill. Exiting and the OS pickers are stood in for. Windows still open when the test ends are closed.
+/// </summary>
+public abstract class MainWindowTestBase : PlaybackTestBase
+{
+    protected readonly FakeApplicationExit _exit = new();
+    protected readonly FakeFilePickers _pickers = new();
+
+    /// <summary>The folder of the music that <see cref="AddMusicAsync"/> adds.</summary>
+    protected readonly string _music;
+
+    protected SettingsStore _settings;
+    protected MainWindowViewModel _viewModel;
+
+    private readonly ILibrary _shownLibrary;
+    private readonly List<MainWindow> _windows = [];
+
+    /// <param name="tagReader">What the <b>Library</b> reads tags with; the real one by default.</param>
+    /// <param name="wrapLibrary">Puts a stand-in that watches the <b>Library</b> between it and the view model.</param>
+    protected MainWindowTestBase(ITagReader? tagReader = null, Func<ILibrary, ILibrary>? wrapLibrary = null)
+        : base(tagReader)
+    {
+        _music = Directory.CreateDirectory(Path.Combine(_folder, "music")).FullName;
+        _shownLibrary = wrapLibrary is null ? _library : wrapLibrary(_library);
+        _settings = OpenSettings();
+        _viewModel = new MainWindowViewModel(_nowPlaying, _shownLibrary, _settings);
+    }
+
+    public override void Dispose()
+    {
+        foreach (var window in _windows.Where(w => w.IsVisible)) window.Close();
+        _viewModel.Dispose();
+        _settings.Dispose();
+        base.Dispose();
+    }
+
+    protected static Languages English { get; } = Languages.For(CultureInfo.GetCultureInfo("en-GB"), pseudoLocaleListed: false);
+
+    protected string SettingsFolder => Path.Combine(_folder, "settings");
+
+    private SettingsStore OpenSettings() => SettingsStore.Open(SettingsFolder, NullLogger<SettingsStore>.Instance);
+
+    /// <summary>Goes on as after a restart of Kitara: the settings are read from their files again. Close the windows first.</summary>
+    protected void ReopenSettings()
+    {
+        _viewModel.Dispose();
+        _settings.Dispose();
+        _settings = OpenSettings();
+        _viewModel = new MainWindowViewModel(_nowPlaying, _shownLibrary, _settings);
+    }
+
+    /// <summary>A main window that is not shown yet.</summary>
+    /// <param name="os">The OS whose frame and <b>Hotkeys</b> it has; the running one by default.</param>
+    /// <param name="sections">The sections of its Preferences dialog; without them it has no dialog, and no <b>Command</b> that opens it.</param>
+    protected MainWindow CreateWindow(
+        HostOs? os = null,
+        double width = 1280,
+        double height = 800,
+        Func<MainWindow, IReadOnlyList<PreferencesSection>>? sections = null,
+        IScrollWake? wake = null,
+        IScreenList? screens = null)
+    {
+        MainWindow window = null!;
+        window = new MainWindow
+        {
+            HostOs = os ?? Host.Os,
+            DataContext = _viewModel,
+            Width = width,
+            Height = height,
+            ScrollWake = wake ?? IScrollWake.None,
+            ApplicationExit = _exit,
+            Settings = _settings,
+            ScreenList = screens,
+            Preferences = sections is null ? null : new PreferencesDialog(new PreferencesContext(_settings, _exit, screens), () => sections(window)),
+            ShowOpenFileDialog = _pickers.OpenFileAsync,
+            ShowFolderDialog = _pickers.PickFolderAsync,
+            ShowAddFilesDialog = _pickers.AddFilesAsync,
+        };
+        _windows.Add(window);
+        return window;
+    }
+
+    /// <summary>Shows a main window, made as <see cref="CreateWindow"/> makes it.</summary>
+    protected MainWindow ShowWindow(
+        HostOs? os = null,
+        double width = 1280,
+        double height = 800,
+        Func<MainWindow, IReadOnlyList<PreferencesSection>>? sections = null,
+        IScrollWake? wake = null)
+    {
+        var window = CreateWindow(os, width, height, sections, wake);
+        window.Show();
+        Dispatcher.UIThread.RunJobs();
+        return window;
+    }
+
+    /// <summary>Every section of the real app's Preferences dialog, in its order.</summary>
+    protected static IReadOnlyList<PreferencesSection> AllSections(MainWindow window, Languages languages) =>
+    [
+        new LanguageSection(languages), new ThemeModeSection(), new FontSection(), new HotkeysSection(window.Commands, window.HostOs),
+        new OnStartupSection(), new NowPlayingSection(window.Commands), new ShuffleSection(), new PlaybackSection(), new ConfirmCloseSection(),
+    ];
+
+    /// <summary>Adds the files in the music folder to the <b>Library</b> and waits until the track list shows <paramref name="count"/> <b>Tracks</b>.</summary>
+    protected async Task AddMusicAsync(int count)
+    {
+        await _viewModel.TrackList.AddCommand.ExecuteAsync(new[] { _music });
+        UiWaitUntil(() => _viewModel.TrackList.Rows.Count == count, $"the list shows {count} tracks");
+        Dispatcher.UIThread.RunJobs();
+    }
+}

@@ -1,4 +1,3 @@
-using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Headless;
@@ -6,20 +5,17 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
-using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Kitara.App.Commands;
 using Kitara.App.Controls.TrackList;
 using Kitara.App.Features.Preferences;
-using Kitara.App.Localisation;
 using Kitara.App.Theme;
 using Kitara.Audio.Tests;
 using Kitara.Platform;
 using Kitara.Playback;
 using Kitara.Settings;
 using Kitara.Tags.Tests;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Kitara.App.Tests.Features;
 
@@ -28,81 +24,9 @@ namespace Kitara.App.Tests.Features;
 /// over capture output and a real <b>Library</b>. Exiting and restarting go to a fake; the OS
 /// pickers are stood in for.
 /// </summary>
-public sealed class MenuAndHotkeyTests : PlaybackTestBase
+public sealed class MenuAndHotkeyTests : MainWindowTestBase
 {
-    private readonly MainWindowViewModel _viewModel;
-    private readonly SettingsStore _settings;
-    private readonly FakeApplicationExit _exit = new();
-    private readonly List<FolderPickerOpenOptions> _folderDialogs = [];
-    private readonly List<FilePickerOpenOptions> _openDialogs = [];
-    private string? _folderPick;
-
-    public MenuAndHotkeyTests()
-    {
-        _viewModel = new MainWindowViewModel(_nowPlaying, _library);
-        _settings = SettingsStore.Open(Path.Combine(_folder, "settings"), NullLogger<SettingsStore>.Instance);
-    }
-
-    public override void Dispose()
-    {
-        _viewModel.Dispose();
-        _settings.Dispose();
-        base.Dispose();
-    }
-
-    private sealed class FakeApplicationExit : IApplicationExit
-    {
-        public List<string> Calls { get; } = [];
-
-        public void Exit() => Calls.Add("exit");
-
-        public void Restart() => Calls.Add("restart");
-    }
-
-    private MainWindow ShowWindow(HostOs? os = null)
-    {
-        var window = new MainWindow
-        {
-            HostOs = os ?? Host.Os,
-            DataContext = _viewModel,
-            ApplicationExit = _exit,
-            Preferences = new PreferencesDialog(new PreferencesContext(_settings, _exit), () => [new LanguageSection(Languages.For(System.Globalization.CultureInfo.GetCultureInfo("en-GB"), pseudoLocaleListed: false))]),
-            ShowFolderDialog = options =>
-            {
-                _folderDialogs.Add(options);
-                return Task.FromResult(_folderPick);
-            },
-            ShowOpenFileDialog = options =>
-            {
-                _openDialogs.Add(options);
-                return Task.FromResult<string?>(null);
-            },
-            ShowAddFilesDialog = _ => Task.FromResult<IReadOnlyList<string>>([]),
-        };
-        window.Show();
-        Dispatcher.UIThread.RunJobs();
-        return window;
-    }
-
-    private static T Part<T>(Window window, string name) where T : Control =>
-        window.GetVisualDescendants().OfType<T>().Single(c => c.Name == name);
-
-    private static void Click(Window window, Control control)
-    {
-        var centre = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
-        window.MouseDown(centre, MouseButton.Left);
-        window.MouseUp(centre, MouseButton.Left);
-        Dispatcher.UIThread.RunJobs();
-    }
-
-    private static RawInputModifiers Command => Host.Os == HostOs.MacOS ? RawInputModifiers.Meta : RawInputModifiers.Control;
-
-    private static void Press(Window window, Key key, RawInputModifiers modifiers = RawInputModifiers.None)
-    {
-        window.KeyPress(key, modifiers, PhysicalKey.None, null);
-        window.KeyRelease(key, modifiers, PhysicalKey.None, null);
-        Dispatcher.UIThread.RunJobs();
-    }
+    private MainWindow ShowWindow(HostOs? os = null) => ShowWindow(os, sections: _ => [new LanguageSection(English)]);
 
     /// <summary>Opens a 10 s file and pauses it at 0.</summary>
     private async Task OpenPausedAsync()
@@ -125,9 +49,10 @@ public sealed class MenuAndHotkeyTests : PlaybackTestBase
         Click(window, button);
 
         Assert.True(flyout.IsOpen);
-        // Without settings there is no Theme mode to set, so Theme is hidden with the other items that wait for their features.
-        var preferences = Assert.Single(window.GetVisualDescendants().OfType<MenuItem>());
-        Assert.Equal("Edit Preferences", preferences.Header);
+        // The other items wait for their features.
+        var items = window.GetVisualDescendants().OfType<MenuItem>().ToList();
+        Assert.Equal(["Edit Preferences", "Theme"], items.Select(i => i.Header));
+        var preferences = items[0];
         Assert.Equal(new KeyGesture(Key.O, KeyModifiers.Control), preferences.InputGesture);
         Assert.Equal("Quick menu", ToolTip.GetTip(button));
         window.Close();
@@ -136,24 +61,14 @@ public sealed class MenuAndHotkeyTests : PlaybackTestBase
     [AvaloniaFact]
     public void Picking_a_theme_in_the_quick_menu_sets_the_theme_mode_and_ticks_it()
     {
-        var window = new MainWindow
-        {
-            HostOs = HostOs.Windows,
-            DataContext = _viewModel,
-            ApplicationExit = _exit,
-            Settings = _settings,
-            Preferences = new PreferencesDialog(new PreferencesContext(_settings, _exit), () => []),
-        };
-        window.Show();
-        Dispatcher.UIThread.RunJobs();
+        var window = ShowWindow(HostOs.Windows);
         var button = Part<Button>(window, "MenuButton");
         Click(window, button);
         var theme = ((MenuFlyout)button.Flyout!).Items.OfType<MenuItem>().Single(i => (string?)i.Header == "Theme");
         Assert.Equal(["Kitara Light", "Kitara Dark", "Follow system"], theme.Items.OfType<MenuItem>().Select(i => i.Header));
         Assert.Equal([true, false, false], theme.Items.OfType<MenuItem>().Select(i => i.IsChecked));
 
-        theme.Items.OfType<MenuItem>().Single(i => (string?)i.Header == "Kitara Dark").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-        Dispatcher.UIThread.RunJobs();
+        Click(theme.Items.OfType<MenuItem>().Single(i => (string?)i.Header == "Kitara Dark"));
 
         Assert.Equal(ThemeMode.KitaraDark, _settings.Get(ThemeSettings.Mode));
         button.Flyout!.Hide();
@@ -177,9 +92,9 @@ public sealed class MenuAndHotkeyTests : PlaybackTestBase
         Click(window, button);
 
         Assert.True(flyout.IsOpen);
-        Assert.Equal(["File", "Edit", "Controls"], flyout.Items.OfType<MenuItem>().Select(i => i.Header));
+        Assert.Equal(["File", "Edit", "View", "Controls"], flyout.Items.OfType<MenuItem>().Select(i => i.Header));
         // Shown, not only built: the headless popup sits in the window's overlay layer.
-        Assert.Equal(["File", "Edit", "Controls"], window.GetVisualDescendants().OfType<MenuItem>().Select(i => i.Header));
+        Assert.Equal(["File", "Edit", "View", "Controls"], window.GetVisualDescendants().OfType<MenuItem>().Select(i => i.Header));
         var file = flyout.Items.OfType<MenuItem>().First();
         Assert.Equal(["Open Stream…", "Add Files to Library…", "Scan Folders for New Files…", "Exit"],
             file.Items.OfType<MenuItem>().Select(i => i.Header));
@@ -195,7 +110,7 @@ public sealed class MenuAndHotkeyTests : PlaybackTestBase
     {
         var window = ShowWindow(HostOs.Windows);
         var button = Part<Button>(window, name);
-        var centre = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
+        var centre = CentreOf(window, button);
 
         window.MouseDown(centre, MouseButton.Left);
         Dispatcher.UIThread.RunJobs();
@@ -223,7 +138,7 @@ public sealed class MenuAndHotkeyTests : PlaybackTestBase
         var window = ShowWindow(HostOs.Windows);
         var button = Part<Button>(window, buttonName);
         var face = button.GetVisualDescendants().OfType<ContentPresenter>().First();
-        var centre = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
+        var centre = CentreOf(window, button);
 
         window.MouseMove(centre);
         if (pressed)
@@ -244,14 +159,10 @@ public sealed class MenuAndHotkeyTests : PlaybackTestBase
         var titleButton = Part<Button>(window, "TitleButton");
         menuButton.Focus(NavigationMethod.Tab);
 
-        window.KeyPress(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
-        window.KeyRelease(Key.Tab, RawInputModifiers.None, PhysicalKey.Tab, null);
-        Dispatcher.UIThread.RunJobs();
+        Press(window, Key.Tab);
 
         Assert.True(titleButton.IsFocused);
-        window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
-        window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
-        Dispatcher.UIThread.RunJobs();
+        Press(window, Key.Enter);
         Assert.True(titleButton.Flyout!.IsOpen);
         window.Close();
     }
@@ -264,8 +175,8 @@ public sealed class MenuAndHotkeyTests : PlaybackTestBase
         Assert.DoesNotContain(window.GetVisualDescendants().OfType<Button>(), b => b.Name is "MenuButton" or "TitleButton");
         var menu = NativeMenu.GetMenu(window)!;
         var top = menu.Items.OfType<NativeMenuItem>().ToList();
-        Assert.Equal(["File", "Edit", "Controls"], top.Select(i => i.Header));
-        var stop = top[2].Menu!.Items.OfType<NativeMenuItem>().Single(i => i.Header == "Stop");
+        Assert.Equal(["File", "Edit", "View", "Controls"], top.Select(i => i.Header));
+        var stop = top[3].Menu!.Items.OfType<NativeMenuItem>().Single(i => i.Header == "Stop");
         Assert.Equal(new KeyGesture(Key.S, KeyModifiers.Meta), stop.Gesture);
         window.Close();
     }
@@ -275,16 +186,7 @@ public sealed class MenuAndHotkeyTests : PlaybackTestBase
     {
         // The native menu bar can update only the menu it was first given: setting a new one
         // throws and ends Kitara, so the window keeps one menu and replaces its items.
-        var window = new MainWindow
-        {
-            HostOs = HostOs.MacOS,
-            DataContext = _viewModel,
-            ApplicationExit = _exit,
-            Settings = _settings,
-            Preferences = new PreferencesDialog(new PreferencesContext(_settings, _exit), () => []),
-        };
-        window.Show();
-        Dispatcher.UIThread.RunJobs();
+        var window = ShowWindow(HostOs.MacOS);
         var menu = NativeMenu.GetMenu(window)!;
 
         _settings.Set(HotkeySettings.Keys, [new StoredHotkey("PlaybackStop", "Cmd+Shift+S", false)]);
@@ -318,8 +220,7 @@ public sealed class MenuAndHotkeyTests : PlaybackTestBase
         Click(window, button);
         var file = ((MenuFlyout)button.Flyout!).Items.OfType<MenuItem>().First();
 
-        file.Items.OfType<MenuItem>().Single(i => (string?)i.Header == "Exit").RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-        Dispatcher.UIThread.RunJobs();
+        Click(file.Items.OfType<MenuItem>().Single(i => (string?)i.Header == "Exit"));
 
         Assert.Equal(["exit"], _exit.Calls);
         window.Close();
@@ -358,20 +259,19 @@ public sealed class MenuAndHotkeyTests : PlaybackTestBase
     [AvaloniaFact]
     public void Insert_scans_the_picked_folder()
     {
-        var music = Directory.CreateDirectory(Path.Combine(_folder, "music")).FullName;
-        TaggedMedia.Mp3(music, "a.mp3", new TestTags(Title: "Alpha", Artist: "Artist"));
-        _folderPick = music;
+        TaggedMedia.Mp3(_music, "a.mp3", new TestTags(Title: "Alpha", Artist: "Artist"));
+        _pickers.Folder = _music;
         var window = ShowWindow();
 
         Press(window, Key.Insert);
 
         UiWaitUntil(() => _viewModel.TrackList.Rows.Count == 1, "the picked folder's track is listed");
-        Assert.Single(_folderDialogs);
+        Assert.Single(_pickers.FolderDialogs);
         Assert.Equal(PlayerState.NoFile, _player.Current.State);
         window.Close();
     }
 
-    private static PreferencesWindow? OpenPreferences(Window window) => window.OwnedWindows.OfType<PreferencesWindow>().SingleOrDefault();
+    private static PreferencesWindow? OpenedPreferences(Window window) => window.OwnedWindows.OfType<PreferencesWindow>().SingleOrDefault();
 
     [AvaloniaFact]
     public void Ctrl_or_cmd_o_opens_preferences_on_the_general_tab()
@@ -380,10 +280,10 @@ public sealed class MenuAndHotkeyTests : PlaybackTestBase
 
         Press(window, Key.O, Command);
 
-        var preferences = OpenPreferences(window);
+        var preferences = OpenedPreferences(window);
         Assert.NotNull(preferences);
         Assert.Equal(PreferencesTab.General, preferences.SelectedTab);
-        Assert.Empty(_openDialogs);
+        Assert.Empty(_pickers.OpenFileDialogs);
         preferences.Close();
         window.Close();
     }
@@ -395,9 +295,9 @@ public sealed class MenuAndHotkeyTests : PlaybackTestBase
 
         Press(window, Key.O, Command | RawInputModifiers.Shift);
 
-        Assert.Null(OpenPreferences(window));
-        Assert.Empty(_openDialogs);
-        Assert.Empty(_folderDialogs);
+        Assert.Null(OpenedPreferences(window));
+        Assert.Empty(_pickers.OpenFileDialogs);
+        Assert.Empty(_pickers.FolderDialogs);
         window.Close();
     }
 
@@ -408,7 +308,7 @@ public sealed class MenuAndHotkeyTests : PlaybackTestBase
 
         MainMenuDriver.Click(window, "Edit", "Edit Preferences");
 
-        var preferences = OpenPreferences(window);
+        var preferences = OpenedPreferences(window);
         Assert.NotNull(preferences);
         preferences.Close();
         window.Close();
@@ -512,7 +412,7 @@ public sealed class MenuAndHotkeyTests : PlaybackTestBase
         }
 
         Assert.Equal(bound.Select(b => b.Command), ran);
-        OpenPreferences(window)?.Close();
+        OpenedPreferences(window)?.Close();
         window.Close();
     }
 
@@ -602,11 +502,8 @@ public sealed class MenuAndHotkeyTests : PlaybackTestBase
 
     private async Task<TrackListView> FillAsync(Window window, int count)
     {
-        var music = Directory.CreateDirectory(Path.Combine(_folder, "fill")).FullName;
-        for (var i = 0; i < count; i++) TaggedMedia.Mp3(music, $"{i}.mp3", new TestTags(Title: $"Song {i}", Artist: "Artist"));
-        await _viewModel.TrackList.AddCommand.ExecuteAsync(new[] { music });
-        UiWaitUntil(() => _viewModel.TrackList.Rows.Count == count, "the tracks are listed");
-        Dispatcher.UIThread.RunJobs();
+        for (var i = 0; i < count; i++) TaggedMedia.Mp3(_music, $"{i}.mp3", new TestTags(Title: $"Song {i}", Artist: "Artist"));
+        await AddMusicAsync(count);
         return Part<TrackListView>(window, "TrackList");
     }
 }

@@ -1,10 +1,6 @@
-using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
-using Avalonia.Input;
 using Avalonia.Threading;
-using Avalonia.VisualTree;
 using Kitara.App.Features.Startup;
 using Kitara.Audio.Tests;
 using Kitara.Library;
@@ -83,15 +79,5 @@ public sealed class StartupFailureTests : IDisposable
         window.Show();
         Dispatcher.UIThread.RunJobs();
         return window;
-    }
-
-    private static T Part<T>(Window window, string name) where T : Control =>
-        window.GetVisualDescendants().OfType<T>().Single(c => c.Name == name);
-
-    private static void Click(Window window, Control control)
-    {
-        var centre = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
-        window.MouseDown(centre, MouseButton.Left);
-        window.MouseUp(centre, MouseButton.Left);
     }
 }

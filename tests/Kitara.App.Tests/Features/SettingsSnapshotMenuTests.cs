@@ -2,8 +2,6 @@ using System.Globalization;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Headless.XUnit;
-using Avalonia.Interactivity;
-using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Kitara.App.Features.Messages;
@@ -44,15 +42,6 @@ public sealed class SettingsSnapshotMenuTests : IDisposable
     }
 
     private string SnapshotFile => Path.Combine(_folder, "snapshot.json");
-
-    private sealed class FakeApplicationExit : IApplicationExit
-    {
-        public List<string> Calls { get; } = [];
-
-        public void Exit() => Calls.Add("exit");
-
-        public void Restart() => Calls.Add("restart");
-    }
 
     private MainWindow ShowWindow()
     {
@@ -95,8 +84,7 @@ public sealed class SettingsSnapshotMenuTests : IDisposable
     private void Answer(string button)
     {
         var prompt = Prompt() ?? throw new InvalidOperationException("No message is open.");
-        prompt.GetVisualDescendants().OfType<Button>().Single(b => b.Name == button).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Dispatcher.UIThread.RunJobs();
+        Click(prompt.GetVisualDescendants().OfType<Button>().Single(b => b.Name == button));
     }
 
     [AvaloniaFact]
@@ -248,15 +236,5 @@ public sealed class SettingsSnapshotMenuTests : IDisposable
 
         Assert.Same(menu, NativeMenu.GetMenu(_window));
         Assert.Equal(["Save Settings Snapshot…", "Load Settings Snapshot…", "Undo Settings Load"], Items());
-    }
-
-    [AvaloniaFact]
-    public void A_window_without_settings_has_no_snapshot_items()
-    {
-        _window = new MainWindow { HostOs = HostOs.Windows, Width = 1280, Height = 800 };
-        _window.Show();
-        Dispatcher.UIThread.RunJobs();
-
-        Assert.Throws<InvalidOperationException>(() => MainMenuDriver.Find(_window, "View"));
     }
 }

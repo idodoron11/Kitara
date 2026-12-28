@@ -2,9 +2,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
-using Avalonia.Interactivity;
 using Avalonia.Threading;
-using Avalonia.VisualTree;
 using Kitara.App.Commands;
 using Kitara.App.Features.Messages;
 using Kitara.App.Features.Preferences;
@@ -42,19 +40,6 @@ public sealed class KitaraWindowsTests : IDisposable
         if (Directory.Exists(_folder)) Directory.Delete(_folder, recursive: true);
     }
 
-    private sealed class NoExit : IApplicationExit
-    {
-        public void Exit()
-        {
-        }
-
-        public void Restart()
-        {
-        }
-    }
-
-    private static RawInputModifiers Command => Host.Os == HostOs.MacOS ? RawInputModifiers.Meta : RawInputModifiers.Control;
-
     private MainWindow ShowMainWindow(HostOs? os = null)
     {
         MainWindow window = null!;
@@ -65,7 +50,7 @@ public sealed class KitaraWindowsTests : IDisposable
             Width = 1280,
             Height = 800,
             Settings = _settings,
-            Preferences = new PreferencesDialog(new PreferencesContext(_settings, new NoExit()), () => [new LanguageSection(languages), new HotkeysSection(window.Commands, window.HostOs)]),
+            Preferences = new PreferencesDialog(new PreferencesContext(_settings, new FakeApplicationExit()), () => [new LanguageSection(languages), new HotkeysSection(window.Commands, window.HostOs)]),
         };
         window.Commands.Ran += (_, name) => _ran.Add(name);
         window.Show();
@@ -74,33 +59,10 @@ public sealed class KitaraWindowsTests : IDisposable
         return window;
     }
 
-    private static void Press(Window window, Key key, RawInputModifiers modifiers = RawInputModifiers.None)
-    {
-        window.KeyPress(key, modifiers, PhysicalKey.None, null);
-        window.KeyRelease(key, modifiers, PhysicalKey.None, null);
-        Dispatcher.UIThread.RunJobs();
-    }
-
-    private static T Part<T>(Window window, string name) where T : Control =>
-        window.GetVisualDescendants().OfType<T>().Single(c => c.Name == name);
-
     private static void Focus(Control control)
     {
         control.Focus();
         Dispatcher.UIThread.RunJobs();
-    }
-
-    private static void Click(Button button)
-    {
-        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Dispatcher.UIThread.RunJobs();
-    }
-
-    private static PreferencesWindow OpenPreferences(MainWindow window)
-    {
-        _ = window.Commands.RunAsync(CommandNames.EditPreferences);
-        Dispatcher.UIThread.RunJobs();
-        return window.OwnedWindows.OfType<PreferencesWindow>().Single();
     }
 
     private static PreferencesWindow OpenHotkeysTab(MainWindow window)

@@ -1,15 +1,8 @@
-using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
-using Avalonia.Input;
-using Avalonia.Threading;
-using Avalonia.VisualTree;
 using Kitara.App.Controls.TrackList;
-using Kitara.Library;
 using Kitara.Tags;
 using Kitara.Tags.Tests;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Kitara.App.Tests.Features;
 
@@ -19,25 +12,24 @@ namespace Kitara.App.Tests.Features;
 /// Library is real; its tag reader is the real one behind a gate, so a test can hold the scan at a
 /// chosen file.
 /// </summary>
-public sealed class ScanMessageTests : PlaybackTestBase
+public sealed class ScanMessageTests : MainWindowTestBase
 {
-    private readonly string _music;
-    private readonly GatedTagReader _reader = new(new TagReader());
-    private readonly SqliteLibrary _gatedLibrary;
-    private readonly MainWindowViewModel _viewModel;
+    private readonly GatedTagReader _reader;
 
     public ScanMessageTests()
+        : this(new GatedTagReader(new TagReader()))
     {
-        _music = Directory.CreateDirectory(Path.Combine(_folder, "music")).FullName;
-        _gatedLibrary = SqliteLibrary.Open(Path.Combine(_folder, "gated-library"), _reader, NullLogger<SqliteLibrary>.Instance);
-        _viewModel = new MainWindowViewModel(_nowPlaying, _gatedLibrary);
+    }
+
+    private ScanMessageTests(GatedTagReader reader)
+        : base(reader)
+    {
+        _reader = reader;
     }
 
     public override void Dispose()
     {
         _reader.Release();
-        _viewModel.Dispose();
-        _gatedLibrary.Dispose();
         base.Dispose();
     }
 
@@ -140,24 +132,6 @@ public sealed class ScanMessageTests : PlaybackTestBase
         UiWaitUntil(() => scan.IsCompleted, "the scan ends");
         UiWaitUntil(() => text.Text == "150 tracks added", "the summary shows");
         window.Close();
-    }
-
-    private MainWindow ShowWindow()
-    {
-        var window = new MainWindow { DataContext = _viewModel };
-        window.Show();
-        Dispatcher.UIThread.RunJobs();
-        return window;
-    }
-
-    private static T Part<T>(Window window, string name) where T : Control =>
-        window.GetVisualDescendants().OfType<T>().Single(c => c.Name == name);
-
-    private static void Click(Window window, Control control)
-    {
-        var centre = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
-        window.MouseDown(centre, MouseButton.Left);
-        window.MouseUp(centre, MouseButton.Left);
     }
 
     private string Track(string name) => TaggedMedia.Mp3(_music, name, new TestTags(Title: name, Artist: "Artist"));

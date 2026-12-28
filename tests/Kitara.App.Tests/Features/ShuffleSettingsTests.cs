@@ -1,80 +1,19 @@
-using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
-using Avalonia.Interactivity;
 using Avalonia.Threading;
-using Avalonia.VisualTree;
 using Kitara.App.Features.NowPlaying;
 using Kitara.App.Features.Preferences;
-using Kitara.App.Features.Startup;
-using Kitara.Fields;
 using Kitara.Platform;
 using Kitara.Playback;
-using Kitara.Settings;
 using Kitara.Tags.Tests;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Kitara.App.Tests.Features;
 
 /// <summary>The shuffle settings from the main window: the Preferences dialog, the Controls menu, and what they do to the order.</summary>
-public sealed class ShuffleSettingsTests : PlaybackTestBase
+public sealed class ShuffleSettingsTests : MainWindowTestBase
 {
-    private readonly SettingsStore _settings;
-    private readonly MainWindowViewModel _viewModel;
-
-    public ShuffleSettingsTests()
-    {
-        _settings = SettingsStore.Open(Path.Combine(_folder, "settings"), NullLogger<SettingsStore>.Instance);
-        _viewModel = new MainWindowViewModel(_nowPlaying, _library, _settings);
-    }
-
-    public override void Dispose()
-    {
-        _viewModel.Dispose();
-        _settings.Dispose();
-        base.Dispose();
-    }
-
-    private sealed class NoExit : IApplicationExit
-    {
-        public void Exit()
-        {
-        }
-
-        public void Restart()
-        {
-        }
-    }
-
-    private MainWindow ShowWindow(HostOs os)
-    {
-        var window = new MainWindow
-        {
-            HostOs = os,
-            DataContext = _viewModel,
-            Settings = _settings,
-            Preferences = new PreferencesDialog(new PreferencesContext(_settings, new NoExit()), () => [new ShuffleSection()]),
-        };
-        window.Show();
-        Dispatcher.UIThread.RunJobs();
-        return window;
-    }
-
-    private static T Part<T>(Window window, string name) where T : Control =>
-        window.GetVisualDescendants().OfType<T>().Single(c => c.Name == name);
-
-    private static PreferencesWindow OpenPreferences(MainWindow window)
-    {
-        _ = window.Commands.RunAsync("EditPreferences");
-        Dispatcher.UIThread.RunJobs();
-        return window.OwnedWindows.OfType<PreferencesWindow>().Single();
-    }
-
-    private static void Save(PreferencesWindow preferences)
-    {
-        Part<Button>(preferences, "SaveButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Dispatcher.UIThread.RunJobs();
-    }
+    private static void Save(PreferencesWindow preferences) => Click(Part<Button>(preferences, "SaveButton"));
 
     /// <summary>The ticked items of Controls ▸ Shuffle Settings.</summary>
     private static string[] Ticked(MainWindow window)
@@ -96,7 +35,7 @@ public sealed class ShuffleSettingsTests : PlaybackTestBase
     [AvaloniaFact]
     public void The_dialog_starts_with_the_defaults_and_keeps_what_is_chosen()
     {
-        var window = ShowWindow(HostOs.Windows);
+        var window = ShowWindow(HostOs.Windows, sections: _ => [new ShuffleSection()]);
         var preferences = OpenPreferences(window);
         Assert.True(Part<RadioButton>(preferences, "ShuffleRandom").IsChecked);
         Assert.Equal((0.0, false), (Part<Slider>(preferences, "ShuffleSameArtistBias").Value, Part<Slider>(preferences, "ShuffleSameArtistBias").IsEnabled));
@@ -125,7 +64,7 @@ public sealed class ShuffleSettingsTests : PlaybackTestBase
     [AvaloniaFact]
     public void The_menu_ticks_the_mode_and_what_is_picked_and_changes_them()
     {
-        var window = ShowWindow(HostOs.Windows);
+        var window = ShowWindow(HostOs.Windows, sections: _ => [new ShuffleSection()]);
         Assert.Equal(["Shuffle Randomly", "Shuffle Tracks Individually"], Ticked(window));
 
         foreach (var (item, mode) in new[]
@@ -149,7 +88,7 @@ public sealed class ShuffleSettingsTests : PlaybackTestBase
     [AvaloniaFact]
     public void The_menus_artist_items_move_the_slider_to_their_side_and_leave_it_when_it_is_there()
     {
-        var window = ShowWindow(HostOs.Windows);
+        var window = ShowWindow(HostOs.Windows, sections: _ => [new ShuffleSection()]);
         Choose(window, "Shuffle with Same Artist Bias");
         Assert.Equal((ShuffleMode.Artist, 0.5), (_settings.Get(NowPlayingSettings.ShuffleMode), _settings.Get(NowPlayingSettings.ShuffleSameArtistBias)));
         Assert.Contains("Shuffle with Same Artist Bias", Ticked(window));
@@ -190,13 +129,12 @@ public sealed class ShuffleSettingsTests : PlaybackTestBase
     [AvaloniaFact]
     public async Task The_settings_order_the_list_from_the_start_and_as_they_change()
     {
-        var music = Directory.CreateDirectory(Path.Combine(_folder, "music")).FullName;
         foreach (var album in "ABCD")
         {
-            for (uint track = 1; track <= 3; track++) TaggedMedia.Mp3(music, $"{album}{track}.mp3", new TestTags(Title: $"{album}{track}", Artist: "Artist", Album: $"{album}", TrackNo: track));
+            for (uint track = 1; track <= 3; track++) TaggedMedia.Mp3(_music, $"{album}{track}.mp3", new TestTags(Title: $"{album}{track}", Artist: "Artist", Album: $"{album}", TrackNo: track));
         }
 
-        await _library.ScanAsync([music], TestContext.Current.CancellationToken);
+        await _library.ScanAsync([_music], TestContext.Current.CancellationToken);
         async Task<bool> AlbumsAreWholeAsync(NowPlaying nowPlaying)
         {
             await nowPlaying.PlayLibraryShuffledAsync();

@@ -1,6 +1,5 @@
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Styling;
@@ -132,7 +131,7 @@ public sealed class WindowFrameTests
     {
         var window = Show(HostOs.Windows);
         var caption = Part<HeaderBar>(window, "HeaderBar")!;
-        var point = caption.TranslatePoint(new Point(caption.Bounds.Width / 2, caption.Bounds.Height / 2), window)!.Value;
+        var point = CentreOf(window, caption);
 
         DoubleClick(window, point);
         Assert.Equal(WindowState.Maximized, window.WindowState);
@@ -142,15 +141,6 @@ public sealed class WindowFrameTests
         DoubleClick(window, point);
         Assert.Equal(WindowState.Normal, window.WindowState);
         window.Close();
-    }
-
-    private static void DoubleClick(Window window, Point point)
-    {
-        window.MouseDown(point, MouseButton.Left);
-        window.MouseUp(point, MouseButton.Left);
-        window.MouseDown(point, MouseButton.Left);
-        window.MouseUp(point, MouseButton.Left);
-        Dispatcher.UIThread.RunJobs();
     }
 
     [Fact]

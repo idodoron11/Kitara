@@ -1,8 +1,5 @@
-using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
-using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Kitara.App.Commands;
@@ -44,14 +41,6 @@ public sealed class HeaderBarTests
 
     private static string Describe(Control control) =>
         control is Button button ? (string)button.Content! : "|";
-
-    private static void Click(Window window, Control control)
-    {
-        var centre = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
-        window.MouseDown(centre, MouseButton.Left);
-        window.MouseUp(centre, MouseButton.Left);
-        Dispatcher.UIThread.RunJobs();
-    }
 
     [AvaloniaFact]
     public void The_buttons_show_in_order_with_their_captions_and_separators_and_a_hidden_commands_button_is_left_out()
