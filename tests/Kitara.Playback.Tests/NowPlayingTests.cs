@@ -54,6 +54,22 @@ public sealed partial class NowPlayingTests : NowPlayingTestBase
             })
             .Select(p => p.Fields[FieldCode.Title].Text!)];
 
+    [Fact]
+    public async Task A_volume_change_is_heard_while_Now_Playing_is_busy()
+    {
+        await _nowPlaying.PlayFileAsync(TestMedia.WriteToneWav(_folder, "tone.wav", 48000, 3 * 48000));
+        var samples = new float[4800 * 2];
+        Assert.Equal(4800, _capture.Drain(samples));
+        Assert.Contains(samples, sample => sample > 0.3f);
+
+        WhileHeld(() =>
+        {
+            _nowPlaying.SetVolume(0);
+            Assert.Equal(4800, _capture.Drain(samples));
+            Assert.All(samples[(240 * 2)..], sample => Assert.Equal(0f, sample)); // after the 5 ms glide
+        });
+    }
+
     /// <summary>Holds Now Playing's thread while <paramref name="meanwhile"/> runs, so what it queues waits behind this.</summary>
     private void WhileHeld(Action meanwhile)
     {
@@ -436,6 +452,7 @@ public sealed partial class NowPlayingTests : NowPlayingTestBase
         public AudioError Play() => inner.Play();
         public AudioError Pause() => inner.Pause();
         public void Seek(TimeSpan position) => inner.Seek(position);
+        public void SetVolume(double gain) => inner.SetVolume(gain);
         public void Close() => inner.Close();
         public TimeSpan Position => inner.Position;
         public bool HasEnded => inner.HasEnded;

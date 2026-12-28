@@ -47,4 +47,10 @@ public interface IPlayer : IDisposable
     /// the state: paused stays paused. Ignored while stopped or with no file.
     /// </summary>
     void Seek(TimeSpan position);
+
+    /// <summary>
+    /// Sets the gain on everything that plays, 0 (silent) to 1 (unchanged, as at first). Unlike the
+    /// other commands it is not queued: it is heard at once, whatever the player is busy with. Any thread may call it, but not during Dispose.
+    /// </summary>
+    void SetVolume(double gain);
 }

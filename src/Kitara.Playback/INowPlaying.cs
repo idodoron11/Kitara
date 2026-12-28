@@ -241,4 +241,10 @@ public interface INowPlaying : IDisposable
 
     /// <summary>Moves within the playing Entry, clamped to it, while playing or paused.</summary>
     void Seek(TimeSpan position);
+
+    /// <summary>
+    /// Sets the gain on everything that plays, 0 (silent) to 1 (unchanged, as at first). Unlike the
+    /// other commands it is not queued: it is heard at once, whatever the list is busy with. Any thread may call it, but not during Dispose.
+    /// </summary>
+    void SetVolume(double gain);
 }

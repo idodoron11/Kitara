@@ -361,6 +361,7 @@ public sealed class PlayerTests : IDisposable
         public AudioError Play() => inner.Play();
         public AudioError Pause() => inner.Pause();
         public void Seek(TimeSpan position) => inner.Seek(position);
+        public void SetVolume(double gain) => inner.SetVolume(gain);
         public void Close() => inner.Close();
         public TimeSpan Position => inner.Position;
         public bool HasEnded => inner.HasEnded;

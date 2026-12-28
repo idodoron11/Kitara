@@ -53,6 +53,8 @@ public sealed class ScriptedPlayer : IPlayer
         if (Current.IsPlayingOrPaused) Raise(Current with { Position = position });
     }
 
+    public void SetVolume(double gain) { }
+
     /// <summary>The playing file reaches its end.</summary>
     public void End()
     {
