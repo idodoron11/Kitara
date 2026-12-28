@@ -33,7 +33,7 @@ public static class NowPlayingSettings
         Setting.Preference("nowPlaying.shuffleAlbumTracks", false, NowPlayingJson.Default.Boolean, PreferencesTab.NowPlaying);
 
     /// <summary>The settings that together say how shuffle orders the list; see <see cref="NowPlayingPreferences.ShuffleSettings"/>.</summary>
-    public static readonly IReadOnlyList<Setting> ShuffleOrder = [ShuffleBy, ShuffleAlbumTracks, ShuffleMode, ShuffleSameArtistBias];
+    public static readonly IReadOnlyList<Setting> AllShuffleSettings = [ShuffleBy, ShuffleAlbumTracks, ShuffleMode, ShuffleSameArtistBias];
 
     /// <summary>How many <b>Played entries</b> the list keeps before the playing one; 0 keeps them all. <b>Default</b>: 0.</summary>
     public static readonly Setting<int> KeepPlayed =

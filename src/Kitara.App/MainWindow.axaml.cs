@@ -130,7 +130,7 @@ public sealed partial class MainWindow : Window
             _follower = new SettingsFollower(value);
             _follower.Follow(HeaderBarSettings.Buttons, ShowHeaderButtons);
             _follower.Follow(HeaderBarSettings.Visible, ShowHeaderBar);
-            _follower.Follow([.. HotkeySettings.All, .. NowPlayingSettings.ShuffleOrder], ShowMacMenu);
+            _follower.Follow([.. HotkeySettings.All, .. NowPlayingSettings.AllShuffleSettings], ShowMacMenu);
         }
     }
 
