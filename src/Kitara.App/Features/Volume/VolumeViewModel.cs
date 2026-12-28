@@ -13,8 +13,10 @@ namespace Kitara.App.Features.Volume;
 /// </summary>
 public sealed partial class VolumeViewModel : ObservableObject, IDisposable
 {
-    /// <summary>How far one step up or down goes.</summary>
-    public const double Step = 0.02;
+    /// <summary>How far one step up or down goes, in per cent; also for the slider's arrow keys.</summary>
+    public const double StepPercent = 2;
+
+    private const double Step = StepPercent / 100;
 
     private readonly INowPlaying _nowPlaying;
     private readonly ISettingsStore _settings;
@@ -37,7 +39,8 @@ public sealed partial class VolumeViewModel : ObservableObject, IDisposable
 
     /// <summary>
     /// The volume heard, in whole per cent: 0 while muted, so the slider moves on from there as the
-    /// steps do. Setting another value sets the volume and takes mute off.
+    /// steps do. Setting another value sets the volume and takes mute off. Setting the same one does
+    /// nothing, as the slider repeats what it was given; so while muted, moving the slider to 0 keeps mute on.
     /// </summary>
     public int Percent
     {

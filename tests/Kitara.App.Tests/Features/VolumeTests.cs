@@ -43,17 +43,17 @@ public sealed class VolumeTests : MainWindowTestBase
     /// <summary>The controls of the open pop-up; it is a window of its own.</summary>
     private static (Slider Slider, Button Mute, TextBlock Text) Popup(Window window)
     {
-        var content = (StackPanel)((Flyout)Part<Button>(window, "VolumeButton").Flyout!).Content!;
+        var content = VolumePopup(window);
         Assert.NotNull(TopLevel.GetTopLevel(content));
-        return ((Slider)content.Children[1], (Button)content.Children[0], (TextBlock)content.Children[2]);
+        return (Part<Slider>(content, "VolumeSlider"), Part<Button>(content, "MuteButton"), Part<TextBlock>(content, "VolumeText"));
     }
 
-    private static void ClickInPopup(Control control)
+    private static void ClickInPopup(Control control, MouseButton button = MouseButton.Left)
     {
         var popup = TopLevel.GetTopLevel(control)!;
         var point = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), popup)!.Value;
-        popup.MouseDown(point, MouseButton.Left);
-        popup.MouseUp(point, MouseButton.Left);
+        popup.MouseDown(point, button);
+        popup.MouseUp(point, button);
         Dispatcher.UIThread.RunJobs();
     }
 
@@ -165,6 +165,43 @@ public sealed class VolumeTests : MainWindowTestBase
         Assert.Equal(96, Volume.Percent);
         Press(window, Key.Down); // the slider's own key
         Assert.Equal(94, Volume.Percent);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void A_mouse_side_button_pressed_over_the_pop_up_runs_its_command_once()
+    {
+        var window = ShowWindow();
+        var ran = new List<string>();
+        window.Commands.Ran += (_, name) => ran.Add(name);
+        Click(window, Part<Button>(window, "VolumeButton"));
+
+        ClickInPopup(Popup(window).Slider, MouseButton.XButton2);
+
+        Assert.Equal(["PlaybackNextTrack"], ran);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void While_muted_a_press_on_the_slider_and_page_up_set_a_level_and_a_drag_goes_on_from_there()
+    {
+        var window = ShowWindow();
+        Volume.Set(0.8);
+        Click(window, Part<Button>(window, "VolumeButton"));
+        var slider = Popup(window).Slider;
+        var popup = TopLevel.GetTopLevel(slider)!;
+        Point At(double part) => slider.TranslatePoint(new Point(slider.Bounds.Width * part, slider.Bounds.Height / 2), popup)!.Value;
+        Volume.ToggleMuteCommand.Execute(null);
+
+        popup.MouseDown(At(0.5), MouseButton.Left);
+        Assert.Equal((false, 50), (Volume.IsMuted, Volume.Percent));
+        popup.MouseMove(At(1), RawInputModifiers.LeftMouseButton);
+        Assert.Equal(100, Volume.Percent);
+        popup.MouseUp(At(1), MouseButton.Left);
+
+        Volume.ToggleMuteCommand.Execute(null);
+        Press(window, Key.PageUp);
+        Assert.Equal((false, 10), (Volume.IsMuted, Volume.Percent));
         window.Close();
     }
 

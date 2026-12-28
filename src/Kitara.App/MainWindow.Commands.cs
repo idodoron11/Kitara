@@ -66,7 +66,7 @@ public sealed partial class MainWindow
         }
         var playActions = new PlayActions(() => ViewModel, () => _settings, () => TrackList.SelectedTracks);
         NowPlayingCommands.Register(Commands, () => ViewModel, playActions);
-        VolumeCommands.Register(Commands, () => ViewModel?.PlayerBar.Volume, PlayerControls.ShowVolume);
+        VolumeCommands.Register(Commands, () => ViewModel?.Volume, PlayerControls.ShowVolume);
         TrackList.ActivateCommand = new AsyncRelayCommand(() => Commands.RunAsync(playActions.DoubleClickCommand()));
         TrackList.UserSelected += (_, _) => ViewModel?.OnUserSelected(() => TrackList.SelectedTracks.First);
         Commands.Register("GeneralGotoNowPlayingTrack", PlayingTracks.ScrollToPlaying);

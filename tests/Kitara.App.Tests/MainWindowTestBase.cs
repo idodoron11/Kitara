@@ -1,4 +1,5 @@
 using System.Globalization;
+using Avalonia.Controls;
 using Avalonia.Threading;
 using Kitara.App.Controls.TrackList;
 using Kitara.App.Features.Preferences;
@@ -109,6 +110,9 @@ public abstract class MainWindowTestBase : PlaybackTestBase
         Dispatcher.UIThread.RunJobs();
         return window;
     }
+
+    /// <summary>What the volume button's pop-up shows; only while it is open does it have a top level.</summary>
+    protected static Control VolumePopup(Window window) => (Control)((Flyout)Part<Button>(window, "VolumeButton").Flyout!).Content!;
 
     /// <summary>Every section of the real app's Preferences dialog, in its order.</summary>
     protected static IReadOnlyList<PreferencesSection> AllSections(MainWindow window, Languages languages) =>

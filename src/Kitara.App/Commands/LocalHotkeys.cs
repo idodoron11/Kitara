@@ -25,11 +25,14 @@ public static class LocalHotkeys
     }
 
     /// <summary>
-    /// Has the keys pressed in <paramref name="content"/>, shown in a pop-up over the main window, run its
-    /// hotkeys as <see cref="Attach"/> does: a flyout passes no key on to its window.
+    /// Has the keys and mouse side buttons pressed in <paramref name="content"/>, shown in a pop-up over the
+    /// main window, run its hotkeys as <see cref="Attach"/> does: a flyout passes neither on to its window.
     /// </summary>
-    public static void AttachToPopup(Control content, Window window, CommandDispatcher commands, Func<IReadOnlyList<HotkeyBinding>> bindings, Func<HostOs> os) =>
+    public static void AttachToPopup(Control content, Window window, CommandDispatcher commands, Func<IReadOnlyList<HotkeyBinding>> bindings, Func<HostOs> os)
+    {
         content.AddHandler(InputElement.KeyDownEvent, (_, e) => OnKeyDown(window, e, commands, bindings, os), RoutingStrategies.Tunnel);
+        AttachMouse(content, commands, bindings);
+    }
 
     /// <summary>
     /// Starts handling a dialog's keys with the main window's <b>Commands</b> and bindings. The
@@ -59,11 +62,11 @@ public static class LocalHotkeys
         _ = commands.RunAsync(binding.Command);
     }
 
-    private static void AttachMouse(Window window, CommandDispatcher commands, Func<IReadOnlyList<HotkeyBinding>> bindings)
+    private static void AttachMouse(Control target, CommandDispatcher commands, Func<IReadOnlyList<HotkeyBinding>> bindings)
     {
-        window.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
+        target.AddHandler(InputElement.PointerPressedEvent, (_, e) =>
         {
-            var button = e.GetCurrentPoint(window).Properties.PointerUpdateKind switch
+            var button = e.GetCurrentPoint(target).Properties.PointerUpdateKind switch
             {
                 PointerUpdateKind.XButton1Pressed => MouseButton.XButton1,
                 PointerUpdateKind.XButton2Pressed => MouseButton.XButton2,

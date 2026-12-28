@@ -7,6 +7,7 @@
              xmlns:l="using:Kitara.App.Localisation"
              xmlns:local="using:Kitara.App.Features.PlayerBar"
              xmlns:controls="using:Kitara.App.Controls"
+             xmlns:volume="using:Kitara.App.Features.Volume"
              xmlns:playback="using:Kitara.Playback"
              x:Class="Kitara.App.Features.PlayerBar.PlayerBarView"
              x:DataType="local:PlayerBarViewModel">
@@ -90,7 +91,7 @@
                 </Panel>
               </Button>
               <Slider x:Name="VolumeSlider" Width="160" VerticalAlignment="Center"
-                      Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" SmallChange="2" LargeChange="10"
+                      Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" SmallChange="{x:Static volume:VolumeViewModel.StepPercent}" LargeChange="10"
                       Value="{Binding Volume.Percent}" AutomationProperties.Name="{x:Static l:Strings.VolumeName}" />
               <TextBlock x:Name="VolumeText" Text="{Binding Volume.PercentText}" MinWidth="36"
                          TextAlignment="Right" VerticalAlignment="Center" />

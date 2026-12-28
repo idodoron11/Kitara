@@ -278,9 +278,9 @@ public sealed class MainWindowSnapshotTests : MainWindowTestBase
     {
         var window = ShowWindow();
         _viewModel.Volume.Set(0.7);
-        var button = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "VolumeButton");
+        var button = Part<Button>(window, "VolumeButton");
         Click(window, button);
-        var popup = TopLevel.GetTopLevel((Control)((Flyout)button.Flyout!).Content!)!;
+        var popup = TopLevel.GetTopLevel(VolumePopup(window))!;
 
         CheckAtEveryScaling(popup, "volume-popup");
 

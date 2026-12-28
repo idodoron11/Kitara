@@ -88,11 +88,9 @@ public sealed class PseudoLocaleFitTests : MainWindowTestBase
     public void The_volume_pop_up_fits()
     {
         var window = ShowWindow();
-        var button = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "VolumeButton");
-        button.Flyout!.ShowAt(button);
-        Dispatcher.UIThread.RunJobs();
+        Click(window, Part<Button>(window, "VolumeButton"));
 
-        var texts = ShownTexts(TopLevel.GetTopLevel((Control)((Flyout)button.Flyout).Content!)!);
+        var texts = ShownTexts(TopLevel.GetTopLevel(VolumePopup(window))!);
 
         Assert.Contains(texts, t => t.Block.Name == "VolumeText");
         AssertFit(texts);
