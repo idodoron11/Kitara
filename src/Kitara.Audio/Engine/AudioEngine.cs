@@ -10,6 +10,9 @@ namespace Kitara.Audio;
 public sealed partial class AudioEngine : IAudioEngine
 {
     private const int Channels = 2;
+
+    // At most KA_RING_SPARE_FRAMES (native/src/ka_ring.h): a seek hands its first chunk over in one
+    // step, and over a full ring no more than that fits.
     private const int ChunkFrames = 4096;
 
     private readonly IAudioOutput _output;

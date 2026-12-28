@@ -9,16 +9,18 @@
  * The device callback takes frames out of the ring, applies the volume, zero-fills any shortfall and
  * counts them; a capture output runs the same code. It never allocates, locks or waits. Processing
  * sits behind the ring so that a change is heard at once, not after what is buffered: settings
- * reach the callback as whole values swapped in atomically. Nothing calls back into the host: there is no callback registration in this API, so no
- * managed code ever runs on the audio thread. Notifications (device lost, errors) are delivered by
- * a host thread blocking in ka_output_wait_events.
+ * reach the callback as whole values swapped in atomically. Nothing calls back into the host: there
+ * is no callback registration in this API, so no managed code ever runs on the audio thread.
+ * Notifications (device lost, errors) are delivered by a host thread blocking in
+ * ka_output_wait_events.
  *
  * Shared mode only. The wrapper never changes a device's sample rate, exclusive state or the
  * system's default device: it opens the default device as it is, at its own rate.
  *
  * Threads: one producer thread calls ka_output_write / ka_output_writable / ka_output_flush; the
  * control calls (open, start, stop, close, destroy) must not overlap each other or the producer.
- * ka_output_set_volume, ka_output_frames_consumed, ka_output_read_position and ka_output_underrun_frames may be called from any thread. */
+ * ka_output_set_volume, ka_output_frames_consumed, ka_output_read_position and
+ * ka_output_underrun_frames may be called from any thread. */
 #ifndef KITARA_AUDIO_H
 #define KITARA_AUDIO_H
 

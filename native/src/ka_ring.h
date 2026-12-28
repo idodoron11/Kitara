@@ -24,7 +24,7 @@
 #include <stdatomic.h>
 #include <stdint.h>
 
-#define KA_RING_SPARE_FRAMES 4096u
+#define KA_RING_SPARE_FRAMES 4096u /* at least AudioEngine's ChunkFrames */
 
 typedef struct ka_ring {
     float* data;

@@ -197,6 +197,54 @@ static void test_a_flush_hands_over_its_replacement_even_when_the_ring_is_full(v
     ka_ring_uninit(&ring);
 }
 
+enum { AROUND_ROUNDS = 20000, AROUND_CAPACITY = 5000, AROUND_PERIOD = 16, AROUND_READS = 200, AROUND_REPLACED = 4096 };
+
+typedef struct {
+    ka_ring* ring;
+    _Atomic int started;   /* rounds the consumer has begun to read in */
+    _Atomic int stage;     /* minus the round once its ring is full, the round once its flush has returned */
+    _Atomic int finished;  /* rounds the consumer has stopped reading in */
+    int shortReads;
+} around_args;
+
+/* In each round reads small periods from before the flush until after it: fewer frames than the
+ * ring holds on either side, so an empty ring is never the reader's own doing. */
+static void around_consumer(void* p)
+{
+    around_args* a = (around_args*)p;
+    float period[SPSC_CHANNELS * AROUND_PERIOD];
+    for (int round = 1; round <= AROUND_ROUNDS; round++) {
+        while (atomic_load(&a->stage) != -round) yield_now();
+        for (int i = 0, over = 0; i < AROUND_READS && !over; i++) {
+            over = atomic_load(&a->stage) == round; /* then one more read, after it */
+            if (ka_ring_read(a->ring, period, AROUND_PERIOD) != AROUND_PERIOD) a->shortReads++;
+            atomic_store(&a->started, round);
+        }
+        atomic_store(&a->finished, round);
+    }
+}
+
+static void test_a_read_at_any_moment_of_a_flush_with_a_replacement_is_full(void)
+{
+    ka_ring ring;
+    static float frames[SPSC_CHANNELS * AROUND_CAPACITY];
+    CHECK(ka_ring_init(&ring, SPSC_CHANNELS, AROUND_CAPACITY) == 0);
+    around_args args = { &ring, 0, 0, 0, 0 };
+    thread_start start = { around_consumer, &args };
+    test_thread consumer = thread_run(&start);
+    for (int round = 1; round <= AROUND_ROUNDS; round++) {
+        ka_ring_write(&ring, frames, AROUND_CAPACITY); /* full */
+        atomic_store(&args.stage, -round);
+        while (atomic_load(&args.started) != round) yield_now(); /* the flush comes while it reads */
+        CHECK(ka_ring_flush(&ring, frames, AROUND_REPLACED) == AROUND_REPLACED);
+        atomic_store(&args.stage, round);
+        while (atomic_load(&args.finished) != round) yield_now();
+    }
+    thread_join(consumer);
+    CHECK(args.shortReads == 0);
+    ka_ring_uninit(&ring);
+}
+
 enum { FLUSH_FRAMES = 2000000, FLUSH_SKIP = 1000, FLUSH_CAPACITY = 4801 };
 
 typedef struct { ka_ring* ring; _Atomic int done; uint64_t lastFrame; } flush_args;
@@ -612,6 +660,7 @@ int main(void)
     test_read_position_counts_frames_read_and_frames_dropped_by_a_flush();
     test_flushed_frames_free_their_space_for_the_frames_after_the_flush();
     test_a_flush_hands_over_its_replacement_even_when_the_ring_is_full();
+    test_a_read_at_any_moment_of_a_flush_with_a_replacement_is_full();
     test_flushes_never_hand_the_consumer_torn_or_stale_frames();
     test_discard_empties_the_ring_while_no_consumer_runs();
     test_a_gain_takes_its_target_without_a_lock_and_ramps_across_reads();
