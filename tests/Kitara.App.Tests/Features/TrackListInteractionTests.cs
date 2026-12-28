@@ -172,32 +172,32 @@ public sealed class TrackListInteractionTests : MainWindowTestBase
         Click(window, BlankOf(window, list, 0));
 
         // Each key applies at once (no queued jump): checked straight after the key, before any queued work runs.
-        Press(window, Key.Down);
+        SendKeyDown(window, Key.Down);
         AssertFocus(list, 1, 1);
-        Press(window, Key.Down, RawInputModifiers.Shift);
-        Press(window, Key.Down, RawInputModifiers.Shift);
+        SendKeyDown(window, Key.Down, RawInputModifiers.Shift);
+        SendKeyDown(window, Key.Down, RawInputModifiers.Shift);
         AssertFocus(list, 3, 1, 2, 3);
-        Press(window, Key.Down, Command);
+        SendKeyDown(window, Key.Down, Command);
         AssertFocus(list, 4, 1, 2, 3); // Ctrl/Cmd moves the focus alone
 
         for (var i = 1; i <= 3; i++)
         {
-            Press(window, Key.PageDown);
+            SendKeyDown(window, Key.PageDown);
             AssertFocus(list, 4 + (i * page), 4 + (i * page));
             AssertShown(list, list.FocusedRow);
         }
 
-        Press(window, Key.End);
+        SendKeyDown(window, Key.End);
         AssertFocus(list, 149, 149);
         AssertShown(list, 149);
-        Press(window, Key.PageUp);
+        SendKeyDown(window, Key.PageUp);
         Assert.Equal(149 - page, list.FocusedRow);
-        Press(window, Key.Up);
+        SendKeyDown(window, Key.Up);
         Assert.Equal(148 - page, list.FocusedRow);
-        Press(window, Key.Home);
+        SendKeyDown(window, Key.Home);
         AssertFocus(list, 0, 0);
         Assert.Equal(0, list.VerticalOffset);
-        Press(window, Key.Up);
+        SendKeyDown(window, Key.Up);
         Assert.Equal(0, list.FocusedRow);
 
         Assert.Equal(12, wake.Pokes); // every key move wakes the timer
@@ -205,6 +205,14 @@ public sealed class TrackListInteractionTests : MainWindowTestBase
         Assert.Equal(0, list.FocusedRow); // nothing was left queued
         window.Close();
     }
+
+    /// <summary>
+    /// Sends a key-down and runs no queued work. The headless <c>KeyPress</c> runs it before it returns,
+    /// so with that a move that is only queued would look like one made at once.
+    /// </summary>
+    private static void SendKeyDown(Window window, Key key, RawInputModifiers modifiers = RawInputModifiers.None) =>
+        ((InputElement)window.FocusManager!.GetFocusedElement()!).RaiseEvent(
+            new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = (KeyModifiers)modifiers });
 
     private static void AssertFocus(TrackListView list, int focused, params int[] selected)
     {
