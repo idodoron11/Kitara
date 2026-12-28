@@ -32,6 +32,9 @@ public static class NowPlayingSettings
     public static readonly Setting<bool> ShuffleAlbumTracks =
         Setting.Preference("nowPlaying.shuffleAlbumTracks", false, NowPlayingJson.Default.Boolean, PreferencesTab.NowPlaying);
 
+    /// <summary>The settings that together say how shuffle orders the list; see <see cref="NowPlayingPreferences.ShuffleSettings"/>.</summary>
+    public static readonly IReadOnlyList<Setting> AllShuffleSettings = [ShuffleBy, ShuffleAlbumTracks, ShuffleMode, ShuffleSameArtistBias];
+
     /// <summary>How many <b>Played entries</b> the list keeps before the playing one; 0 keeps them all. <b>Default</b>: 0.</summary>
     public static readonly Setting<int> KeepPlayed =
         Setting.Preference("nowPlaying.keepPlayed", 0, NowPlayingJson.Default.Int32, PreferencesTab.NowPlaying);

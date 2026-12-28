@@ -12,6 +12,7 @@ public sealed class NowPlayingPreferences : IDisposable
 {
     private readonly INowPlaying _nowPlaying;
     private readonly ISettingsStore _settings;
+    private readonly SettingsFollower _follower;
 
     public NowPlayingPreferences(INowPlaying nowPlaying, ISettingsStore settings)
     {
@@ -19,11 +20,15 @@ public sealed class NowPlayingPreferences : IDisposable
         ArgumentNullException.ThrowIfNull(settings);
         _nowPlaying = nowPlaying;
         _settings = settings;
-        settings.Changed += OnSettingsChanged;
-        _nowPlaying.SetRepeat(settings.Get(NowPlayingSettings.Repeat));
-        _nowPlaying.SetShuffleSettings(ShuffleSettings);
-        _nowPlaying.SetShuffle(settings.Get(NowPlayingSettings.Shuffle));
-        SetKeepPlayed();
+        _follower = new SettingsFollower(settings, onUiThread: false); // Now Playing takes calls from any thread
+        _follower.Follow(NowPlayingSettings.Repeat, _nowPlaying.SetRepeat);
+        _follower.Follow(NowPlayingSettings.AllShuffleSettings, () => _nowPlaying.SetShuffleSettings(ShuffleSettings));
+        _follower.Follow(NowPlayingSettings.Shuffle, _nowPlaying.SetShuffle);
+        _follower.Follow(NowPlayingSettings.KeepPlayed, count => _nowPlaying.SetKeepPlayed(Math.Max(0, count))); // the settings file can be edited by hand
+        _follower.Follow(NowPlayingSettings.FollowCursor, follows =>
+        {
+            if (!follows) _nowPlaying.FollowCursor(null);
+        });
     }
 
     /// <summary>
@@ -71,17 +76,5 @@ public sealed class NowPlayingPreferences : IDisposable
     /// <summary>Turns shuffle on when it is off, and off when it is on.</summary>
     public void ToggleShuffle() => _settings.Set(NowPlayingSettings.Shuffle, !_settings.Get(NowPlayingSettings.Shuffle));
 
-    public void Dispose() => _settings.Changed -= OnSettingsChanged;
-
-    private void OnSettingsChanged(object? sender, SettingsChange change)
-    {
-        if (change.ChangedIds.Contains(NowPlayingSettings.Repeat.Id)) _nowPlaying.SetRepeat(_settings.Get(NowPlayingSettings.Repeat));
-        _nowPlaying.SetShuffleSettings(ShuffleSettings); // does nothing when they are the same
-        if (change.ChangedIds.Contains(NowPlayingSettings.Shuffle.Id)) _nowPlaying.SetShuffle(_settings.Get(NowPlayingSettings.Shuffle));
-        if (change.ChangedIds.Contains(NowPlayingSettings.KeepPlayed.Id)) SetKeepPlayed();
-        if (change.ChangedIds.Contains(NowPlayingSettings.FollowCursor.Id) && !_settings.Get(NowPlayingSettings.FollowCursor)) _nowPlaying.FollowCursor(null);
-    }
-
-    // The settings file can be edited by hand.
-    private void SetKeepPlayed() => _nowPlaying.SetKeepPlayed(Math.Max(0, _settings.Get(NowPlayingSettings.KeepPlayed)));
+    public void Dispose() => _follower.Dispose();
 }

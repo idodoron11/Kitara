@@ -23,6 +23,9 @@ public static class HotkeySettings
     public static readonly Setting<string> MouseXButton2 =
         Setting.Preference("hotkeys.mouse.xButton2", DefaultMouseCommand(MouseButton.XButton2), HotkeysJson.Default.String, PreferencesTab.Hotkeys);
 
+    /// <summary>The settings that together say which <b>Hotkeys</b> are in effect; see <see cref="InEffect"/>.</summary>
+    public static readonly IReadOnlyList<Setting> All = [Keys, MouseXButton1, MouseXButton2];
+
     /// <summary>Every <b>Hotkey</b> in effect on <paramref name="os"/> with the stored settings: the keys, then the mouse side buttons.</summary>
     public static IReadOnlyList<HotkeyBinding> InEffect(HostOs os, ISettingsStore settings)
     {

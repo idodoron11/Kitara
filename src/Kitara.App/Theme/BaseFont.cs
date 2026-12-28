@@ -1,6 +1,5 @@
 using Avalonia.Controls;
 using Avalonia.Media;
-using Avalonia.Threading;
 using Kitara.Settings;
 
 namespace Kitara.App.Theme;
@@ -45,18 +44,15 @@ public sealed class BaseFont : IDisposable
     /// <summary>Fluent's tooltip text size.</summary>
     private const string FluentToolTipSizeKey = "ToolTipContentThemeFontSize";
 
-    private readonly IResourceDictionary _resources;
-    private readonly ISettingsStore _settings;
+    private readonly SettingsFollower _follower;
 
     /// <summary>Shows the stored font now, and follows later changes.</summary>
     public BaseFont(IResourceDictionary resources, ISettingsStore settings)
     {
         ArgumentNullException.ThrowIfNull(resources);
         ArgumentNullException.ThrowIfNull(settings);
-        _resources = resources;
-        _settings = settings;
-        _settings.Changed += OnSettingsChanged;
-        Update();
+        _follower = new SettingsFollower(settings);
+        _follower.Follow([FontSettings.Family, FontSettings.Size], () => Show(resources, settings.Get(FontSettings.Family), settings.Get(FontSettings.Size)));
     }
 
     /// <summary>Points to pixels at 96 DPI: 9 pt is 12 px.</summary>
@@ -77,18 +73,5 @@ public sealed class BaseFont : IDisposable
         resources[FluentToolTipSizeKey] = pixels;
     }
 
-    public void Dispose() => _settings.Changed -= OnSettingsChanged;
-
-    private void OnSettingsChanged(object? sender, SettingsChange change)
-    {
-        if (change.ChangedIds.Contains(FontSettings.Family.Id) || change.ChangedIds.Contains(FontSettings.Size.Id)) OnUiThread(Update);
-    }
-
-    private void Update() => Show(_resources, _settings.Get(FontSettings.Family), _settings.Get(FontSettings.Size));
-
-    private static void OnUiThread(Action action)
-    {
-        if (Dispatcher.UIThread.CheckAccess()) action();
-        else Dispatcher.UIThread.Post(action);
-    }
+    public void Dispose() => _follower.Dispose();
 }
