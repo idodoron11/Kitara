@@ -1,9 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
-using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Kitara.App.Commands;
@@ -53,28 +51,11 @@ public sealed class HeaderBarWindowTests : IDisposable
     private static List<Button> Buttons(Window window) =>
         [.. Bar(window).GetVisualDescendants().OfType<Button>().Where(b => b.Classes.Contains("headerButton"))];
 
-    private static void Press(Window window, Key key, RawInputModifiers modifiers)
-    {
-        window.KeyPress(key, modifiers, PhysicalKey.None, null);
-        window.KeyRelease(key, modifiers, PhysicalKey.None, null);
-        Dispatcher.UIThread.RunJobs();
-    }
-
-    private static void Click(Window window, Control control)
-    {
-        var centre = control.TranslatePoint(new Point(control.Bounds.Width / 2, control.Bounds.Height / 2), window)!.Value;
-        window.MouseDown(centre, MouseButton.Left);
-        window.MouseUp(centre, MouseButton.Left);
-        Dispatcher.UIThread.RunJobs();
-    }
-
     /// <summary>Right-clicks the middle of the content; returns "Show Header Bar" in the window's context menu.</summary>
     private static MenuItem OpenWindowMenu(Window window)
     {
         var point = new Point(window.Bounds.Width / 2, window.Bounds.Height / 2);
-        window.MouseDown(point, MouseButton.Right);
-        window.MouseUp(point, MouseButton.Right);
-        Dispatcher.UIThread.RunJobs();
+        Click(window, point, MouseButton.Right);
         var menu = window.ContextMenu!;
         Assert.True(menu.IsOpen);
         var item = menu.Items.OfType<MenuItem>().Single(i => i.Name == "ShowHeaderBarItem");
@@ -86,7 +67,7 @@ public sealed class HeaderBarWindowTests : IDisposable
     {
         var item = OpenWindowMenu(window);
         Assert.True(item.IsEnabled);
-        item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Click(item);
         window.ContextMenu!.Close();
         Dispatcher.UIThread.RunJobs();
     }

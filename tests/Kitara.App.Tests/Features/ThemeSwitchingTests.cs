@@ -7,7 +7,6 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Kitara.App.Features.Preferences;
-using Kitara.App.Localisation;
 using Kitara.App.Theme;
 using Kitara.Settings;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -19,23 +18,13 @@ namespace Kitara.App.Tests.Features;
 /// light/dark signal faked, and the main window with the Preferences dialog open over it. Each
 /// test puts Kitara Light back when it ends, since the theme is application-wide.
 /// </summary>
-public sealed class ThemeSwitchingTests : PlaybackTestBase
+public sealed class ThemeSwitchingTests : MainWindowTestBase
 {
-    private readonly SettingsStore _settings;
     private readonly FakeSystemTheme _system = new();
-    private readonly MainWindowViewModel _viewModel;
-
-    public ThemeSwitchingTests()
-    {
-        _settings = SettingsStore.Open(Path.Combine(_folder, "settings"), NullLogger<SettingsStore>.Instance);
-        _viewModel = new MainWindowViewModel(_nowPlaying, _library);
-    }
 
     public override void Dispose()
     {
         ActiveTheme.Show(Application.Current!.Resources, BuiltInTheme.KitaraLight);
-        _viewModel.Dispose();
-        _settings.Dispose();
         base.Dispose();
     }
 
@@ -58,55 +47,16 @@ public sealed class ThemeSwitchingTests : PlaybackTestBase
         public bool HasListeners => Changed is not null;
     }
 
-    private sealed class NoExit : IApplicationExit
-    {
-        public void Exit()
-        {
-        }
-
-        public void Restart()
-        {
-        }
-    }
-
     private ActiveTheme Start() => new(Application.Current!.Resources, _settings, _system);
 
-    private MainWindow ShowMainWindow()
-    {
-        var languages = Languages.For(System.Globalization.CultureInfo.GetCultureInfo("en-GB"), pseudoLocaleListed: false);
-        var window = new MainWindow
-        {
-            DataContext = _viewModel,
-            Width = 1280,
-            Height = 800,
-            Preferences = new PreferencesDialog(new PreferencesContext(_settings, new NoExit()), () => [new LanguageSection(languages), new ThemeModeSection(), new FontSection()]),
-        };
-        window.Show();
-        Dispatcher.UIThread.RunJobs();
-        return window;
-    }
-
-    private static PreferencesWindow OpenPreferences(MainWindow window)
-    {
-        _ = window.Commands.RunAsync("EditPreferences");
-        Dispatcher.UIThread.RunJobs();
-        return window.OwnedWindows.OfType<PreferencesWindow>().Single();
-    }
-
-    private static T Part<T>(Visual root, string name) where T : Control =>
-        root.GetVisualDescendants().OfType<T>().Single(c => c.Name == name);
+    private MainWindow ShowMainWindow() =>
+        ShowWindow(sections: _ => [new LanguageSection(English), new ThemeModeSection(), new FontSection()]);
 
     private static TabControl Tabs(PreferencesWindow window) => Part<TabControl>(window, "Tabs");
 
     private static void SelectTab(PreferencesWindow window, string name)
     {
         Tabs(window).SelectedItem = Tabs(window).Items.OfType<TabItem>().Single(t => (string?)t.Header == name);
-        Dispatcher.UIThread.RunJobs();
-    }
-
-    private static void Click(Button button)
-    {
-        button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
         Dispatcher.UIThread.RunJobs();
     }
 

@@ -7,6 +7,10 @@
     <EnableCustomCulture>true</EnableCustomCulture>
   </PropertyGroup>
   <ItemGroup>
+    <!-- Finding, clicking and pressing keys, in every test. -->
+    <Using Include="Kitara.App.Tests.WindowDriver" Static="true" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="Avalonia.Headless.XUnit" />
     <PackageReference Include="Avalonia.Skia" />

@@ -1,10 +1,8 @@
-using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Threading;
-using Avalonia.VisualTree;
 using Kitara.App.Commands;
 using Kitara.App.Features.Messages;
 using Kitara.App.Features.Preferences;
@@ -39,19 +37,6 @@ public sealed class HotkeysTabTests : IDisposable
         if (Directory.Exists(_folder)) Directory.Delete(_folder, recursive: true);
     }
 
-    private sealed class NoExit : IApplicationExit
-    {
-        public void Exit()
-        {
-        }
-
-        public void Restart()
-        {
-        }
-    }
-
-    private static RawInputModifiers Command => Host.Os == HostOs.MacOS ? RawInputModifiers.Meta : RawInputModifiers.Control;
-
     private static string CommandName => Host.Os == HostOs.MacOS ? "Cmd" : "Ctrl";
 
     private MainWindow ShowMainWindow(HostOs? os = null)
@@ -64,28 +49,13 @@ public sealed class HotkeysTabTests : IDisposable
             Width = 1280,
             Height = 800,
             Settings = _settings,
-            Preferences = new PreferencesDialog(new PreferencesContext(_settings, new NoExit()), () => [new LanguageSection(languages), new HotkeysSection(window.Commands, window.HostOs)]),
+            Preferences = new PreferencesDialog(new PreferencesContext(_settings, new FakeApplicationExit()), () => [new LanguageSection(languages), new HotkeysSection(window.Commands, window.HostOs)]),
         };
         window.Commands.Ran += (_, name) => _ran.Add(name);
         window.Show();
         Dispatcher.UIThread.RunJobs();
         _windows.Add(window);
         return window;
-    }
-
-    private static void Press(Window window, Key key, RawInputModifiers modifiers = RawInputModifiers.None)
-    {
-        window.KeyPress(key, modifiers, PhysicalKey.None, null);
-        window.KeyRelease(key, modifiers, PhysicalKey.None, null);
-        Dispatcher.UIThread.RunJobs();
-    }
-
-    private static void ClickMouse(Window window, MouseButton button)
-    {
-        var centre = new Point(window.Bounds.Width / 2, window.Bounds.Height / 2);
-        window.MouseDown(centre, button);
-        window.MouseUp(centre, button);
-        Dispatcher.UIThread.RunJobs();
     }
 
     private static Hotkey Key(string text) => Hotkey.Parse(text.Replace("Cmd", CommandName, StringComparison.Ordinal));
@@ -122,10 +92,10 @@ public sealed class HotkeysTabTests : IDisposable
         Assert.Equal("PlaybackNextTrack", HotkeySettings.MouseXButton2.Default);
         var window = ShowMainWindow();
 
-        ClickMouse(window, MouseButton.XButton1);
-        ClickMouse(window, MouseButton.XButton2);
+        Click(window, window, MouseButton.XButton1);
+        Click(window, window, MouseButton.XButton2);
         _settings.Set(HotkeySettings.MouseXButton2, "PlaybackStop");
-        ClickMouse(window, MouseButton.XButton2);
+        Click(window, window, MouseButton.XButton2);
 
         Assert.Equal(["PlaybackPreviousTrack", "PlaybackNextTrack", "PlaybackStop"], _ran);
     }
@@ -142,9 +112,6 @@ public sealed class HotkeysTabTests : IDisposable
         Dispatcher.UIThread.RunJobs();
         return preferences;
     }
-
-    private static T Part<T>(Visual root, string name) where T : Control =>
-        root.GetVisualDescendants().OfType<T>().Single(c => c.Name == name);
 
     private static ListBox List(PreferencesWindow preferences) => Part<ListBox>(preferences, "HotkeyList");
 
@@ -172,12 +139,6 @@ public sealed class HotkeysTabTests : IDisposable
     {
         var warning = Part<TextBlock>(preferences, "HotkeyWarning");
         return warning.IsVisible ? warning.Text : null;
-    }
-
-    private static void Click(Button button)
-    {
-        button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-        Dispatcher.UIThread.RunJobs();
     }
 
     private static MessageDialog? Prompt(Window window) => window.OwnedWindows.OfType<MessageDialog>().SingleOrDefault();

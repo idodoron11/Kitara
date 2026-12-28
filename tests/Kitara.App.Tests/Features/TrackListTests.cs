@@ -10,7 +10,6 @@ using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
-using Avalonia.VisualTree;
 using Kitara.App.Controls.TrackList;
 using Kitara.Playback;
 using Kitara.Tags.Tests;
@@ -22,34 +21,8 @@ namespace Kitara.App.Tests.Features;
 /// the real Player over capture output: adding by drop, playing by double-click, the factory Music
 /// columns, scrolling and selection.
 /// </summary>
-public sealed class TrackListTests : PlaybackTestBase
+public sealed class TrackListTests : MainWindowTestBase
 {
-    private readonly MainWindowViewModel _viewModel;
-    private readonly string _music;
-
-    public TrackListTests()
-    {
-        _viewModel = new MainWindowViewModel(_nowPlaying, _library);
-        _music = Directory.CreateDirectory(Path.Combine(_folder, "music")).FullName;
-    }
-
-    public override void Dispose()
-    {
-        _viewModel.Dispose();
-        base.Dispose();
-    }
-
-    private MainWindow ShowWindow(IScrollWake? wake = null)
-    {
-        var window = new MainWindow { DataContext = _viewModel, ScrollWake = wake ?? IScrollWake.None };
-        window.Show();
-        Dispatcher.UIThread.RunJobs();
-        return window;
-    }
-
-    private static T Part<T>(Window window, string name) where T : Control =>
-        window.GetVisualDescendants().OfType<T>().Single(c => c.Name == name);
-
     private static Point CentreOf(Window window, TrackListView list, Rect rect) =>
         list.TranslatePoint(rect.Center, window)!.Value;
 
@@ -60,10 +33,8 @@ public sealed class TrackListTests : PlaybackTestBase
             TaggedMedia.Mp3(_music, $"{i:000}.mp3", new TestTags(Title: $"Title {i:000}", Artist: "Artist", Album: "Album", TrackNo: (uint)(i + 1)));
         }
 
-        await _viewModel.TrackList.AddCommand.ExecuteAsync(new[] { _music });
-        var list = Part<TrackListView>(window, "TrackList");
-        UiWaitUntil(() => list.Rows?.Count == count, $"the list shows {count} tracks");
-        return list;
+        await AddMusicAsync(count);
+        return Part<TrackListView>(window, "TrackList");
     }
 
     [AvaloniaFact]
@@ -117,10 +88,7 @@ public sealed class TrackListTests : PlaybackTestBase
         var expected = Path.Combine(_music, "001.mp3");
 
         var point = CentreOf(window, list, list.RowBounds(1));
-        window.MouseDown(point, MouseButton.Left);
-        window.MouseUp(point, MouseButton.Left);
-        window.MouseDown(point, MouseButton.Left);
-        window.MouseUp(point, MouseButton.Left);
+        DoubleClick(window, point);
 
         UiWaitUntil(() => _player.Current.State == PlayerState.Playing && _viewModel.PlayerBar.IsPlaying, "the double-clicked track plays");
         Assert.Equal(expected, _player.Current.Path);
@@ -159,9 +127,7 @@ public sealed class TrackListTests : PlaybackTestBase
 
         var bar = Part<ScrollBar>(window, "TrackListScrollBar");
         var low = bar.TranslatePoint(new Point(bar.Bounds.Width / 2, bar.Bounds.Height - 30), window)!.Value;
-        window.MouseDown(low, MouseButton.Left);
-        window.MouseUp(low, MouseButton.Left);
-        Dispatcher.UIThread.RunJobs();
+        Click(window, low);
         Assert.True(list.VerticalOffset > afterWheel, "a click low on the scroll bar pages down");
         window.Close();
     }
@@ -178,8 +144,7 @@ public sealed class TrackListTests : PlaybackTestBase
         var blank = list.TranslatePoint(new Point(genreX, row.Center.Y), window)!.Value;
         Assert.NotEqual(Color.Parse("#F5ECAC"), PixelAt(window, blank));
 
-        window.MouseDown(blank, MouseButton.Left);
-        window.MouseUp(blank, MouseButton.Left);
+        Click(window, blank);
 
         UiWaitUntil(() => Near(Color.Parse("#F5ECAC"), PixelAt(window, blank)), "the clicked row takes the selection colour");
         Assert.False(Near(Color.Parse("#F5ECAC"), PixelAt(window, list.TranslatePoint(list.RowBounds(1).Center.WithX(genreX), window)!.Value)));
@@ -196,15 +161,13 @@ public sealed class TrackListTests : PlaybackTestBase
         var point = CentreOf(window, list, list.RowBounds(3));
 
         var before = list.RowsDrawn;
-        window.MouseDown(point, MouseButton.Left);
-        window.MouseUp(point, MouseButton.Left);
+        Click(window, point);
         RenderFrame();
         Assert.Equal(1, list.RowsDrawn - before); // the newly selected row
 
         before = list.RowsDrawn;
         point = CentreOf(window, list, list.RowBounds(5));
-        window.MouseDown(point, MouseButton.Left);
-        window.MouseUp(point, MouseButton.Left);
+        Click(window, point);
         RenderFrame();
         Assert.Equal(2, list.RowsDrawn - before); // the old and the new selected row
         window.Close();
@@ -214,13 +177,11 @@ public sealed class TrackListTests : PlaybackTestBase
     public async Task Scrolling_wakes_the_wake_up_timer_and_a_click_does_not()
     {
         var wake = new CountingWake();
-        var window = ShowWindow(wake);
+        var window = ShowWindow(wake: wake);
         var list = await ShowWithTracksAsync(window, 60);
 
         var point = CentreOf(window, list, list.RowBounds(2));
-        window.MouseDown(point, MouseButton.Left);
-        window.MouseUp(point, MouseButton.Left);
-        Dispatcher.UIThread.RunJobs();
+        Click(window, point);
         Assert.Equal(0, wake.Pokes);
 
         window.MouseWheel(point, new Vector(0, -1));

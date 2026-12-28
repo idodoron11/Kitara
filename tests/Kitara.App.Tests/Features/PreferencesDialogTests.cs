@@ -1,7 +1,6 @@
 using System.Text.Json.Serialization;
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Media;
@@ -45,15 +44,6 @@ public sealed class PreferencesDialogTests : IDisposable
         _owner.Close();
         _settings.Dispose();
         if (Directory.Exists(_folder)) Directory.Delete(_folder, recursive: true);
-    }
-
-    private sealed class FakeApplicationExit : IApplicationExit
-    {
-        public List<string> Calls { get; } = [];
-
-        public void Exit() => Calls.Add("exit");
-
-        public void Restart() => Calls.Add("restart");
     }
 
     /// <summary>A test-only setting on a tab, shown as a text box; its value is valid unless it is "bad".</summary>
@@ -107,22 +97,6 @@ public sealed class PreferencesDialogTests : IDisposable
     private static void Select(PreferencesWindow window, string name)
     {
         Tabs(window).SelectedItem = Tabs(window).Items.OfType<TabItem>().Single(t => (string?)t.Header == name);
-        Dispatcher.UIThread.RunJobs();
-    }
-
-    private static T Part<T>(Visual root, string name) where T : Control =>
-        root.GetVisualDescendants().OfType<T>().Single(c => c.Name == name);
-
-    private static void Click(Button button)
-    {
-        button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-        Dispatcher.UIThread.RunJobs();
-    }
-
-    private static void Press(Window window, Key key, RawInputModifiers modifiers = RawInputModifiers.None)
-    {
-        window.KeyPress(key, modifiers, PhysicalKey.None, null);
-        if (window.IsVisible) window.KeyRelease(key, modifiers, PhysicalKey.None, null); // a key that closed it has no key-up
         Dispatcher.UIThread.RunJobs();
     }
 

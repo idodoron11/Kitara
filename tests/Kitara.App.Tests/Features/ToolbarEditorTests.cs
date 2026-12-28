@@ -1,9 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
-using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Kitara.App.Commands;
@@ -57,9 +55,7 @@ public sealed class ToolbarEditorTests : IDisposable
         var bar = window.GetVisualDescendants().OfType<HeaderBar>().Single();
         // Right of the menu button, on the bar's empty part.
         var point = bar.TranslatePoint(new Point(bar.Bounds.Width / 2, bar.Bounds.Height / 2), window)!.Value;
-        window.MouseDown(point, MouseButton.Right);
-        window.MouseUp(point, MouseButton.Right);
-        Dispatcher.UIThread.RunJobs();
+        Click(window, point, MouseButton.Right);
         return ClickConfigure(window, bar.ContextMenu!);
     }
 
@@ -67,9 +63,7 @@ public sealed class ToolbarEditorTests : IDisposable
     private static ToolbarEditorWindow OpenFromWindowMenu(MainWindow window)
     {
         var point = new Point(window.Bounds.Width / 2, window.Bounds.Height / 2);
-        window.MouseDown(point, MouseButton.Right);
-        window.MouseUp(point, MouseButton.Right);
-        Dispatcher.UIThread.RunJobs();
+        Click(window, point, MouseButton.Right);
         return ClickConfigure(window, window.ContextMenu!);
     }
 
@@ -78,7 +72,7 @@ public sealed class ToolbarEditorTests : IDisposable
         Assert.True(menu.IsOpen);
         var item = menu.Items.OfType<MenuItem>().Single(i => i.Name == "ConfigureToolbarItem");
         Assert.Equal("Configure Toolbar…", item.Header);
-        item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        Click(item);
         menu.Close();
         Dispatcher.UIThread.RunJobs();
         return window.OwnedWindows.OfType<ToolbarEditorWindow>().Single();
@@ -93,14 +87,7 @@ public sealed class ToolbarEditorTests : IDisposable
         return editor;
     }
 
-    private static T Part<T>(Window window, string name) where T : Control =>
-        window.GetVisualDescendants().OfType<T>().Single(c => c.Name == name);
-
-    private static void Press(Window window, string button)
-    {
-        Part<Button>(window, button).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Dispatcher.UIThread.RunJobs();
-    }
+    private static void Press(Window window, string button) => Click(Part<Button>(window, button));
 
     private static void Pick(Window window, string label)
     {

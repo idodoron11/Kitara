@@ -1,6 +1,5 @@
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
-using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Kitara.App.Features.Preferences;
@@ -31,35 +30,17 @@ public sealed class StartAndClosePreferencesTests : IDisposable
         Directory.Delete(_folder, recursive: true);
     }
 
-    private sealed class NoExit : IApplicationExit
-    {
-        public void Exit()
-        {
-        }
-
-        public void Restart()
-        {
-        }
-    }
-
     private PreferencesWindow Show(PreferencesTab tab)
     {
         var dialog = new PreferencesDialog(
-            new PreferencesContext(_settings, new NoExit()),
+            new PreferencesContext(_settings, new FakeApplicationExit()),
             () => [new OnStartupSection(), new NowPlayingSection(new Kitara.App.Commands.CommandDispatcher()), new ConfirmCloseSection()]);
         _ = dialog.ShowAsync(_owner, tab);
         Dispatcher.UIThread.RunJobs();
         return _owner.OwnedWindows.OfType<PreferencesWindow>().Single();
     }
 
-    private static T Part<T>(PreferencesWindow window, string name) where T : Control =>
-        window.GetVisualDescendants().OfType<T>().Single(c => c.Name == name);
-
-    private static void Save(PreferencesWindow window)
-    {
-        Part<Button>(window, "SaveButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Dispatcher.UIThread.RunJobs();
-    }
+    private static void Save(PreferencesWindow window) => Click(Part<Button>(window, "SaveButton"));
 
     private static string? PickedStartUp(PreferencesWindow window) =>
         window.GetVisualDescendants().OfType<RadioButton>().Single(r => r.IsChecked == true).Content as string;

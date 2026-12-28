@@ -1,16 +1,9 @@
-using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
-using Avalonia.Input;
-using Avalonia.Threading;
-using Avalonia.VisualTree;
 using Kitara.App.Controls;
 using Kitara.App.Features.NowPlaying;
-using Kitara.App.Frame;
 using Kitara.Platform;
 using Kitara.Playback;
-using Kitara.Settings;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Kitara.App.Tests.Features;
@@ -19,41 +12,12 @@ namespace Kitara.App.Tests.Features;
 /// Shuffle from the main window: the player bar's button, the <b>Command</b>, the check mark in the
 /// Controls menu, and the <b>Preference</b> that keeps it.
 /// </summary>
-public sealed class ShuffleButtonTests : PlaybackTestBase
+public sealed class ShuffleButtonTests : MainWindowTestBase
 {
-    private readonly SettingsStore _settings;
-    private readonly MainWindowViewModel _viewModel;
-
-    public ShuffleButtonTests()
-    {
-        _settings = SettingsStore.Open(Path.Combine(_folder, "settings"), NullLogger<SettingsStore>.Instance);
-        _viewModel = new MainWindowViewModel(_nowPlaying, _library, _settings);
-    }
-
-    public override void Dispose()
-    {
-        _viewModel.Dispose();
-        _settings.Dispose();
-        base.Dispose();
-    }
-
-    private MainWindow ShowWindow(HostOs os)
-    {
-        var window = new MainWindow { HostOs = os, DataContext = _viewModel, Settings = _settings };
-        window.Show();
-        Dispatcher.UIThread.RunJobs();
-        return window;
-    }
-
-    private static T Part<T>(Window window, string name) where T : Control =>
-        window.GetVisualDescendants().OfType<T>().Single(c => c.Name == name);
-
     private void ClickShuffle(Window window, bool turnsOn)
     {
         var button = Part<Button>(window, "ShuffleButton");
-        var centre = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
-        window.MouseDown(centre, MouseButton.Left);
-        window.MouseUp(centre, MouseButton.Left);
+        Click(window, button);
         UiWaitForShuffle(turnsOn);
     }
 

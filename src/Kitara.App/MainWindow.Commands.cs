@@ -33,7 +33,7 @@ public sealed partial class MainWindow
         get => _preferences;
         init
         {
-            ArgumentNullException.ThrowIfNull(value);
+            if (value is null) return;
             _preferences = value;
             Commands.Register(CommandNames.EditPreferences, () => value.ShowAsync(this));
             ShowMacMenu();

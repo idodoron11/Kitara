@@ -1,7 +1,5 @@
-using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
-using Avalonia.Threading;
 using Kitara.App.Features.NowPlaying;
 using Kitara.Fields;
 using Kitara.Playback;
@@ -17,12 +15,7 @@ public sealed partial class QueueingTests
         Click(row, modifiers);
     }
 
-    private void PressPlayNow()
-    {
-        _window.KeyPress(Key.Enter, RawInputModifiers.Alt, PhysicalKey.Enter, null);
-        _window.KeyRelease(Key.Enter, RawInputModifiers.Alt, PhysicalKey.Enter, null);
-        Dispatcher.UIThread.RunJobs();
-    }
+    private void PressPlayNow() => Press(_window, Key.Enter, RawInputModifiers.Alt);
 
     private void WaitForPlaying(string title, params string[] list)
     {
@@ -157,8 +150,8 @@ public sealed partial class QueueingTests
         WaitForPlaying("B1", "B1");
         Assert.Equal([2], Selected);
 
-        _window.KeyPress(Key.Down, Command, PhysicalKey.ArrowDown, null); // moves the focus alone
-        _window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+        Press(_window, Key.Down, Command); // moves the focus alone
+        Press(_window, Key.Enter);
         WaitForPlaying("B2", "B2");
         Assert.Equal([3], Selected);
     }
