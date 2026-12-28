@@ -17,6 +17,8 @@ public sealed class NoDeviceOutput : IAudioOutput
 
     public int Flush(ReadOnlySpan<float> replacement = default) => 0;
 
+    public void SetVolume(double gain) { }
+
     public long FramesConsumed => 0;
 
     public long ReadPosition => 0;

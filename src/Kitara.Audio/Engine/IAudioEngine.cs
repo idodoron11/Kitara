@@ -8,7 +8,7 @@ namespace Kitara.Audio;
 /// <remarks>
 /// The control calls (<see cref="Open"/>, <see cref="Play"/>, <see cref="Pause"/>, <see cref="Seek"/>, <see cref="Close"/>,
 /// <see cref="IDisposable.Dispose"/>) come from one thread at a time (Playback's own thread).
-/// <see cref="Position"/> may be read from any thread. <see cref="Ended"/> and <see cref="Failed"/>
+/// <see cref="Position"/> may be read, and <see cref="SetVolume"/> called, from any thread. <see cref="Ended"/> and <see cref="Failed"/>
 /// are raised on Audio's own threads (the producer or the output's notification thread).
 /// </remarks>
 public interface IAudioEngine : IDisposable
@@ -32,6 +32,12 @@ public interface IAudioEngine : IDisposable
     /// (<see cref="Ended"/>). Does nothing while no file is open.
     /// </summary>
     void Seek(TimeSpan position);
+
+    /// <summary>
+    /// Sets the gain on everything that plays, 0 (silent) to 1 (unchanged, as at first), for this file
+    /// and those after it. It is heard at once, without a click. Any thread may call it, but not during Dispose.
+    /// </summary>
+    void SetVolume(double gain);
 
     /// <summary>Stops the producer and closes the file and the output.</summary>
     void Close();

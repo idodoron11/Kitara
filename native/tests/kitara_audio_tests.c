@@ -1,6 +1,7 @@
 /* Kitara native wrapper tests. Runs under CTest (cmake --workflow --preset default).
  * Each test is a function; CHECK records a failure and keeps going. Exit code = failures. */
 #include "ka_convert.h"
+#include "ka_gain.h"
 #include "ka_ring.h"
 #include "kitara_audio.h"
 #include "miniaudio.h"
@@ -301,6 +302,26 @@ static void test_read_position_counts_frames_read_and_frames_dropped_by_a_flush(
     ka_ring_uninit(&ring);
 }
 
+static void test_a_gain_takes_its_target_without_a_lock_and_ramps_across_reads(void)
+{
+    ka_gain gain;
+    float frames[2 * 10];
+    ka_gain_init(&gain, 1.0f);
+    ka_gain_settle(&gain, 8);
+    CHECK(atomic_is_lock_free(&gain.target));
+
+    /* 1 to 0 over 8 frames, read 5 at a time: an eighth less per frame, in both channels. */
+    ka_gain_set(&gain, 0.0f);
+    for (int i = 0; i < 20; i++) frames[i] = 1.0f;
+    ka_gain_apply(&gain, frames, 5, 2);
+    ka_gain_apply(&gain, frames + 2 * 5, 5, 2);
+    for (int i = 0; i < 10; i++) {
+        float expected = i < 8 ? 1.0f - (float)(i + 1) / 8.0f : 0.0f;
+        CHECK(frames[i * 2] == expected);
+        CHECK(frames[i * 2 + 1] == expected);
+    }
+}
+
 enum { CONVERT_SAMPLES = 1 << 16 };
 
 static void test_f32_to_s32_keeps_every_24_bit_sample_through_an_s24_device_format(void)
@@ -593,6 +614,7 @@ int main(void)
     test_a_flush_hands_over_its_replacement_even_when_the_ring_is_full();
     test_flushes_never_hand_the_consumer_torn_or_stale_frames();
     test_discard_empties_the_ring_while_no_consumer_runs();
+    test_a_gain_takes_its_target_without_a_lock_and_ramps_across_reads();
     test_f32_to_s32_keeps_every_24_bit_sample_through_an_s24_device_format();
     test_f32_to_s32_keeps_every_16_bit_sample_through_an_s16_device_format();
     test_f32_to_s32_clamps_full_scale_and_beyond();

@@ -154,6 +154,8 @@ public sealed partial class AudioEngine : IAudioEngine
         _producer.Start();
     }
 
+    public void SetVolume(double gain) => _output.SetVolume(gain);
+
     public void Close()
     {
         if (_producer is not null && Thread.CurrentThread == _producer.Thread)

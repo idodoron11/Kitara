@@ -40,6 +40,13 @@ public interface IAudioOutput : IDisposable
     /// <returns>Frames of <paramref name="replacement"/> accepted.</returns>
     int Flush(ReadOnlySpan<float> replacement = default);
 
+    /// <summary>
+    /// Sets the gain on everything the output plays, 0 (silent) to 1 (unchanged, as at first). It acts
+    /// behind the ring, so it is heard at once, and glides there within 5 ms so it does not click. It
+    /// stays when the output is closed and opened again. Any thread may call it, but not during Dispose.
+    /// </summary>
+    void SetVolume(double gain);
+
     /// <summary>Frames the output has actually consumed since it was opened (flushed frames excluded).</summary>
     long FramesConsumed { get; }
 

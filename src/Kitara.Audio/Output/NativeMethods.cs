@@ -48,6 +48,9 @@ internal static unsafe partial class NativeMethods
     internal static partial uint ka_output_flush(nint output, float* frames, uint frameCount);
 
     [LibraryImport(Library)]
+    internal static partial void ka_output_set_volume(nint output, float gain);
+
+    [LibraryImport(Library)]
     internal static partial ulong ka_output_frames_consumed(nint output);
 
     [LibraryImport(Library)]

@@ -260,6 +260,8 @@ public sealed class AudioEngineTests : IDisposable
 
         public int Write(ReadOnlySpan<float> interleavedFrames) => capture.Write(interleavedFrames);
 
+        public void SetVolume(double gain) => capture.SetVolume(gain);
+
         public long FramesConsumed => capture.FramesConsumed;
 
         public long ReadPosition => capture.ReadPosition;
