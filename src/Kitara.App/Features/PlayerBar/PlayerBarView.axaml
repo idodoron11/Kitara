@@ -13,7 +13,7 @@
   <Border x:Name="PlayerBar" Height="{DynamicResource K.PlayerBarHeight}"
           Background="{DynamicResource K.PlayerBg}" BorderBrush="{DynamicResource K.PlayerBorder}"
           BorderThickness="0,1,0,0" Padding="{DynamicResource K.PlayerBarPadding}">
-    <Grid ColumnDefinitions="Auto,Auto,Auto,Auto,*,Auto,Auto">
+    <Grid ColumnDefinitions="Auto,Auto,Auto,Auto,*,Auto,Auto,Auto">
       <Button Grid.Column="0" x:Name="PreviousButton" Classes="transport"
               Command="{Binding PreviousCommand}" ToolTip.Tip="{x:Static l:Strings.PreviousTip}">
         <controls:Icon x:Name="PreviousIcon" Data="{StaticResource Icon.Previous}" />
@@ -72,6 +72,34 @@
         <Panel>
           <controls:Icon x:Name="ShuffleOffIcon" Data="{StaticResource Icon.ShuffleOff}" IsVisible="{Binding !IsShuffled}" />
           <controls:Icon x:Name="ShuffleOnIcon" Data="{StaticResource Icon.ShuffleOn}" IsVisible="{Binding IsShuffled}" />
+        </Panel>
+      </Button>
+      <!-- The wheel changes the volume over the button and over its pop-up, which covers the window while it is open. -->
+      <Button Grid.Column="7" x:Name="VolumeButton" Classes="transport" PointerWheelChanged="OnVolumeWheel"
+              ToolTip.Tip="{Binding Volume.Tip}">
+        <Button.Flyout>
+          <Flyout Placement="TopEdgeAlignedRight" Opened="OnVolumeOpened">
+            <StackPanel x:Name="VolumePopup" Orientation="Horizontal" Spacing="{DynamicResource K.Gap}"
+                        TextElement.FontSize="{DynamicResource K.FontSize}"
+                        Background="Transparent" PointerWheelChanged="OnVolumeWheel">
+              <Button x:Name="MuteButton" Classes="transport" Command="{Binding Volume.ToggleMuteCommand}"
+                      ToolTip.Tip="{Binding Volume.MuteTip}">
+                <Panel>
+                  <controls:Icon Data="{StaticResource Icon.Speaker}" IsVisible="{Binding !Volume.IsMuted}" />
+                  <controls:Icon Data="{StaticResource Icon.SpeakerMute}" IsVisible="{Binding Volume.IsMuted}" />
+                </Panel>
+              </Button>
+              <Slider x:Name="VolumeSlider" Width="160" VerticalAlignment="Center"
+                      Minimum="0" Maximum="100" TickFrequency="1" IsSnapToTickEnabled="True" SmallChange="2" LargeChange="10"
+                      Value="{Binding Volume.Percent}" AutomationProperties.Name="{x:Static l:Strings.VolumeName}" />
+              <TextBlock x:Name="VolumeText" Text="{Binding Volume.PercentText}" MinWidth="36"
+                         TextAlignment="Right" VerticalAlignment="Center" />
+            </StackPanel>
+          </Flyout>
+        </Button.Flyout>
+        <Panel>
+          <controls:Icon x:Name="VolumeIcon" Data="{StaticResource Icon.Speaker}" IsVisible="{Binding !Volume.IsMuted}" />
+          <controls:Icon x:Name="VolumeMutedIcon" Data="{StaticResource Icon.SpeakerMute}" IsVisible="{Binding Volume.IsMuted}" />
         </Panel>
       </Button>
     </Grid>

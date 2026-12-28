@@ -1,4 +1,5 @@
 using Kitara.App.Features.Startup;
+using Kitara.App.Features.Volume;
 using Kitara.Audio;
 using Kitara.Library;
 using Kitara.Playback;
@@ -30,6 +31,7 @@ public sealed partial class KitaraModules : IDisposable
         _library = library;
         _output = output;
         _engine = new AudioEngine(output, loggers.CreateLogger<AudioEngine>());
+        _engine.SetVolume(VolumeSettings.GainIn(settings)); // before Now Playing, which may resume playback at once
         _player = new Player(_engine, loggers.CreateLogger<Player>());
         _nowPlaying = new NowPlaying(_player, library, loggers.CreateLogger<NowPlaying>(), startUp: StartAndCloseSettings.StartUpModeOf(settings));
     }

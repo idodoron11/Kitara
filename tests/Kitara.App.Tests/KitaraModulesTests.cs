@@ -1,4 +1,5 @@
 using Kitara.App.Features.Startup;
+using Kitara.App.Features.Volume;
 using Kitara.App.Theme;
 using Kitara.Audio;
 using Kitara.Audio.Tests;
@@ -53,6 +54,29 @@ public sealed class KitaraModulesTests : IDisposable
         Assert.Equal([new SavedEntry(null, path)], saved.Entries);
         Assert.Equal(new SavedPlayback(0, path, TimeSpan.FromSeconds(2), SavedPlaybackState.Paused), saved.Playback);
         Assert.Equal(17, settings.Get(FontSettings.Size));
+    }
+
+    [Fact]
+    public async Task What_resumes_at_start_up_plays_at_the_saved_volume_from_its_first_frame()
+    {
+        var path = TestMedia.WriteToneWav(_folder, "song.wav", 48000, 3 * 48000);
+        var (modules, settings) = Open();
+        await modules.NowPlaying.PlayFileAsync(path);
+        modules.NowPlaying.Seek(TimeSpan.FromSeconds(1));
+        await WaitForAsync(modules.NowPlaying, s => s.Position == TimeSpan.FromSeconds(1));
+        settings.Set(StartAndCloseSettings.ResumePlayback, true);
+        settings.Set(VolumeSettings.Level, 0.5);
+        settings.Set(VolumeSettings.Logarithmic, true);
+        modules.Dispose();
+
+        var output = new CaptureAudioOutput();
+        settings = SettingsStore.Open(Path.Combine(_folder, "settings"), NullLogger<SettingsStore>.Instance);
+        _modules = KitaraModules.Open(settings, Path.Combine(_folder, "library"), () => output, NullLoggerFactory.Instance);
+        await WaitForAsync(_modules.NowPlaying, s => s.State == PlayerState.Playing);
+
+        var samples = new float[4800 * 2];
+        Assert.Equal(4800, output.Drain(samples));
+        Assert.InRange(samples.Max(), 0.03, 0.041); // a tenth of the tone's 0.4
     }
 
     public static TheoryData<Setting<bool>?, bool, PlayerState> Restarts => new()

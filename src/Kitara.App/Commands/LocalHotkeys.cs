@@ -25,6 +25,13 @@ public static class LocalHotkeys
     }
 
     /// <summary>
+    /// Has the keys pressed in <paramref name="content"/>, shown in a pop-up over the main window, run its
+    /// hotkeys as <see cref="Attach"/> does: a flyout passes no key on to its window.
+    /// </summary>
+    public static void AttachToPopup(Control content, Window window, CommandDispatcher commands, Func<IReadOnlyList<HotkeyBinding>> bindings, Func<HostOs> os) =>
+        content.AddHandler(InputElement.KeyDownEvent, (_, e) => OnKeyDown(window, e, commands, bindings, os), RoutingStrategies.Tunnel);
+
+    /// <summary>
     /// Starts handling a dialog's keys with the main window's <b>Commands</b> and bindings. The
     /// dialog's own controls come first: a key runs its <b>Command</b> only when no control took it
     /// (the Hotkeys capture box takes every key), and Enter and Escape always press the dialog's

@@ -24,7 +24,7 @@
         DragDrop.AllowDrop="True">
   <ThemeVariantScope x:Name="ContentScope" RequestedThemeVariant="{DynamicResource K.ContentTheme}">
     <DockPanel x:Name="Frame">
-      <playerBar:PlayerBarView DockPanel.Dock="Bottom" DataContext="{Binding PlayerBar}" />
+      <playerBar:PlayerBarView x:Name="PlayerControls" DockPanel.Dock="Bottom" DataContext="{Binding PlayerBar}" />
       <messages:MessageBarView DockPanel.Dock="Top" DataContext="{Binding Message}" />
       <Grid x:Name="Columns" ColumnDefinitions="*,Auto,250">
       <!-- The content area: the track list over the Library. A drop here adds to the Library (folders

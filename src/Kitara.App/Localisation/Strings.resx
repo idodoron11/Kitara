@@ -120,6 +120,30 @@
     <value>{artist} - {title}</value>
     <comment>Player bar: the playing track as "Artist - Title". {artist} and {title} are the track's tags, shown as they are.</comment>
   </data>
+  <data name="VolumeTip" xml:space="preserve">
+    <value>Volume ({percent}%)</value>
+    <comment>Tooltip of the player bar's button that opens the volume slider. {percent} is the volume, a whole number from 0 to 100.</comment>
+  </data>
+  <data name="VolumeMutedTip" xml:space="preserve">
+    <value>Volume (muted)</value>
+    <comment>Tooltip of the player bar's volume button while the sound is muted.</comment>
+  </data>
+  <data name="VolumeName" xml:space="preserve">
+    <value>Volume</value>
+    <comment>Name of the volume slider for screen readers.</comment>
+  </data>
+  <data name="VolumePercent" xml:space="preserve">
+    <value>{percent}%</value>
+    <comment>The volume beside its slider. {percent} is a whole number from 0 to 100.</comment>
+  </data>
+  <data name="MuteTip" xml:space="preserve">
+    <value>Mute</value>
+    <comment>Tooltip of the button beside the volume slider that silences the sound.</comment>
+  </data>
+  <data name="UnmuteTip" xml:space="preserve">
+    <value>Unmute</value>
+    <comment>Tooltip of the button beside the volume slider while the sound is muted: it brings the sound back.</comment>
+  </data>
   <data name="ElapsedOfTotal" xml:space="preserve">
     <value>{0} / {1}</value>
     <comment>Player bar: how far the playing track is, as "elapsed / total". {0} and {1} are times such as 3:05.</comment>
@@ -381,6 +405,14 @@
   <data name="OnStartupResumePosition" xml:space="preserve">
     <value>Resume position</value>
     <comment>Preferences dialog, Player tab, after "On startup:": the last track is opened where it was when Kitara closed, but paused.</comment>
+  </data>
+  <data name="SoundEffectsHeader" xml:space="preserve">
+    <value>Sound effects</value>
+    <comment>Preferences dialog, Player tab: heading over settings of what is done to the sound.</comment>
+  </data>
+  <data name="LogarithmicVolume" xml:space="preserve">
+    <value>Use logarithmic volume scaling</value>
+    <comment>Preferences dialog, Player tab: check box. While it is ticked, the lower part of the volume slider is much quieter, so quiet levels are easier to set.</comment>
   </data>
   <data name="ClearListOnRestart" xml:space="preserve">
     <value>Clear playing tracks list and current playing track on restart</value>
