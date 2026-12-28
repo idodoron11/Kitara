@@ -115,12 +115,11 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>
-    /// The settings that hold the user's <b>Hotkeys</b>, read at each key press. Until given (tests
-    /// that need no settings), the window uses its OS's default <b>Hotkeys</b> and has no settings
-    /// snapshot items. On macOS the global menu bar is rebuilt when they change, so its key
-    /// equivalents follow.
+    /// The settings that hold the window's <b>Preferences</b> and <b>UI state</b>, and the user's
+    /// <b>Hotkeys</b>, read at each key press. On macOS the global menu bar is rebuilt when they
+    /// change, so its key equivalents follow.
     /// </summary>
-    public ISettingsStore? Settings
+    public required ISettingsStore Settings
     {
         get => _settings;
         init
@@ -128,8 +127,6 @@ public sealed partial class MainWindow : Window
             ArgumentNullException.ThrowIfNull(value);
             _settings = value;
             value.Changed += OnSettingsChanged;
-            RegisterSnapshotActions();
-            RegisterThemeActions();
             ShowHeaderButtons(value.Get(HeaderBarSettings.Buttons));
             ShowHeaderBar(value.Get(HeaderBarSettings.Visible));
             PlayingTracksColumn.Width = new GridLength(value.Get(UiStateSettings.PlayingTracksWidth));
@@ -137,7 +134,7 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private readonly ISettingsStore? _settings;
+    private readonly ISettingsStore _settings = null!; // Settings is required
 
     /// <summary>The screens a dialog's remembered position is checked against; by default the platform's.</summary>
     public IScreenList? ScreenList { get; init; }
@@ -150,15 +147,14 @@ public sealed partial class MainWindow : Window
 
     private void Follow(SettingsChange change)
     {
-        if (_settings is not { } settings) return;
-        if (change.ChangedIds.Contains(HeaderBarSettings.Buttons.Id)) ShowHeaderButtons(settings.Get(HeaderBarSettings.Buttons));
-        if (change.ChangedIds.Contains(HeaderBarSettings.Visible.Id)) ShowHeaderBar(settings.Get(HeaderBarSettings.Visible));
+        if (change.ChangedIds.Contains(HeaderBarSettings.Buttons.Id)) ShowHeaderButtons(_settings.Get(HeaderBarSettings.Buttons));
+        if (change.ChangedIds.Contains(HeaderBarSettings.Visible.Id)) ShowHeaderBar(_settings.Get(HeaderBarSettings.Visible));
         if (_hostOs == HostOs.MacOS) ShowMacMenu();
     }
 
     protected override void OnClosed(EventArgs e)
     {
-        if (_settings is not null) _settings.Changed -= OnSettingsChanged;
+        _settings.Changed -= OnSettingsChanged;
         StorePlayingTracksWidth(); // also what the splitter's keys changed
         FollowToggles(null);
         base.OnClosed(e);

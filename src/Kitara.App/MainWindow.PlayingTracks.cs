@@ -44,6 +44,6 @@ public sealed partial class MainWindow
     private void StorePlayingTracksWidth()
     {
         var width = PlayingTracksColumn.Width.Value;
-        if (_settings is { } settings && settings.Get(UiStateSettings.PlayingTracksWidth) != width) settings.Set(UiStateSettings.PlayingTracksWidth, width);
+        if (_settings.Get(UiStateSettings.PlayingTracksWidth) != width) _settings.Set(UiStateSettings.PlayingTracksWidth, width);
     }
 }

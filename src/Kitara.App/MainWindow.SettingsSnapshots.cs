@@ -35,7 +35,7 @@ public sealed partial class MainWindow
         FileTypeFilter = [SnapshotFileType, new FilePickerFileType(Strings.AllFilesFilter) { Patterns = ["*.*"] }],
     };
 
-    /// <summary>The snapshot items of the main menu, once the window has settings.</summary>
+    /// <summary>The snapshot items of the main menu.</summary>
     private void RegisterSnapshotActions()
     {
         _menuActions[MainMenu.SaveSettingsSnapshot] = SaveSettingsSnapshotAsync;
@@ -48,15 +48,15 @@ public sealed partial class MainWindow
     /// is a load to undo, so that no item does nothing.
     /// </summary>
     private bool IsActionShown(string action) =>
-        _menuActions.ContainsKey(action) && (action != MainMenu.UndoSettingsLoad || _settings?.CanUndoSnapshotLoad == true);
+        _menuActions.ContainsKey(action) && (action != MainMenu.UndoSettingsLoad || _settings.CanUndoSnapshotLoad);
 
     /// <summary>Asks where to save, then writes the <b>Preferences</b> there (never the <b>UI state</b>).</summary>
     public async Task SaveSettingsSnapshotAsync()
     {
-        if (_settings is not { } settings || await ShowSaveFileDialog(SaveSnapshotDialogOptions()) is not { } path) return;
+        if (await ShowSaveFileDialog(SaveSnapshotDialogOptions()) is not { } path) return;
         try
         {
-            settings.SaveSnapshot(path);
+            _settings.SaveSnapshot(path);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -70,11 +70,11 @@ public sealed partial class MainWindow
     /// </summary>
     public async Task LoadSettingsSnapshotAsync()
     {
-        if (_settings is not { } settings || await ShowOpenFileDialog(LoadSnapshotDialogOptions()) is not { } path) return;
+        if (await ShowOpenFileDialog(LoadSnapshotDialogOptions()) is not { } path) return;
         SettingsChange change;
         try
         {
-            change = settings.LoadSnapshot(path);
+            change = _settings.LoadSnapshot(path);
         }
         catch (InvalidDataException)
         {
@@ -82,17 +82,17 @@ public sealed partial class MainWindow
             return;
         }
 
-        await OfferRestartAsync(settings, change);
+        await OfferRestartAsync(change);
     }
 
     /// <summary>Brings back the <b>Preferences</b> the last load replaced, applied as a load is.</summary>
     public async Task UndoSettingsLoadAsync()
     {
-        if (_settings is not { CanUndoSnapshotLoad: true } settings) return;
+        if (!_settings.CanUndoSnapshotLoad) return;
         SettingsChange change;
         try
         {
-            change = settings.UndoSnapshotLoad();
+            change = _settings.UndoSnapshotLoad();
         }
         catch (InvalidDataException)
         {
@@ -100,16 +100,16 @@ public sealed partial class MainWindow
             return;
         }
 
-        await OfferRestartAsync(settings, change);
+        await OfferRestartAsync(change);
     }
 
     /// <summary>When the change needs a restart, asks to restart now; Yes saves the settings and restarts Kitara.</summary>
-    private async Task OfferRestartAsync(ISettingsStore settings, SettingsChange change)
+    private async Task OfferRestartAsync(SettingsChange change)
     {
         ShowMacMenu(); // Undo Settings Load may have come or gone
         if (!change.RequiresRestart) return;
         if (await MessageDialog.AskYesNoAsync(this, Strings.SettingsSnapshotRestartQuestion) != MessageAnswer.Yes) return;
-        settings.Save();
+        _settings.Save();
         ApplicationExit.Restart();
     }
 

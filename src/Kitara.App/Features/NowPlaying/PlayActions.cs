@@ -11,11 +11,11 @@ namespace Kitara.App.Features.NowPlaying;
 /// (<see cref="PlayActionSettings"/>). UI-thread-only.
 /// </summary>
 /// <param name="viewModel">Gives the main window's view model when an action runs; nothing happens without one.</param>
-/// <param name="settings">Gives the settings when an action runs; the <b>Defaults</b> apply without them.</param>
+/// <param name="settings">Gives the settings when an action runs.</param>
 /// <param name="selection">Gives the <b>Tracks</b> selected in the track list.</param>
 public sealed class PlayActions(
     Func<MainWindowViewModel?> viewModel,
-    Func<ISettingsStore?> settings,
+    Func<ISettingsStore> settings,
     Func<SelectedTracks> selection)
 {
     /// <summary>Plays the selection as the Play Now action says; the whole view when nothing is selected and that is the action.</summary>
@@ -67,7 +67,7 @@ public sealed class PlayActions(
         _ => CommandNames.PlaybackPlayNow,
     };
 
-    private T Get<T>(Setting<T> setting) => settings() is { } store ? store.Get(setting) : setting.Default;
+    private T Get<T>(Setting<T> setting) => settings().Get(setting);
 
     /// <summary>Runs <paramref name="run"/>, unless nothing is selected.</summary>
     private Task WithSelection(Func<INowPlaying, SelectedTracks, Task> run) =>

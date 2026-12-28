@@ -22,13 +22,13 @@ public sealed partial class TrackListViewModel : ObservableObject, IDisposable
     private readonly INowPlaying nowPlaying;
     private readonly IMusicScans scanner;
     private readonly TrackListQuery query;
-    private readonly ISettingsStore? settings;
+    private readonly ISettingsStore settings;
     private bool refreshing;
     private bool refreshPending;
     private bool disposed;
 
-    /// <param name="settings">Holds how the playing Track is set off; without it, at its <b>Default</b>.</param>
-    public TrackListViewModel(ILibrary library, INowPlaying nowPlaying, IMusicScans scanner, ISettingsStore? settings = null)
+    /// <param name="settings">Holds how the playing Track is set off.</param>
+    public TrackListViewModel(ILibrary library, INowPlaying nowPlaying, IMusicScans scanner, ISettingsStore settings)
     {
         this.library = library;
         this.nowPlaying = nowPlaying;
@@ -38,12 +38,8 @@ public sealed partial class TrackListViewModel : ObservableObject, IDisposable
         library.Changed += OnLibraryChanged;
         nowPlaying.Changed += OnNowPlayingChanged;
         this.settings = settings;
-        if (settings is not null)
-        {
-            settings.Changed += OnSettingsChanged;
-            Highlight = settings.Get(NowPlayingSettings.HighlightInMainPanel);
-        }
-
+        settings.Changed += OnSettingsChanged;
+        Highlight = settings.Get(NowPlayingSettings.HighlightInMainPanel);
         ShowPlaying(nowPlaying.Current);
         Refresh();
     }
@@ -75,7 +71,7 @@ public sealed partial class TrackListViewModel : ObservableObject, IDisposable
         disposed = true;
         library.Changed -= OnLibraryChanged;
         nowPlaying.Changed -= OnNowPlayingChanged;
-        if (settings is not null) settings.Changed -= OnSettingsChanged;
+        settings.Changed -= OnSettingsChanged;
     }
 
     /// <summary>Adds the folders (scanned recursively) and files to the Library; the message bar shows the <b>Scan</b>.</summary>
@@ -99,7 +95,7 @@ public sealed partial class TrackListViewModel : ObservableObject, IDisposable
     private void OnSettingsChanged(object? sender, SettingsChange change)
     {
         if (!change.ChangedIds.Contains(NowPlayingSettings.HighlightInMainPanel.Id)) return;
-        Dispatcher.UIThread.Post(() => Highlight = settings!.Get(NowPlayingSettings.HighlightInMainPanel));
+        Dispatcher.UIThread.Post(() => Highlight = settings.Get(NowPlayingSettings.HighlightInMainPanel));
     }
 
     // Raised on the Library's writer thread.

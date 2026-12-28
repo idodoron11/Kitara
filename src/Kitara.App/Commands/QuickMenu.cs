@@ -40,10 +40,10 @@ public static class QuickMenu
         Func<string, bool> isCommandVisible,
         Func<string, bool?> isCommandOn,
         Func<string, bool> isActionVisible,
-        ThemeMode? modeInEffect,
+        ThemeMode modeInEffect,
         IReadOnlyList<HotkeyBinding> hotkeys) =>
         MenuTree.Prune(
             Tree, isCommandVisible, isCommandOn, isActionVisible,
-            action => modeInEffect is { } mode && action == ThemeAction(mode),
+            action => action == ThemeAction(modeInEffect),
             hotkeys);
 }

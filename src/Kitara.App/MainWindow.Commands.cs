@@ -63,7 +63,7 @@ public sealed partial class MainWindow
         {
             Commands.Register(name, () => ViewModel?.PlayerBar.Skip(TimeSpan.FromSeconds(seconds)));
         }
-        var playActions = new PlayActions(() => ViewModel, () => Settings, () => TrackList.SelectedTracks);
+        var playActions = new PlayActions(() => ViewModel, () => _settings, () => TrackList.SelectedTracks);
         NowPlayingCommands.Register(Commands, () => ViewModel, playActions);
         TrackList.ActivateCommand = new AsyncRelayCommand(() => Commands.RunAsync(playActions.DoubleClickCommand()));
         TrackList.UserSelected += (_, _) => ViewModel?.OnUserSelected(() => TrackList.SelectedTracks.First);
@@ -77,6 +77,8 @@ public sealed partial class MainWindow
         Commands.Register(HeaderButton.Separator, () => { });
         _menuActions[MainMenu.AddFilesToLibrary] = AddFilesAsync;
         RegisterShuffleActions();
+        RegisterThemeActions();
+        RegisterSnapshotActions();
         // The menus of Windows and Linux are built as they open; the macOS menu bar has to follow.
         Commands.StateChanged += (_, _) =>
         {
@@ -128,6 +130,5 @@ public sealed partial class MainWindow
     }
 
     /// <summary>The <b>Hotkeys</b> in effect now.</summary>
-    private IReadOnlyList<HotkeyBinding> Hotkeys() =>
-        Settings is { } settings ? HotkeySettings.InEffect(HostOs, settings) : DefaultHotkeys.For(HostOs);
+    private IReadOnlyList<HotkeyBinding> Hotkeys() => HotkeySettings.InEffect(HostOs, _settings);
 }

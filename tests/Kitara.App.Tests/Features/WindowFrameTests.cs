@@ -6,19 +6,33 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Kitara.App.Frame;
+using Kitara.Audio.Tests;
 using Kitara.Platform;
+using Kitara.Settings;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Kitara.App.Tests.Features;
 
-/// <summary>The window frame per OS, headless.</summary>
-public sealed class WindowFrameTests
+/// <summary>The window frame per OS, headless, without a view model.</summary>
+public sealed class WindowFrameTests : IDisposable
 {
+    private readonly string _folder = TestMedia.TempFolder();
+    private readonly SettingsStore _settings;
+
+    public WindowFrameTests() => _settings = SettingsStore.Open(_folder, NullLogger<SettingsStore>.Instance);
+
+    public void Dispose()
+    {
+        _settings.Dispose();
+        Directory.Delete(_folder, recursive: true);
+    }
+
     private static T? Part<T>(Window window, string name) where T : Control =>
         window.GetVisualDescendants().OfType<T>().SingleOrDefault(c => c.Name == name);
 
-    private static MainWindow Show(HostOs os)
+    private MainWindow Show(HostOs os)
     {
-        var window = new MainWindow { HostOs = os };
+        var window = new MainWindow { HostOs = os, Settings = _settings };
         window.Show();
         Dispatcher.UIThread.RunJobs();
         return window;
