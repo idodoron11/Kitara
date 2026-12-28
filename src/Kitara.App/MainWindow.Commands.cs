@@ -25,8 +25,8 @@ public sealed partial class MainWindow
     public CommandDispatcher Commands { get; } = new();
 
     /// <summary>
-    /// The Preferences dialog that <c>EditPreferences</c> opens over this window. Until one is
-    /// given (tests that need no settings), the <b>Command</b> has no handler and stays hidden.
+    /// The Preferences dialog that <c>EditPreferences</c> opens over this window. Null, the default,
+    /// means the window has no Preferences dialog: the <b>Command</b> has no handler and stays hidden.
     /// </summary>
     public PreferencesDialog? Preferences
     {
