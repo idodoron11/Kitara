@@ -14,33 +14,28 @@ namespace Kitara.App.Features.TrackList;
 /// The track list's state: one immutable <see cref="TrackListRows"/> snapshot of the
 /// <b>Library</b>, re-read off the UI thread whenever the Library changes and swapped in whole
 /// (no view model per row). Adds music (a <b>Scan</b>), plays a random row, and names the playing
-/// <b>Track</b> for the Status column's marker. UI-thread-only; disposed by its creator.
+/// <b>Track</b> for the Status column's marker. UI-thread-only (see <see cref="NowPlayingViewModel"/>).
 /// </summary>
-public sealed partial class TrackListViewModel : ObservableObject, IDisposable
+public sealed partial class TrackListViewModel : NowPlayingViewModel
 {
     private readonly ILibrary library;
-    private readonly INowPlaying nowPlaying;
     private readonly IMusicScans scanner;
     private readonly TrackListQuery query;
-    private readonly ISettingsStore settings;
+    private readonly SettingsFollower follower;
     private bool refreshing;
     private bool refreshPending;
-    private bool disposed;
 
     /// <param name="settings">Holds how the playing Track is set off.</param>
-    public TrackListViewModel(ILibrary library, INowPlaying nowPlaying, IMusicScans scanner, ISettingsStore settings)
+    public TrackListViewModel(ILibrary library, INowPlaying nowPlaying, IMusicScans scanner, ISettingsStore settings) : base(nowPlaying)
     {
         this.library = library;
-        this.nowPlaying = nowPlaying;
         this.scanner = scanner;
         query = new TrackListQuery(
             [.. Columns.Select(c => c.Field).OfType<FieldCode>().Append(FieldCode.Album).Distinct()]); // Album: the context menu asks for it
         library.Changed += OnLibraryChanged;
-        nowPlaying.Changed += OnNowPlayingChanged;
-        this.settings = settings;
-        settings.Changed += OnSettingsChanged;
-        Highlight = settings.Get(NowPlayingSettings.HighlightInMainPanel);
-        ShowPlaying(nowPlaying.Current);
+        follower = new SettingsFollower(settings);
+        follower.Follow(NowPlayingSettings.HighlightInMainPanel, highlight => Highlight = highlight);
+        Apply(nowPlaying.Current);
         Refresh();
     }
 
@@ -66,12 +61,11 @@ public sealed partial class TrackListViewModel : ObservableObject, IDisposable
     [ObservableProperty]
     public partial PlayingHighlight Highlight { get; private set; }
 
-    public void Dispose()
+    protected override void Dispose(bool disposing)
     {
-        disposed = true;
         library.Changed -= OnLibraryChanged;
-        nowPlaying.Changed -= OnNowPlayingChanged;
-        settings.Changed -= OnSettingsChanged;
+        follower.Dispose();
+        base.Dispose(disposing);
     }
 
     /// <summary>Adds the folders (scanned recursively) and files to the Library; the message bar shows the <b>Scan</b>.</summary>
@@ -80,23 +74,10 @@ public sealed partial class TrackListViewModel : ObservableObject, IDisposable
 
     /// <summary>Fills the <b>Now Playing list</b> with every <b>Track</b> in the view and plays a random one.</summary>
     [RelayCommand]
-    private Task PlayRandomAsync() => nowPlaying.PlayRandomAsync(Rows.Tracks);
+    private Task PlayRandomAsync() => NowPlaying.PlayRandomAsync(Rows.Tracks);
 
-    // Raised on Now Playing's thread.
-    private void OnNowPlayingChanged(object? sender, NowPlayingSnapshot snapshot) =>
-        Dispatcher.UIThread.Post(() =>
-        {
-            if (!disposed) ShowPlaying(snapshot);
-        });
-
-    private void ShowPlaying(NowPlayingSnapshot snapshot) =>
+    protected override void Apply(NowPlayingSnapshot snapshot) =>
         PlayingTrack = snapshot.IsPlayingOrPaused ? snapshot.Playing?.Entry.Track : null;
-
-    private void OnSettingsChanged(object? sender, SettingsChange change)
-    {
-        if (!change.ChangedIds.Contains(NowPlayingSettings.HighlightInMainPanel.Id)) return;
-        Dispatcher.UIThread.Post(() => Highlight = settings.Get(NowPlayingSettings.HighlightInMainPanel));
-    }
 
     // Raised on the Library's writer thread.
     private void OnLibraryChanged(object? sender, LibraryChange change) => Dispatcher.UIThread.Post(Refresh);
@@ -104,7 +85,7 @@ public sealed partial class TrackListViewModel : ObservableObject, IDisposable
     /// <summary>Re-reads the rows off the UI thread; changes during a read cause one more read after it.</summary>
     private async void Refresh()
     {
-        if (disposed) return;
+        if (IsDisposed) return;
         if (refreshing)
         {
             refreshPending = true;
@@ -118,12 +99,12 @@ public sealed partial class TrackListViewModel : ObservableObject, IDisposable
             {
                 refreshPending = false;
                 var rows = await Task.Run(async () => TrackListRows.Build(await library.ReadTrackListAsync(query), Columns, CellFormat.Text));
-                if (disposed) return;
+                if (IsDisposed) return;
                 Rows = rows;
             }
             while (refreshPending);
         }
-        catch (Exception ex) when (disposed || ex is ObjectDisposedException)
+        catch (Exception ex) when (IsDisposed || ex is ObjectDisposedException)
         {
             // This view model or the Library closed during the read: nothing is shown any more.
         }
