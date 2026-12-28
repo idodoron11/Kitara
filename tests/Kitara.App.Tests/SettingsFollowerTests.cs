@@ -41,6 +41,20 @@ public sealed class SettingsFollowerTests : IDisposable
     }
 
     [AvaloniaFact]
+    public void A_change_made_while_the_first_value_is_applied_is_not_missed()
+    {
+        using var follower = new SettingsFollower(_settings);
+
+        follower.Follow(FontSettings.Size, size =>
+        {
+            _sizes.Add(size);
+            _settings.Set(FontSettings.Size, 18.0); // the second time it is no change
+        });
+
+        Assert.Equal([9.0, 18.0], _sizes);
+    }
+
+    [AvaloniaFact]
     public void A_change_on_the_UI_thread_is_applied_at_once_and_another_settings_change_is_not()
     {
         using var follower = new SettingsFollower(_settings);
@@ -83,6 +97,20 @@ public sealed class SettingsFollowerTests : IDisposable
 
         Assert.Equal([9.0], _sizes);
         Assert.Equal([ThemeSettings.Mode.Default], modes);
+    }
+
+    [AvaloniaFact]
+    public void After_disposal_the_settings_no_longer_hold_the_follower()
+    {
+        var watched = new WatchedSettings(_settings);
+        var follower = new SettingsFollower(watched);
+        follower.Follow(FontSettings.Size, _sizes.Add);
+        follower.Follow(ThemeSettings.Mode, _ => { });
+        Assert.Equal(2, watched.Subscribers);
+
+        follower.Dispose();
+
+        Assert.Equal(0, watched.Subscribers);
     }
 
     [AvaloniaFact]
@@ -140,5 +168,38 @@ public sealed class SettingsFollowerTests : IDisposable
         OnAnotherThread(() => _settings.Set(FontSettings.Size, 18.0));
 
         Assert.Equal([9.0, 18.0], _sizes); // without running the UI thread's jobs
+    }
+
+    /// <summary>The real settings, noting how many handlers listen to their changes.</summary>
+    private sealed class WatchedSettings(ISettingsStore inner) : ISettingsStore
+    {
+        private EventHandler<SettingsChange>? _changed;
+
+        public int Subscribers => _changed?.GetInvocationList().Length ?? 0;
+
+        public event EventHandler<SettingsChange>? Changed
+        {
+            add
+            {
+                _changed += value;
+                inner.Changed += value;
+            }
+            remove
+            {
+                _changed -= value;
+                inner.Changed -= value;
+            }
+        }
+
+        public IReadOnlyList<SettingsRecovery> Recoveries => inner.Recoveries;
+        public bool CanUndoSnapshotLoad => inner.CanUndoSnapshotLoad;
+        public T Get<T>(Setting<T> setting) => inner.Get(setting);
+        public void Set<T>(Setting<T> setting, T value) => inner.Set(setting, value);
+        public ISettingsEdit BeginEdit() => inner.BeginEdit();
+        public void Save() => inner.Save();
+        public void SaveSnapshot(string path) => inner.SaveSnapshot(path);
+        public SettingsChange LoadSnapshot(string path) => inner.LoadSnapshot(path);
+        public SettingsChange UndoSnapshotLoad() => inner.UndoSnapshotLoad();
+        public void Dispose() => inner.Dispose();
     }
 }

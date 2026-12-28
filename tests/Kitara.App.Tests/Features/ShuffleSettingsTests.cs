@@ -123,6 +123,11 @@ public sealed class ShuffleSettingsTests : MainWindowTestBase
         Dispatcher.UIThread.RunJobs();
 
         Assert.Equal(["Shuffle with Recent Tracks First", "Shuffle Tracks Individually"], TickedNow());
+
+        _settings.Set(NowPlayingSettings.ShuffleMode, ShuffleMode.Artist);
+        Assert.Equal(["Shuffle with Same Artist Bias", "Shuffle Tracks Individually"], TickedNow());
+        _settings.Set(NowPlayingSettings.ShuffleSameArtistBias, -0.5); // the slider alone
+        Assert.Equal(["Shuffle with Different Artist Bias", "Shuffle Tracks Individually"], TickedNow());
         window.Close();
     }
 
@@ -144,6 +149,16 @@ public sealed class ShuffleSettingsTests : MainWindowTestBase
         Assert.False(await AlbumsAreWholeAsync(_nowPlaying) && await AlbumsAreWholeAsync(_nowPlaying));
         _settings.Set(NowPlayingSettings.ShuffleBy, ShuffleBy.Album);
         Assert.True(await AlbumsAreWholeAsync(_nowPlaying));
+
+        async Task<bool> AlbumsAreInOrderAsync()
+        {
+            await _nowPlaying.PlayLibraryShuffledAsync();
+            return _nowPlaying.Current.Entries.Select(entry => Path.GetFileName(entry.Path)).Chunk(3).All(album => album.SequenceEqual(album.Order(StringComparer.Ordinal)));
+        }
+
+        Assert.True(await AlbumsAreInOrderAsync());
+        _settings.Set(NowPlayingSettings.ShuffleAlbumTracks, true); // alone
+        Assert.False(await AlbumsAreInOrderAsync() && await AlbumsAreInOrderAsync() && await AlbumsAreInOrderAsync()); // by chance: 1 in 2 thousand million
 
         // The next start.
         using var nowPlaying = new NowPlaying(_player, _library, NullLogger<NowPlaying>.Instance);

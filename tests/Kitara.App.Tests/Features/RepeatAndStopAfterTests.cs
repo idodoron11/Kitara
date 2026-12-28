@@ -53,6 +53,23 @@ public sealed class RepeatAndStopAfterTests : MainWindowTestBase
     }
 
     [AvaloniaFact]
+    public void A_change_off_the_UI_thread_reaches_Now_Playing_without_waiting_for_the_UI_thread()
+    {
+        using var repeats = new ManualResetEventSlim();
+        _nowPlaying.Changed += (_, snapshot) =>
+        {
+            if (snapshot.Repeat == RepeatMode.All) repeats.Set();
+        };
+
+        var thread = new Thread(() => _settings.Set(NowPlayingSettings.Repeat, RepeatMode.All));
+        thread.Start();
+        thread.Join();
+
+        // This is the UI thread, and it runs none of its queued work while it waits here.
+        Assert.True(repeats.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+    }
+
+    [AvaloniaFact]
     public void Two_quick_clicks_move_two_steps()
     {
         var window = ShowWindow(HostOs.Windows);
