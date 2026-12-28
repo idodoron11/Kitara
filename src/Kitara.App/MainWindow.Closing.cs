@@ -28,7 +28,7 @@ public sealed partial class MainWindow
     }
 
     private bool AsksBeforeClosing() =>
-        _settings?.Get(StartAndCloseSettings.ConfirmCloseWhilePlaying) == true
+        _settings.Get(StartAndCloseSettings.ConfirmCloseWhilePlaying)
         && ViewModel?.NowPlaying.Current.State == PlayerState.Playing;
 
     /// <summary>

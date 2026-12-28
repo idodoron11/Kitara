@@ -36,6 +36,7 @@ public sealed partial class MainWindow
             NativeMenu.SetMenu(this, null);
             return;
         }
+        if (_settings is null) return; // still being created: Settings' initialiser shows the menu
         _macMenu ??= new NativeMenu();
         MacMainMenu.Fill(_macMenu, BuildMenu(), RunAsync);
         if (!ReferenceEquals(NativeMenu.GetMenu(this), _macMenu)) NativeMenu.SetMenu(this, _macMenu);
@@ -54,11 +55,10 @@ public sealed partial class MainWindow
 
     /// <summary>The <b>Quick menu</b> as it shows now, with the <b>Hotkeys</b> and the <b>Theme mode</b> in effect.</summary>
     private IReadOnlyList<MenuEntry> BuildQuickMenu() =>
-        QuickMenu.Build(Commands.IsVisible, Commands.IsOn, IsActionShown, _settings?.Get(ThemeSettings.Mode), Hotkeys());
+        QuickMenu.Build(Commands.IsVisible, Commands.IsOn, IsActionShown, _settings.Get(ThemeSettings.Mode), Hotkeys());
 
     /// <summary>
-    /// The <b>Quick menu</b>'s Theme ▸ items, once the window has settings: each sets its
-    /// <b>Theme mode</b>, which applies at once.
+    /// The <b>Quick menu</b>'s Theme ▸ items: each sets its <b>Theme mode</b>, which applies at once.
     /// </summary>
     private void RegisterThemeActions()
     {
@@ -66,7 +66,7 @@ public sealed partial class MainWindow
         {
             _menuActions[QuickMenu.ThemeAction(mode)] = () =>
             {
-                _settings?.Set(ThemeSettings.Mode, mode);
+                _settings.Set(ThemeSettings.Mode, mode);
                 return Task.CompletedTask;
             };
         }

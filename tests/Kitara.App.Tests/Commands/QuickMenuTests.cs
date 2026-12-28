@@ -47,7 +47,7 @@ public sealed class QuickMenuTests
         QuickMenu.ThemeAction(ThemeMode.FollowSystem),
     ];
 
-    private static IReadOnlyList<MenuEntry> Build(CommandDispatcher commands, string[] actions, ThemeMode? modeInEffect = null) =>
+    private static IReadOnlyList<MenuEntry> Build(CommandDispatcher commands, string[] actions, ThemeMode modeInEffect = ThemeMode.KitaraLight) =>
         QuickMenu.Build(commands.IsVisible, commands.IsOn, actions.Contains, modeInEffect, DefaultHotkeys.For(HostOs.Windows));
 
     [Fact]

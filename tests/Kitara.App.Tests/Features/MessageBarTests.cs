@@ -51,7 +51,7 @@ public sealed class MessageBarTests : MainWindowTestBase
         using var engine = new AudioEngine(output, NullLogger<AudioEngine>.Instance);
         using var player = new Player(engine, NullLogger<Player>.Instance);
         using var nowPlaying = new NowPlaying(player, _library, NullLogger<NowPlaying>.Instance);
-        using var viewModel = new MainWindowViewModel(nowPlaying, _library);
+        using var viewModel = new MainWindowViewModel(nowPlaying, _library, _settings);
 
         await viewModel.OpenCommand.ExecuteAsync(TestMedia.WriteToneWav(_folder, "tone.wav", 48000, 4800));
 
