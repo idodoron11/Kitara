@@ -1,10 +1,4 @@
-using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Headless;
-using Avalonia.Input;
-using Avalonia.Interactivity;
-using Avalonia.Threading;
-using Avalonia.VisualTree;
 
 namespace Kitara.App.Tests;
 
@@ -12,20 +6,13 @@ namespace Kitara.App.Tests;
 public static class MainMenuDriver
 {
     /// <summary>Opens the menu with the <b>Title button</b> and clicks the item at <paramref name="path"/> ("File", "Exit").</summary>
-    public static void Click(Window window, params string[] path)
-    {
-        Find(window, path).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-        Dispatcher.UIThread.RunJobs();
-    }
+    public static void Click(Window window, params string[] path) => WindowDriver.Click(Find(window, path));
 
     /// <summary>Opens the menu with the <b>Title button</b> and returns the item at <paramref name="path"/>, without clicking it.</summary>
     public static MenuItem Find(Window window, params string[] path)
     {
-        var button = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "TitleButton");
-        var centre = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
-        window.MouseDown(centre, MouseButton.Left);
-        window.MouseUp(centre, MouseButton.Left);
-        Dispatcher.UIThread.RunJobs();
+        var button = Part<Button>(window, "TitleButton");
+        WindowDriver.Click(window, button);
 
         IEnumerable<object?> items = ((MenuFlyout)button.Flyout!).Items;
         MenuItem? item = null;
