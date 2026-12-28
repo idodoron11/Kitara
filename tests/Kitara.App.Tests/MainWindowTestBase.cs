@@ -96,8 +96,7 @@ public abstract class MainWindowTestBase : PlaybackTestBase
         return window;
     }
 
-    /// <inheritdoc cref="CreateWindow"/>
-    /// <summary>Shows a main window.</summary>
+    /// <summary>Shows a main window, made as <see cref="CreateWindow"/> makes it.</summary>
     protected MainWindow ShowWindow(
         HostOs? os = null,
         double width = 1280,
@@ -117,14 +116,6 @@ public abstract class MainWindowTestBase : PlaybackTestBase
         new LanguageSection(languages), new ThemeModeSection(), new FontSection(), new HotkeysSection(window.Commands, window.HostOs),
         new OnStartupSection(), new NowPlayingSection(window.Commands), new ShuffleSection(), new PlaybackSection(), new ConfirmCloseSection(),
     ];
-
-    /// <summary>Opens the Preferences dialog over <paramref name="window"/> with its <b>Command</b>.</summary>
-    protected static PreferencesWindow OpenPreferences(MainWindow window)
-    {
-        _ = window.Commands.RunAsync("EditPreferences");
-        Dispatcher.UIThread.RunJobs();
-        return window.OwnedWindows.OfType<PreferencesWindow>().Single();
-    }
 
     /// <summary>Adds the files in the music folder to the <b>Library</b> and waits until the track list shows <paramref name="count"/> <b>Tracks</b>.</summary>
     protected async Task AddMusicAsync(int count)

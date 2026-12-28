@@ -65,13 +65,6 @@ public sealed class KitaraWindowsTests : IDisposable
         Dispatcher.UIThread.RunJobs();
     }
 
-    private static PreferencesWindow OpenPreferences(MainWindow window)
-    {
-        _ = window.Commands.RunAsync(CommandNames.EditPreferences);
-        Dispatcher.UIThread.RunJobs();
-        return window.OwnedWindows.OfType<PreferencesWindow>().Single();
-    }
-
     private static PreferencesWindow OpenHotkeysTab(MainWindow window)
     {
         var preferences = OpenPreferences(window);

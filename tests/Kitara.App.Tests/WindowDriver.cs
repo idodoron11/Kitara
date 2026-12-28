@@ -5,6 +5,8 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using Kitara.App.Commands;
+using Kitara.App.Features.Preferences;
 using Kitara.Platform;
 
 namespace Kitara.App.Tests;
@@ -55,6 +57,14 @@ public static class WindowDriver
     {
         item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
         Dispatcher.UIThread.RunJobs();
+    }
+
+    /// <summary>Opens the Preferences dialog over <paramref name="window"/> with its <b>Command</b>.</summary>
+    public static PreferencesWindow OpenPreferences(MainWindow window)
+    {
+        _ = window.Commands.RunAsync(CommandNames.EditPreferences);
+        Dispatcher.UIThread.RunJobs();
+        return window.OwnedWindows.OfType<PreferencesWindow>().Single();
     }
 
     /// <summary>Presses and releases a key.</summary>

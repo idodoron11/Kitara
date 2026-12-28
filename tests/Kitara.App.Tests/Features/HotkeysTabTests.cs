@@ -104,9 +104,7 @@ public sealed class HotkeysTabTests : IDisposable
 
     private static PreferencesWindow OpenHotkeysTab(MainWindow window)
     {
-        _ = window.Commands.RunAsync("EditPreferences");
-        Dispatcher.UIThread.RunJobs();
-        var preferences = window.OwnedWindows.OfType<PreferencesWindow>().Single();
+        var preferences = OpenPreferences(window);
         var tabs = Part<TabControl>(preferences, "Tabs");
         tabs.SelectedItem = tabs.Items.OfType<TabItem>().Single(t => (string?)t.Header == "Hotkeys");
         Dispatcher.UIThread.RunJobs();
