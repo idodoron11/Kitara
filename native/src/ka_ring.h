@@ -1,6 +1,6 @@
 /* Lock-free single-producer/single-consumer ring of interleaved f32 frames.
  *
- * One thread (the producer) calls ka_ring_write, ka_ring_request_flush and ka_ring_writable;
+ * One thread (the producer) calls ka_ring_write, ka_ring_flush and ka_ring_writable;
  * one other thread (the consumer, in the product the audio callback) calls ka_ring_read.
  * Positions are 64-bit frame counters that only grow, so a full ring and an empty ring are
  * never confused and wrap-around is plain modulo arithmetic.
@@ -9,8 +9,12 @@
  * exactly the frames written before the request, never frames written after it. That keeps every
  * position single-writer, so the ring stays SPSC-safe while a seek flushes it.
  *
+ * A flush can bring the first frames to play instead. They become visible together with the flush,
+ * so a read never falls between the two and finds the ring empty, however long the producer is held
+ * up. A full ring takes them too: it has KA_RING_SPARE_FRAMES slots that ka_ring_write never uses.
+ *
  * The space of the dropped frames is free for the producer as soon as the flush is requested, so
- * a seek can refill the whole ring before the consumer's next read (no gap). To make that safe the
+ * a seek can go on to refill the whole ring before the consumer's next read. To make that safe the
  * consumer raises `reading` around each read, and the flush request waits (briefly: one memcpy at
  * most) for a read that started before the request to finish. Any later read sees the flush first,
  * so it never touches the slots the producer is now refilling. The consumer never waits. */
@@ -20,10 +24,13 @@
 #include <stdatomic.h>
 #include <stdint.h>
 
+#define KA_RING_SPARE_FRAMES 4096u
+
 typedef struct ka_ring {
     float* data;
     uint32_t channels;
-    uint32_t capacity;           /* in frames */
+    uint32_t capacity;           /* in frames: what ka_ring_write can fill */
+    uint32_t slots;              /* in frames: the capacity and the spare ones */
     _Atomic uint64_t writePos;  /* written by the producer only */
     _Atomic uint64_t readPos;    /* written by the consumer only (or the producer when no consumer runs) */
     _Atomic uint64_t flushPos;  /* written by the producer only: drop everything before this */
@@ -38,9 +45,10 @@ void ka_ring_uninit(ka_ring* ring);
 uint32_t ka_ring_write(ka_ring* ring, const float* frames, uint32_t frameCount);
 /* Producer. Frames that can be written now. */
 uint32_t ka_ring_writable(ka_ring* ring);
-/* Producer. Drops every frame written so far, at the consumer's next read; their space is
- * writable when this returns. */
-void ka_ring_request_flush(ka_ring* ring);
+/* Producer. Drops every frame written so far, at the consumer's next read, which goes on with the
+ * given frames (none: NULL and 0). Returns how many of those fitted: KA_RING_SPARE_FRAMES always do,
+ * unless that is more than the capacity. The dropped frames' space is writable when this returns. */
+uint32_t ka_ring_flush(ka_ring* ring, const float* frames, uint32_t frameCount);
 /* Producer, only while no consumer runs (device stopped): drops every buffered frame now. */
 void ka_ring_discard(ka_ring* ring);
 

@@ -242,11 +242,19 @@ KA_API uint32_t ka_output_writable(ka_output* o)
     return o && o->ringReady ? ka_ring_writable(&o->ring) : 0;
 }
 
-KA_API void ka_output_flush(ka_output* o)
+KA_API uint32_t ka_output_flush(ka_output* o, const float* frames, uint32_t frameCount)
 {
-    if (!o || !o->ringReady) return;
-    if (consumer_may_run(o)) ka_ring_request_flush(&o->ring);
-    else ka_ring_discard(&o->ring);
+    if (!o || !o->ringReady) return 0;
+    if (!frames) frameCount = 0;
+    uint32_t written;
+    if (consumer_may_run(o)) {
+        written = ka_ring_flush(&o->ring, frames, frameCount);
+    } else {
+        ka_ring_discard(&o->ring);
+        written = ka_ring_write(&o->ring, frames, frameCount);
+    }
+    if (written) atomic_store(&o->expectData, 1);
+    return written;
 }
 
 KA_API uint64_t ka_output_frames_consumed(ka_output* o)

@@ -32,10 +32,13 @@ public interface IAudioOutput : IDisposable
     int Write(ReadOnlySpan<float> interleavedFrames);
 
     /// <summary>
-    /// Drops every frame written so far. While running, the consumer drops them at its next read,
-    /// so frames written after the flush are kept and the ring stays single-producer/single-consumer.
+    /// Drops every frame written so far and puts <paramref name="replacement"/> in their place, in one
+    /// step for the consumer: while running, its next read finds the replacement and not an empty ring.
+    /// Frames written after the flush follow it.
     /// </summary>
-    void Flush();
+    /// <param name="replacement">Interleaved frames; 4096 of them fit even when the ring is full.</param>
+    /// <returns>Frames of <paramref name="replacement"/> accepted.</returns>
+    int Flush(ReadOnlySpan<float> replacement = default);
 
     /// <summary>Frames the output has actually consumed since it was opened (flushed frames excluded).</summary>
     long FramesConsumed { get; }

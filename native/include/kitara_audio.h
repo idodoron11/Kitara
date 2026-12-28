@@ -77,11 +77,13 @@ KA_API void ka_output_close(ka_output* output);
  * consumer copy). */
 KA_API uint32_t ka_output_write(ka_output* output, const float* frames, uint32_t frameCount);
 KA_API uint32_t ka_output_writable(ka_output* output);
-/* Drops every frame written so far. While the output runs the consumer drops them at its next
- * read (so frames written after the flush are kept); while it is stopped they go at once. Either
- * way their space is writable when this returns, so a seek can refill the ring before the next read.
- * A flush does not end "frames expected": if nothing is written after it, the silence is an underrun. */
-KA_API void ka_output_flush(ka_output* output);
+/* Drops every frame written so far and puts the given frames (none: NULL and 0) in their place, in
+ * one step for the consumer: its next read finds them, so a seek leaves no gap. While the output runs
+ * the consumer drops the old frames at its next read; while it is stopped they go at once. Either
+ * way their space is writable when this returns. Returns how many of the given frames fitted: at
+ * least 4096 do. A flush does not end "frames expected": if it brings no frames and none are written
+ * after it, the silence is an underrun. */
+KA_API uint32_t ka_output_flush(ka_output* output, const float* frames, uint32_t frameCount);
 
 /* Frames the consumer has taken from the ring since open (flushed frames are not counted). */
 KA_API uint64_t ka_output_frames_consumed(ka_output* output);
