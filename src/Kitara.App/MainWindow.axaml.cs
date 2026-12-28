@@ -115,8 +115,9 @@ public sealed partial class MainWindow : Window
     }
 
     /// <summary>
-    /// The settings the window keeps its state in and that hold the user's <b>Hotkeys</b>, read at each
-    /// key press. On macOS the global menu bar is rebuilt when they change, so its key equivalents follow.
+    /// The settings that hold the window's <b>Preferences</b> and <b>UI state</b>, and the user's
+    /// <b>Hotkeys</b>, read at each key press. On macOS the global menu bar is rebuilt when they
+    /// change, so its key equivalents follow.
     /// </summary>
     public required ISettingsStore Settings
     {

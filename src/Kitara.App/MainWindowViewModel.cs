@@ -19,7 +19,7 @@ namespace Kitara.App;
 /// </summary>
 public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 {
-    /// <param name="settings">What Now Playing's <b>Preferences</b> and the lists' choices are kept in.</param>
+    /// <param name="settings">Holds the <b>Preferences</b> of Now Playing and of how the lists set off what plays, and the Playing Tracks <b>Panel</b>'s <b>UI state</b>.</param>
     public MainWindowViewModel(INowPlaying nowPlaying, ILibrary library, ISettingsStore settings)
     {
         NowPlaying = nowPlaying;

@@ -218,12 +218,13 @@ public sealed partial class ThemeTokenTests
 
         var folder = TestMedia.TempFolder();
         var settings = SettingsStore.Open(folder, NullLogger<SettingsStore>.Instance);
-        var window = new MainWindow { Settings = settings };
-        window.Show();
-        Dispatcher.UIThread.RunJobs();
-        var scope = window.GetVisualDescendants().OfType<ThemeVariantScope>().First();
+        MainWindow? window = null;
         try
         {
+            window = new MainWindow { Settings = settings };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            var scope = window.GetVisualDescendants().OfType<ThemeVariantScope>().First();
             foreach (var theme in new[] { BuiltInTheme.KitaraLight, BuiltInTheme.KitaraDark })
             {
                 ActiveTheme.Show(Application.Current!.Resources, theme);
@@ -234,7 +235,7 @@ public sealed partial class ThemeTokenTests
         finally
         {
             ActiveTheme.Show(Application.Current!.Resources, BuiltInTheme.KitaraLight);
-            window.Close();
+            window?.Close();
             settings.Dispose();
             Directory.Delete(folder, recursive: true);
         }
