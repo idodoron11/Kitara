@@ -51,7 +51,7 @@ internal abstract class ForwardingEngine(IAudioEngine inner) : IAudioEngine
 
     public virtual event EventHandler<AudioFailedEventArgs>? Failed { add => inner.Failed += value; remove => inner.Failed -= value; }
 
-    public virtual event EventHandler<TimeSpan>? DurationChanged { add => inner.DurationChanged += value; remove => inner.DurationChanged -= value; }
+    public virtual event EventHandler<AudioFileInfo>? DurationChanged { add => inner.DurationChanged += value; remove => inner.DurationChanged -= value; }
 
     public void Dispose() { }
 }

@@ -154,9 +154,9 @@ public interface IAudioEngine : IDisposable
     event EventHandler<AudioFailedEventArgs>? Failed;
 
     /// <summary>
-    /// The exact length of the open file, once counted, when <see cref="AudioFileInfo.DurationEstimated"/>
+    /// The open file with its exact length, once counted, when <see cref="AudioFileInfo.DurationEstimated"/>
     /// said Open could only estimate it. That of a file still to join comes with <see cref="FollowJoin"/>. Raised once, on a background thread, and never after the
     /// file was closed (or another opened).
     /// </summary>
-    event EventHandler<TimeSpan>? DurationChanged;
+    event EventHandler<AudioFileInfo>? DurationChanged;
 }

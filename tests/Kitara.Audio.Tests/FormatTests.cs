@@ -146,7 +146,7 @@ public sealed class FormatTests : IDisposable
         {
             Capture = new CaptureAudioOutput();
             Engine = new AudioEngine(Capture, NullLogger<AudioEngine>.Instance);
-            Engine.DurationChanged += (_, duration) => { Exact = duration; ExactKnown.Set(); };
+            Engine.DurationChanged += (_, file) => { Exact = file.Duration; ExactKnown.Set(); };
             var buffer = new float[1024 * 2];
             var clock = Stopwatch.StartNew();
             Open = Engine.Open(path);

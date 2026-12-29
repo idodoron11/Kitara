@@ -220,6 +220,33 @@ public sealed class JoinTests : FadeTestBase, IClassFixture<FadeTestBase.Files>
         Assert.Equal((PlayerState.Stopped, AudioError.DeviceLost, Next), (failed.State, failed.LastError!.Error, failed.LastError.Path));
     }
 
+    /// <summary>Has the open file's length found just as the player goes on to the next one, and it alone knows of that.</summary>
+    private sealed class LateLengthEngine(IAudioEngine inner, string open) : ForwardingEngine(inner)
+    {
+        public override event EventHandler<AudioFileInfo>? DurationChanged;
+
+        public override AudioFileInfo? FollowJoin()
+        {
+            DurationChanged?.Invoke(this, new AudioFileInfo(open, "", Rate, 2, TimeSpan.FromSeconds(7)));
+            return base.FollowJoin();
+        }
+    }
+
+    [Fact]
+    public async Task A_length_found_for_the_old_file_just_as_the_next_takes_over_is_not_taken_for_that_ones()
+    {
+        using var player = new Player(new LateLengthEngine(_engine, _files.Brief), NullLogger<Player>.Instance);
+        using var recorder = new SnapshotRecorder(player);
+        await player.OpenAsync(_files.Brief);
+        _endsAt = Brief - 1;
+        Assert.Null(await player.PrepareNextAsync(Next));
+
+        ListenUntil(() => player.Current.Path == Next, "it follows");
+        await player.HoldNextAsync(); // behind the length
+
+        Assert.All(recorder.Seen.Where(seen => seen.Snapshot.Path == Next), seen => Assert.Equal(TimeSpan.FromSeconds(30), seen.Snapshot.Duration));
+    }
+
     /// <summary>Holds the player's thread, so all it is asked or told waits, until disposed.</summary>
     private Waiting WhileThePlayerWaits() => new(this);
 

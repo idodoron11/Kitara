@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Kitara.Audio.Tests;
@@ -23,9 +24,9 @@ public sealed class CrossfadeTests : IDisposable
         Directory.Delete(_folder, recursive: true);
     }
 
-    private AudioEngine StartEngine(IAudioOutput output)
+    private AudioEngine StartEngine(IAudioOutput output, ILogger<AudioEngine>? logger = null)
     {
-        var engine = new AudioEngine(output, NullLogger<AudioEngine>.Instance);
+        var engine = new AudioEngine(output, logger ?? NullLogger<AudioEngine>.Instance);
         engine.Joined += (_, _) => Interlocked.Increment(ref _joins);
         engine.Ended += (_, _) => Interlocked.Increment(ref _ends);
         return engine;
@@ -38,17 +39,8 @@ public sealed class CrossfadeTests : IDisposable
     /// <summary>A file with a constant level on the left, the right or both, so the gain of two that sound together can be told.</summary>
     private string Write(string name, double seconds, bool left, bool right, int rate = Rate)
     {
-        var frames = (int)Math.Round(seconds * rate);
-        var path = TestMedia.WriteToneWav(_folder, name, rate, frames, amplitude: 0);
-        var bytes = File.ReadAllBytes(path);
-        for (var i = 0; i < frames; i++)
-        {
-            BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(44 + (i * 4)), (short)(left ? 16384 : 0));
-            BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(46 + (i * 4)), (short)(right ? 16384 : 0));
-        }
-
-        File.WriteAllBytes(path, bytes);
-        return path;
+        var frame = ((short)(left ? 16384 : 0), (short)(right ? 16384 : 0));
+        return TestMedia.WriteWav(_folder, name, rate, (int)Math.Round(seconds * rate), _ => frame);
     }
 
     /// <summary>Of a file on the left only and of another on the right only.</summary>
@@ -271,6 +263,28 @@ public sealed class CrossfadeTests : IDisposable
         Assert.All(gains.Zip(gains.Skip(1)), pair => Assert.InRange(pair.Second.Gain - pair.First.Gain, -0.01, 0.001));
     }
 
+    [Fact]
+    public async Task The_exact_length_of_the_old_file_is_of_no_interest_any_more_once_the_overlap_has_begun()
+    {
+        var raw = FormatMedia.Create(_folder, ".aac")!;
+        var counts = new CountHoldingLogger([raw.Path]);
+        _engine.Dispose();
+        _engine = StartEngine(_capture, counts);
+        var lengths = 0;
+        _engine.DurationChanged += (_, _) => Interlocked.Increment(ref lengths);
+        Start(raw.Path); // its length is estimated, and the count of it takes longer than it plays
+        counts.WaitUntilAllAreHeld();
+        await FollowWithAsync(Right(5), Of(1));
+        TakeUntil(() => _engine.HasJoined, "it has joined");
+
+        Assert.Equal(TimeSpan.FromSeconds(5), _engine.FollowJoin()!.Duration);
+        counts.Release(raw.Path);
+        TakeToEnd();
+        _engine.Close(); // waits for the count
+
+        Assert.Equal(0, lengths);
+    }
+
     // ------------------------------------------------------------------ what comes after it, and controls meanwhile
 
     [Fact]
@@ -284,7 +298,7 @@ public sealed class CrossfadeTests : IDisposable
 
         var third = _engine.PrepareNextAsync(Left(2, name: "third.wav"));
         Take(Rate - 4800 - 1);
-        await Task.Delay(100, TestContext.Current.CancellationToken);
+        await Task.Delay(100, TestContext.Current.CancellationToken); // time to do it wrongly: nothing says that it still waits
         Assert.False(third.IsCompleted); // a third would be heard
         Take(1);
         Assert.Equal(AudioError.None, (await third.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken)).Error);

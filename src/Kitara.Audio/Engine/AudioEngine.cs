@@ -55,7 +55,7 @@ public sealed partial class AudioEngine : IAudioEngine
 
     public event EventHandler<AudioFailedEventArgs>? Failed;
 
-    public event EventHandler<TimeSpan>? DurationChanged;
+    public event EventHandler<AudioFileInfo>? DurationChanged;
 
     public event EventHandler? FadedOut;
 
@@ -290,6 +290,7 @@ public sealed partial class AudioEngine : IAudioEngine
         var (old, next) = (_file!, _next!);
         if (_output.IsOverlapping)
         {
+            CancelLengthCount(old); // a length is of the next file from here on
             MakeNextTheOpenFile(playNow: false);
             (old.IsLeft, _fading) = (true, old);
         }
@@ -413,7 +414,7 @@ public sealed partial class AudioEngine : IAudioEngine
             if (file.LengthCount.IsCancellationRequested) return;
             LogLengthCounted(_logger, file.Path, exact.Value);
             file.Info = file.Info with { Duration = exact.Value, DurationEstimated = false };
-            if (!file.WaitsToJoin) DurationChanged?.Invoke(this, exact.Value); // else FollowJoin gives it
+            if (!file.WaitsToJoin) DurationChanged?.Invoke(this, file.Info); // else FollowJoin gives it
         }
     });
 

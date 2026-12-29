@@ -657,13 +657,13 @@ public sealed partial class Player : IPlayer
         Fail(error);
     }
 
-    private void OnDurationChanged(object? sender, TimeSpan duration)
+    private void OnDurationChanged(object? sender, AudioFileInfo file)
     {
         var openId = Volatile.Read(ref _openId);
         TryPost(() =>
         {
-            if (openId != _openId || !_current.HasPlayableFile) return;
-            Publish(_current with { Duration = duration });
+            if (openId != _openId || file.Path != _current.Path || !_current.HasPlayableFile) return;
+            Publish(_current with { Duration = file.Duration });
             JoinWhenReady(); // a crossfade begins at another place now
         });
     }
