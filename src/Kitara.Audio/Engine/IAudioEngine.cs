@@ -80,7 +80,10 @@ public interface IAudioEngine : IDisposable
     /// </summary>
     void SetVolume(double gain);
 
-    /// <summary>Stops the producer and closes the file and the output.</summary>
+    /// <summary>
+    /// Stops the producer and closes the file and the output. When it returns, as when Dispose does,
+    /// Audio has no file open any more. Not to be called from an event handler.
+    /// </summary>
     void Close();
 
     /// <summary>Where playback is in the open file, from frames the output has actually consumed.</summary>

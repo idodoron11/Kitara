@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using FFmpeg.AutoGen;
 
@@ -213,14 +214,22 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
     /// <summary>
     /// The sum of the stream's packet durations, from a second, demux-only pass over its own format
     /// context (safe beside a decoder on another thread); null if any packet lacks one or it was cancelled.
+    /// Cancelling ends it at the next read of the file, also while FFmpeg opens it.
     /// </summary>
     public static TimeSpan? PacketDuration(string path, int streamIndex, CancellationToken cancel)
     {
-        AVFormatContext* format = null;
-        if (ffmpeg.avformat_open_input(&format, path, null, null) < 0) return null;
-        var packet = ffmpeg.av_packet_alloc();
+        var token = GCHandle.Alloc(cancel);
+        var format = ffmpeg.avformat_alloc_context();
+        format->interrupt_callback = new AVIOInterruptCB
+        {
+            callback = new AVIOInterruptCB_callback_func { Pointer = (nint)(delegate* unmanaged[Cdecl]<void*, int>)&IsCancelled },
+            opaque = (void*)GCHandle.ToIntPtr(token),
+        };
+        AVPacket* packet = null;
         try
         {
+            if (cancel.IsCancellationRequested || ffmpeg.avformat_open_input(&format, path, null, null) < 0) return null;
+            packet = ffmpeg.av_packet_alloc();
             if (ffmpeg.avformat_find_stream_info(format, null) < 0 || streamIndex >= format->nb_streams) return null;
             var timeBase = format->streams[streamIndex]->time_base;
             long total = 0;
@@ -238,14 +247,19 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
                 if (duration <= 0) return null;
                 total += duration;
             }
-            return total > 0 ? Ticks(total, timeBase.num, timeBase.den) : null;
+            return total > 0 && !cancel.IsCancellationRequested ? Ticks(total, timeBase.num, timeBase.den) : null;
         }
         finally
         {
             ffmpeg.av_packet_free(&packet);
             ffmpeg.avformat_close_input(&format);
+            token.Free();
         }
     }
+
+    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
+    private static int IsCancelled(void* token) =>
+        ((CancellationToken)GCHandle.FromIntPtr((nint)token).Target!).IsCancellationRequested ? 1 : 0;
 
     /// <summary>Samples / rate from a Musepack SV8 stream header ("MPCK", then the "SH" packet); null if it cannot be read.</summary>
     internal static TimeSpan? Musepack8Duration(string path)

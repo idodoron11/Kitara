@@ -27,6 +27,7 @@ public sealed partial class AudioEngine : IAudioEngine
     private volatile string? _path;
     private readonly Lock _scanLock = new();
     private CancellationTokenSource? _scan; // the open file's length count, while it runs
+    private readonly List<Thread> _countThreads = []; // that count's and those of earlier files that may still run; the controlling thread's
 
     // Position = the frame a seek landed on + frames the consumer has passed since the flush.
     private readonly Lock _positionLock = new();
@@ -211,6 +212,7 @@ public sealed partial class AudioEngine : IAudioEngine
         lock (_scanLock) _scan = scan;
         var thread = new Thread(() =>
         {
+            LogCountingLength(_logger, path);
             var exact = FFmpegDecoder.PacketDuration(path, stream, scan.Token);
             if (exact is null) return;
             // Under the lock, so Close cannot finish (and another file open) between the check and the event.
@@ -220,8 +222,17 @@ public sealed partial class AudioEngine : IAudioEngine
                 LogLengthCounted(_logger, path, exact.Value);
                 DurationChanged?.Invoke(this, exact.Value);
             }
-        }) { IsBackground = true, Name = "kitara-length-count", Priority = ThreadPriority.BelowNormal };
+        }) { IsBackground = true, Name = "kitara-length-count" }; // not a low priority: Start and Close wait for it
+        _countThreads.RemoveAll(count => !count.IsAlive);
+        _countThreads.Add(thread);
         thread.Start();
+    }
+
+    /// <summary>Waits until no length count, cancelled before, has its file open.</summary>
+    private void JoinLengthCounts()
+    {
+        foreach (var count in _countThreads) count.Join();
+        _countThreads.Clear();
     }
 
     public AudioError Play(TimeSpan fadeIn = default)
@@ -260,21 +271,24 @@ public sealed partial class AudioEngine : IAudioEngine
 
     public void Close()
     {
-        if (_producer is not null && Thread.CurrentThread == _producer.Thread)
+        if (Thread.CurrentThread == _producer?.Thread || _countThreads.Contains(Thread.CurrentThread))
             throw new InvalidOperationException("Close the engine from the controlling thread, not from an Audio event handler.");
         _producer?.StopAndJoin();
         _producer = null;
         _isCut = false;
         DropPrepared();
         CancelLengthCount();
-        if (_decoder is null) return;
-        _output.Stop();
-        _output.Close();
-        _decoder.Dispose();
-        _decoder = null;
-        _sampleRate = 0;
-        LogClosed(_logger, _path ?? "");
-        _path = null;
+        if (_decoder is not null)
+        {
+            _output.Stop();
+            _output.Close();
+            _decoder.Dispose();
+            _decoder = null;
+            _sampleRate = 0;
+            LogClosed(_logger, _path ?? "");
+            _path = null;
+        }
+        JoinLengthCounts(); // last: the sound has stopped by now, also when a slow disk holds a count up
     }
 
     public void Dispose()
@@ -502,6 +516,9 @@ public sealed partial class AudioEngine : IAudioEngine
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Every frame of {Path} was played")]
     private static partial void LogEnded(ILogger logger, string path);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Counting the exact length of {Path}")]
+    private static partial void LogCountingLength(ILogger logger, string path);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Counted the exact length of {Path}: {Duration}")]
     private static partial void LogLengthCounted(ILogger logger, string path, TimeSpan duration);

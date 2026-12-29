@@ -469,6 +469,75 @@ public sealed class AudioEngineTests : IDisposable
         Assert.InRange(exact, sample.Reference - TimeSpan.FromMilliseconds(50), sample.Reference + TimeSpan.FromMilliseconds(50));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void No_file_is_open_any_more_once_the_engine_is_closed(bool dispose)
+    {
+        // Counting a raw stream's length opens the file a second time, on its own thread. Here each of
+        // those is held up where it starts, as on a busy computer, also those of the files played before.
+        string[] paths = [.. Enumerable.Range(0, 3).Select(i => Path.Combine(_folder, $"{i}.aac"))];
+        var sample = FormatMedia.Create(_folder, ".aac")!;
+        foreach (var path in paths) File.Copy(sample.Path, path);
+        var logger = new CountHoldingLogger(paths);
+        using var capture = new CaptureAudioOutput();
+        using var engine = new AudioEngine(capture, logger);
+        using var closed = new ManualResetEventSlim();
+        var closing = new Thread(() => { if (dispose) engine.Dispose(); else engine.Close(); closed.Set(); });
+        var lengths = 0;
+        engine.DurationChanged += (_, _) => Interlocked.Increment(ref lengths);
+        try
+        {
+            Assert.Equal(AudioError.None, engine.Open(paths[0]).Error);
+            foreach (var path in paths[1..])
+            {
+                Assert.Equal(AudioError.None, engine.Prepare(path).Error);
+                engine.SwitchToPrepared(); // does not wait for the counts, or this test would hang here
+            }
+            logger.WaitUntilAllAreHeld();
+
+            closing.Start();
+            foreach (var path in paths.Reverse()) // the oldest file's count last
+            {
+                Assert.False(closed.Wait(100, TestContext.Current.CancellationToken), $"closed while {Path.GetFileName(path)} could still be opened");
+                logger.Release(path);
+            }
+
+            Assert.True(closed.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken), "the engine did not close");
+            foreach (var path in paths) new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None).Dispose();
+            Assert.Equal(0, lengths);
+        }
+        finally
+        {
+            foreach (var path in paths) logger.Release(path);
+            if (closing.IsAlive) closing.Join();
+        }
+    }
+
+    /// <summary>Holds up the count of each file's exact length where it starts, until that file is released.</summary>
+    private sealed class CountHoldingLogger(string[] paths) : ILogger<AudioEngine>
+    {
+        private readonly Dictionary<string, ManualResetEventSlim> _released = paths.ToDictionary(path => path, _ => new ManualResetEventSlim());
+        private readonly CountdownEvent _held = new(paths.Length);
+
+        public void WaitUntilAllAreHeld() =>
+            Assert.True(_held.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken), "a count never started");
+
+        public void Release(string path) => _released[path].Set();
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            var message = formatter(state, exception);
+            if (!message.StartsWith("Counting the exact length", StringComparison.Ordinal)) return;
+            _held.Signal();
+            _released.Single(file => message.EndsWith(file.Key, StringComparison.Ordinal)).Value.Wait(TimeSpan.FromSeconds(30));
+        }
+    }
+
     [Fact]
     public void A_file_whose_container_gives_its_length_has_no_estimate_to_correct()
     {
