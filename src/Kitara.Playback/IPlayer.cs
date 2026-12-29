@@ -4,7 +4,9 @@ namespace Kitara.Playback;
 /// Playback's single-file player (milestone 01): open a file (it starts playing), play, pause,
 /// toggle, stop and seek. Every command is queued to Playback's own thread and returns at once; every change is
 /// raised as <see cref="Changed"/> on that thread, carrying an immutable snapshot. While playing,
-/// position updates are raised about 10 times a second.
+/// position updates are raised about 10 times a second. A pause, a stop and a replaced file are heard
+/// fading out (<see cref="SetSmoothFades"/>), but the snapshot shows what was asked for from the start
+/// of the fade, and commands during it act on that.
 /// </summary>
 public interface IPlayer : IDisposable
 {
@@ -15,7 +17,8 @@ public interface IPlayer : IDisposable
     event EventHandler<PlayerSnapshot>? Changed;
 
     /// <summary>
-    /// Opens <paramref name="path"/>, replacing any open file, and starts playing it. Completes once
+    /// Opens <paramref name="path"/>, replacing any open file, and starts playing it, after the fade out
+    /// of a file that still plays. Completes, without waiting for that fade, once
     /// the open has succeeded or failed; a failure leaves the player stopped with the error in the
     /// snapshot. Never throws for a bad file.
     /// </summary>
@@ -33,7 +36,7 @@ public interface IPlayer : IDisposable
     /// <summary>Resumes when paused; restarts from the start when stopped with a file.</summary>
     void Play();
 
-    /// <summary>Pauses when playing.</summary>
+    /// <summary>Pauses when playing. The position is raised again when the fade out ends: playback resumes there.</summary>
     void Pause();
 
     /// <summary>Pauses when playing, plays otherwise.</summary>
@@ -53,4 +56,11 @@ public interface IPlayer : IDisposable
     /// other commands it is not queued: it is heard at once, whatever the player is busy with. Any thread may call it, but not during Dispose.
     /// </summary>
     void SetVolume(double gain);
+
+    /// <summary>
+    /// Whether pause, stop and another file opened while one plays fade out what is heard over half a
+    /// second, and resuming fades in over a quarter (on at first). Off, they act at once, or for stop and
+    /// resume nearly so, still without a click. Holds from the next command on. Any thread may call it.
+    /// </summary>
+    void SetSmoothFades(bool on);
 }

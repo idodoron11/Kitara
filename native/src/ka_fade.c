@@ -49,7 +49,7 @@ static void take(ka_fade* fade, uint64_t request)
     uint32_t length = length_of(request);
     fade->taken = request;
     if (request & OUTWARD) {
-        if (fade->phase == KA_FADE_HELD) { hold(fade); return; }
+        if (fade->level == 0.0f) { hold(fade); return; } /* silent already, or held */
         if (fade->phase == KA_FADE_OUT && fade->length - fade->done <= length) return;
         fade->phase = KA_FADE_OUT;
         fade->from = fade->level;

@@ -445,15 +445,16 @@ public sealed class MenuAndHotkeyTests : MainWindowTestBase
         UiWaitUntil(() => _viewModel.PlayerBar.IsPlaying, "playing");
         _player.Pause();
         _player.Seek(TimeSpan.FromSeconds(70));
-        UiWaitUntil(() => _player.Current.State == PlayerState.Paused && Math.Abs(_player.Current.Position.TotalSeconds - 70) < 0.5, "paused at 70 s");
+        // In Now Playing, which the Commands go by; it hears of a change after the player.
+        UiWaitUntil(() => _nowPlaying.Current.State == PlayerState.Paused && Math.Abs(_nowPlaying.Current.Position.TotalSeconds - 70) < 0.5, "paused at 70 s");
 
         await window.Commands.RunAsync(command);
-        UiWaitUntil(() => Math.Abs(_player.Current.Position.TotalSeconds - (70 - seconds)) < 0.5, $"at {70 - seconds} s");
+        UiWaitUntil(() => Math.Abs(_nowPlaying.Current.Position.TotalSeconds - (70 - seconds)) < 0.5, $"at {70 - seconds} s");
 
         _player.Seek(TimeSpan.FromSeconds(2));
-        UiWaitUntil(() => Math.Abs(_player.Current.Position.TotalSeconds - 2) < 0.5, "at 2 s");
+        UiWaitUntil(() => Math.Abs(_nowPlaying.Current.Position.TotalSeconds - 2) < 0.5, "at 2 s");
         await window.Commands.RunAsync(command);
-        UiWaitUntil(() => _player.Current.Position < TimeSpan.FromSeconds(0.5), "at the start");
+        UiWaitUntil(() => _nowPlaying.Current.Position < TimeSpan.FromSeconds(0.5), "at the start");
         window.Close();
     }
 

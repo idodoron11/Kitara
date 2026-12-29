@@ -282,6 +282,8 @@ public sealed partial class NowPlaying : INowPlaying
 
     public void SetVolume(double gain) => _player.SetVolume(gain);
 
+    public void SetSmoothFades(bool on) => _player.SetSmoothFades(on);
+
     public void Dispose()
     {
         if (_queue.IsAddingCompleted) return;

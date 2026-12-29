@@ -284,6 +284,48 @@ public sealed class AudioEngineTests : IDisposable
     }
 
     [Fact]
+    public void A_prepared_file_takes_over_from_its_first_frame_without_an_underrun()
+    {
+        // The null backend consumes in real time, as a device does.
+        var first = TestMedia.WriteToneWav(_folder, "first.wav", 48000, 3 * 48000);
+        var second = TestMedia.WriteToneWav(_folder, "second.wav", 44100, 3 * 44100);
+        using var output = new NullAudioOutput();
+        using var engine = new AudioEngine(output, NullLogger<AudioEngine>.Instance);
+        using var fadedOut = new AutoResetEvent(false);
+        engine.FadedOut += (_, _) => fadedOut.Set();
+        Assert.Equal(AudioError.None, engine.Open(first).Error);
+        Assert.Equal(AudioError.None, engine.Play());
+
+        for (var round = 0; round < 3; round++)
+        {
+            engine.FadeOut(TimeSpan.FromMilliseconds(80));
+            Assert.Equal(44100, engine.Prepare(second).File!.SampleRate);
+            Assert.True(fadedOut.WaitOne(TimeSpan.FromSeconds(10)));
+            engine.SwitchToPrepared();
+            Assert.Equal(TimeSpan.Zero, engine.Position);
+            Assert.Equal(AudioError.None, engine.Play());
+            Assert.True(SpinWait.SpinUntil(() => engine.Position > TimeSpan.FromSeconds(0.1), TimeSpan.FromSeconds(10)));
+        }
+
+        Assert.Equal(0, output.UnderrunFrames);
+    }
+
+    [Fact]
+    public void A_file_that_cannot_be_prepared_leaves_the_open_one_playing()
+    {
+        var path = TestMedia.WriteToneWav(_folder, "tone.wav", 48000, 48000);
+        using var capture = new CaptureAudioOutput();
+        using var engine = new AudioEngine(capture, NullLogger<AudioEngine>.Instance);
+        Assert.Throws<InvalidOperationException>(() => engine.Prepare(path));
+        Assert.Equal(AudioError.None, engine.Open(path).Error);
+
+        Assert.Equal(AudioError.UnreadableFile, engine.Prepare(Path.Combine(_folder, "missing.wav")).Error);
+
+        Assert.Throws<InvalidOperationException>(engine.SwitchToPrepared);
+        Assert.Equal(48000 * 2, PlayToEnd(engine, capture).Length);
+    }
+
+    [Fact]
     public void A_raw_streams_estimated_length_is_followed_by_its_exact_length_without_delaying_the_open()
     {
         // ADTS AAC carries no length: FFmpeg guesses from the bit rate. Counting the packets is exact

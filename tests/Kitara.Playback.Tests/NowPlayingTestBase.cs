@@ -34,6 +34,9 @@ public abstract class NowPlayingTestBase : LibraryTestBase
 
 internal static class CaptureAudioOutputExtensions
 {
+    /// <summary>Takes what plays until the fade out of a pause or a stop is over.</summary>
+    public static void PlayFadeOut(this CaptureAudioOutput output) => output.PlayOut(() => output.IsFadedOut, "it is silent");
+
     /// <summary>Takes what plays from the output, as a device would but faster, until <paramref name="until"/> holds.</summary>
     public static void PlayOut(this CaptureAudioOutput output, Func<bool> until, string what)
     {

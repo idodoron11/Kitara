@@ -407,6 +407,20 @@ public sealed partial class NowPlayingTests : NowPlayingTestBase
     }
 
     [Fact]
+    public async Task Skips_do_not_wait_for_the_fade_and_only_the_last_one_is_heard()
+    {
+        await PlayAtAsync(await AddLongTracksAsync("One", "Two", "Three"), 0, 5);
+
+        _nowPlaying.Next();
+        _nowPlaying.Next();
+        _recorder.WaitFor(s => Plays(s, "Three")); // while nothing takes what plays
+
+        PlayOut(() => _nowPlaying.Current.Position > TimeSpan.Zero, "Three is heard");
+        Assert.Equal(["Two", "Three"], Started());
+        Assert.All(_recorder.Seen.Where(s => Plays(s.Snapshot, "Two")), s => Assert.Equal(TimeSpan.Zero, s.Snapshot.Position));
+    }
+
+    [Fact]
     public async Task A_file_that_breaks_while_it_plays_is_passed_over_but_a_failed_output_stops()
     {
         var tracks = await AddTracksAsync("One", "Two");
@@ -420,7 +434,10 @@ public sealed partial class NowPlayingTests : NowPlayingTestBase
         var second = recorder.WaitFor(s => Plays(s, "Two"));
         Assert.Equal("One.mp3", Path.GetFileName(second.PassedOver!.Path));
 
+        nowPlaying.SetSmoothFades(false);
         await nowPlaying.PlayNowAsync(tracks, 0);
+        Assert.Equal(240, _capture.Drain(new float[240 * 2])); // Two, going silent
+        Assert.True(SpinWait.SpinUntil(() => _capture.Drain(new float[240 * 2]) > 0, TimeSpan.FromSeconds(10)), "One did not start");
         recorder.Clear();
         engine.Break(AudioError.DeviceLost);
         var lost = recorder.WaitFor(s => s.State == PlayerState.Stopped);
@@ -449,7 +466,11 @@ public sealed partial class NowPlayingTests : NowPlayingTestBase
     private sealed class BreakingEngine(IAudioEngine inner) : IAudioEngine
     {
         public AudioOpenResult Open(string path) => inner.Open(path);
-        public AudioError Play() => inner.Play();
+        public AudioOpenResult Prepare(string path) => inner.Prepare(path);
+        public AudioError Play(TimeSpan fadeIn) => inner.Play(fadeIn);
+        public void FadeOut(TimeSpan length) => inner.FadeOut(length);
+        public bool IsFadedOut => inner.IsFadedOut;
+        public void SwitchToPrepared() => inner.SwitchToPrepared();
         public AudioError Pause() => inner.Pause();
         public void Seek(TimeSpan position) => inner.Seek(position);
         public void SetVolume(double gain) => inner.SetVolume(gain);
@@ -461,6 +482,12 @@ public sealed partial class NowPlayingTests : NowPlayingTestBase
         {
             add => inner.Ended += value;
             remove => inner.Ended -= value;
+        }
+
+        public event EventHandler? FadedOut
+        {
+            add => inner.FadedOut += value;
+            remove => inner.FadedOut -= value;
         }
 
         public event EventHandler<TimeSpan>? DurationChanged
