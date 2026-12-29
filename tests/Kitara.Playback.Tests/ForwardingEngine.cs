@@ -5,11 +5,11 @@ namespace Kitara.Playback.Tests;
 /// <summary>The real engine, which stays the test's to dispose. A test derives from it to change one thing.</summary>
 internal abstract class ForwardingEngine(IAudioEngine inner) : IAudioEngine
 {
-    public virtual AudioOpenResult Open(string path) => inner.Open(path);
+    public virtual AudioOpenResult Open(string path, IFileEqualiser? equaliser) => inner.Open(path, equaliser);
 
-    public virtual AudioOpenResult Prepare(string path) => inner.Prepare(path);
+    public virtual AudioOpenResult Prepare(string path, IFileEqualiser? equaliser) => inner.Prepare(path, equaliser);
 
-    public virtual Task<AudioOpenResult> PrepareNextAsync(string path) => inner.PrepareNextAsync(path);
+    public virtual Task<AudioOpenResult> PrepareNextAsync(string path, IFileEqualiser? equaliser) => inner.PrepareNextAsync(path, equaliser);
 
     public virtual void JoinPrepared(Crossfade? crossfade) => inner.JoinPrepared(crossfade);
 
@@ -43,7 +43,7 @@ internal abstract class ForwardingEngine(IAudioEngine inner) : IAudioEngine
 
     public void SetVolume(double gain) => inner.SetVolume(gain);
 
-    public void SetEqualiser(EqualiserCurve? curve) => inner.SetEqualiser(curve);
+    public void UpdateEqualiser() => inner.UpdateEqualiser();
 
     public virtual void Close() => inner.Close();
 

@@ -194,7 +194,7 @@ public sealed partial class EqualiserTests
         File.WriteAllText(Path.Combine(SettingsFolder, "preferences.json"), $$"""{ "player.equaliser.manual": {{json}} }""");
         ReopenSettings();
 
-        Assert.Equal(EqualiserCurve.Flat, EqualiserSettings.ChosenIn(_settings, _presets));
+        Assert.Equal(EqualiserCurve.Flat, EqualiserSettings.ChosenIn(_settings, _presets).CurveFor(null));
     }
 
     [AvaloniaTheory]
@@ -216,7 +216,7 @@ public sealed partial class EqualiserTests
 
         var gains = shown.Gains.ToArray();
         if (band >= 0) gains[band] = -5;
-        Assert.Equal(new EqualiserCurve(band < 0 ? -5 : 2, gains), EqualiserSettings.ChosenIn(_settings, _presets));
+        Assert.Equal(new EqualiserCurve(band < 0 ? -5 : 2, gains), EqualiserSettings.ChosenIn(_settings, _presets).CurveFor(null));
         Assert.Equal(("Manual", 15), (Shown(equaliser), Bands(equaliser).Count));
     }
 
@@ -264,7 +264,7 @@ public sealed partial class EqualiserTests
         equaliser.Activate();
         UiWaitUntil(() => Shown(equaliser) is null, "the preset is gone");
         Assert.All(Gains(equaliser), gain => Assert.Equal(0, gain));
-        Assert.Equal(EqualiserCurve.Flat, EqualiserSettings.HeardIn(_settings, _presets));
+        Assert.Equal(EqualiserCurve.Flat, EqualiserSettings.HeardIn(_settings, _presets)!.CurveFor(null));
     }
 
     // ------------------------------------------------------------------ saving
@@ -322,7 +322,7 @@ public sealed partial class EqualiserTests
     {
         _presets.Save("Mine", new EqualiserCurve(0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1));
         var equaliser = await ShowEqualiserAsync(ShowWindow());
-        UiWaitUntil(() => Picker(equaliser).ItemCount == 31, "it is listed");
+        UiWaitUntil(() => Picker(equaliser).ItemCount == 32, "it is listed");
         Choose(equaliser, "Mine");
         Click(equaliser, Part<Button>(equaliser, "ResetButton"));
 
@@ -348,6 +348,7 @@ public sealed partial class EqualiserTests
     [InlineData("Loud.", "A name can't begin or end with a dot.")]
     [InlineData("nul", "This name is reserved. Choose another one.")]
     [InlineData("manual", "This name is reserved. Choose another one.")]
+    [InlineData("auto-select by genre", "This name is reserved. Choose another one.")]
     public async Task A_name_that_cannot_be_used_is_refused_with_an_explanation(string name, string explanation)
     {
         var equaliser = await ShowEqualiserAsync(ShowWindow());
@@ -409,7 +410,7 @@ public sealed partial class EqualiserTests
         Part<Button>(dialog, "SaveButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         dialog.Close();
 
-        UiWaitUntil(() => Picker(equaliser).ItemCount == 31, "the file is written, as it was too late to stop that");
+        UiWaitUntil(() => Picker(equaliser).ItemCount == 32, "the file is written, as it was too late to stop that");
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(("Rock", "Rock"), (Shown(equaliser), _settings.Get(EqualiserSettings.Preset)));
         Assert.Empty(equaliser.OwnedWindows);
@@ -468,7 +469,7 @@ public sealed partial class EqualiserTests
         _presets.Save("Mine", new EqualiserCurve(-6, new double[10]));
         _presets.Save("Rock", new EqualiserCurve(-6, new double[15]));
         var equaliser = await ShowEqualiserAsync(ShowWindow());
-        UiWaitUntil(() => Picker(equaliser).ItemCount == 31, "they are listed");
+        UiWaitUntil(() => Picker(equaliser).ItemCount == 32, "they are listed");
         var delete = Part<Button>(equaliser, "DeletePresetButton");
         Assert.False(delete.IsEnabled); // Manual
         Choose(equaliser, "Jazz");
@@ -492,7 +493,7 @@ public sealed partial class EqualiserTests
         Answer(equaliser, "Delete the preset “Mine”?", "YesButton");
         UiWaitUntil(() => !delete.IsEnabled, "it is deleted");
         Assert.Equal((null, "“Mine” not found", 0.0), (Shown(equaliser), Picker(equaliser).PlaceholderText, PreAmp(equaliser).Value));
-        Assert.Equal(EqualiserCurve.Flat, EqualiserSettings.ChosenIn(_settings, _presets));
+        Assert.Equal(EqualiserCurve.Flat, EqualiserSettings.ChosenIn(_settings, _presets).CurveFor(null));
         Assert.DoesNotContain(Picker(equaliser).Items.OfType<EqualiserViewModel.Choice>(), c => c.Label == "Mine");
     }
 }

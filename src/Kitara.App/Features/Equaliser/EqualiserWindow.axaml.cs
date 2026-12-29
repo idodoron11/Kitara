@@ -57,9 +57,10 @@ public sealed partial class EqualiserWindow : Window
     private void OnSliderMoved(object? sender, RangeBaseValueChangedEventArgs e)
     {
         if (e.Source is not Slider { DataContext: EqualiserSlider shown } slider) return;
-        if (slider.Value != shown.Gain) shown.Gain = slider.Value;
+        if (slider.Value == shown.Gain) return; // it shows another curve
+        shown.Gain = slider.Value;
         if (slider.Value != shown.Gain) slider.SetCurrentValue(RangeBase.ValueProperty, shown.Gain);
-        if (!slider.IsKeyboardFocusWithin) return; // it shows another curve
+        if (!slider.IsKeyboardFocusWithin) return;
         _withGainTip = slider;
         ToolTip.SetIsOpen(slider, true);
     }

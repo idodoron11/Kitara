@@ -50,10 +50,13 @@ public sealed partial class NowPlaying : INowPlaying
     /// <param name="random">What random picks come from; used on Now Playing's thread only.</param>
     /// <param name="startUp">What to do with the saved list.</param>
     /// <param name="time">What times the saves of the position.</param>
+    /// <param name="equaliser">As for <see cref="SetEqualiser"/>: what resumes has its curve from the first sample.</param>
     public NowPlaying(
         IPlayer player, ILibrary library, ILogger<NowPlaying> logger,
-        Random? random = null, StartUpMode startUp = StartUpMode.DoNothing, TimeProvider? time = null)
+        Random? random = null, StartUpMode startUp = StartUpMode.DoNothing, TimeProvider? time = null,
+        EqualiserChoice? equaliser = null)
     {
+        _equaliser = equaliser;
         _startUp = startUp;
         _positionSaveTimer = (time ?? TimeProvider.System).CreateTimer(_ => TryEnqueue(Save), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         _random = random ?? Random.Shared;
@@ -78,6 +81,9 @@ public sealed partial class NowPlaying : INowPlaying
 
     /// <summary>The <b>Fields</b> read for the playing <b>Entry</b> when it is a <b>Track</b>: its name and, for when it is not open, its length.</summary>
     public static IReadOnlyList<FieldCode> DisplayFields { get; } = [FieldCode.Title, FieldCode.Artist, FieldCode.Album, FieldCode.FileDuration];
+
+    /// <summary>All that is read of an <b>Entry</b> as it starts.</summary>
+    private static readonly IReadOnlyList<FieldCode> StartFields = [.. DisplayFields, .. TrackEqualiser.Fields];
 
     /// <summary>How many <b>Upcoming entries</b> a snapshot holds at most.</summary>
     public const int UpcomingLimit = 100;
@@ -314,8 +320,6 @@ public sealed partial class NowPlaying : INowPlaying
 
     public void SetVolume(double gain) => _player.SetVolume(gain);
 
-    public void SetEqualiser(EqualiserCurve? curve) => _player.SetEqualiser(curve);
-
     public void SetSmoothFades(bool on) => _player.SetSmoothFades(on);
 
     public void SetCrossfade(CrossfadeSettings? settings)
@@ -419,7 +423,8 @@ public sealed partial class NowPlaying : INowPlaying
     private void OpenPaused(Entry entry, TimeSpan position)
     {
         if (new FileCheck().FindError(entry.Path) is not null) return;
-        var opened = Wait(_player.OpenPausedAsync(entry.Path, position));
+        _playingEqualiser = EqualiserWith(_playing!.Fields);
+        var opened = Wait(_player.OpenPausedAsync(entry.Path, position, _playingEqualiser));
         if (opened.State != PlayerState.Paused)
         {
             _followFrom = opened.OpenId + 1; // what the player raises about it is of no interest
@@ -574,12 +579,14 @@ public sealed partial class NowPlaying : INowPlaying
             {
                 var fields = FieldsOf(entry);
                 _next = null; // the player discards it
-                var opened = Wait(_player.OpenAsync(entry.Path, OverlapOfSkip(entry)));
+                var equaliser = EqualiserWith(fields);
+                var opened = Wait(_player.OpenAsync(entry.Path, OverlapOfSkip(entry), equaliser));
                 _followFrom = opened.OpenId;
                 error = opened.LastError;
                 if (error is null || error.IsOfOutput)
                 {
                     _playerState = opened;
+                    _playingEqualiser = equaliser;
                     FollowStarted(entry, fields, passed, passedOver, goesBack?.Invoke(entry) ?? false, isChosen);
                     return;
                 }
@@ -647,9 +654,9 @@ public sealed partial class NowPlaying : INowPlaying
         _list.SetStopAfter(null);
     }
 
-    /// <summary>What <paramref name="entry"/> is shown with; empty when that cannot be read, which keeps no Entry from playing.</summary>
+    /// <summary>What <paramref name="entry"/> is shown and heard with; empty when that cannot be read, which keeps no Entry from playing.</summary>
     private FieldValues FieldsOf(Entry entry) => Read(
-        () => entry.Track is { } track && Wait(_library.ReadFieldsAsync([track], DisplayFields)).TryGetValue(track, out var found) ? found : FileFieldsOf(entry),
+        () => entry.Track is { } track && Wait(_library.ReadFieldsAsync([track], StartFields)).TryGetValue(track, out var found) ? found : FileFieldsOf(entry),
         FieldValues.Empty);
 
     /// <summary>What <paramref name="read"/> gives, or <paramref name="otherwise"/> when it throws, which is logged.</summary>
@@ -745,6 +752,7 @@ public sealed partial class NowPlaying : INowPlaying
             IsShuffled = _list.IsShuffled,
             StopAfter = _list.StopAfter?.Id,
             LastChange = _list.LastChange,
+            Equaliser = _playingEqualiser,
         };
         TimePositionSaves();
         Volatile.Write(ref _current, snapshot);
@@ -796,8 +804,11 @@ public sealed partial class NowPlaying : INowPlaying
     // Raised on Playback's thread.
     private void OnPlayerChanged(object? sender, PlayerSnapshot snapshot) => TryEnqueue(() => FollowPlayer(snapshot));
 
-    // Raised on the Library's thread. What the next Entry's Fields say about a crossfade may have changed.
-    private void OnLibraryChanged(object? sender, LibraryChange change) => TryEnqueue(() => _mayOverlap = null);
+    // Raised on the Library's thread.
+    private void OnLibraryChanged(object? sender, LibraryChange change)
+    {
+        if (Interlocked.Exchange(ref _isLibraryChangeWaiting, 1) == 0) TryEnqueue(FollowLibrary);
+    }
 
     /// <summary>Queues <paramref name="command"/>; the task completes once it has run (or failed, which is logged), or at once after Dispose.</summary>
     private Task RunAsync(Action command)

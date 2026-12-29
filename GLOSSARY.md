@@ -127,7 +127,7 @@ The overlap of two **Tracks** where the next one starts by itself: it begins a s
 _Avoid_: transition, blend, mix
 
 **Equaliser preset**:
-A named curve of the equaliser: a pre-amplifier and the gain of each of 10 or 15 bands. Kitara comes with a set of them, which cannot be changed. The user's own are files, and one takes the place of Kitara's with the same name. A curve that is no preset is the manual one.
+A named curve of the equaliser: a pre-amplifier and the gain of each of 10 or 15 bands. Kitara comes with a set of them, which cannot be changed. The user's own are files, and one takes the place of Kitara's with the same name. A curve that is no preset is the manual one. A **Track** can name a preset of its own, which then goes before the one the user chose; the user can also have it chosen by the **Track**'s genre.
 _Avoid_: equaliser profile, sound mode, equaliser setting
 
 ## Layout

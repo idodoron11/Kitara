@@ -5,11 +5,13 @@ using Kitara.App.Controls.TrackList;
 using Kitara.App.Features.Preferences;
 using Kitara.App.Frame;
 using Kitara.App.Localisation;
+using Kitara.Fields;
 using Kitara.Library;
 using Kitara.Platform;
 using Kitara.Playback;
 using Kitara.Settings;
 using Kitara.Tags;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Kitara.App.Tests;
@@ -136,6 +138,16 @@ public abstract class MainWindowTestBase : PlaybackTestBase
         new LanguageSection(languages), new ThemeModeSection(), new FontSection(), new HotkeysSection(window.Commands, window.HostOs),
         new OnStartupSection(), new SoundEffectsSection(window.Commands), new NowPlayingSection(window.Commands), new ShuffleSection(), new PlaybackSection(), new ConfirmCloseSection(),
     ];
+
+    /// <summary>Gives the <b>Track</b> with this title an <b>Equaliser preset</b> of its own, as nothing in Kitara does yet; the <b>Library</b> does not say so.</summary>
+    protected void SetEqualiserName(string title, string preset)
+    {
+        using var database = new SqliteConnection($"Data Source={Path.Combine(_library.Folder, SqliteLibrary.DatabaseFileName)};Pooling=False");
+        database.Open();
+        using var command = database.CreateCommand();
+        command.CommandText = $"UPDATE track SET f{(int)FieldCode.EqualiserName} = '{preset}' WHERE f{(int)FieldCode.Title} = '{title}'";
+        Assert.Equal(1, command.ExecuteNonQuery());
+    }
 
     /// <summary>Adds the files in the music folder to the <b>Library</b> and waits until the track list shows <paramref name="count"/> <b>Tracks</b>.</summary>
     protected async Task AddMusicAsync(int count)

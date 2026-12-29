@@ -1,5 +1,5 @@
 <!-- The equaliser: its on/off switch and the presets, the sliders of the pre-amplifier and the bands, which
-     show the chosen curve, and below them the number of bands and Reset. As in the main window, the window's
+     show the curve in use, and below them the number of bands, what the playing Track says about its curve, and Reset. As in the main window, the window's
      theme variant is Dark (light caption buttons) and the content is in the active Theme. -->
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -21,6 +21,11 @@
       <Setter Property="LargeChange" Value="3" />
       <Setter Property="ToolTip.Placement" Value="Top" />
       <Setter Property="ToolTip.VerticalOffset" Value="0" />
+      <Setter Property="ToolTip.ShowOnDisabled" Value="True" />
+    </Style>
+    <!-- Disabled, the sliders still show the curve in use, so they must stay readable. -->
+    <Style Selector="Slider.gain:disabled /template/ Thumb">
+      <Setter Property="Background" Value="{DynamicResource K.PlayerControlDisabled}" />
     </Style>
   </Window.Styles>
   <ThemeVariantScope RequestedThemeVariant="{DynamicResource K.ContentTheme}">
@@ -33,7 +38,7 @@
             <ComboBox x:Name="PresetPicker" MinWidth="220" ItemsSource="{Binding Choices}" SelectedItem="{Binding Chosen}"
                       DisplayMemberBinding="{Binding Label, DataType={x:Type local:EqualiserViewModel+Choice}}"
                       PlaceholderText="{Binding MissingText}" AutomationProperties.LabeledBy="{Binding #PresetLabel}" />
-            <Button x:Name="SavePresetButton" Content="{x:Static l:Strings.EqualiserSavePreset}" Click="OnSavePresetClick" />
+            <Button x:Name="SavePresetButton" Content="{x:Static l:Strings.EqualiserSavePreset}" IsEnabled="{Binding CanShape}" Click="OnSavePresetClick" />
             <Button x:Name="DeletePresetButton" Content="{x:Static l:Strings.EqualiserDeletePreset}" IsEnabled="{Binding CanDelete}" Click="OnDeletePresetClick" />
           </StackPanel>
         </WrapPanel>
@@ -41,13 +46,15 @@
       <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource K.PreferencesBorder}" BorderThickness="0,1,0,0" Padding="16,8">
         <DockPanel>
           <Button x:Name="ResetButton" DockPanel.Dock="Right" Content="{x:Static l:Strings.EqualiserReset}" Command="{Binding ResetCommand}" />
-          <StackPanel Orientation="Horizontal" Spacing="24">
+          <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="24">
             <RadioButton x:Name="TenBands" GroupName="Bands" Content="{x:Static l:Strings.EqualiserTenBands}" IsChecked="{Binding !HasFifteenBands}" />
             <RadioButton x:Name="FifteenBands" GroupName="Bands" Content="{x:Static l:Strings.EqualiserFifteenBands}" IsChecked="{Binding HasFifteenBands}" />
           </StackPanel>
+          <TextBlock x:Name="TrackPreset" Text="{Binding TrackPresetText}" ToolTip.Tip="{Binding TrackPresetText}" Margin="16,0" VerticalAlignment="Center" TextAlignment="Center"
+                     TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite" />
         </DockPanel>
       </Border>
-      <Grid Margin="16,16,16,12" ColumnDefinitions="Auto,Auto,Auto,*" RowDefinitions="*,Auto" RowSpacing="6">
+      <Grid Margin="16,16,16,12" IsEnabled="{Binding CanShape}" ColumnDefinitions="Auto,Auto,Auto,*" RowDefinitions="*,Auto" RowSpacing="6">
         <!-- The scale. Its texts stand beside the ends and the middle of the sliders' tracks. -->
         <Grid RowDefinitions="Auto,*,Auto" Margin="0,2,8,2">
           <TextBlock x:Name="HighestGain" HorizontalAlignment="Right" />

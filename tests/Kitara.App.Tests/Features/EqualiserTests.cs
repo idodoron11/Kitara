@@ -234,7 +234,7 @@ public sealed partial class EqualiserTests : MainWindowTestBase
         var equaliser = await ShowEqualiserAsync(window);
         Assert.Equal(
             [
-                "Manual", "Acoustic", "Bass Booster", "Bass Reducer", "Classical", "Club", "Dance", "Deep", "Electronic", "Hip-Hop", "Jazz", "Latin", "Live", "Loudness", "Lounge",
+                "Manual", "Auto-Select by Genre", "Acoustic", "Bass Booster", "Bass Reducer", "Classical", "Club", "Dance", "Deep", "Electronic", "Hip-Hop", "Jazz", "Latin", "Live", "Loudness", "Lounge",
                 "Metal", "Piano", "Pop", "Reggae", "RnB", "Rock", "Ska", "Small Speakers", "Soft", "Soft Rock", "Spoken Word", "Techno", "Treble Booster", "Treble Reducer", "Vocal Booster",
             ],
             Picker(equaliser).Items.OfType<EqualiserViewModel.Choice>().Select(c => c.Label));
@@ -274,6 +274,8 @@ public sealed partial class EqualiserTests : MainWindowTestBase
         Assert.True(_settings.Get(EqualiserSettings.IsOn));
         Press(Key.Tab);
         Assert.True(Picker(equaliser).IsFocused);
+        Press(Key.Down);
+        Assert.True(_settings.Get(EqualiserSettings.ByGenre));
         Press(Key.Down);
         Assert.Equal("Acoustic", _settings.Get(EqualiserSettings.Preset));
         Assert.Equal("Acoustic", ControlAutomationPeer.CreatePeerForElement(Picker(equaliser)).GetProvider<IValueProvider>()!.Value);
@@ -349,7 +351,7 @@ public sealed partial class EqualiserTests : MainWindowTestBase
         _settings.Set(EqualiserSettings.IsOn, true);
         _settings.Set(EqualiserSettings.Preset, name);
 
-        var curve = EqualiserSettings.HeardIn(_settings, _presets)!;
+        var curve = EqualiserSettings.HeardIn(_settings, _presets)!.CurveFor(null);
         Assert.Equal(0, curve.PreAmp);
         Assert.All(curve.Gains, gain => Assert.Equal(0, gain));
         _settings.Set(EqualiserSettings.IsOn, false);

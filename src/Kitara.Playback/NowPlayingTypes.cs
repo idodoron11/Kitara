@@ -34,7 +34,7 @@ public readonly record struct EntryId(long Value);
 public sealed record Entry(EntryId Id, TrackId? Track, string Path, FieldValues? FileFields = null);
 
 /// <summary>The <b>Entry</b> that plays, with the <b>Fields</b> to show for it.</summary>
-/// <param name="Fields">Its <see cref="NowPlaying.DisplayFields"/> (more for a file outside the Library); empty when nothing could be read.</param>
+/// <param name="Fields">Its <see cref="NowPlaying.DisplayFields"/>, and maybe more; empty when nothing could be read.</param>
 public sealed record PlayingEntry(Entry Entry, FieldValues Fields);
 
 /// <summary>What plays when a <b>Track</b> or the whole <b>Now Playing list</b> ends.</summary>
@@ -130,6 +130,9 @@ public sealed record NowPlayingSnapshot(
 
     /// <summary>The user's last change of the list, which <see cref="INowPlaying.Undo"/> takes back; null when there is none.</summary>
     public ListChange? LastChange { get; init; }
+
+    /// <summary>The equaliser of what plays or is paused.</summary>
+    internal NowPlaying.EntryEqualiser? Equaliser { get; init; }
 
     /// <summary>There is a playing Entry that plays, is paused, or can start again (not one that failed).</summary>
     [MemberNotNullWhen(true, nameof(Playing))]

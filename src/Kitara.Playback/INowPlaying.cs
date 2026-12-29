@@ -250,10 +250,23 @@ public interface INowPlaying : IDisposable
     void SetVolume(double gain);
 
     /// <summary>
-    /// Sets the equaliser for everything that plays, null for off (as at first). Off or flat, the samples are unchanged. As the
+    /// Sets how each <b>Track</b> gets its curve, null for off (as at first). It counts for what plays and for all that follows. Each has
+    /// its own from its first sample, also while two overlap, and a file outside the <b>Library</b> by the genre in its tags. Off or flat, the samples are unchanged. As the
     /// volume, it is not queued: it is heard at once, without a click. Any thread may call it, but not during Dispose.
     /// </summary>
-    void SetEqualiser(EqualiserCurve? curve);
+    void SetEqualiser(EqualiserChoice? choice);
+
+    /// <summary>
+    /// What the <b>Track</b> that plays or is paused says about its curve; null when none does. It follows <see cref="UseChosenCurve"/> at once, and
+    /// <see cref="Changed"/> is raised after any other change of it.
+    /// </summary>
+    TrackEqualiser? PlayingEqualiser { get; }
+
+    /// <summary>
+    /// The user chose a curve: the playing Track has that one now, also when it has a preset of its own. The next to start has its own again, and so has the
+    /// same one when it repeats. Not while the presets are chosen by genre. As <see cref="SetEqualiser"/>, it is not queued.
+    /// </summary>
+    void UseChosenCurve();
 
     /// <summary>
     /// Whether pause, stop and another <b>Entry</b> started while one plays fade out what is heard over half a

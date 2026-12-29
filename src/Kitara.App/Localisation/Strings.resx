@@ -458,6 +458,22 @@
     <value>Manual</value>
     <comment>Equaliser window: the entry of the preset list for a setting of the sliders that is no preset.</comment>
   </data>
+  <data name="EqualiserByGenre" xml:space="preserve">
+    <value>Auto-Select by Genre</value>
+    <comment>Equaliser window: the entry of the preset list with which each track gets the preset that is named like its genre.</comment>
+  </data>
+  <data name="EqualiserTrackPreset" xml:space="preserve">
+    <value>This track has its own preset, “{name}”.</value>
+    <comment>Equaliser window, below the sliders, about the track that plays: this preset is used and not the one chosen in the list. {name} is the preset's name.</comment>
+  </data>
+  <data name="EqualiserTrackPresetLeft" xml:space="preserve">
+    <value>This track has its own preset, “{name}”. Yours is used until it ends.</value>
+    <comment>Equaliser window, below the sliders, about the track that plays, after the user moved a slider or chose another preset. {name} is the name of the track's preset. “Yours” is what the sliders or the list are set to; “it” is the track.</comment>
+  </data>
+  <data name="EqualiserTrackPresetMissing" xml:space="preserve">
+    <value>This track has its own preset, “{name}”, which was not found.</value>
+    <comment>Equaliser window, below the sliders, about the track that plays. No preset has this name, so the equaliser changes nothing. {name} is the name.</comment>
+  </data>
   <data name="EqualiserPreAmp" xml:space="preserve">
     <value>Pre-amp</value>
     <comment>Equaliser window: label of the slider that makes everything louder or quieter before the equaliser acts. Short for pre-amplifier.</comment>
