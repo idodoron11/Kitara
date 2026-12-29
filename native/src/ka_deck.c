@@ -3,11 +3,14 @@
 #include <string.h>
 
 #define NO_END UINT64_MAX
+#define NOT_HEARD UINT64_MAX
 
 int ka_deck_init(ka_deck* deck, uint32_t channels, uint32_t capacityFrames, uint32_t spareFrames)
 {
     atomic_init(&deck->end, NO_END);
     atomic_init(&deck->expectsData, 0);
+    atomic_init(&deck->start, 0);
+    deck->heardStart = NOT_HEARD;
     return ka_ring_init(&deck->ring, channels, capacityFrames, spareFrames);
 }
 
@@ -34,6 +37,7 @@ uint32_t ka_deck_flush(ka_deck* deck, const float* frames, uint32_t frameCount, 
 {
     uint32_t written;
     reopen(deck);
+    atomic_store(&deck->start, atomic_load(&deck->ring.writePos)); /* first: a read that finds the new frames knows them */
     if (consumerRuns) {
         written = ka_ring_flush(&deck->ring, frames, frameCount);
     } else {
@@ -71,19 +75,36 @@ uint32_t ka_deck_ready(ka_deck* deck, uint32_t frameCount)
     return readable < frameCount ? readable : frameCount;
 }
 
-void ka_deck_read_ready(ka_deck* deck, float* dst, uint32_t frameCount)
+uint32_t ka_deck_read_ready(ka_deck* deck, float* dst, uint32_t frameCount)
 {
     uint32_t got = ka_ring_read(&deck->ring, dst, frameCount);
     uint32_t channels = deck->ring.channels;
     memset(dst + (size_t)got * channels, 0, (size_t)(frameCount - got) * channels * sizeof(float));
+    return got;
 }
 
-void ka_deck_read_held(ka_deck* deck, float* dst, uint32_t frameCount, float* last)
+uint32_t ka_deck_read_held(ka_deck* deck, float* dst, uint32_t frameCount, float* last)
 {
     uint32_t channels = deck->ring.channels;
     uint32_t got = ka_ring_read(&deck->ring, dst, frameCount);
     if (got) memcpy(last, dst + (size_t)(got - 1) * channels, channels * sizeof(float));
-    for (; got < frameCount; got++) memcpy(dst + (size_t)got * channels, last, channels * sizeof(float));
+    for (uint32_t i = got; i < frameCount; i++) memcpy(dst + (size_t)i * channels, last, channels * sizeof(float));
+    return got;
+}
+
+int ka_deck_has_new_stream(ka_deck* deck, uint32_t got, uint32_t* first)
+{
+    uint64_t start = atomic_load(&deck->start);
+    uint64_t next = ka_ring_read_position(&deck->ring);
+    if (start == deck->heardStart || next < start) return 0; /* the same one, or its flush is still to come */
+    deck->heardStart = start;
+    *first = next - start < got ? got - (uint32_t)(next - start) : 0;
+    return 1;
+}
+
+void ka_deck_goes_on(ka_deck* deck)
+{
+    deck->heardStart = atomic_load(&deck->start);
 }
 
 int ka_deck_expects_data(ka_deck* deck)

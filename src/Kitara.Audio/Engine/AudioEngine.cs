@@ -31,6 +31,8 @@ public sealed partial class AudioEngine : IAudioEngine
     private int _fadesReported; // of those; the open file's producer's
     private volatile int _sampleRate;
 
+    private readonly Lock _equaliserLock = new();
+
     // Whether the end of the open file is where the next one joins or an end to report is one decision.
     private readonly Lock _endLock = new();
     private bool _joins; // until FollowJoin, also when it has joined
@@ -508,6 +510,13 @@ public sealed partial class AudioEngine : IAudioEngine
     }
 
     public void SetVolume(double gain) => _output.SetVolume(gain);
+
+    /// <remarks>Each deck has an equaliser of its own, so that each file could have its own curve; they all get the same one.</remarks>
+    public void SetEqualiser(EqualiserCurve? curve)
+    {
+        lock (_equaliserLock) // so the decks never differ, whoever sets it at the same time
+            for (var deck = 0; deck < _written.Length; deck++) _output.SetEqualiser(curve, deck);
+    }
 
     public void Close()
     {

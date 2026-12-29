@@ -1,3 +1,4 @@
+using Kitara.Audio;
 using Kitara.Library;
 
 namespace Kitara.Playback;
@@ -247,6 +248,12 @@ public interface INowPlaying : IDisposable
     /// other commands it is not queued: it is heard at once, whatever the list is busy with. Any thread may call it, but not during Dispose.
     /// </summary>
     void SetVolume(double gain);
+
+    /// <summary>
+    /// Sets the equaliser for everything that plays, null for off (as at first). Off or flat, the samples are unchanged. As the
+    /// volume, it is not queued: it is heard at once, without a click. Any thread may call it, but not during Dispose.
+    /// </summary>
+    void SetEqualiser(EqualiserCurve? curve);
 
     /// <summary>
     /// Whether pause, stop and another <b>Entry</b> started while one plays fade out what is heard over half a

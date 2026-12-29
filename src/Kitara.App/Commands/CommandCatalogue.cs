@@ -50,6 +50,7 @@ public static class CommandNames
 {
     public const string EditPreferences = nameof(EditPreferences);
     public const string FileScanNewMedia = nameof(FileScanNewMedia);
+    public const string GeneralToggleEqualiser = nameof(GeneralToggleEqualiser);
     public const string GeneralToggleRepeatMode = nameof(GeneralToggleRepeatMode);
     public const string GeneralToggleShuffle = nameof(GeneralToggleShuffle);
     public const string NowPlayingListClear = nameof(NowPlayingListClear);
@@ -62,6 +63,7 @@ public static class CommandNames
     public const string PlaybackPlayPause = nameof(PlaybackPlayPause);
     public const string PlaybackStopAfterCurrent = nameof(PlaybackStopAfterCurrent);
     public const string PlaybackToggleSkip = nameof(PlaybackToggleSkip);
+    public const string ViewEqualiser = nameof(ViewEqualiser);
     public const string ViewJumpList = nameof(ViewJumpList);
     public const string ViewToggleMicroPlayer = nameof(ViewToggleMicroPlayer);
     public const string ViewToggleShowUpcomingTracks = nameof(ViewToggleShowUpcomingTracks);
@@ -185,7 +187,7 @@ public static class CommandCatalogue
         C("PlaybackTempoReset", CommandGroup.Player, F.Global),
         C("PlaybackTempoAssignPreset", CommandGroup.Player, F.Global),
         C("PlaybackTempoUsePreset", CommandGroup.Player, F.Global),
-        C("GeneralToggleEqualiser", CommandGroup.Player, F.Global | F.Toggle),
+        C(CommandNames.GeneralToggleEqualiser, CommandGroup.Player, F.Global | F.Toggle),
         C("GeneralToggleDsp", CommandGroup.Player, F.Global | F.Toggle),
         C("RatingSelectedFilesTickDown", CommandGroup.Rating),
         C("RatingSelectedFilesTickUp", CommandGroup.Rating),
@@ -249,7 +251,7 @@ public static class CommandCatalogue
         C("ViewLayoutAlbumAndTracks", CommandGroup.View),
         C("ViewLayoutJukebox", CommandGroup.View),
         C("ViewLayoutTrackDetails", CommandGroup.View),
-        C("ViewEqualiser", CommandGroup.View, F.Global),
+        C(CommandNames.ViewEqualiser, CommandGroup.View, F.Global),
         C("ViewResetTrackBrowser", CommandGroup.View),
         C("ViewResetThumbBrowser", CommandGroup.View),
         C("ViewLyricsFloating", CommandGroup.View, F.Global),

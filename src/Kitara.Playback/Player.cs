@@ -164,6 +164,8 @@ public sealed partial class Player : IPlayer
 
     public void SetVolume(double gain) => _engine.SetVolume(gain);
 
+    public void SetEqualiser(EqualiserCurve? curve) => _engine.SetEqualiser(curve);
+
     public void SetSmoothFades(bool on) => _fades = on ? Fades.Smooth : Fades.Short;
 
     public void Dispose()

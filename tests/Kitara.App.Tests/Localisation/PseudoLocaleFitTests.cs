@@ -10,6 +10,7 @@ using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Kitara.App.Controls.TrackList;
+using Kitara.App.Features.Equaliser;
 using Kitara.App.Features.Messages;
 using Kitara.App.Features.Preferences;
 using Kitara.App.Localisation;
@@ -23,7 +24,7 @@ namespace Kitara.App.Tests.Localisation;
 /// or runs out of its place. Each window part shown here is checked: the main window, the volume pop-up, the main
 /// menu with every submenu, the quick menu with its theme list, the track list empty and filled,
 /// the Preferences dialog with its question on closing, and the header bar's context menus and
-/// button editor. Later windows add themselves here.
+/// button editor, and the equaliser window. Later windows add themselves here.
 /// </summary>
 public sealed class PseudoLocaleFitTests : MainWindowTestBase
 {
@@ -250,6 +251,23 @@ public sealed class PseudoLocaleFitTests : MainWindowTestBase
             && (!t.Block.GetVisualAncestors().Contains(list) || t.Text == Strings.ToolbarSeparator))]);
         Assert.Contains(texts, t => t.Text == Strings.ToolbarSeparator && t.Block.GetVisualAncestors().Contains(list));
         editor.Close();
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task The_equaliser_window_fits()
+    {
+        var window = ShowWindow();
+        await window.Commands.RunAsync("ViewEqualiser");
+        Dispatcher.UIThread.RunJobs();
+        var equaliser = window.OwnedWindows.OfType<EqualiserWindow>().Single();
+
+        var texts = ShownTexts(equaliser);
+
+        Assert.Contains(texts, t => t.Block.Name == "PreAmpLabel");
+        AssertFit(texts);
+        // The number of a band has nothing to translate.
+        AssertTranslated([.. texts.Where(t => !t.Text.All(char.IsDigit))]);
         window.Close();
     }
 

@@ -1,6 +1,7 @@
 #include "kitara_audio.h"
 #include "ka_crossfade.h"
 #include "ka_deck.h"
+#include "ka_equaliser.h"
 #include "ka_fade.h"
 #include "ka_gain.h"
 
@@ -43,6 +44,9 @@ struct ka_output {
     ka_crossfade crossfade;          /* the consumer's, like the buffer for it */
     float old[MIX_FRAMES * MAX_CHANNELS];
     float last[MAX_CHANNELS];        /* the consumer's: the last frame of the deck that is or becomes the old one; silence once nothing sounds */
+    ka_equaliser equalisers[DECKS];  /* one for each deck, on its frames before the mix; the settings outlive close and open */
+    int equalised;                   /* the consumer's: one of them has changed frames of this render */
+    ma_mutex equaliserLock;          /* between the threads that set a curve and the one that opens; never the consumer's */
     ka_gain volume;                  /* on the finished mix; outlives close and open */
     ka_fade fade;                    /* on the finished mix, whatever the volume is */
     uint32_t channels;
@@ -105,6 +109,28 @@ static int follow(ka_output* o, uint32_t route, uint32_t flags)
     return atomic_compare_exchange_strong(&o->route, &route, !(route & 1) | flags);
 }
 
+/* Applies the deck's own equaliser to the frames just read from it: got of them, and then others up to
+ * frameCount that stand in for missing ones. A stream that begins among them starts with nothing that rings. */
+static void equalise(ka_output* o, uint32_t deck, float* frames, uint32_t got, uint32_t frameCount)
+{
+    ka_equaliser* eq = &o->equalisers[deck];
+    uint32_t first;
+    if (ka_deck_has_new_stream(&o->decks[deck], got, &first)) {
+        o->equalised |= ka_equaliser_apply(eq, frames, first, o->channels);
+        ka_equaliser_restart(eq);
+        frames += (size_t)first * o->channels;
+        frameCount -= first;
+    }
+    o->equalised |= ka_equaliser_apply(eq, frames, frameCount, o->channels);
+}
+
+/* Nothing sounds any more: nothing is left that could end in a click or ring on. */
+static void fall_silent(ka_output* o)
+{
+    memset(o->last, 0, sizeof o->last);
+    for (int i = 0; i < DECKS; i++) ka_equaliser_silence(&o->equalisers[i]);
+}
+
 /* The next frames of the playing deck, up to where the other one begins to overlap it. *goesOn: that
  * one now plays, so there may be more. */
 static uint32_t read_one(ka_output* o, uint32_t route, float* dst, uint32_t frameCount, int* goesOn)
@@ -120,6 +146,7 @@ static uint32_t read_one(ka_output* o, uint32_t route, float* dst, uint32_t fram
     }
     uint32_t got = most ? ka_ring_read(&deck->ring, dst, most) : 0;
     if (got) memcpy(o->last, dst + (size_t)(got - 1) * o->channels, o->channels * sizeof(float));
+    equalise(o, route & 1, dst, got, got);
     if (route & RISES) {
         ka_crossfade_rise(&o->crossfade, dst, got, o->channels);
         if (ka_crossfade_has_risen(&o->crossfade)) {
@@ -130,6 +157,11 @@ static uint32_t read_one(ka_output* o, uint32_t route, float* dst, uint32_t fram
     if (got == frameCount || !joins) return got;
     if (ka_deck_is_over(deck)) {
         *goesOn = follow(o, route, 0); /* also before the overlap was due: nothing is left to fade */
+        if (*goesOn) { /* one piece of sound for the filters too */
+            uint32_t next = !(route & 1);
+            ka_deck_goes_on(&o->decks[next]);
+            ka_equaliser_follow(&o->equalisers[next], &o->equalisers[route & 1]);
+        }
     } else if (overlaps && got == most) {
         uint32_t left = late < o->overlapFrames ? o->overlapFrames - (uint32_t)late : 0;
         *goesOn = follow(o, route, OVERLAPS | RISES);
@@ -156,8 +188,8 @@ static uint32_t read_both(ka_output* o, uint32_t route, float* dst, uint32_t fra
         uint32_t ready = ka_deck_ready(old, n);
         if (ready > 0 || !(route & CUTS)) n = ready;
         if (n == 0) return got;
-        ka_deck_read_ready(deck, dst, n);
-        ka_deck_read_held(old, o->old, n, o->last);
+        equalise(o, route & 1, dst, ka_deck_read_ready(deck, dst, n), n);
+        equalise(o, !(route & 1), o->old, ka_deck_read_held(old, o->old, n, o->last), n);
         ka_crossfade_mix(&o->crossfade, dst, o->old, n, o->channels);
         got += n;
         dst += (size_t)n * o->channels;
@@ -191,6 +223,15 @@ static uint32_t read_decks(ka_output* o, float* dst, uint32_t frameCount)
     return got;
 }
 
+/* What the equaliser has lifted above full scale is cut off there. Without it the frames stay as they are. */
+static void clip(float* frames, size_t samples)
+{
+    for (size_t i = 0; i < samples; i++) {
+        if (frames[i] > 1.0f) frames[i] = 1.0f;
+        else if (frames[i] < -1.0f) frames[i] = -1.0f;
+    }
+}
+
 /* The next frames to be heard: from the decks, then through the processing, which acts at once
  * because it comes after their rings. Devices and the capture output all play what this makes. It runs
  * on the audio thread: it never allocates, locks, waits or calls managed code. Returns how many
@@ -199,9 +240,11 @@ static uint32_t read_decks(ka_output* o, float* dst, uint32_t frameCount)
 static uint32_t render(ka_output* o, float* dst, uint32_t frameCount, uint32_t* wanted)
 {
     *wanted = ka_fade_begin(&o->fade, frameCount);
+    o->equalised = 0;
     uint32_t got = read_decks(o, dst, *wanted);
     ka_gain_apply(&o->volume, dst, got, o->channels);
     ka_fade_apply(&o->fade, dst, got, o->channels);
+    if (o->equalised) clip(dst, (size_t)got * o->channels);
     atomic_fetch_add_explicit(&o->framesConsumed, got, memory_order_relaxed);
     if (*wanted < frameCount) memset(o->last, 0, sizeof o->last); /* it is silent from here on */
     return got;
@@ -219,7 +262,7 @@ static void on_data(ma_device* device, void* output, const void* input, ma_uint3
     float* missing = dst + (size_t)got * o->channels;
     memset(missing, 0, (size_t)(frameCount - got) * o->channels * sizeof(float));
     if (got == wanted) return;
-    memset(o->last, 0, sizeof o->last); /* nothing is left that could end in a click */
+    fall_silent(o);
     ka_fade_apply(&o->fade, missing, wanted - got, o->channels); /* the fade goes on, and so ends, without frames */
     if (expects_data(o))
         atomic_fetch_add_explicit(&o->underrunFrames, wanted - got, memory_order_relaxed);
@@ -240,6 +283,7 @@ KA_API int ka_output_create(int backend, ka_output** output)
     atomic_init(&o->underrunFrames, 0);
     atomic_init(&o->route, 0);
     ka_crossfade_init(&o->crossfade, 1);
+    for (int i = 0; i < DECKS; i++) ka_equaliser_init(&o->equalisers[i]);
     atomic_init(&o->reading, 0);
     atomic_init(&o->captureRunning, 0);
     atomic_init(&o->deviceRunning, 0);
@@ -247,6 +291,12 @@ KA_API int ka_output_create(int backend, ka_output** output)
     atomic_init(&o->events, 0);
     if (ma_event_init(&o->eventSignal) != MA_SUCCESS) { free(o); return KA_ERROR_OUT_OF_MEMORY; }
     if (ma_mutex_init(&o->messageLock) != MA_SUCCESS) { ma_event_uninit(&o->eventSignal); free(o); return KA_ERROR_OUT_OF_MEMORY; }
+    if (ma_mutex_init(&o->equaliserLock) != MA_SUCCESS) {
+        ma_mutex_uninit(&o->messageLock);
+        ma_event_uninit(&o->eventSignal);
+        free(o);
+        return KA_ERROR_OUT_OF_MEMORY;
+    }
 
     if (backend != KA_BACKEND_CAPTURE) {
         ma_backend nullBackend[] = { ma_backend_null };
@@ -255,6 +305,7 @@ KA_API int ka_output_create(int backend, ka_output** output)
             ? ma_context_init(nullBackend, 1, &cfg, &o->context)
             : ma_context_init(NULL, 0, &cfg, &o->context);
         if (r != MA_SUCCESS) {
+            ma_mutex_uninit(&o->equaliserLock);
             ma_mutex_uninit(&o->messageLock);
             ma_event_uninit(&o->eventSignal);
             free(o);
@@ -272,6 +323,7 @@ KA_API void ka_output_destroy(ka_output* o)
     if (!o) return;
     ka_output_close(o);
     if (o->contextReady) ma_context_uninit(&o->context);
+    ma_mutex_uninit(&o->equaliserLock);
     ma_mutex_uninit(&o->messageLock);
     ma_event_uninit(&o->eventSignal);
     free(o);
@@ -318,6 +370,9 @@ KA_API int ka_output_open(ka_output* o, uint32_t channels, uint32_t sampleRate, 
     o->sampleRate = rate;
     ka_fade_init(&o->fade, rate / RAMPS_PER_SECOND);
     ka_crossfade_init(&o->crossfade, rate / RAMPS_PER_SECOND);
+    ma_mutex_lock(&o->equaliserLock);
+    for (int i = 0; i < DECKS; i++) ka_equaliser_open(&o->equalisers[i], rate, rate / RAMPS_PER_SECOND);
+    ma_mutex_unlock(&o->equaliserLock);
     atomic_store(&o->framesConsumed, 0);
     atomic_store(&o->underrunFrames, 0);
     atomic_store(&o->route, 0);
@@ -335,8 +390,9 @@ KA_API int ka_output_start(ka_output* o)
 {
     if (!o || !o->decksReady) return KA_ERROR_NOT_OPEN;
     if (consumer_may_run(o)) return KA_OK;
-    /* Nothing sounds yet, so the volume need not glide: a change made while stopped holds from the first frame. */
+    /* Nothing sounds yet, so nothing need glide: a change made while stopped holds from the first frame. */
     ka_gain_settle(&o->volume, o->sampleRate / RAMPS_PER_SECOND);
+    for (int i = 0; i < DECKS; i++) ka_equaliser_settle(&o->equalisers[i]);
     memset(o->last, 0, sizeof o->last);
     if (o->backend == KA_BACKEND_CAPTURE) {
         atomic_store(&o->captureRunning, 1);
@@ -377,6 +433,9 @@ KA_API void ka_output_close(ka_output* o)
     if (o->decksReady) {
         for (int i = 0; i < DECKS; i++) ka_deck_uninit(&o->decks[i]);
         o->decksReady = 0;
+        ma_mutex_lock(&o->equaliserLock);
+        for (int i = 0; i < DECKS; i++) ka_equaliser_close(&o->equalisers[i]);
+        ma_mutex_unlock(&o->equaliserLock);
     }
     o->channels = o->sampleRate = 0;
 }
@@ -478,6 +537,15 @@ KA_API void ka_output_set_volume(ka_output* o, float gain)
     if (o) ka_gain_set(&o->volume, gain);
 }
 
+KA_API int ka_output_set_equaliser(ka_output* o, int deck, double preAmp, const double* gains, uint32_t bands)
+{
+    if (!o || deck < 0 || deck >= DECKS) return KA_ERROR_INVALID_ARGUMENT;
+    ma_mutex_lock(&o->equaliserLock);
+    int refused = ka_equaliser_set(&o->equalisers[deck], preAmp, gains, bands);
+    ma_mutex_unlock(&o->equaliserLock);
+    return refused ? KA_ERROR_INVALID_ARGUMENT : KA_OK;
+}
+
 static uint32_t frames_in(const ka_output* o, uint32_t milliseconds)
 {
     return (uint32_t)((uint64_t)o->sampleRate * milliseconds / 1000);
@@ -521,7 +589,10 @@ KA_API uint32_t ka_output_capture_drain(ka_output* o, float* dst, uint32_t frame
     /* As in on_data, but only where no frames follow: a reader that is faster than time finds a
      * deck dry while they are only late. */
     int playing = ka_output_playing_deck(o);
-    if (ended[playing] && (ended[!playing] || !ka_output_is_overlapping(o))) ka_fade_apply(&o->fade, dst + (size_t)got * o->channels, wanted - got, o->channels);
+    if (ended[playing] && (ended[!playing] || !ka_output_is_overlapping(o)) && got < wanted) {
+        fall_silent(o);
+        ka_fade_apply(&o->fade, dst + (size_t)got * o->channels, wanted - got, o->channels);
+    }
     return got;
 }
 

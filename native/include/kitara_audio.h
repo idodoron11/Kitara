@@ -10,9 +10,9 @@
  * the callback goes on with the first frame of the other one, if the host asked for that join. The
  * join can also overlap: then both are heard together for a while, before the end of the first.
  *
- * The device callback takes frames out of the playing deck, applies the volume and the fade, zero-fills any
- * shortfall and counts them; a capture output runs the same code. It never allocates, locks or
- * waits. Processing sits behind the decks so that a change is heard at once, not after what is
+ * The device callback takes frames out of the playing deck, applies that deck's equaliser, then the volume
+ * and the fade, zero-fills any shortfall and counts them; a capture output runs the same code. It never
+ * allocates, locks or waits. Processing sits behind the decks so that a change is heard at once, not after what is
  * buffered: settings reach the callback as whole values swapped in atomically. Nothing calls back
  * into the host: there is no callback registration in this API, so no managed code ever runs on the
  * audio thread. Notifications (device lost, errors) are delivered by a host thread blocking in
@@ -24,7 +24,7 @@
  * Threads: one producer thread for each deck calls ka_output_write / ka_output_writable /
  * ka_output_flush / ka_output_end_of_stream; the control calls (open, start, stop, set_join,
  * set_overlapping_join, play_deck, fade_out, fade_in, close, destroy) must not overlap each other, nor, for open, start,
- * stop, close and destroy, a producer. ka_output_set_volume, ka_output_is_faded_out,
+ * stop, close and destroy, a producer. ka_output_set_volume, ka_output_set_equaliser, ka_output_is_faded_out,
  * ka_output_playing_deck, ka_output_is_overlapping, ka_output_frames_consumed, ka_output_read_position and
  * ka_output_underrun_frames may be called from any thread. */
 #ifndef KITARA_AUDIO_H
@@ -129,6 +129,18 @@ KA_API int ka_output_playing_deck(ka_output* output);
  * first). It acts behind the decks, on what the device takes next, and ramps there over 5 ms so it
  * does not click; a stopped output starts at it. It outlives close and open. Any thread. */
 KA_API void ka_output_set_volume(ka_output* output, float gain);
+
+/* Sets the equaliser of one deck: a gain on its frames and then a peaking filter for each band, all in dB.
+ * There are 10 bands, an octave wide, at 31.25, 62.5, 125, 250, 500, 1000, 2000, 4000, 8000 and 16000 Hz, or
+ * 15 bands, 0.79 octaves wide, at 31.25, 49.2, 77.5, 122, 192.3, 302.9, 477, 751.3, 1183.3, 1863.7, 2935.3,
+ * 4623.1, 7281.4, 11468.3 and 18062.5 Hz; or 0 for off, as at first (gains is then ignored). A band from
+ * nine tenths of half the sample rate up has no filter. Off, or with every value 0, the samples are unchanged.
+ * It acts behind the decks, on what the device takes next, and a change glides over 5 ms so it does not
+ * click; a stopped output starts at it, and so does a stream that begins after a flush. A deck that joins
+ * another without an overlap goes on with what still rings there, and glides to its own curve. While an
+ * equaliser acts, what would leave the output above full scale is cut off there. It outlives close and
+ * open. Any thread; it may wait for another that sets one, never for the audio callback. */
+KA_API int ka_output_set_equaliser(ka_output* output, int deck, double preAmp, const double* gains, uint32_t bands);
 
 /* Fades everything the output plays down to silence, from the level it has reached, and then holds: no
  * frame is taken from the decks until the next fade in, though the device runs on. The gain is

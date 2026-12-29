@@ -1,5 +1,6 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Kitara.App.Features.Equaliser;
 using Kitara.App.Features.Messages;
 using Kitara.App.Features.NowPlaying;
 using Kitara.App.Features.PlayerBar;
@@ -20,13 +21,14 @@ namespace Kitara.App;
 /// </summary>
 public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 {
-    /// <param name="settings">Holds the <b>Preferences</b> of Now Playing, of the volume and of how the lists set off what plays, and the Playing Tracks <b>Panel</b>'s <b>UI state</b>.</param>
+    /// <param name="settings">Holds the <b>Preferences</b> of Now Playing, of the volume, of the equaliser and of how the lists set off what plays, and the Playing Tracks <b>Panel</b>'s <b>UI state</b>.</param>
     public MainWindowViewModel(INowPlaying nowPlaying, ILibrary library, ISettingsStore settings)
     {
         NowPlaying = nowPlaying;
         Library = library;
         NowPlayingPreferences = new NowPlayingPreferences(nowPlaying, settings);
         Volume = new VolumeViewModel(nowPlaying, settings);
+        Equaliser = new EqualiserViewModel(nowPlaying, settings);
         PlayerBar = new PlayerBarViewModel(nowPlaying, NowPlayingPreferences, Volume);
         Message = new MessageBarViewModel(nowPlaying);
         Scanner = new LibraryScanner(library, Message);
@@ -47,6 +49,9 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     /// <summary>The volume and mute.</summary>
     public VolumeViewModel Volume { get; }
+
+    /// <summary>The equaliser.</summary>
+    public EqualiserViewModel Equaliser { get; }
 
     /// <summary>The non-modal message naming why a file could not be opened or played.</summary>
     public MessageBarViewModel Message { get; }
@@ -77,6 +82,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         Scanner.Dispose();
         Message.Dispose();
         PlayerBar.Dispose();
+        Equaliser.Dispose();
         Volume.Dispose();
         NowPlayingPreferences.Dispose();
     }

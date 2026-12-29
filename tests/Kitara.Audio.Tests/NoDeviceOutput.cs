@@ -19,6 +19,8 @@ public sealed class NoDeviceOutput : IAudioOutput
 
     public void SetVolume(double gain) { }
 
+    public void SetEqualiser(EqualiserCurve? curve, int deck) { }
+
     public void FadeOut(TimeSpan length) { }
 
     public void FadeIn(TimeSpan length) { }

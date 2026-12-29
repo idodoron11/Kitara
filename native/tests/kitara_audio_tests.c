@@ -1,6 +1,7 @@
 /* Kitara native wrapper tests. Runs under CTest (cmake --workflow --preset default).
  * Each test is a function; CHECK records a failure and keeps going. Exit code = failures. */
 #include "ka_convert.h"
+#include "ka_equaliser.h"
 #include "ka_fade.h"
 #include "ka_gain.h"
 #include "ka_ring.h"
@@ -490,6 +491,108 @@ static void test_a_fade_takes_its_request_without_a_lock_and_ends_in_the_middle_
     }
     CHECK(ka_fade_is_out(&fade));
     CHECK(ka_fade_begin(&fade, 5) == 0);
+}
+
+/* Three curves that share no value, set in turn as fast as possible. */
+#define EQ_CURVES 3
+#define EQ_TAKES 20000
+
+static void set_curve(ka_equaliser* eq, uint32_t number)
+{
+    static const uint32_t bands[EQ_CURVES] = { 10, 15, 0 };
+    static const double preAmps[EQ_CURVES] = { 3, -6, 0 };
+    double gains[KA_EQUALISER_BANDS];
+    for (int i = 0; i < KA_EQUALISER_BANDS; i++) gains[i] = number == 0 ? 12 - i : i - 12.5;
+    CHECK(ka_equaliser_set(eq, preAmps[number], gains, bands[number]) == 0);
+}
+
+typedef struct { ka_equaliser* eq; _Atomic int stop; } curve_args;
+
+static void curve_setter(void* p)
+{
+    curve_args* a = (curve_args*)p;
+    for (uint32_t i = 0; !atomic_load(&a->stop); i++) set_curve(a->eq, i % EQ_CURVES);
+}
+
+static void test_an_equaliser_takes_whole_curves_without_a_lock_however_fast_they_change(void)
+{
+    static ka_equaliser eq, references[EQ_CURVES];
+    for (uint32_t i = 0; i < EQ_CURVES; i++) {
+        ka_equaliser_init(&references[i]);
+        set_curve(&references[i], i);
+        ka_equaliser_open(&references[i], 48000, 240);
+    }
+    ka_equaliser_init(&eq);
+    ka_equaliser_open(&eq, 48000, 240);
+    CHECK(atomic_is_lock_free(&eq.latest));
+
+    curve_args args = { &eq, 0 };
+    thread_start start = { curve_setter, &args };
+    test_thread setter = thread_run(&start);
+    int torn = 0, seen[EQ_CURVES] = { 0 };
+    for (int take = 0; take < EQ_TAKES || !(seen[0] && seen[1] && seen[2]); take++) {
+        ka_equaliser_restart(&eq);
+        int found = 0;
+        for (int i = 0; i < EQ_CURVES; i++)
+            if (memcmp(&eq.curves[eq.goal], &references[i].curves[references[i].goal], sizeof(ka_curve)) == 0) { found = 1; seen[i] = 1; }
+        if (!found) torn++;
+        if (take % 64 == 0) yield_now();
+    }
+    atomic_store(&args.stop, 1);
+    thread_join(setter);
+    CHECK(torn == 0);
+}
+
+static void test_an_equaliser_forgets_what_has_decayed_and_what_is_not_a_number(void)
+{
+    static ka_equaliser eq;
+    float frames[512];
+    ka_equaliser_init(&eq);
+    set_curve(&eq, 0);
+    ka_equaliser_open(&eq, 48000, 240);
+    static const float bad[2] = { NAN, INFINITY };
+    for (int i = 0; i < 2; i++) {
+        for (int f = 0; f < 512; f++) frames[f] = 0.25f;
+        frames[100] = bad[i];
+        ka_equaliser_apply(&eq, frames, 512, 1);
+        memset(frames, 0, sizeof frames);
+        ka_equaliser_apply(&eq, frames, 512, 1);
+        int finite = 1;
+        for (int f = 0; f < 512; f++) if (!isfinite(frames[f])) finite = 0;
+        CHECK(finite);
+    }
+
+    /* 4 s of silence: the memory gets to 0 itself, and nothing in it was ever a denormal number after a read. */
+    int normal = 1, rang = 0;
+    for (int read = 0; read < 4 * 48000 / 512; read++) {
+        memset(frames, 0, sizeof frames);
+        ka_equaliser_apply(&eq, frames, 512, 1);
+        for (int i = 0; i <= 10; i++) {
+            double h = eq.history[0][0][i][0];
+            if (h != 0) rang = 1;
+            if (h != 0 && fabs(h) < 1e-30) normal = 0;
+        }
+    }
+    CHECK(rang);
+    CHECK(normal);
+    for (int i = 0; i <= 10; i++) CHECK(eq.history[0][0][i][0] == 0 && eq.history[0][0][i][1] == 0);
+}
+
+static void test_an_equaliser_refuses_what_is_no_curve(void)
+{
+    ka_output* output = NULL;
+    double gains[KA_EQUALISER_BANDS] = { 0 };
+    CHECK(ka_output_create(KA_BACKEND_CAPTURE, &output) == KA_OK);
+    CHECK(ka_output_set_equaliser(output, 0, 0, gains, 10) == KA_OK);
+    CHECK(ka_output_set_equaliser(output, 1, 0, gains, 15) == KA_OK);
+    CHECK(ka_output_set_equaliser(output, 1, 0, NULL, 0) == KA_OK);
+    CHECK(ka_output_set_equaliser(output, 0, 0, gains, 12) == KA_ERROR_INVALID_ARGUMENT);
+    CHECK(ka_output_set_equaliser(output, 0, 0, NULL, 10) == KA_ERROR_INVALID_ARGUMENT);
+    CHECK(ka_output_set_equaliser(output, 2, 0, gains, 10) == KA_ERROR_INVALID_ARGUMENT);
+    CHECK(ka_output_set_equaliser(output, 0, INFINITY, gains, 10) == KA_ERROR_INVALID_ARGUMENT);
+    gains[3] = NAN;
+    CHECK(ka_output_set_equaliser(output, 0, 0, gains, 10) == KA_ERROR_INVALID_ARGUMENT);
+    ka_output_destroy(output);
 }
 
 enum { CONVERT_SAMPLES = 1 << 16 };
@@ -1339,6 +1442,9 @@ int main(void)
     test_discard_empties_the_ring_while_no_consumer_runs();
     test_a_gain_takes_its_target_without_a_lock_and_ramps_across_reads();
     test_a_fade_takes_its_request_without_a_lock_and_ends_in_the_middle_of_a_read();
+    test_an_equaliser_takes_whole_curves_without_a_lock_however_fast_they_change();
+    test_an_equaliser_forgets_what_has_decayed_and_what_is_not_a_number();
+    test_an_equaliser_refuses_what_is_no_curve();
     test_f32_to_s32_keeps_every_24_bit_sample_through_an_s24_device_format();
     test_f32_to_s32_keeps_every_16_bit_sample_through_an_s16_device_format();
     test_f32_to_s32_clamps_full_scale_and_beyond();

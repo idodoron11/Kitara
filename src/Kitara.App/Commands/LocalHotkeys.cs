@@ -40,8 +40,21 @@ public static class LocalHotkeys
     /// (the Hotkeys capture box takes every key), and Enter and Escape always press the dialog's
     /// default and cancel buttons.
     /// </summary>
-    public static void AttachToDialog(Window dialog, CommandDispatcher commands, Func<IReadOnlyList<HotkeyBinding>> bindings, Func<HostOs> os)
+    /// <param name="combinationsFirst">
+    /// For a window that stays open beside the main window: a key pressed with Ctrl, Alt or Cmd runs its <b>Command</b>
+    /// before a control sees it, unless a text box has the focus. The keys that lists and sliders need have none of those.
+    /// </param>
+    public static void AttachToDialog(Window dialog, CommandDispatcher commands, Func<IReadOnlyList<HotkeyBinding>> bindings, Func<HostOs> os, bool combinationsFirst = false)
     {
+        if (combinationsFirst)
+        {
+            dialog.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+            {
+                if ((e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Alt | KeyModifiers.Meta)) == 0 || e.Source is TextBox) return;
+                OnKeyDown(dialog, e, commands, bindings, os);
+            }, RoutingStrategies.Tunnel);
+        }
+
         // Bubble, so the focused control acts on the key first.
         dialog.AddHandler(InputElement.KeyDownEvent, (_, e) =>
         {

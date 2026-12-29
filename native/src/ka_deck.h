@@ -13,6 +13,8 @@ typedef struct ka_deck {
     ka_ring ring;
     _Atomic uint64_t end;    /* written by the producer: the position after the last frame, once that is written */
     _Atomic int expectsData; /* written by the producer: running dry now is an underrun */
+    _Atomic uint64_t start;  /* written by the producer: the position of the first frame of the stream, before the flush that brings it */
+    uint64_t heardStart;     /* the consumer's: the start of the stream it has read from last */
 } ka_deck;
 
 /* As ka_ring_init. */
@@ -20,7 +22,8 @@ int ka_deck_init(ka_deck* deck, uint32_t channels, uint32_t capacityFrames, uint
 void ka_deck_uninit(ka_deck* deck);
 
 /* Producer: as ka_ring_write and ka_ring_flush (with no consumer running, the old frames go at once).
- * Frames that follow the end of a stream take that back. */
+ * Frames that follow the end of a stream take that back. A flush begins another stream: another file, or
+ * another place in the same one. */
 uint32_t ka_deck_write(ka_deck* deck, const float* frames, uint32_t frameCount);
 uint32_t ka_deck_flush(ka_deck* deck, const float* frames, uint32_t frameCount, int consumerRuns);
 /* Producer: nothing follows what is written. Complete: another deck may go on after it. */
@@ -33,10 +36,15 @@ uint64_t ka_deck_left(ka_deck* deck);
 /* Consumer: how many of frameCount frames can play now, frames of silence included where nothing
  * follows any more. 0 while the next ones are only late. */
 uint32_t ka_deck_ready(ka_deck* deck, uint32_t frameCount);
-/* Consumer: reads frameCount frames, with silence for those there are not. */
-void ka_deck_read_ready(ka_deck* deck, float* dst, uint32_t frameCount);
+/* Consumer: reads frameCount frames, with silence for those there are not. Returns how many there were. */
+uint32_t ka_deck_read_ready(ka_deck* deck, float* dst, uint32_t frameCount);
 /* The same, but goes on at the level of the last frame, which it keeps in `last`: for a stream that breaks off while its gain falls. */
-void ka_deck_read_held(ka_deck* deck, float* dst, uint32_t frameCount, float* last);
+uint32_t ka_deck_read_held(ka_deck* deck, float* dst, uint32_t frameCount, float* last);
+/* Consumer, after a read of `got` frames: whether it is the first to reach another stream. *first
+ * receives how many of the frames still belong to the one before. */
+int ka_deck_has_new_stream(ka_deck* deck, uint32_t got, uint32_t* first);
+/* Consumer: the stream that waits here goes on with one from the other deck, and so is not a new one. */
+void ka_deck_goes_on(ka_deck* deck);
 /* Any thread. */
 int ka_deck_expects_data(ka_deck* deck);
 

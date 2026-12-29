@@ -6,6 +6,7 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Kitara.App.Controls.TrackList;
+using Kitara.App.Features.Equaliser;
 using Kitara.App.Features.PlayingTracks;
 using Kitara.App.Frame;
 using Kitara.App.Theme;
@@ -293,6 +294,22 @@ public sealed class MainWindowSnapshotTests : MainWindowTestBase
         Dispatcher.UIThread.RunJobs();
         Check(window, "volume-button-muted");
         CheckInKitaraDark(window, "volume-button-muted-dark");
+        window.Close();
+        AssertAllMatched();
+    }
+
+    [AvaloniaFact]
+    public async Task The_equaliser_window_matches_its_baselines_off_and_with_a_preset()
+    {
+        var window = ShowWindow();
+        await window.Commands.RunAsync("ViewEqualiser");
+        Dispatcher.UIThread.RunJobs();
+        var equaliser = window.OwnedWindows.OfType<EqualiserWindow>().Single();
+        Check(equaliser, "equaliser-off");
+
+        _settings.Set(EqualiserSettings.IsOn, true);
+        _settings.Set(EqualiserSettings.Preset, "Rock");
+        CheckAtEveryScaling(equaliser, "equaliser");
         window.Close();
         AssertAllMatched();
     }

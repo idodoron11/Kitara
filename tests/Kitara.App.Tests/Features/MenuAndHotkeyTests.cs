@@ -495,8 +495,8 @@ public sealed class MenuAndHotkeyTests : MainWindowTestBase
                 "PlaybackSkipBack", "PlaybackSkipForward", "PlaybackMediumSkipBack",
                 "PlaybackMediumSkipForward", "PlaybackLargeSkipBack", "PlaybackLargeSkipForward", "PlaybackStop", "PlaybackStopAfterCurrent",
                 "PlaybackPlayNow", "PlaybackPlayAlbumNow", "PlaybackPlayNext", "PlaybackPlayLast", "PlaybackToggleSkip", "PlaybackPlayAllShuffled", "PlaybackPlayAllInPanelShuffled", "GeneralToggleShuffle", "GeneralToggleRepeatMode",
-                "PlaybackVolumeMute", "PlaybackVolumeDown", "PlaybackVolumeUp",
-                "ViewApplicationMinimise", "ViewToggleShowHeaderBar", "ViewToggleShowUpcomingTracks", "GeneralSelectVolume", "ViewToolbarSeparator",
+                "PlaybackVolumeMute", "PlaybackVolumeDown", "PlaybackVolumeUp", "GeneralToggleEqualiser",
+                "ViewApplicationMinimise", "ViewEqualiser", "ViewToggleShowHeaderBar", "ViewToggleShowUpcomingTracks", "GeneralSelectVolume", "ViewToolbarSeparator",
             ],
             window.Commands.Visible.Select(c => c.Name));
         window.Close();

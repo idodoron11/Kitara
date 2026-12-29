@@ -32,7 +32,7 @@ public sealed class CrossfadeTests : MainWindowTestBase
     [AvaloniaFact]
     public void The_player_tab_starts_with_the_defaults_and_keeps_what_is_chosen()
     {
-        var window = ShowWindow(sections: _ => [new SoundEffectsSection()]);
+        var window = ShowWindow(sections: w => [new SoundEffectsSection(w.Commands)]);
         var preferences = OpenPreferences(window);
         var (crossfade, period) = (Part<CheckBox>(preferences, "Crossfade"), Part<NumericUpDown>(preferences, "CrossfadePeriod"));
         var (fadeIn, exceptAlbums) = (Part<NumericUpDown>(preferences, "CrossfadeFadeIn"), Part<CheckBox>(preferences, "CrossfadeExceptAlbums"));
@@ -57,7 +57,7 @@ public sealed class CrossfadeTests : MainWindowTestBase
         ReopenSettings();
 
         Assert.Equal(new CrossfadeSettings(TimeSpan.FromSeconds(12), TimeSpan.Zero, ExceptAlbums: false, WhenSkipping: true), InEffect);
-        window = ShowWindow(sections: _ => [new SoundEffectsSection()]);
+        window = ShowWindow(sections: w => [new SoundEffectsSection(w.Commands)]);
         preferences = OpenPreferences(window);
         Assert.Equal((12m, 0m), (Part<NumericUpDown>(preferences, "CrossfadePeriod").Value, Part<NumericUpDown>(preferences, "CrossfadeFadeIn").Value));
         Part<NumericUpDown>(preferences, "CrossfadePeriod").Value = null; // emptied
