@@ -146,9 +146,16 @@ public sealed partial class Player : IPlayer
         var done = new TaskCompletionSource<PlayerSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
         if (!TryPost(() =>
             {
-                KeepFromJoining();
-                if (_next is { } next) next.IsHeld = true;
-                done.SetResult(_current);
+                // Now Playing waits for the answer, so there is one whatever fails.
+                try
+                {
+                    KeepFromJoining();
+                    if (_next is { } next) next.IsHeld = true;
+                }
+                finally
+                {
+                    done.SetResult(_current);
+                }
             }))
             done.SetResult(Current);
         return done.Task;

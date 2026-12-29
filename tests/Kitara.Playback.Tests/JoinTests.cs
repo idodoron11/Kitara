@@ -247,6 +247,23 @@ public sealed class JoinTests : FadeTestBase, IClassFixture<FadeTestBase.Files>
         Assert.All(recorder.Seen.Where(seen => seen.Snapshot.Path == Next), seen => Assert.Equal(TimeSpan.FromSeconds(30), seen.Snapshot.Duration));
     }
 
+    /// <summary>Cannot say whether the next file has started.</summary>
+    private sealed class NoHoldEngine(IAudioEngine inner) : ForwardingEngine(inner)
+    {
+        public override bool HoldJoin() => throw new InvalidOperationException("It cannot be held.");
+    }
+
+    /// <summary>Now Playing's thread waits for the answer, without a limit.</summary>
+    [Fact]
+    public async Task Holding_the_next_file_answers_also_when_the_engine_fails()
+    {
+        using var player = new Player(new NoHoldEngine(_engine), NullLogger<Player>.Instance);
+
+        var held = player.HoldNextAsync();
+
+        Assert.Equal(PlayerState.NoFile, (await held.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken)).State);
+    }
+
     /// <summary>Holds the player's thread, so all it is asked or told waits, until disposed.</summary>
     private Waiting WhileThePlayerWaits() => new(this);
 
