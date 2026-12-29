@@ -19,7 +19,7 @@ internal abstract class ForwardingEngine(IAudioEngine inner) : IAudioEngine
 
     public virtual AudioFileInfo? FollowJoin() => inner.FollowJoin();
 
-    public void DropPrepared() => inner.DropPrepared();
+    public virtual void DropPrepared() => inner.DropPrepared();
 
     public void PrepareSeek(TimeSpan position) => inner.PrepareSeek(position);
 

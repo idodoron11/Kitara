@@ -284,6 +284,7 @@ public sealed class JoinTests : FadeTestBase, IClassFixture<FadeTestBase.Files>
         Assert.Null(await ready);
         if (paused)
         {
+            Assert.Empty(Listen(4800)); // nor in what would be left of a fade
             Assert.Equal(PlayerState.Paused, player.Current.State);
             player.Play();
         }

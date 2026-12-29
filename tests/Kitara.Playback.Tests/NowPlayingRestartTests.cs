@@ -93,7 +93,7 @@ public sealed class NowPlayingRestartTests : IDisposable
         public void PlayOut()
         {
             NowPlaying.Settle(_player);
-            _capture.PlayOut(() => Now.State == PlayerState.Stopped, "playback has stopped");
+            _capture.PlayOut(() => Now.State == PlayerState.Stopped, "playback has stopped", () => $"the player: {_player.Current}; Now Playing: {Now.State}");
         }
 
         /// <summary>Ends as a killed process does: nothing more reaches the Library.</summary>

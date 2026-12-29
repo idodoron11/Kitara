@@ -293,6 +293,90 @@ public sealed partial class ShuffleTests : NowPlayingTestBase
     }
 
     [Fact]
+    public async Task Removing_the_playing_entry_uses_up_the_queued_one_that_starts_also_when_that_played_last_before_it()
+    {
+        await AddAsync("A1", "B1", "C1");
+        for (var seed = 1; seed <= 20; seed++)
+        {
+            StartOver(seed);
+            await _nowPlaying.PlayNowAsync(Tracks("A1", "B1"), 0);
+            await ShuffleAsync();
+            _nowPlaying.SetRepeat(RepeatMode.All);
+            await _nowPlaying.QueueNextAsync(Tracks("C1"));
+            await PlayOnAsync(2);
+            Assert.Equal("B1", Playing);
+            // C has played before B, and in some of the new orders comes right after it: going back from it queues it again.
+            if (await NextAsync() != "C1") continue;
+            Assert.Equal("B1", await PreviousAsync());
+
+            _nowPlaying.Remove([_nowPlaying.Current.Playing!.Entry.Id]);
+            await SettleAsync();
+
+            Assert.Equal("C1", Playing);
+            Assert.Empty(_nowPlaying.Current.Queued);
+            Assert.DoesNotContain(_nowPlaying.Current.Playing!.Entry, _nowPlaying.Current.Upcoming);
+            return;
+        }
+
+        Assert.Fail("no order began with C");
+    }
+
+    [Fact]
+    public async Task Removing_the_stopped_entry_leaves_the_queue_as_it_is_also_with_the_one_that_played_before_it_queued()
+    {
+        await AddAsync("A1", "B1", "C1", "D1");
+        for (var seed = 1; seed <= 20; seed++)
+        {
+            StartOver(seed);
+            await _nowPlaying.PlayNowAsync(Tracks("A1", "B1"), 0);
+            await ShuffleAsync();
+            _nowPlaying.SetRepeat(RepeatMode.All);
+            await _nowPlaying.QueueNextAsync(Tracks("C1"));
+            await PlayOnAsync(2);
+            if (await NextAsync() != "C1") continue; // as above
+            await PreviousAsync();
+            await _nowPlaying.QueueNextAsync(Tracks("D1"));
+            _nowPlaying.Move([_nowPlaying.Current.Queued[^1].Id], null, inUpcoming: true);
+            await SettleAsync();
+            Assert.Equal(["D1", "C1"], _nowPlaying.Current.Queued.Select(TitleOf));
+
+            _nowPlaying.Stop();
+            _nowPlaying.Remove([_nowPlaying.Current.Playing!.Entry.Id]);
+            await SettleAsync();
+
+            Assert.Equal(["D1", "C1"], _nowPlaying.Current.Queued.Select(TitleOf));
+            Assert.DoesNotContain(_nowPlaying.Current.Playing?.Entry, _nowPlaying.Current.Upcoming); // it is where it is queued, and not where playback is
+            _nowPlaying.Play();
+            await SettleAsync();
+            if (Playing != "D1") Assert.Equal("D1", await NextAsync());
+            Assert.Equal("C1", await NextAsync());
+            return;
+        }
+
+        Assert.Fail("no order began with C");
+    }
+
+    [Fact]
+    public async Task Play_after_a_stop_keeps_what_is_queued_or_selected_though_the_next_order_begins_with_the_same_entry()
+    {
+        await AddAsync("A1", "B1", "C1");
+        await _nowPlaying.PlayNowAsync(Tracks("A1"), 0);
+        await ShuffleAsync();
+        _nowPlaying.SetRepeat(RepeatMode.All);
+        await SettleAsync();
+        Assert.Equal("A1", TitleOf(_nowPlaying.Current.Next));
+        await _nowPlaying.QueueNextAsync(Tracks("B1"));
+        _nowPlaying.FollowCursor(_tracks["C1"]);
+
+        _nowPlaying.Stop();
+        _nowPlaying.Play();
+        await SettleAsync();
+
+        Assert.Equal("A1", Playing);
+        Assert.Equal(["B1", "C1"], await PlayOnAsync(2));
+    }
+
+    [Fact]
     public async Task A_new_order_starts_by_itself_at_the_end_of_the_last_with_repeat_all()
     {
         await AddAsync("A1", "B1");
@@ -300,15 +384,12 @@ public sealed partial class ShuffleTests : NowPlayingTestBase
         await ShuffleAsync();
         _nowPlaying.SetRepeat(RepeatMode.All);
 
-        var played = new List<string>();
-        PlayOut(
-            _nowPlaying,
-            () =>
-            {
-                if (Playing != played.LastOrDefault()) played.Add(Playing!);
-                return played.Count == 4;
-            },
-            "two orders have played");
+        var played = new List<string> { Playing! };
+        _nowPlaying.Changed += (_, now) =>
+        {
+            if (TitleOf(now.Playing?.Entry) is { } title && title != played[^1]) played.Add(title);
+        };
+        PlayTracks(_nowPlaying, 3);
 
         Assert.Equal(["A1", "B1", "A1", "B1"], played);
     }

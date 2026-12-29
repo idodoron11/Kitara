@@ -85,7 +85,7 @@ public sealed partial class NowPlayingTests : NowPlayingTestBase
         _nowPlaying.Changed += hold;
         _nowPlaying.Seek(TimeSpan.FromSeconds(1));
         Assert.True(held.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
-        _capture.PlayOut(() => _engine.Position > TimeSpan.FromSeconds(1), "it plays at the new place");
+        _capture.PlayOut(() => _engine.Position > TimeSpan.FromSeconds(1), "it plays at the new place", () => Describe(_nowPlaying));
         meanwhile();
         release.Set();
         _nowPlaying.Changed -= hold;
@@ -197,7 +197,7 @@ public sealed partial class NowPlayingTests : NowPlayingTestBase
         {
             _nowPlaying.Next();
             _player.HoldNextAsync().GetAwaiter().GetResult(); // the command has reached the player
-            _capture.PlayOut(() => _player.Current.HasEnded, "the first track has ended");
+            _capture.PlayOut(() => _player.Current.HasEnded, "the first track has ended", () => Describe(_nowPlaying));
         });
 
         _recorder.WaitFor(s => Plays(s, "Two"));
@@ -216,7 +216,7 @@ public sealed partial class NowPlayingTests : NowPlayingTestBase
         {
             _nowPlaying.Stop();
             _player.HoldNextAsync().GetAwaiter().GetResult(); // the command has reached the player
-            _capture.PlayOut(() => _player.Current.HasEnded, "the first track has ended");
+            _capture.PlayOut(() => _player.Current.HasEnded, "the first track has ended", () => Describe(_nowPlaying));
         });
 
         _recorder.WaitFor(s => s.State == PlayerState.Stopped);

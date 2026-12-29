@@ -513,12 +513,15 @@ public sealed partial class NowPlaying : INowPlaying
         }
 
         _broken.Clear(); // what failed may be there again
-        StartFirstPlayable(EntriesToPlay());
+        // The playing one from its start uses up nothing that is queued. When playback goes on, it can also be the first of a new random order.
+        StartFirstPlayable(EntriesToPlay(), goesBack: GoesOnWithPlay ? null : entry => entry.Id == _list.Playing?.Id);
     }
 
     /// <summary>What Play tries while stopped: the playing Entry from its start (or the first to play), or after a stop that was asked for at its end, what follows it (if anything).</summary>
     private IEnumerable<Entry> EntriesToPlay() =>
-        _playGoesOn && _list.Following.Any() ? _list.Following : _list.PlayingAndFollowing;
+        GoesOnWithPlay ? _list.Following : _list.PlayingAndFollowing;
+
+    private bool GoesOnWithPlay => _playGoesOn && _list.Following.Any();
 
     /// <summary>
     /// Starts the first of <paramref name="candidates"/> that can play and makes it the playing
@@ -759,7 +762,11 @@ public sealed partial class NowPlaying : INowPlaying
         return done.Task;
     }
 
-    /// <summary>Queues a command. What it says is about the Entry that plays when it runs, so none starts by itself meanwhile.</summary>
+    /// <summary>
+    /// Queues a command. What it says is about the Entry that plays when it runs, so none starts by itself
+    /// meanwhile. That includes its reads of the Library: with those first, the next Entry could start before a change asked
+    /// for in time was made. A big list then leaves a short gap when the playing Entry ends during that very command.
+    /// </summary>
     private bool TryPost(Action command) => TryEnqueue(() =>
     {
         HoldNext();

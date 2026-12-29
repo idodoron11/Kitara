@@ -4,7 +4,8 @@ namespace Kitara.Playback.Tests;
 
 /// <summary>
 /// A player without audio: every file that is there plays for 100 s, and only the test moves time, ends
-/// a file or has it fail. What it does is done, and raised, before the call returns.
+/// a file or has it fail. What it does is done, and raised, before the call returns. As the real one, it
+/// waits at the end of a file while the next one is held.
 /// </summary>
 public sealed class ScriptedPlayer : IPlayer
 {
@@ -12,11 +13,28 @@ public sealed class ScriptedPlayer : IPlayer
 
     private int _opens, _joins;
     private string? _next;
-    private bool _isNextHeld;
+    private volatile bool _isNextHeld;
+    private bool _waitsAtEnd; // the file has ended, but the next one was held
 
     public PlayerSnapshot Current { get; private set; } = PlayerSnapshot.Empty;
 
     public event EventHandler<PlayerSnapshot>? Changed;
+
+    /// <summary>The next file starts by itself: its path, before anything is raised about it.</summary>
+    public event Action<string>? Joining;
+
+    /// <summary>There is a next file, and it is kept from starting.</summary>
+    public bool IsNextHeld => _isNextHeld;
+
+    /// <summary>Has the playing file end as the next one is held: just before that, or just after it. Until <see cref="EndNoMore"/>, and once.</summary>
+    public void EndAtHold(bool after) => _endsAtHold = after ? EndsAtHold.After : EndsAtHold.Before;
+
+    /// <summary>Takes back an <see cref="EndAtHold"/> that nothing led to.</summary>
+    public void EndNoMore() => _endsAtHold = EndsAtHold.Never;
+
+    private enum EndsAtHold { Never, Before, After }
+
+    private EndsAtHold _endsAtHold;
 
     public Task<PlayerSnapshot> OpenAsync(string path) => Open(new PlayerSnapshot(PlayerState.Playing, path, Length, TimeSpan.Zero, null));
 
@@ -26,13 +44,16 @@ public sealed class ScriptedPlayer : IPlayer
     {
         _opens++;
         _next = null;
+        _isNextHeld = _waitsAtEnd = false;
         Raise(opened);
         return Task.FromResult(Current);
     }
 
     public void Play()
     {
-        if (Current.State == PlayerState.Paused) Raise(Current with { State = PlayerState.Playing });
+        if (Current.State != PlayerState.Paused) return;
+        Raise(Current with { State = PlayerState.Playing });
+        GoOnAtEnd();
     }
 
     public void Pause()
@@ -53,38 +74,69 @@ public sealed class ScriptedPlayer : IPlayer
 
     public void Seek(TimeSpan position)
     {
-        if (Current.IsPlayingOrPaused) Raise(Current with { Position = position });
+        if (!Current.IsPlayingOrPaused) return;
+        _waitsAtEnd = false;
+        Raise(Current with { Position = position });
     }
 
     public Task<PlayerError?> PrepareNextAsync(string path)
     {
         (_next, _isNextHeld) = (Current.IsPlayingOrPaused ? path : null, false);
+        GoOnAtEnd();
         return Task.FromResult<PlayerError?>(null);
     }
 
     public Task<PlayerSnapshot> HoldNextAsync()
     {
-        _isNextHeld = true;
+        var ends = _endsAtHold;
+        _endsAtHold = EndsAtHold.Never;
+        if (ends == EndsAtHold.Before) End();
+        _isNextHeld = _next is not null;
+        if (ends == EndsAtHold.After) End();
         return Task.FromResult(Current);
     }
 
-    public void LetNextStart() => _isNextHeld = false;
+    public void LetNextStart()
+    {
+        _isNextHeld = false;
+        GoOnAtEnd();
+    }
 
-    public void DiscardNext() => _next = null;
+    public void DiscardNext()
+    {
+        _next = null;
+        _isNextHeld = false;
+        GoOnAtEnd();
+    }
+
+    /// <summary>What was waited for at the end of the file is known.</summary>
+    private void GoOnAtEnd()
+    {
+        if (_waitsAtEnd && !_isNextHeld) End();
+    }
 
     public void SetVolume(double gain) { }
 
     public void SetSmoothFades(bool on) { }
 
-    /// <summary>The playing file reaches its end: the next one starts, if there is one.</summary>
+    /// <summary>The playing file reaches its end: the next one starts, if there is one and it is not held.</summary>
     public void End()
     {
-        if (Current.State == PlayerState.Playing && _next is { } next && !_isNextHeld)
+        if (Current.State != PlayerState.Playing) return;
+        if (_next is not { } next)
         {
+            Raise(Current with { State = PlayerState.Stopped, Position = TimeSpan.Zero, HasEnded = true });
+        }
+        else if (_isNextHeld)
+        {
+            _waitsAtEnd = true;
+        }
+        else
+        {
+            Joining?.Invoke(next);
             _joins++;
             Open(new PlayerSnapshot(PlayerState.Playing, next, Length, TimeSpan.Zero, null));
         }
-        else if (Current.State == PlayerState.Playing) Raise(Current with { State = PlayerState.Stopped, Position = TimeSpan.Zero, HasEnded = true });
     }
 
     /// <summary>The open file, or with an error of the output that one, fails while it plays.</summary>
@@ -95,7 +147,12 @@ public sealed class ScriptedPlayer : IPlayer
 
     private void Raise(PlayerSnapshot snapshot)
     {
-        if (!snapshot.IsPlayingOrPaused) _next = null;
+        if (!snapshot.IsPlayingOrPaused)
+        {
+            _next = null;
+            _isNextHeld = _waitsAtEnd = false;
+        }
+
         Current = snapshot with { OpenId = _opens, JoinCount = _joins };
         Changed?.Invoke(this, Current);
     }

@@ -27,22 +27,27 @@ public sealed partial class NowPlaying
         try
         {
             var follows = FindNext();
-            if (_next is not null && follows?.Path != _next.Entry.Path)
+            if (_next is { IsHeld: false } && follows?.Path != _next.Entry.Path)
             {
-                DiscardNext();
+                HoldNext();
                 follows = FindNext(); // it may have started before that
             }
 
-            if (_next is { } next)
+            if (follows is null)
             {
-                next.Entry = follows!;
-                if (!next.IsHeld) return;
+                DiscardNext();
+            }
+            else if (_next is not { } next || next.Entry.Path != follows.Path)
+            {
+                // It takes the other's place in the player, which goes on with it also when the playing one has ended by now.
+                _ = AskPlayerAsync(_next = new NextEntry(follows));
+            }
+            else
+            {
+                next.Entry = follows;
+                if (!next.IsHeld || _queue.Count > 0) return; // what is asked already counts too: it comes to this again
                 next.IsHeld = false;
                 _player.LetNextStart();
-            }
-            else if (follows is not null)
-            {
-                _ = AskPlayerAsync(_next = new NextEntry(follows));
             }
         }
         catch (Exception ex)
@@ -84,7 +89,7 @@ public sealed partial class NowPlaying
         return null; // when the playing one ends they are all tried again
     }
 
-    /// <summary>Keeps the next Entry from starting until <see cref="PrepareNext"/>. If it has started already, it is the playing one after this.</summary>
+    /// <summary>Keeps the next Entry from starting until <see cref="PrepareNext"/> finds that nothing else waits in the queue. If it has started already, it is the playing one after this.</summary>
     private void HoldNext()
     {
         if (_next is not { } next) return;
