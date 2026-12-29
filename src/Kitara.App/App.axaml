@@ -35,6 +35,13 @@
   <Application.Styles>
     <FluentTheme />
 
+    <!-- Below the button, or above it where the screen ends. By default a tooltip opens at the pointer, and over it near the
+         bottom of the screen (the player bar of a maximised window), where it takes the click meant for the button. -->
+    <Style Selector="Button">
+      <Setter Property="ToolTip.Placement" Value="Bottom" />
+      <Setter Property="ToolTip.VerticalOffset" Value="0" />
+    </Style>
+
     <!-- A text button in the message's colour (the message bar's Cancel), underlined under the pointer. -->
     <Style Selector="Button.messageLink">
       <Setter Property="Background" Value="Transparent" />

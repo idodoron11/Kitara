@@ -20,6 +20,7 @@
       <Setter Property="HorizontalAlignment" Value="Center" />
       <Setter Property="LargeChange" Value="3" />
       <Setter Property="ToolTip.Placement" Value="Top" />
+      <Setter Property="ToolTip.VerticalOffset" Value="0" />
     </Style>
   </Window.Styles>
   <ThemeVariantScope RequestedThemeVariant="{DynamicResource K.ContentTheme}">
