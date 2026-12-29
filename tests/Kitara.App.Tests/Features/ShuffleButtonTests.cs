@@ -55,7 +55,7 @@ public sealed class ShuffleButtonTests : MainWindowTestBase
 
         // The next start.
         using var nowPlaying = new NowPlaying(_player, _library, NullLogger<NowPlaying>.Instance);
-        using var viewModel = new MainWindowViewModel(nowPlaying, _library, _settings);
+        using var viewModel = new MainWindowViewModel(nowPlaying, _library, _settings, _presets);
         UiWaitUntil(() => viewModel.PlayerBar.IsShuffled, "shuffle is back");
     }
 

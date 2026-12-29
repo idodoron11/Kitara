@@ -7,6 +7,7 @@ using Kitara.App.Frame;
 using Kitara.App.Localisation;
 using Kitara.Library;
 using Kitara.Platform;
+using Kitara.Playback;
 using Kitara.Settings;
 using Kitara.Tags;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -29,6 +30,9 @@ public abstract class MainWindowTestBase : PlaybackTestBase
     protected SettingsStore _settings;
     protected MainWindowViewModel _viewModel;
 
+    /// <summary>The <b>Equaliser presets</b>, with the user's own in <see cref="EqualiserFolder"/>.</summary>
+    protected EqualiserPresetStore _presets;
+
     private readonly ILibrary _shownLibrary;
     private readonly List<MainWindow> _windows = [];
 
@@ -40,7 +44,8 @@ public abstract class MainWindowTestBase : PlaybackTestBase
         _music = Directory.CreateDirectory(Path.Combine(_folder, "music")).FullName;
         _shownLibrary = wrapLibrary is null ? _library : wrapLibrary(_library);
         _settings = OpenSettings();
-        _viewModel = new MainWindowViewModel(_nowPlaying, _shownLibrary, _settings);
+        _presets = OpenPresets();
+        _viewModel = new MainWindowViewModel(_nowPlaying, _shownLibrary, _settings, _presets);
     }
 
     public override void Dispose()
@@ -55,15 +60,26 @@ public abstract class MainWindowTestBase : PlaybackTestBase
 
     protected string SettingsFolder => Path.Combine(_folder, "settings");
 
+    /// <summary>The folder of the user's own <b>Equaliser presets</b>; it is not there until a preset is saved.</summary>
+    protected string EqualiserFolder => Path.Combine(_folder, "Equaliser");
+
+    private EqualiserPresetStore OpenPresets()
+    {
+        var presets = new EqualiserPresetStore(EqualiserFolder, NullLogger<EqualiserPresetStore>.Instance);
+        presets.Reload();
+        return presets;
+    }
+
     private SettingsStore OpenSettings() => SettingsStore.Open(SettingsFolder, NullLogger<SettingsStore>.Instance);
 
-    /// <summary>Goes on as after a restart of Kitara: the settings are read from their files again. Close the windows first.</summary>
+    /// <summary>Goes on as after a restart of Kitara: the settings and presets are read from their files again. Close the windows first.</summary>
     protected void ReopenSettings()
     {
         _viewModel.Dispose();
         _settings.Dispose();
         _settings = OpenSettings();
-        _viewModel = new MainWindowViewModel(_nowPlaying, _shownLibrary, _settings);
+        _presets = OpenPresets();
+        _viewModel = new MainWindowViewModel(_nowPlaying, _shownLibrary, _settings, _presets);
     }
 
     /// <summary>A main window that is not shown yet.</summary>

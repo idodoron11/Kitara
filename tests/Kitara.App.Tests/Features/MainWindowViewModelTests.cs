@@ -109,7 +109,7 @@ public sealed class MainWindowViewModelTests : MainWindowTestBase
     [AvaloniaFact]
     public void Disposing_the_view_model_ends_its_subscription_to_now_playing()
     {
-        var viewModel = new MainWindowViewModel(_nowPlaying, _library, _settings);
+        var viewModel = new MainWindowViewModel(_nowPlaying, _library, _settings, _presets);
         var changes = 0;
         viewModel.PlayerBar.PropertyChanged += (_, _) => changes++;
         viewModel.Dispose();

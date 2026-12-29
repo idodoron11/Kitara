@@ -22,13 +22,14 @@ namespace Kitara.App;
 public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 {
     /// <param name="settings">Holds the <b>Preferences</b> of Now Playing, of the volume, of the equaliser and of how the lists set off what plays, and the Playing Tracks <b>Panel</b>'s <b>UI state</b>.</param>
-    public MainWindowViewModel(INowPlaying nowPlaying, ILibrary library, ISettingsStore settings)
+    /// <param name="equaliserPresets">The <b>Equaliser presets</b> to choose from.</param>
+    public MainWindowViewModel(INowPlaying nowPlaying, ILibrary library, ISettingsStore settings, EqualiserPresetStore equaliserPresets)
     {
         NowPlaying = nowPlaying;
         Library = library;
         NowPlayingPreferences = new NowPlayingPreferences(nowPlaying, settings);
         Volume = new VolumeViewModel(nowPlaying, settings);
-        Equaliser = new EqualiserViewModel(nowPlaying, settings);
+        Equaliser = new EqualiserViewModel(nowPlaying, settings, equaliserPresets);
         PlayerBar = new PlayerBarViewModel(nowPlaying, NowPlayingPreferences, Volume);
         Message = new MessageBarViewModel(nowPlaying);
         Scanner = new LibraryScanner(library, Message);

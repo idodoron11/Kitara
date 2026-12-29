@@ -53,7 +53,8 @@ public sealed class EqualiserCurve : IEquatable<EqualiserCurve>
     public EqualiserCurve WithBands(int count)
     {
         ThrowUnlessBandCount(count, nameof(count));
-        return count == _gains.Length ? this : new EqualiserCurve(PreAmp, [.. CentresOf(count).Select(centre => Math.Round(GainAt(centre), 1))]);
+        // Adding 0 makes 0 of a -0 from rounding.
+        return count == _gains.Length ? this : new EqualiserCurve(PreAmp, [.. CentresOf(count).Select(centre => Math.Round(GainAt(centre), 1) + 0.0)]);
     }
 
     public bool Equals(EqualiserCurve? other) => other is not null && PreAmp == other.PreAmp && _gains.AsSpan().SequenceEqual(other._gains);

@@ -26,15 +26,16 @@ public sealed partial class KitaraModules : IDisposable
     private readonly NowPlaying _nowPlaying;
     private readonly SqliteLibrary _library;
 
-    private KitaraModules(SettingsStore settings, SqliteLibrary library, IAudioOutput output, ILoggerFactory loggers)
+    private KitaraModules(SettingsStore settings, SqliteLibrary library, EqualiserPresetStore equaliserPresets, IAudioOutput output, ILoggerFactory loggers)
     {
         _logger = loggers.CreateLogger<KitaraModules>();
         _settings = settings;
         _library = library;
+        EqualiserPresets = equaliserPresets;
         _output = output;
         _engine = new AudioEngine(output, loggers.CreateLogger<AudioEngine>());
         _engine.SetVolume(VolumeSettings.GainIn(settings)); // before Now Playing, which may resume playback at once
-        _engine.SetEqualiser(EqualiserSettings.HeardIn(settings)); // before it too
+        _engine.SetEqualiser(EqualiserSettings.HeardIn(settings, equaliserPresets)); // before it too
         _player = new Player(_engine, loggers.CreateLogger<Player>());
         _player.SetSmoothFades(settings.Get(NowPlayingSettings.SmoothFades)); // before it too
         _nowPlaying = new NowPlaying(_player, library, loggers.CreateLogger<NowPlaying>(), startUp: StartAndCloseSettings.StartUpModeOf(settings));
@@ -44,16 +45,24 @@ public sealed partial class KitaraModules : IDisposable
 
     public INowPlaying NowPlaying => _nowPlaying;
 
+    /// <summary>The <b>Equaliser presets</b>, with the user's own as they were at the start.</summary>
+    public EqualiserPresetStore EqualiserPresets { get; }
+
     /// <summary>
     /// Opens the Library in <paramref name="libraryFolder"/> (created on first start) and builds the
     /// rest over it. Dispose then also closes <paramref name="settings"/> and the output.
     /// </summary>
+    /// <param name="equaliserFolder">The folder of the user's own <b>Equaliser presets</b>.</param>
     /// <param name="createOutput">Makes the audio output, once the Library is open.</param>
     /// <exception cref="LibraryOpenException">The Library could not be opened; the settings stay open.</exception>
-    public static KitaraModules Open(SettingsStore settings, string libraryFolder, Func<IAudioOutput> createOutput, ILoggerFactory loggers)
+    public static KitaraModules Open(SettingsStore settings, string libraryFolder, string equaliserFolder, Func<IAudioOutput> createOutput, ILoggerFactory loggers)
     {
+        // Read while the Library opens, and waited for: what resumes at the start has its curve from the first sample.
+        var presets = new EqualiserPresetStore(equaliserFolder, loggers.CreateLogger<EqualiserPresetStore>());
+        var presetsRead = Task.Run(presets.Reload);
         var library = SqliteLibrary.Open(libraryFolder, new TagReader(), loggers.CreateLogger<SqliteLibrary>(), probe: new FFmpegAudioProbe());
-        return new KitaraModules(settings, library, createOutput(), loggers);
+        presetsRead.GetAwaiter().GetResult();
+        return new KitaraModules(settings, library, presets, createOutput(), loggers);
     }
 
     /// <summary>Closes every module in the exit order; one that fails is logged and does not keep the others open.</summary>

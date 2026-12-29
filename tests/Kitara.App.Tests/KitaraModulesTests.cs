@@ -31,7 +31,7 @@ public sealed class KitaraModulesTests : IDisposable
     private (KitaraModules Modules, SettingsStore Settings) Open()
     {
         var settings = SettingsStore.Open(Path.Combine(_folder, "settings"), NullLogger<SettingsStore>.Instance);
-        _modules = KitaraModules.Open(settings, Path.Combine(_folder, "library"), () => new CaptureAudioOutput(), NullLoggerFactory.Instance);
+        _modules = KitaraModules.Open(settings, Path.Combine(_folder, "library"), Path.Combine(_folder, "Equaliser"), () => new CaptureAudioOutput(), NullLoggerFactory.Instance);
         return (_modules, settings);
     }
 
@@ -88,7 +88,7 @@ public sealed class KitaraModulesTests : IDisposable
 
         var output = new CaptureAudioOutput();
         settings = SettingsStore.Open(Path.Combine(_folder, "settings"), NullLogger<SettingsStore>.Instance);
-        _modules = KitaraModules.Open(settings, Path.Combine(_folder, "library"), () => output, NullLoggerFactory.Instance);
+        _modules = KitaraModules.Open(settings, Path.Combine(_folder, "library"), Path.Combine(_folder, "Equaliser"), () => output, NullLoggerFactory.Instance);
         await WaitForAsync(_modules.NowPlaying, s => s.State == PlayerState.Playing);
 
         var samples = new float[4800 * 2];
@@ -99,8 +99,10 @@ public sealed class KitaraModulesTests : IDisposable
         Assert.InRange(samples.Max(), 0.03, 0.041);
     }
 
-    [Fact]
-    public async Task What_resumes_at_start_up_plays_through_the_equaliser()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task What_resumes_at_start_up_plays_through_the_equaliser(bool isOwnPreset)
     {
         // A constant level, on which only the pre-amplifier acts.
         var path = TestMedia.WriteWav(_folder, "level.wav", 48000, 3 * 48000, _ => (13107, 13107));
@@ -110,12 +112,13 @@ public sealed class KitaraModulesTests : IDisposable
         await WaitForAsync(modules.NowPlaying, s => s.Position == TimeSpan.FromSeconds(1));
         settings.Set(StartAndCloseSettings.ResumePlayback, true);
         settings.Set(EqualiserSettings.IsOn, true);
-        settings.Set(EqualiserSettings.Preset, "Bass Booster");
+        settings.Set(EqualiserSettings.Preset, isOwnPreset ? "Mine" : "Bass Booster");
+        if (isOwnPreset) modules.EqualiserPresets.Save("Mine", new EqualiserCurve(-6, new double[15]));
         modules.Dispose();
 
         var output = new CaptureAudioOutput();
         settings = SettingsStore.Open(Path.Combine(_folder, "settings"), NullLogger<SettingsStore>.Instance);
-        _modules = KitaraModules.Open(settings, Path.Combine(_folder, "library"), () => output, NullLoggerFactory.Instance);
+        _modules = KitaraModules.Open(settings, Path.Combine(_folder, "library"), Path.Combine(_folder, "Equaliser"), () => output, NullLoggerFactory.Instance);
         await WaitForAsync(_modules.NowPlaying, s => s.State == PlayerState.Playing);
 
         Fill(output, new float[24_000 * 2]); // fading in, and the filters settling
@@ -140,7 +143,7 @@ public sealed class KitaraModulesTests : IDisposable
 
         var output = new CaptureAudioOutput();
         settings = SettingsStore.Open(Path.Combine(_folder, "settings"), NullLogger<SettingsStore>.Instance);
-        _modules = KitaraModules.Open(settings, Path.Combine(_folder, "library"), () => output, NullLoggerFactory.Instance);
+        _modules = KitaraModules.Open(settings, Path.Combine(_folder, "library"), Path.Combine(_folder, "Equaliser"), () => output, NullLoggerFactory.Instance);
         await WaitForAsync(_modules.NowPlaying, s => s.State == PlayerState.Playing);
 
         // The loudest sample of the 440 Hz tone, over 5 ms at half the time and from its end on.
@@ -206,7 +209,7 @@ public sealed class KitaraModulesTests : IDisposable
         using var settings = SettingsStore.Open(Path.Combine(_folder, "other settings"), NullLogger<SettingsStore>.Instance);
 
         Assert.Throws<LibraryOpenException>(() => KitaraModules.Open(
-            settings, _modules!.Library.Folder, () => throw new InvalidOperationException("an output was made"), NullLoggerFactory.Instance));
+            settings, _modules!.Library.Folder, Path.Combine(_folder, "Equaliser"), () => throw new InvalidOperationException("an output was made"), NullLoggerFactory.Instance));
 
         settings.Set(FontSettings.Size, 17);
         Assert.Equal(17, settings.Get(FontSettings.Size));

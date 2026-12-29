@@ -1,17 +1,24 @@
+using System.Collections.ObjectModel;
+using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Kitara.App.Localisation;
+using Kitara.Audio;
 using Kitara.Playback;
 using Kitara.Settings;
 
 namespace Kitara.App.Features.Equaliser;
 
 /// <summary>
-/// The equaliser, for its window and its <b>Commands</b>: on or off, and the chosen <b>Equaliser preset</b>. It
-/// keeps Now Playing at what the <b>Preferences</b> say. UI-thread-only; its creator disposes it.
+/// The equaliser, for its window and its <b>Commands</b>: on or off, the chosen <b>Equaliser preset</b>, and the
+/// sliders, which show the chosen curve. Moving one makes the manual curve of it and chooses that. It keeps Now
+/// Playing at what the <b>Preferences</b> and the presets say. UI-thread-only; its creator disposes it.
 /// </summary>
 public sealed partial class EqualiserViewModel : ObservableObject, IDisposable
 {
+    private const double BandSnapRange = 0.1;
+    private const double PreAmpSnapRange = 0.7;
+
     /// <summary>One line of the preset list: the preset with this name, or for null the manual curve.</summary>
     public sealed record Choice(string? Name)
     {
@@ -21,24 +28,26 @@ public sealed partial class EqualiserViewModel : ObservableObject, IDisposable
         public override string ToString() => Label;
     }
 
-    /// <summary>One slider.</summary>
-    /// <param name="Label">The short text under it.</param>
-    /// <param name="Name">What it is read out as.</param>
-    /// <param name="Gain">In dB.</param>
-    public sealed record Band(string Label, string Name, double Gain);
-
     private readonly INowPlaying _nowPlaying;
     private readonly ISettingsStore _settings;
+    private readonly EqualiserPresetStore _presets;
     private readonly SettingsFollower _follower;
+    private IReadOnlyList<EqualiserPreset> _listed = [];
+    private bool _disposed;
 
-    public EqualiserViewModel(INowPlaying nowPlaying, ISettingsStore settings)
+    /// <param name="presets">The presets to choose from, read already; the window has them read again.</param>
+    public EqualiserViewModel(INowPlaying nowPlaying, ISettingsStore settings, EqualiserPresetStore presets)
     {
         ArgumentNullException.ThrowIfNull(nowPlaying);
         ArgumentNullException.ThrowIfNull(settings);
+        ArgumentNullException.ThrowIfNull(presets);
         _nowPlaying = nowPlaying;
         _settings = settings;
+        _presets = presets;
+        PreAmp = new EqualiserSlider(Strings.EqualiserPreAmp, Strings.EqualiserPreAmp, PreAmpSnapRange, gain => SetManual(new EqualiserCurve(gain, [.. Curve.Gains])));
+        _presets.Changed += OnPresetsChanged;
         _follower = new SettingsFollower(settings);
-        _follower.Follow([EqualiserSettings.IsOn, EqualiserSettings.Preset], Apply);
+        _follower.Follow(EqualiserSettings.All, Apply);
     }
 
     public bool IsOn
@@ -48,7 +57,7 @@ public sealed partial class EqualiserViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>The manual curve and then every preset.</summary>
-    public IReadOnlyList<Choice> Choices { get; } = [new Choice(null), .. EqualiserPresets.BuiltIn.Select(p => new Choice(p.Name))];
+    public ObservableCollection<Choice> Choices { get; } = [];
 
     /// <summary>The choice in effect; null while the settings name a preset that does not exist, which is heard as flat.</summary>
     public Choice? Chosen
@@ -60,38 +69,124 @@ public sealed partial class EqualiserViewModel : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>The pre-amplifier of the chosen curve, in dB.</summary>
-    public double PreAmp => EqualiserSettings.ChosenIn(_settings).PreAmp;
+    /// <summary>What the list shows in place of a choice while the chosen preset does not exist; else null.</summary>
+    public string? MissingText => Chosen is null ? Message.Format(Strings.EqualiserPresetMissing, ("name", _settings.Get(EqualiserSettings.Preset))) : null;
+
+    /// <summary>The name of the chosen preset when it is one of the user's own, else null.</summary>
+    public string? OwnPreset => _settings.Get(EqualiserSettings.Preset) is { } name && _presets.IsOwn(name) ? name : null;
+
+    /// <summary>Whether there is a preset of the user's to delete.</summary>
+    public bool CanDelete => OwnPreset is not null;
+
+    public EqualiserSlider PreAmp { get; }
 
     /// <summary>The bands of the chosen curve, from the lowest up.</summary>
     [ObservableProperty]
-    public partial IReadOnlyList<Band> Bands { get; private set; } = [];
+    public partial IReadOnlyList<EqualiserSlider> Bands { get; private set; } = [];
+
+    /// <summary>Whether the chosen curve has 15 bands and not 10. Another number makes a manual curve with the same shape.</summary>
+    public bool HasFifteenBands
+    {
+        get => Curve.Gains.Count == 15;
+        set
+        {
+            if (value != HasFifteenBands) SetManual(Curve.WithBands(value ? 15 : 10));
+        }
+    }
+
+    private EqualiserCurve Curve => EqualiserSettings.ChosenIn(_settings, _presets);
 
     /// <summary>Turns the equaliser on or off.</summary>
     [RelayCommand]
     private void Toggle() => IsOn = !IsOn;
 
-    public void Dispose() => _follower.Dispose();
+    /// <summary>Makes a flat manual curve, with as many bands as there are.</summary>
+    [RelayCommand]
+    private void Reset() => SetManual(new EqualiserCurve(0, new double[Curve.Gains.Count]));
+
+    /// <summary>Takes in what was copied into the folder of the user's presets, or deleted there.</summary>
+    public Task ReloadPresetsAsync() => Task.Run(_presets.Reload);
+
+    /// <summary>Saves the chosen curve as a preset of the user's and chooses that; see <see cref="EqualiserPresetStore.Save"/>.</summary>
+    public async Task<(bool IsSaved, string Name)> SavePresetAsync(string name, bool replace)
+    {
+        var curve = Curve;
+        var saved = await Task.Run(() => _presets.Save(name, curve, replace));
+        if (saved.IsSaved && !_disposed) _settings.Set(EqualiserSettings.Preset, saved.Name);
+        return saved;
+    }
+
+    /// <summary>
+    /// Deletes a preset of the user's; see <see cref="EqualiserPresetStore.Delete"/>. It stays chosen, so the built-in
+    /// one with its name is heard next, or else a flat curve.
+    /// </summary>
+    public Task DeletePresetAsync(string name) => Task.Run(() => _presets.Delete(name));
+
+    public void Dispose()
+    {
+        _disposed = true;
+        _presets.Changed -= OnPresetsChanged;
+        _follower.Dispose();
+    }
+
+    private void OnPresetsChanged(object? sender, EventArgs e) => Dispatcher.UIThread.Post(() =>
+    {
+        if (!_disposed) Apply();
+    });
+
+    private void SetManual(EqualiserCurve curve)
+    {
+        var edit = _settings.BeginEdit(); // one change, so no other curve is heard in between
+        edit.Set(EqualiserSettings.Manual, ManualCurve.Of(curve));
+        edit.Set(EqualiserSettings.Preset, null);
+        edit.Commit();
+    }
 
     private void Apply()
     {
-        _nowPlaying.SetEqualiser(EqualiserSettings.HeardIn(_settings));
-        var curve = EqualiserSettings.ChosenIn(_settings);
-        Bands = [.. curve.Centres.Zip(curve.Gains, BandOf)];
+        _nowPlaying.SetEqualiser(EqualiserSettings.HeardIn(_settings, _presets));
+        if (!ReferenceEquals(_listed, _presets.All))
+        {
+            _listed = _presets.All;
+            ShowChoices([new Choice(null), .. _listed.Select(p => new Choice(p.Name))]);
+        }
+
+        var curve = Curve;
+        // The sliders stay the same ones while they can, as the user may be holding one.
+        if (Bands.Count != curve.Gains.Count) Bands = [.. curve.Centres.Select(SliderOf)];
+        for (var i = 0; i < Bands.Count; i++) Bands[i].Show(curve.Gains[i]);
+        PreAmp.Show(curve.PreAmp);
+
         OnPropertyChanged(nameof(IsOn));
         OnPropertyChanged(nameof(Chosen));
-        OnPropertyChanged(nameof(PreAmp));
+        OnPropertyChanged(nameof(MissingText));
+        OnPropertyChanged(nameof(CanDelete));
+        OnPropertyChanged(nameof(HasFifteenBands));
     }
 
-    private static Band BandOf(double centre, double gain)
+    /// <summary>Changes only the lines that differ: with a new list, the picker would lose its selection.</summary>
+    private void ShowChoices(IReadOnlyList<Choice> choices)
+    {
+        foreach (var gone in Choices.Except(choices).ToList()) Choices.Remove(gone);
+        for (var i = 0; i < choices.Count; i++)
+        {
+            if (i == Choices.Count || Choices[i] != choices[i]) Choices.Insert(i, choices[i]);
+        }
+    }
+
+    private EqualiserSlider SliderOf(double centre, int band)
     {
         var isKilo = centre >= 1000;
         var number = isKilo ? centre / 1000 : centre;
         // Short under the slider, where fifteen stand side by side, and exact when read out.
-        var brief = isKilo ? Message.Format(Strings.EqualiserKilohertzShort, ("frequency", number.ToString("0.#"))) : number.ToString("0");
-        return new Band(
-            brief,
-            Message.Format(isKilo ? Strings.EqualiserKilohertz : Strings.EqualiserHertz, ("frequency", number.ToString("0.####"))),
-            gain);
+        var brief = isKilo ? Message.Format(Strings.EqualiserKilohertzShort, ("frequency", number.ToString(number < 10 ? "0.#" : "0"))) : number.ToString("0");
+        var full = Message.Format(isKilo ? Strings.EqualiserKilohertz : Strings.EqualiserHertz, ("frequency", number.ToString("0.####")));
+        return new EqualiserSlider(brief, full, BandSnapRange, gain =>
+        {
+            var curve = Curve;
+            var gains = curve.Gains.ToArray();
+            gains[band] = gain;
+            SetManual(new EqualiserCurve(curve.PreAmp, gains));
+        });
     }
 }
