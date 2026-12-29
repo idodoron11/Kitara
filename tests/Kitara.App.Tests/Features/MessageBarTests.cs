@@ -72,7 +72,7 @@ public sealed class MessageBarTests : MainWindowTestBase
 
         var text = window.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "MessageText");
         Assert.Equal("Can't play \u201cBought Song.m4p\u201d: the file is copy-protected (DRM).", text.Text);
-        Assert.True(text.Bounds.Width > 0 && text.Bounds.Height > 0);
+        UiWaitUntil(() => text.Bounds.Width > 0 && text.Bounds.Height > 0, "the text is laid out"); // visible comes before that
 
         var button = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "DismissMessageButton");
         Click(window, button);

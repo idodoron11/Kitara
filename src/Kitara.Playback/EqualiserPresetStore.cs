@@ -27,6 +27,9 @@ public sealed partial class EqualiserPresetStore
         _logger = logger;
     }
 
+    /// <summary>Moves a finished file over the one at its place. Tests put themselves before and after it.</summary>
+    internal Action<string, string> MoveIntoPlace { get; init; } = (from, to) => File.Move(from, to, overwrite: true);
+
     /// <summary>Raised when <see cref="All"/> has changed, on the thread that changed it.</summary>
     public event EventHandler? Changed;
 
@@ -45,50 +48,55 @@ public sealed partial class EqualiserPresetStore
     /// </summary>
     public void Reload()
     {
-        lock (_disk)
+        bool hasChanged;
+        lock (_disk) hasChanged = Read(_presets.Own);
+        if (hasChanged) Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>Reads the folder. <paramref name="before"/> stands in for what is there and can't be read now.</summary>
+    /// <returns>Whether <see cref="All"/> has changed.</returns>
+    private bool Read(IReadOnlyList<OwnPreset> before)
+    {
+        var own = new Dictionary<string, OwnPreset>(StringComparer.Ordinal);
+        var problems = new HashSet<string>();
+        List<string> files = [];
+        try
         {
-            var own = new Dictionary<string, OwnPreset>(StringComparer.Ordinal);
-            var problems = new HashSet<string>();
-            List<string> files;
+            files = Files();
+        }
+        catch (Exception ex) when (IsDiskProblem(ex))
+        {
+            Report(problems, _folder, ex);
+            own = before.ToDictionary(p => p.Preset.Name, StringComparer.Ordinal);
+        }
+
+        foreach (var path in files)
+        {
+            var name = NameOf(path);
             try
             {
-                files = Files();
+                if (EqualiserPresetName.IsListEntry(name)) throw new InvalidDataException("The preset list has an entry of its own with this name.");
+                if (!own.TryAdd(name, new OwnPreset(new EqualiserPreset(name, EqualiserPresetFile.Read(path)), path))) throw new InvalidDataException("Another file has the same name.");
             }
             catch (Exception ex) when (IsDiskProblem(ex))
             {
-                Report(problems, _folder, ex);
-                _reported = problems;
-                return;
+                Report(problems, path, ex);
+                var isGone = ex is InvalidDataException or FileNotFoundException or DirectoryNotFoundException;
+                if (!isGone && before.FirstOrDefault(p => p.Path == path) is { } old) own.TryAdd(name, old);
             }
-
-            foreach (var path in files)
-            {
-                var name = NameOf(path);
-                try
-                {
-                    if (EqualiserPresetName.IsListEntry(name)) throw new InvalidDataException("The preset list has an entry of its own with this name.");
-                    if (!own.TryAdd(name, new OwnPreset(new EqualiserPreset(name, EqualiserPresetFile.Read(path)), path))) throw new InvalidDataException("Another file has the same name.");
-                }
-                catch (Exception ex) when (IsDiskProblem(ex))
-                {
-                    Report(problems, path, ex);
-                    var isGone = ex is InvalidDataException or FileNotFoundException or DirectoryNotFoundException;
-                    if (!isGone && _presets.Own.FirstOrDefault(p => p.Path == path) is { } before) own.TryAdd(name, before);
-                }
-            }
-
-            _reported = problems;
-            var presets = new Presets([.. own.Values]);
-            if (presets.Own.SequenceEqual(_presets.Own)) return;
-            _presets = presets;
         }
 
-        Changed?.Invoke(this, EventArgs.Empty);
+        _reported = problems;
+        var presets = new Presets([.. own.Values]);
+        if (presets.Own.SequenceEqual(_presets.Own)) return false;
+        _presets = presets;
+        return true;
     }
 
     /// <summary>
-    /// Saves <paramref name="curve"/> as one of the user's own presets. A file is there with the old preset or the new
-    /// one, whole, whatever happens meanwhile.
+    /// Saves <paramref name="curve"/> as one of the user's own presets. An old one stays whole until the new one takes
+    /// its place, whatever happens meanwhile. For a new name an empty file is there first, for a moment. A crash can
+    /// leave it; it holds no preset, and saving under that name again asks to replace it.
     /// </summary>
     /// <param name="name">A name that <see cref="EqualiserPresetName"/> allows.</param>
     /// <param name="replace">
@@ -103,16 +111,19 @@ public sealed partial class EqualiserPresetStore
         ArgumentNullException.ThrowIfNull(curve);
         name = EqualiserPresetName.Tidy(name);
         if (EqualiserPresetName.Check(name) is not PresetNameProblem.None and var problem) throw new ArgumentException($"A preset can't have this name: {problem}.", nameof(name));
+        bool hasChanged;
         lock (_disk)
         {
             Directory.CreateDirectory(_folder);
             var old = FileToReplace(name);
             if (old is not null && !replace) return (false, NameOf(old));
-            Write(EqualiserPresetFile.Write(curve), old ?? Path.Combine(_folder, name + EqualiserPresetFile.Extension), replace: old is not null);
+            var path = old ?? Path.Combine(_folder, name + EqualiserPresetFile.Extension);
+            Write(EqualiserPresetFile.Write(curve), path, replace: old is not null);
             if (old is not null) name = NameOf(old);
+            hasChanged = Read([.. _presets.Own.Where(p => p.Path != path && p.Preset.Name != name), new OwnPreset(new EqualiserPreset(name, curve), path)]);
         }
 
-        Reload();
+        if (hasChanged) Changed?.Invoke(this, EventArgs.Empty);
         return (true, name);
     }
 
@@ -121,18 +132,26 @@ public sealed partial class EqualiserPresetStore
     /// <exception cref="UnauthorizedAccessException">Likewise.</exception>
     public void Delete(string name)
     {
+        bool hasChanged;
         lock (_disk)
         {
-            if (_presets.Own.FirstOrDefault(p => p.Preset.Name == name) is { } own && Directory.Exists(_folder)) File.Delete(own.Path);
+            var own = _presets.Own.FirstOrDefault(p => p.Preset.Name == name);
+            if (own is not null && Directory.Exists(_folder)) File.Delete(own.Path);
+            hasChanged = Read([.. _presets.Own.Where(p => p != own)]);
         }
 
-        Reload();
+        if (hasChanged) Changed?.Invoke(this, EventArgs.Empty);
     }
 
-    /// <summary>Writes a new file and then moves it into place, so that no file is ever half written.</summary>
+    /// <summary>
+    /// Writes a new file and then moves it into place, so that no preset is ever half written. A move alone can't tell
+    /// whether the name is still free: on Linux and macOS it replaces a file that has come there meanwhile, even when
+    /// told not to. So a new name is taken with an empty file first, which only one program can do.
+    /// </summary>
     private void Write(string text, string path, bool replace)
     {
         var temporary = Path.Combine(_folder, $".{Guid.NewGuid():N}.tmp");
+        var isTaken = false;
         try
         {
             using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
@@ -141,13 +160,26 @@ public sealed partial class EqualiserPresetStore
                 stream.Flush(flushToDisk: true);
             }
 
-            File.Move(temporary, path, overwrite: replace); // without it, fails when a file has come there meanwhile
+            if (!replace)
+            {
+                new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None).Dispose(); // fails when a file is there
+                isTaken = true;
+            }
+
+            MoveIntoPlace(temporary, path);
         }
         catch
         {
             TryDelete(temporary);
+            if (isTaken) TryDeleteEmpty(path);
             throw;
         }
+    }
+
+    /// <summary>Deletes the file that took a name, but not what another program has put in its place.</summary>
+    private static void TryDeleteEmpty(string path)
+    {
+        if (new FileInfo(path) is { Exists: true, Length: 0 }) TryDelete(path);
     }
 
     private static void TryDelete(string path)

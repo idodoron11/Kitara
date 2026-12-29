@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Runtime.InteropServices;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using Kitara.Audio;
 using Kitara.Audio.Tests;
@@ -22,9 +24,9 @@ public sealed partial class EqualiserPresetStoreTests : IDisposable
 
     private string Folder => Path.Combine(_root, "Equaliser");
 
-    private EqualiserPresetStore Open()
+    private EqualiserPresetStore Open(Action<string, string>? move = null)
     {
-        var store = new EqualiserPresetStore(Folder, _log);
+        var store = move is null ? new EqualiserPresetStore(Folder, _log) : new EqualiserPresetStore(Folder, _log) { MoveIntoPlace = move };
         store.Reload();
         return store;
     }
@@ -198,6 +200,148 @@ public sealed partial class EqualiserPresetStoreTests : IDisposable
         }
 
         Assert.Equal(25, Files.Length);
+    }
+
+    [Fact]
+    public void A_name_is_taken_before_the_preset_is_moved_into_place()
+    {
+        // The other program comes at the last moment.
+        (bool IsSaved, string Name)? others = null;
+        var store = Open((from, to) =>
+        {
+            others = _store.Save("Mine", Fifteen);
+            File.Move(from, to, overwrite: true);
+        });
+
+        Assert.True(store.Save("Mine", Ten).IsSaved);
+
+        Assert.Equal((false, "Mine"), others);
+        Assert.Equal(Ten, Open().Find("Mine")!.Curve);
+        Assert.Equal(["Mine.sde"], Files);
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("what another program wrote there meanwhile")]
+    public void When_a_new_preset_cannot_be_moved_into_place_only_what_was_made_for_it_goes(string? others)
+    {
+        _store.Save("Other", Fifteen);
+        var store = Open((_, to) =>
+        {
+            if (others is not null) File.WriteAllText(to, others);
+            throw new IOException("no");
+        });
+
+        Assert.Throws<IOException>(() => store.Save("Mine", Ten));
+
+        Assert.Equal(others is null ? ["Other.sde"] : ["Mine.sde", "Other.sde"], Files);
+        if (others is not null) Assert.Equal(others, File.ReadAllText(Path.Combine(Folder, "Mine.sde")));
+        Assert.Null(store.Find("Mine"));
+    }
+
+    [Fact]
+    public void When_a_preset_cannot_be_moved_over_the_old_one_that_stays()
+    {
+        _store.Save("Mine", Ten);
+        var empty = Put("Empty.sde", "");
+        var store = Open((_, _) => throw new IOException("no"));
+
+        Assert.Throws<IOException>(() => store.Save("Mine", Fifteen, replace: true));
+        Assert.Throws<IOException>(() => store.Save("Empty", Fifteen, replace: true));
+
+        Assert.Equal(["Empty.sde", "Mine.sde"], Files);
+        Assert.Equal(Ten, Open().Find("Mine")!.Curve);
+        Assert.Equal(0, new FileInfo(empty).Length);
+    }
+
+    [Fact]
+    public void An_empty_file_left_by_a_crash_is_no_preset_and_can_be_replaced()
+    {
+        Put("Mine.sde", "");
+        _store.Reload();
+        Assert.Null(_store.Find("Mine"));
+
+        Assert.Equal((false, "Mine"), _store.Save("Mine", Ten)); // another program may be about to fill it
+        Assert.Equal((true, "Mine"), _store.Save("Mine", Ten, replace: true));
+
+        Assert.Equal(Ten, _store.Find("Mine")!.Curve);
+        Assert.Equal(["Mine.sde"], Files);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void A_saved_preset_counts_at_once_though_its_file_cannot_be_read_for_a_moment(bool replace)
+    {
+        if (replace) _store.Save("Mine", Fifteen);
+        FileStream? held = null;
+        var changes = 0;
+        var store = Open((from, to) =>
+        {
+            File.Move(from, to, overwrite: true);
+            held = new FileStream(to, FileMode.Open, FileAccess.ReadWrite, FileShare.None); // as a virus scanner may
+        });
+        store.Changed += (_, _) => changes++;
+
+        try
+        {
+            Assert.True(store.Save("Mine", Ten, replace).IsSaved);
+            Assert.Equal((Ten, true, 1), (store.Find("Mine")?.Curve, store.IsOwn("Mine"), changes));
+        }
+        finally
+        {
+            held?.Dispose();
+        }
+
+        store.Reload();
+        Assert.Equal((Ten, 1), (store.Find("Mine")!.Curve, changes));
+    }
+
+    [Fact]
+    public void Saving_and_deleting_count_at_once_though_the_folder_cannot_be_read_for_a_moment()
+    {
+        _store.Save("Mine", Fifteen);
+        _store.Save("Other", Fifteen);
+        var store = Open((from, to) =>
+        {
+            File.Move(from, to, overwrite: true);
+            AllowListing(false);
+        });
+
+        try
+        {
+            store.Save("Mine", Ten, replace: true);
+            Assert.ThrowsAny<UnauthorizedAccessException>(() => Files);
+            Assert.Equal((Ten, Fifteen), (store.Find("Mine")!.Curve, store.Find("Other")!.Curve));
+
+            store.Delete("Mine");
+            Assert.Equal((null, Fifteen), (store.Find("Mine"), store.Find("Other")!.Curve));
+        }
+        finally
+        {
+            AllowListing(true);
+        }
+
+        Assert.Equal(["Other.sde"], Files);
+    }
+
+    /// <summary>Whether the user may see which files the folder has. Writing and deleting in it go on.</summary>
+    private void AllowListing(bool isAllowed)
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            var folder = new DirectoryInfo(Folder);
+            var security = folder.GetAccessControl();
+            var rule = new FileSystemAccessRule(WindowsIdentity.GetCurrent().User!, FileSystemRights.ListDirectory, AccessControlType.Deny);
+            if (isAllowed) security.RemoveAccessRule(rule);
+            else security.AddAccessRule(rule);
+            folder.SetAccessControl(security);
+        }
+        else
+        {
+            const UnixFileMode change = UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+            File.SetUnixFileMode(Folder, isAllowed ? change | UnixFileMode.UserRead : change);
+        }
     }
 
     [Fact]
