@@ -6,6 +6,7 @@
 #include "ka_ring.h"
 #include "kitara_audio.h"
 #include "miniaudio.h"
+#include "ring_with_steps.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -248,9 +249,49 @@ static void test_a_read_at_any_moment_of_a_flush_with_a_replacement_is_full(void
     ka_ring_uninit(&ring);
 }
 
-enum { FLUSH_FRAMES = 2000000, FLUSH_SKIP = 1000, FLUSH_CAPACITY = 4801 };
+/* ka_ring_flush lets the new frames be read before it drops the old ones, so that no read finds the
+ * ring empty. Here a read comes exactly in between. */
+typedef struct { ka_ring* ring; uint32_t want; uint32_t got; float frames[2 * 15]; } between_read;
 
-typedef struct { ka_ring* ring; _Atomic int done; uint64_t lastFrame; } flush_args;
+static void read_between(void* p)
+{
+    between_read* read = (between_read*)p;
+    read->got = stepped_read(read->ring, read->frames, read->want);
+}
+
+static void test_a_read_during_a_flush_gives_the_old_frames_to_the_last_and_goes_on_with_the_new(void)
+{
+    /* One that goes past the last old frame, and one that ends before it. */
+    for (uint32_t want = 15; want > 0; want = want == 15 ? 4 : 0) {
+        ka_ring ring;
+        float in[2 * 20], out[2 * 20];
+        between_read during = { &ring, want, 0, { 0 } };
+        CHECK(stepped_init(&ring, 2, 100, SPARE) == 0);
+        fill_sequence(in, 0, 10, 2);
+        CHECK(stepped_write(&ring, in, 10) == 10);
+
+        fill_sequence(in, 1000, 20, 2);
+        CHECK(stepped_flush_with(&ring, in, 20, read_between, &during) == 20);
+
+        uint32_t old = want < 10 ? want : 10, brought = want - old;
+        CHECK(during.got == want);
+        CHECK(is_sequence(during.frames, 0, old, 2));
+        CHECK(is_sequence(during.frames + 2 * old, 1000, brought, 2));
+        /* From then on only what is left of the new ones. */
+        CHECK(stepped_read(&ring, out, 20) == 20 - brought);
+        CHECK(is_sequence(out, 1000 + brought, 20 - brought, 2));
+        stepped_uninit(&ring);
+    }
+}
+
+enum { FLUSH_FRAMES = 2000000, FLUSH_SKIP = 1000, FLUSH_CAPACITY = 4801, FLUSH_MOST = FLUSH_FRAMES / 3000 + 1 };
+
+/* Where the stream leaves out frames: the last one before that, and the first one after it. */
+typedef struct { uint64_t last, first; } stream_jump;
+
+typedef struct { stream_jump at; int brought; } flush_record; /* brought: the flush came with frames */
+
+typedef struct { ka_ring* ring; _Atomic int done; uint64_t lastFrame; flush_record flushes[FLUSH_MOST]; int flushCount; } flush_args;
 
 /* Writes a counting stream and, every few thousand frames, flushes and jumps ahead, like a seek. */
 static void flush_producer(void* p)
@@ -272,11 +313,15 @@ static void flush_producer(void* p)
         a->lastFrame = next - 1;
         sinceFlush += want;
         if (sinceFlush > 3000 + next_random(&rng) % 5000 && next + FLUSH_SKIP + 1000 < FLUSH_FRAMES) {
+            flush_record* flush = &a->flushes[a->flushCount++];
+            flush->at.last = next - 1;
             next += FLUSH_SKIP;
+            flush->at.first = next;
             /* Every other flush brings the frames that follow the jump with it. */
             uint32_t replaced = next_random(&rng) % 2 ? 1 + next_random(&rng) % 1000 : 0;
             fill_sequence(chunk, next, replaced, SPSC_CHANNELS);
             replaced = ka_ring_flush(a->ring, chunk, replaced);
+            flush->brought = replaced > 0;
             next += replaced;
             if (replaced) a->lastFrame = next - 1;
             sinceFlush = 0;
@@ -285,16 +330,44 @@ static void flush_producer(void* p)
     atomic_store(&a->done, 1);
 }
 
+/* How many frames from the start of src follow each other, each of them whole; 0 if the first is torn. */
+static uint32_t run_length(const float* src, uint32_t frames, uint32_t channels)
+{
+    uint64_t first = (uint64_t)src[0] / channels;
+    uint32_t n = 0;
+    while (n < frames && is_sequence(src + (size_t)n * channels, first + n, 1, channels)) n++;
+    return n;
+}
+
+/* Within a read the stream may jump only over what a flush that brought frames dropped. */
+static int is_met_within_a_read(const flush_args* a, stream_jump jump)
+{
+    for (int i = 0; i < a->flushCount; i++)
+        if (a->flushes[i].brought && a->flushes[i].at.last == jump.last && a->flushes[i].at.first == jump.first) return 1;
+    return 0;
+}
+
+/* From one read to the next a flush, with or without frames, also drops what was not read yet. */
+static int is_met_between_reads(const flush_args* a, stream_jump jump)
+{
+    for (int i = 0; i < a->flushCount; i++)
+        if (a->flushes[i].at.first == jump.first && a->flushes[i].at.last >= jump.last) return 1;
+    return 0;
+}
+
 static void test_flushes_never_hand_the_consumer_torn_or_stale_frames(void)
 {
     ka_ring ring;
     static float chunk[SPSC_CHANNELS * 777];
+    static flush_args args;
+    static stream_jump within[FLUSH_MOST], between[FLUSH_MOST];
+    int withinCount = 0, betweenCount = 0;
     uint32_t rng = 11;
-    int consecutive = 1, monotonic = 1;
+    int whole = 1, atMostOne = 1, forward = 1, few = 1;
     int64_t last = -1;
     CHECK(ka_ring_init(&ring, SPSC_CHANNELS, FLUSH_CAPACITY, SPARE) == 0);
 
-    flush_args args = { &ring, 0, 0 };
+    args.ring = &ring;
     thread_start start = { flush_producer, &args };
     test_thread producer = thread_run(&start);
     for (;;) {
@@ -305,15 +378,36 @@ static void test_flushes_never_hand_the_consumer_torn_or_stale_frames(void)
             yield_now();
             continue;
         }
-        uint64_t first = (uint64_t)chunk[0] / SPSC_CHANNELS;
-        if (!is_sequence(chunk, first, n, SPSC_CHANNELS)) consecutive = 0;
-        if ((int64_t)first <= last) monotonic = 0;
-        last = (int64_t)(first + n - 1);
+        int runs = 0;
+        for (uint32_t at = 0; at < n; runs++) {
+            const float* run = chunk + (size_t)at * SPSC_CHANNELS;
+            uint32_t length = run_length(run, n - at, SPSC_CHANNELS);
+            if (length == 0) { whole = 0; break; }
+            int64_t first = (int64_t)run[0] / SPSC_CHANNELS;
+            if (first <= last) forward = 0;
+            else if (first != last + 1) {
+                stream_jump jump = { last < 0 ? 0 : (uint64_t)last, (uint64_t)first };
+                if ((at ? withinCount : betweenCount) == FLUSH_MOST) few = 0;
+                else if (at) within[withinCount++] = jump;
+                else between[betweenCount++] = jump;
+            }
+            last = first + length - 1;
+            at += length;
+        }
+        if (runs > 2) atMostOne = 0;
     }
     thread_join(producer);
 
-    CHECK(consecutive);
-    CHECK(monotonic);
+    CHECK(whole);
+    CHECK(atMostOne);
+    CHECK(forward);
+    CHECK(few);
+    int met = 1;
+    for (int i = 0; i < withinCount; i++) met &= is_met_within_a_read(&args, within[i]);
+    CHECK(met);
+    met = 1;
+    for (int i = 0; i < betweenCount; i++) met &= is_met_between_reads(&args, between[i]);
+    CHECK(met);
     CHECK(last == (int64_t)args.lastFrame);
     ka_ring_uninit(&ring);
 }
@@ -1201,6 +1295,7 @@ int main(void)
     test_flushed_frames_free_their_space_for_the_frames_after_the_flush();
     test_a_flush_hands_over_its_replacement_even_when_the_ring_is_full();
     test_a_read_at_any_moment_of_a_flush_with_a_replacement_is_full();
+    test_a_read_during_a_flush_gives_the_old_frames_to_the_last_and_goes_on_with_the_new();
     test_flushes_never_hand_the_consumer_torn_or_stale_frames();
     test_discard_empties_the_ring_while_no_consumer_runs();
     test_a_gain_takes_its_target_without_a_lock_and_ramps_across_reads();

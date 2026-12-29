@@ -13,6 +13,11 @@
  * so a read never falls between the two and finds the ring empty, however long the producer is held
  * up. A full ring takes them too: it has spare slots that ka_ring_write never uses.
  *
+ * What the consumer sees of such a flush: a read that comes during it can still give the old frames up
+ * to the last one and, in the same read, go straight on with the new ones. Nothing is torn, repeated or
+ * out of order, and it happens at most once per flush, but where the two meet a listener would hear a
+ * click. So a deck that is being read is flushed only once the output is silent.
+ *
  * The space of the dropped frames is free for the producer as soon as the flush is requested, so
  * a seek can go on to refill the whole ring before the consumer's next read. To make that safe the
  * consumer raises `reading` around each read, and the flush request waits (briefly: one memcpy at
