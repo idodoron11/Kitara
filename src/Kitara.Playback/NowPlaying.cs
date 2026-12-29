@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using Kitara.Fields;
+using Kitara.Audio;
 using Kitara.Library;
 using Microsoft.Extensions.Logging;
 
@@ -312,6 +313,8 @@ public sealed partial class NowPlaying : INowPlaying
     }
 
     public void SetVolume(double gain) => _player.SetVolume(gain);
+
+    public void SetEqualiser(EqualiserCurve? curve) => _player.SetEqualiser(curve);
 
     public void SetSmoothFades(bool on) => _player.SetSmoothFades(on);
 

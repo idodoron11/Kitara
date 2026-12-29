@@ -135,6 +135,8 @@ public sealed class ScriptedPlayer : IPlayer
 
     public void SetVolume(double gain) { }
 
+    public void SetEqualiser(EqualiserCurve? curve) { }
+
     public void SetSmoothFades(bool on) { }
 
     /// <summary>The playing file reaches its end: the next one starts, if there is one and it is not held.</summary>

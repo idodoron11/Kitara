@@ -92,6 +92,12 @@ public interface IPlayer : IDisposable
     void SetVolume(double gain);
 
     /// <summary>
+    /// Sets the equaliser for everything that plays, null for off (as at first). Off or flat, the samples are unchanged. As the
+    /// volume, it is not queued: it is heard at once, without a click. Any thread may call it, but not during Dispose.
+    /// </summary>
+    void SetEqualiser(EqualiserCurve? curve);
+
+    /// <summary>
     /// Whether pause, stop and another file opened while one plays fade out what is heard over half a
     /// second, and resuming fades in over a quarter (on at first). Off, they act at once, or for stop and
     /// resume nearly so, still without a click. Holds from the next command on. Any thread may call it.
