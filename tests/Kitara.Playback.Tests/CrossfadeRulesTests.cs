@@ -199,10 +199,27 @@ public sealed class CrossfadeRulesTests : LibraryTestBase
         SetField(FieldCode.DisableCrossfade, 1, "2");
         TaggedMedia.Mp3(_music, "3.mp3", new TestTags(Title: "3"));
         await ScanAsync();
-        _nowPlaying.Settle(_player);
 
-        Assert.Equal(("2", null), Prepared());
+        WaitUntilPrepared(null); // and no command that would put right what the scan left as it was
     }
+
+    [Fact]
+    public async Task A_change_of_the_settings_reaches_the_player_at_once()
+    {
+        await PlayAsync();
+        PlayAt(97);
+        Assert.Equal(("2", Overlap), Prepared());
+
+        _nowPlaying.SetCrossfade(Settings with { Period = TimeSpan.FromSeconds(8) });
+        WaitUntilPrepared(Overlap with { Period = TimeSpan.FromSeconds(8) });
+
+        _nowPlaying.SetCrossfade(null);
+        WaitUntilPrepared(null);
+    }
+
+    /// <summary>Waits until the second Track may start, in this way, without another command: each of those has the player told anew.</summary>
+    private void WaitUntilPrepared(Crossfade? overlap) =>
+        Assert.True(SpinWait.SpinUntil(() => Prepared() == ("2", overlap) && !_player.IsNextHeld, TimeSpan.FromSeconds(10)), $"{Prepared()} is prepared");
 
     [Fact]
     public void A_period_of_nothing_is_no_crossfade()

@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using Kitara.Audio;
 using Kitara.Audio.Tests;
 using Kitara.Settings.Tests;
@@ -50,20 +49,11 @@ public sealed class OverlapTests : IDisposable
     }
 
     /// <summary>A file at one level on the sides where it is not silent, which it rises to in its first 10 ms.</summary>
-    private string Write(string name, int seconds, int left, int right)
+    private string Write(string name, int seconds, int left, int right) => TestMedia.WriteWav(_folder, name, Rate, seconds * Rate, i =>
     {
-        var path = TestMedia.WriteToneWav(_folder, name, Rate, seconds * Rate, amplitude: 0);
-        var bytes = File.ReadAllBytes(path);
-        for (var at = 44; at < bytes.Length; at += 4)
-        {
-            var level = (int)(16384 * Math.Min(1, (at - 44) / 4 / 480.0));
-            BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(at), (short)(left * level));
-            BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(at + 2), (short)(right * level));
-        }
-
-        File.WriteAllBytes(path, bytes);
-        return path;
-    }
+        var level = (int)(16384 * Math.Min(1, i / 480.0));
+        return ((short)(left * level), (short)(right * level));
+    });
 
     private void Listen(int frames)
     {
@@ -229,6 +219,31 @@ public sealed class OverlapTests : IDisposable
         AssertGains(_heard[Start + (7 * Rate) - 1], 0, 1);
         AssertGains(_heard[Start + (7 * Rate) + (Rate / 2)], 2 / 3.0, 1); // 0.5 of one that is not on the left, and all of one on both sides
         WaitUntil(() => _player.Current.Path == _other, "it plays");
+    }
+
+    [Fact]
+    public async Task A_file_shorter_than_two_periods_that_began_in_an_overlap_overlaps_the_next_for_what_is_left_of_it()
+    {
+        // It is long enough to have the next one prepared, but there is no room for that until the old one is silent.
+        var brief = Write("brief.wav", 5, 0, 1);
+        var crossfade = new Crossfade(TimeSpan.FromSeconds(1.5), TimeSpan.Zero);
+        var next = new Crossfade(TimeSpan.FromSeconds(4), TimeSpan.Zero);
+        await _player.OpenAsync(_old);
+        Assert.Null(await _player.PrepareNextAsync(brief, crossfade));
+        ListenUntil(() => _player.Current.Path == brief, "it plays");
+        const int Begun = Length - (Rate * 3 / 2), Due = Begun + Rate, Ends = Begun + (5 * Rate);
+
+        var ready = _player.PrepareNextAsync(Write("last.wav", 8, 1, 0), next);
+        ListenTo(Length - 480);
+        Assert.True(_heard.Count > Due && !ready.IsCompleted);
+        ListenUntil(() => ready.IsCompleted, "there is room for it");
+        ListenTo(Ends + Rate);
+
+        AssertNoClick();
+        var start = _heard.FindIndex(Length, heard => heard.Left > 0);
+        Assert.InRange(start, Length, Ends - 1);
+        AssertGains(_heard[(start + Ends) / 2], 2 / 3.0, 1 / 3.0); // all of the new one and half of the old, divided by their sum
+        AssertGains(_heard[Ends], 1, 0);
     }
 
     [Fact]

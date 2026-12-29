@@ -3,10 +3,17 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
 using Kitara.App.Features.NowPlaying;
 using Kitara.App.Features.Preferences;
+using Kitara.Audio;
 using Kitara.Audio.Tests;
+using Kitara.Fields;
+using Kitara.Library;
 using Kitara.Platform;
 using Kitara.Playback;
+using Kitara.Playback.Tests;
 using Kitara.Settings;
+using Kitara.Tags.Tests;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Kitara.App.Tests.Features;
 
@@ -97,6 +104,52 @@ public sealed class CrossfadeTests : MainWindowTestBase
 
         Assert.True(Item().IsChecked);
         window.Close();
+    }
+
+    [Fact]
+    public async Task Each_setting_changes_how_the_next_track_follows_the_one_that_plays()
+    {
+        TaggedMedia.Mp3(_music, "1.mp3", new TestTags(Album: "X", TrackNo: 1));
+        TaggedMedia.Mp3(_music, "2.mp3", new TestTags(Album: "X", TrackNo: 2));
+        await _library.ScanAsync([_music], TestContext.Current.CancellationToken);
+        SetLengths(TimeSpan.FromSeconds(100)); // that of the scripted player
+        var tracks = await _library.ReadTrackListAsync(new TrackListQuery([FieldCode.TrackNo]), TestContext.Current.CancellationToken);
+        using var player = new ScriptedPlayer();
+        using var nowPlaying = new NowPlaying(player, _library, NullLogger<NowPlaying>.Instance);
+        using var preferences = new NowPlayingPreferences(nowPlaying, _settings);
+        await nowPlaying.PlayNowAsync(tracks.Tracks, 0);
+        nowPlaying.Seek(TimeSpan.FromSeconds(99));
+        void Follows(double? period, double fadeIn = 0)
+        {
+            var expected = period is { } seconds ? new Crossfade(TimeSpan.FromSeconds(seconds), TimeSpan.FromSeconds(fadeIn)) : null;
+            Assert.True(
+                SpinWait.SpinUntil(() => player.Next is not null && player.NextOverlaps == expected && !player.IsNextHeld, TimeSpan.FromSeconds(10)),
+                $"{player.NextOverlaps?.ToString() ?? "no crossfade"}, not {expected?.ToString() ?? "none"}");
+        }
+
+        Follows(null);
+        _settings.Set(NowPlayingSettings.CrossfadeExceptAlbums, false);
+        _settings.Set(NowPlayingSettings.Crossfade, true);
+        Follows(5, 0.5);
+        _settings.Set(NowPlayingSettings.CrossfadePeriod, 8);
+        Follows(8, 0.5);
+        _settings.Set(NowPlayingSettings.CrossfadeFadeIn, 2);
+        Follows(8, 2);
+        _settings.Set(NowPlayingSettings.CrossfadeExceptAlbums, true);
+        Follows(null);
+        _settings.Set(NowPlayingSettings.CrossfadeExceptAlbums, false);
+        Follows(8, 2);
+        _settings.Set(NowPlayingSettings.Crossfade, false);
+        Follows(null);
+    }
+
+    private void SetLengths(TimeSpan length)
+    {
+        using var database = new SqliteConnection($"Data Source={Path.Combine(_library.Folder, SqliteLibrary.DatabaseFileName)};Pooling=False");
+        database.Open();
+        using var update = database.CreateCommand();
+        update.CommandText = $"UPDATE track SET f{(int)FieldCode.FileDuration} = {length.Ticks}";
+        Assert.Equal(2, update.ExecuteNonQuery());
     }
 
     [AvaloniaFact]

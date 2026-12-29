@@ -12,8 +12,10 @@ internal static class CrossfadeRules
         [.. Album.Fields, FieldCode.DiscNo, FieldCode.TrackNo, FieldCode.DisableCrossfade, FieldCode.FileDuration];
 
     /// <summary>
-    /// Whether a Track is long enough for a crossfade at one of its ends. The one after it must have time to be prepared: when it
-    /// ends in a crossfade before that, and when it began in one after that, because until then the one before it is still heard.
+    /// Whether a Track is long enough for a crossfade at one of its ends: for the period and the time to prepare the one after it.
+    /// One that began in a crossfade and is shorter than two periods passes too, though the one after it can only be prepared once
+    /// the one before is silent, which is after their overlap should begin. They then overlap for what is left of the period, which
+    /// sounds better than no crossfade.
     /// </summary>
     public static bool IsLongEnough(TimeSpan length, CrossfadeSettings settings) => length >= settings.Period + NowPlaying.JoinLead;
 

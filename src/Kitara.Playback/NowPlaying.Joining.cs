@@ -27,7 +27,7 @@ public sealed partial class NowPlaying
 
     // Used on Now Playing's thread only.
     private NextEntry? _next;
-    private (EntryId Playing, EntryId Next, bool IsAllowed)? _overlap; // what the Fields of the two say, so they are read once; null once they or the settings may have changed
+    private (EntryId Playing, EntryId Next, bool IsAllowed)? _mayOverlap; // what the Fields of the two say, so they are read once; null once they or the settings may have changed
     private readonly Dictionary<EntryId, PlayerError> _cannotFollow = []; // those found out about since the playing Entry last came near its end or was resumed
     private PlayingEntry? _endedAtJoin; // what played before the last Entry that started by itself in the player
 
@@ -97,7 +97,7 @@ public sealed partial class NowPlaying
         foreach (var entry in _list.AfterEnd)
         {
             if (_cannotFollow.ContainsKey(entry.Id)) continue;
-            if (entry.Path == _next?.Entry.Path || (_overlap is { } known && known.Next == entry.Id) || files.FindError(entry.Path) is not { } error)
+            if (entry.Path == _next?.Entry.Path || (_mayOverlap is { } known && known.Next == entry.Id) || files.FindError(entry.Path) is not { } error)
             {
                 var overlaps = crossfade is not null && MayOverlap(entry, crossfade);
                 if (left > JoinLead && !overlaps) return null; // it is too early
@@ -114,10 +114,10 @@ public sealed partial class NowPlaying
     private bool MayOverlap(Entry next, CrossfadeSettings settings)
     {
         if (_playing?.Entry is not { } playing) return false;
-        if (_overlap is not { } known || known.Playing != playing.Id || known.Next != next.Id)
+        if (_mayOverlap is not { } known || known.Playing != playing.Id || known.Next != next.Id)
         {
             var isAllowed = FieldsOf([playing, next], CrossfadeRules.Fields) is [var from, var to] && CrossfadeRules.Allow(settings, from, to);
-            _overlap = known = (playing.Id, next.Id, isAllowed);
+            _mayOverlap = known = (playing.Id, next.Id, isAllowed);
         }
 
         return known.IsAllowed;

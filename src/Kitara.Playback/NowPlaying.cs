@@ -322,7 +322,7 @@ public sealed partial class NowPlaying : INowPlaying
         TryPost(() =>
         {
             _crossfade = settings;
-            _overlap = null;
+            _mayOverlap = null;
         });
     }
 
@@ -768,7 +768,7 @@ public sealed partial class NowPlaying : INowPlaying
     private void OnPlayerChanged(object? sender, PlayerSnapshot snapshot) => TryEnqueue(() => FollowPlayer(snapshot));
 
     // Raised on the Library's thread. What the next Entry's Fields say about a crossfade may have changed.
-    private void OnLibraryChanged(object? sender, LibraryChange change) => TryEnqueue(() => _overlap = null);
+    private void OnLibraryChanged(object? sender, LibraryChange change) => TryEnqueue(() => _mayOverlap = null);
 
     /// <summary>Queues <paramref name="command"/>; the task completes once it has run (or failed, which is logged), or at once after Dispose.</summary>
     private Task RunAsync(Action command)

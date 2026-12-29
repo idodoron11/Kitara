@@ -1,6 +1,5 @@
 using Kitara.Fields;
 using Kitara.Library;
-using Microsoft.Data.Sqlite;
 
 namespace Kitara.Playback.Tests;
 
