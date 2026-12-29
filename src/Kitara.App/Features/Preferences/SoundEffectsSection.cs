@@ -2,6 +2,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Kitara.App.Commands;
 using Kitara.App.Features.NowPlaying;
 using Kitara.App.Features.Volume;
 using Kitara.App.Localisation;
@@ -10,7 +11,8 @@ using Kitara.Settings;
 namespace Kitara.App.Features.Preferences;
 
 /// <summary>Player: what Kitara does to the sound. A change applies at once.</summary>
-public sealed class SoundEffectsSection() : PreferencesSection(PreferencesTab.Player)
+/// <param name="commands">Runs the <b>Command</b> that opens the equaliser window.</param>
+public sealed class SoundEffectsSection(CommandDispatcher commands) : PreferencesSection(PreferencesTab.Player)
 {
     public override Control Build(PreferencesEdit edit)
     {
@@ -32,6 +34,8 @@ public sealed class SoundEffectsSection() : PreferencesSection(PreferencesTab.Pl
         void ShowWhatCounts() => period.IsEnabled = details.IsEnabled = crossfade.IsChecked == true;
         crossfade.IsCheckedChanged += (_, _) => ShowWhatCounts();
         ShowWhatCounts();
+        var equaliser = new Button { Name = "EqualiserButton", Content = Strings.EqualiserButton };
+        equaliser.Click += (_, _) => _ = commands.RunAsync(CommandNames.ViewEqualiser);
         return new StackPanel
         {
             Spacing = 8,
@@ -42,6 +46,7 @@ public sealed class SoundEffectsSection() : PreferencesSection(PreferencesTab.Pl
                 Row(crossfade, period),
                 details,
                 Check(edit, VolumeSettings.Logarithmic, Strings.LogarithmicVolume, "LogarithmicVolume"),
+                equaliser,
             },
         };
     }

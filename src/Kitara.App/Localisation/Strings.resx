@@ -438,6 +438,42 @@
     <value>Use logarithmic volume scaling</value>
     <comment>Preferences dialog, Player tab: check box. While it is ticked, the lower part of the volume slider is much quieter, so quiet levels are easier to set.</comment>
   </data>
+  <data name="EqualiserButton" xml:space="preserve">
+    <value>Equaliser…</value>
+    <comment>Preferences dialog, Player tab: button that opens the equaliser window, where the loudness of low, middle and high sounds is set.</comment>
+  </data>
+  <data name="EqualiserTitle" xml:space="preserve">
+    <value>Equaliser</value>
+    <comment>Title of the equaliser window, where the loudness of low, middle and high sounds is set.</comment>
+  </data>
+  <data name="EqualiserOn" xml:space="preserve">
+    <value>Use the equaliser</value>
+    <comment>Equaliser window: check box that turns the equaliser on and off.</comment>
+  </data>
+  <data name="EqualiserPreset" xml:space="preserve">
+    <value>Preset:</value>
+    <comment>Equaliser window: label of the list of ready-made settings, such as Rock or Classical. Their names are not translated.</comment>
+  </data>
+  <data name="EqualiserManual" xml:space="preserve">
+    <value>Manual</value>
+    <comment>Equaliser window: the entry of the preset list for a setting of the sliders that is no preset.</comment>
+  </data>
+  <data name="EqualiserPreAmp" xml:space="preserve">
+    <value>Pre-amp</value>
+    <comment>Equaliser window: label of the slider that makes everything louder or quieter before the equaliser acts. Short for pre-amplifier.</comment>
+  </data>
+  <data name="EqualiserDecibels" xml:space="preserve">
+    <value>{gain} dB</value>
+    <comment>Equaliser window: a mark on the scale beside the sliders. {gain} is a number such as +15.</comment>
+  </data>
+  <data name="EqualiserHertz" xml:space="preserve">
+    <value>{frequency} Hz</value>
+    <comment>Equaliser window: what screen readers call a slider, by the frequency it acts on. {frequency} is a number such as 62.5.</comment>
+  </data>
+  <data name="EqualiserKilohertz" xml:space="preserve">
+    <value>{frequency} kHz</value>
+    <comment>Equaliser window: what screen readers call a slider, by the frequency it acts on. {frequency} is a number such as 16.</comment>
+  </data>
   <data name="ClearListOnRestart" xml:space="preserve">
     <value>Clear playing tracks list and current playing track on restart</value>
     <comment>Preferences dialog, Now Playing tab: check box. While it is ticked, Kitara starts with an empty list of playing tracks.</comment>

@@ -1,3 +1,4 @@
+using Kitara.App.Features.Equaliser;
 using Kitara.App.Features.NowPlaying;
 using Kitara.App.Features.Startup;
 using Kitara.App.Features.Volume;
@@ -96,6 +97,31 @@ public sealed class KitaraModulesTests : IDisposable
         Fill(output, samples);
         Fill(output, samples);
         Assert.InRange(samples.Max(), 0.03, 0.041);
+    }
+
+    [Fact]
+    public async Task What_resumes_at_start_up_plays_through_the_equaliser()
+    {
+        // A constant level, on which only the pre-amplifier acts.
+        var path = TestMedia.WriteWav(_folder, "level.wav", 48000, 3 * 48000, _ => (13107, 13107));
+        var (modules, settings) = Open();
+        await modules.NowPlaying.PlayFileAsync(path);
+        modules.NowPlaying.Seek(TimeSpan.FromSeconds(1));
+        await WaitForAsync(modules.NowPlaying, s => s.Position == TimeSpan.FromSeconds(1));
+        settings.Set(StartAndCloseSettings.ResumePlayback, true);
+        settings.Set(EqualiserSettings.IsOn, true);
+        settings.Set(EqualiserSettings.Preset, "Bass Booster");
+        modules.Dispose();
+
+        var output = new CaptureAudioOutput();
+        settings = SettingsStore.Open(Path.Combine(_folder, "settings"), NullLogger<SettingsStore>.Instance);
+        _modules = KitaraModules.Open(settings, Path.Combine(_folder, "library"), () => output, NullLoggerFactory.Instance);
+        await WaitForAsync(_modules.NowPlaying, s => s.State == PlayerState.Playing);
+
+        Fill(output, new float[24_000 * 2]); // fading in, and the filters settling
+        var samples = new float[480 * 2];
+        Fill(output, samples);
+        Assert.All(samples, sample => Assert.Equal(0.4 * 0.501187, sample, 1e-3)); // its pre-amplifier is at −6 dB
     }
 
     [Theory]

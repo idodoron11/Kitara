@@ -97,7 +97,7 @@ public sealed partial class App : Application
                 [
                     new LanguageSection(languages), new ThemeModeSection(), new FontSection(),
                     new HotkeysSection(mainWindow.Commands, mainWindow.HostOs),
-                    new OnStartupSection(), new SoundEffectsSection(), new NowPlayingSection(mainWindow.Commands), new ShuffleSection(), new PlaybackSection(),
+                    new OnStartupSection(), new SoundEffectsSection(mainWindow.Commands), new NowPlayingSection(mainWindow.Commands), new ShuffleSection(), new PlaybackSection(),
                     new ConfirmCloseSection(), // General's last
                 ]),
             };

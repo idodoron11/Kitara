@@ -1,3 +1,4 @@
+using Kitara.App.Features.Equaliser;
 using Kitara.App.Features.NowPlaying;
 using Kitara.App.Features.Startup;
 using Kitara.App.Features.Volume;
@@ -33,6 +34,7 @@ public sealed partial class KitaraModules : IDisposable
         _output = output;
         _engine = new AudioEngine(output, loggers.CreateLogger<AudioEngine>());
         _engine.SetVolume(VolumeSettings.GainIn(settings)); // before Now Playing, which may resume playback at once
+        _engine.SetEqualiser(EqualiserSettings.HeardIn(settings)); // before it too
         _player = new Player(_engine, loggers.CreateLogger<Player>());
         _player.SetSmoothFades(settings.Get(NowPlayingSettings.SmoothFades)); // before it too
         _nowPlaying = new NowPlaying(_player, library, loggers.CreateLogger<NowPlaying>(), startUp: StartAndCloseSettings.StartUpModeOf(settings));

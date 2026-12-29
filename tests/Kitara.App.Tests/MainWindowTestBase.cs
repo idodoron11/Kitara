@@ -118,7 +118,7 @@ public abstract class MainWindowTestBase : PlaybackTestBase
     protected static IReadOnlyList<PreferencesSection> AllSections(MainWindow window, Languages languages) =>
     [
         new LanguageSection(languages), new ThemeModeSection(), new FontSection(), new HotkeysSection(window.Commands, window.HostOs),
-        new OnStartupSection(), new SoundEffectsSection(), new NowPlayingSection(window.Commands), new ShuffleSection(), new PlaybackSection(), new ConfirmCloseSection(),
+        new OnStartupSection(), new SoundEffectsSection(window.Commands), new NowPlayingSection(window.Commands), new ShuffleSection(), new PlaybackSection(), new ConfirmCloseSection(),
     ];
 
     /// <summary>Adds the files in the music folder to the <b>Library</b> and waits until the track list shows <paramref name="count"/> <b>Tracks</b>.</summary>

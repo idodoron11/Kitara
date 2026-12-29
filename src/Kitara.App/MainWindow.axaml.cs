@@ -5,6 +5,7 @@ using Avalonia.Layout;
 using Kitara.App.Commands;
 using IconControl = Kitara.App.Controls.Icon;
 using Kitara.App.Controls.TrackList;
+using Kitara.App.Features.Equaliser;
 using Kitara.App.Features.NowPlaying;
 using Kitara.App.Frame;
 using Kitara.App.Localisation;
@@ -132,6 +133,7 @@ public sealed partial class MainWindow : Window
             _follower.Follow(HeaderBarSettings.Buttons, ShowHeaderButtons);
             _follower.Follow(HeaderBarSettings.Visible, ShowHeaderBar);
             _follower.Follow([.. HotkeySettings.All, .. NowPlayingSettings.AllShuffleSettings, NowPlayingSettings.Crossfade], ShowMacMenu);
+            _follower.Follow([EqualiserSettings.IsOn], () => Commands.NotifyStateChanged(CommandNames.GeneralToggleEqualiser));
         }
     }
 

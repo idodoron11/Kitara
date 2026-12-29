@@ -2,6 +2,7 @@ using System.ComponentModel;
 using Avalonia.Controls;
 using CommunityToolkit.Mvvm.Input;
 using Kitara.App.Commands;
+using Kitara.App.Features.Equaliser;
 using Kitara.App.Features.Messages;
 using Kitara.App.Features.NowPlaying;
 using Kitara.App.Features.PlayerBar;
@@ -67,6 +68,7 @@ public sealed partial class MainWindow
         var playActions = new PlayActions(() => ViewModel, () => _settings, () => TrackList.SelectedTracks);
         NowPlayingCommands.Register(Commands, () => ViewModel, playActions);
         VolumeCommands.Register(Commands, () => ViewModel?.Volume, PlayerControls.ShowVolume);
+        EqualiserCommands.Register(Commands, () => ViewModel?.Equaliser, ShowEqualiser);
         TrackList.ActivateCommand = new AsyncRelayCommand(() => Commands.RunAsync(playActions.DoubleClickCommand()));
         TrackList.UserSelected += (_, _) => ViewModel?.OnUserSelected(() => TrackList.SelectedTracks.First);
         Commands.Register("GeneralGotoNowPlayingTrack", PlayingTracks.ScrollToPlaying);
