@@ -15,7 +15,7 @@ public sealed partial class NowPlaying
 
     // Used on Now Playing's thread only.
     private NextEntry? _next;
-    private readonly Dictionary<EntryId, PlayerError> _cannotFollow = []; // those found out about while the playing Entry plays
+    private readonly Dictionary<EntryId, PlayerError> _cannotFollow = []; // those found out about since the playing Entry last came near its end or was resumed
     private PlayingEntry? _endedAtJoin; // what played before the last Entry that started by itself in the player
 
     /// <summary>
@@ -67,7 +67,12 @@ public sealed partial class NowPlaying
     {
         if (_stopRequested || _isResumedPaused || !_playerState.IsPlayingOrPaused) return null;
         // Without a length the end can come at any time.
-        if (_playerState.Duration > TimeSpan.Zero && _playerState.Duration - _playerState.Position > JoinLead) return null;
+        if (_playerState.Duration > TimeSpan.Zero && _playerState.Duration - _playerState.Position > JoinLead)
+        {
+            _cannotFollow.Clear(); // they may be there by the time it is
+            return null;
+        }
+
         var files = new FileCheck();
         foreach (var entry in _list.AfterEnd)
         {

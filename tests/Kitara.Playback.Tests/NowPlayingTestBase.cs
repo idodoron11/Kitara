@@ -46,8 +46,8 @@ internal static class NowPlayingExtensions
     public static void Settle(this NowPlaying nowPlaying, IPlayer player)
     {
         nowPlaying.QueueLastAsync([]).GetAwaiter().GetResult();
-        player.HoldNextAsync().GetAwaiter().GetResult();
-        player.LetNextStart();
+        player.HoldNextAsync().GetAwaiter().GetResult(); // the only way to hear that the player has come so far
+        nowPlaying.QueueLastAsync([]).GetAwaiter().GetResult(); // after which Now Playing itself has to let the next start
     }
 }
 

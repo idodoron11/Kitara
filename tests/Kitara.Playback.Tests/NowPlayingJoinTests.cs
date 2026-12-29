@@ -75,13 +75,19 @@ public sealed class NowPlayingJoinTests : LibraryTestBase
     }
 
     /// <summary>Adds Tracks to the Library that hold one tone, one after the other.</summary>
-    private async Task<TrackId[]> AddToneAsync(string titles, double seconds)
+    /// <param name="albums">The album of each, one letter for it; null for none.</param>
+    private async Task<TrackId[]> AddToneAsync(string titles, double seconds, string? albums = null)
     {
         var frames = (int)(seconds * Rate);
         for (var i = 0; i < titles.Length; i++)
         {
             var path = EncodedMedia.Write(Path.Combine(_music, titles[i] + ".flac"), "flac", "flac", Rate, frames, 0, first: (long)i * frames);
-            TaggedMedia.Edit(path, file => file.Tag.Title = titles[i].ToString());
+            TaggedMedia.Edit(path, file =>
+            {
+                file.Tag.Title = titles[i].ToString();
+                file.Tag.Performers = ["Artist"];
+                file.Tag.Album = albums?[i].ToString();
+            });
         }
 
         await ScanAsync();
@@ -274,6 +280,52 @@ public sealed class NowPlayingJoinTests : LibraryTestBase
     }
 
     [Fact]
+    public async Task An_entry_that_could_not_open_is_tried_again_when_playback_resumes()
+    {
+        await _nowPlaying.PlayNowAsync(await AddToneAsync("ABC", 4), 0);
+        await _nowPlaying.QueueLastAsync([]);
+        var away = await PassOverBAsync(() => HearUntil(1));
+
+        _nowPlaying.Pause();
+        WaitUntil(() => _nowPlaying.Current.State == PlayerState.Paused, "it is paused");
+        HearUntil(1.5); // the fade
+        File.Move(away, Path.Combine(_music, "B.flac"));
+        _nowPlaying.Play();
+
+        WaitUntil(() => _watched.Asked[^1] == "B" && _watched.Ready == 2, "B is prepared");
+        HearUntil(4.1);
+        _recorder.WaitFor(snapshot => Title(snapshot) == "B");
+        Assert.Null(_nowPlaying.Current.PassedOver);
+    }
+
+    [Fact]
+    public async Task An_entry_that_could_not_open_is_tried_again_after_a_seek_back()
+    {
+        await _nowPlaying.PlayNowAsync(await AddToneAsync("ABC", 8), 0);
+        var away = await PassOverBAsync(() => Seek(7.5));
+
+        Seek(1);
+        File.Move(away, Path.Combine(_music, "B.flac"));
+        await _nowPlaying.QueueLastAsync([]);
+        Seek(7.5);
+
+        WaitUntil(() => _watched.Asked[^1] == "B" && _watched.Ready == 2, "B is prepared");
+    }
+
+    /// <summary>Takes B's file away, has <paramref name="nearEnd"/> bring A near its end, and waits until C is prepared instead.</summary>
+    /// <returns>Where the file is now.</returns>
+    private async Task<string> PassOverBAsync(Action nearEnd)
+    {
+        var away = Path.Combine(_folder, "B.flac");
+        File.Move(Path.Combine(_music, "B.flac"), away);
+        nearEnd();
+        WaitUntil(() => _watched.Ready == 1, "C is prepared");
+        await _nowPlaying.QueueLastAsync([]);
+        Assert.Equal(["C"], _watched.Asked);
+        return away;
+    }
+
+    [Fact]
     public async Task What_is_queued_after_the_next_entry_was_prepared_plays_instead_of_it()
     {
         var tracks = await AddToneAsync("ACB", 4);
@@ -314,6 +366,34 @@ public sealed class NowPlayingJoinTests : LibraryTestBase
     public async Task A_command_for_the_entry_that_has_just_ended_is_not_done_to_the_next(bool seeks)
     {
         await _nowPlaying.PlayNowAsync(await AddToneAsync("ABC", 4), 0);
+
+        await AskJustAfterTheJoinAsync(() =>
+        {
+            if (seeks) _nowPlaying.Seek(TimeSpan.FromSeconds(3));
+            else _nowPlaying.Next();
+        });
+
+        Assert.Equal("B", Title(_nowPlaying.Current));
+        Assert.True(_nowPlaying.Current.Position < TimeSpan.FromSeconds(1));
+        HearUntil(4.5);
+        AssertHeardTone(4.5);
+    }
+
+    [Theory]
+    [InlineData("XYYZ", "B")] // the join was the step to the next album
+    [InlineData("XXYZ", "C")] // it was not
+    public async Task Next_album_asked_for_as_an_entry_ends_moves_one_album_on(string albums, string expected)
+    {
+        await _nowPlaying.PlayNowAsync(await AddToneAsync("ABCD", 4, albums), 0);
+
+        await AskJustAfterTheJoinAsync(_nowPlaying.NextAlbum);
+
+        Assert.Equal(expected, Title(_nowPlaying.Current));
+    }
+
+    /// <summary>Gives <paramref name="command"/> once B has followed A by itself, but before Now Playing has heard of that.</summary>
+    private async Task AskJustAfterTheJoinAsync(Action command)
+    {
         HearUntil(1);
         WaitUntil(() => _watched.Ready == 1, "B is prepared");
         using var held = new ManualResetEventSlim();
@@ -331,15 +411,9 @@ public sealed class NowPlayingJoinTests : LibraryTestBase
         Assert.Equal("A", Title(_nowPlaying.Current));
         HearUntil(4.1); // B has joined, but Now Playing has not heard of it
 
-        if (seeks) _nowPlaying.Seek(TimeSpan.FromSeconds(3));
-        else _nowPlaying.Next();
+        command();
         release.Set();
         await _nowPlaying.QueueLastAsync([]);
         await _nowPlaying.QueueLastAsync([]);
-
-        Assert.Equal("B", Title(_nowPlaying.Current));
-        Assert.True(_nowPlaying.Current.Position < TimeSpan.FromSeconds(1));
-        HearUntil(4.5);
-        AssertHeardTone(4.5);
     }
 }

@@ -232,7 +232,14 @@ public sealed partial class NowPlaying : INowPlaying
         else Skip(() => _list.Earlier, goesBack: _ => true);
     });
 
-    public void NextAlbum() => LeavePlaying(() => Skip(() => StartingAt(_list.FindNextAlbum(AlbumsOf))));
+    public void NextAlbum()
+    {
+        var asked = Current.Playing;
+        LeavePlaying(() =>
+        {
+            if (!HasEndedAtJoin(asked) || !IsOnAnotherAlbumThan(asked!.Entry)) Skip(() => StartingAt(_list.FindNextAlbum(AlbumsOf))); // else that was the step
+        });
+    }
 
     public void PreviousAlbum() => LeavePlaying(() =>
     {
@@ -625,6 +632,9 @@ public sealed partial class NowPlaying : INowPlaying
     /// <summary>The album of each of <paramref name="entries"/>, in order; null for one without.</summary>
     private Album?[] AlbumsOf(IReadOnlyList<Entry> entries) => [.. FieldsOf(entries, Album.Fields).Select(Album.Of)];
 
+    private bool IsOnAnotherAlbumThan(Entry entry) =>
+        _list.Playing is { } playing && AlbumsOf([entry, playing]) is [var before, { } now] && now != before;
+
     private void FollowPlayer(PlayerSnapshot snapshot)
     {
         // What the player raised before the last open came back is about another Entry, or already published.
@@ -635,6 +645,7 @@ public sealed partial class NowPlaying : INowPlaying
             return;
         }
 
+        if (_playerState.State == PlayerState.Paused && snapshot.State == PlayerState.Playing) _cannotFollow.Clear(); // a pause can be long
         _playerState = snapshot;
         if (!snapshot.IsPlayingOrPaused) _next = null; // the player has discarded it
         if (snapshot.State == PlayerState.Playing) _isResumedPaused = false;
