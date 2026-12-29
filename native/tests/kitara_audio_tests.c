@@ -1175,6 +1175,45 @@ static void test_playing_a_deck_ends_the_overlap(void)
     ka_output_destroy(out);
 }
 
+static void test_an_overlap_that_is_cut_short_ends_within_5_ms_without_a_click(void)
+{
+    static float back[2 * 4000];
+    ka_output* out = two_levels(START + FALL, 6000);
+    ka_output_end_overlap(out); /* there is none, and the next one is not cut */
+    ka_output_set_overlapping_join(out, START, FALL, 5000);
+    CHECK(ka_output_capture_drain(out, back, 1000) == 1000);
+    CHECK(ka_output_is_overlapping(out));
+    ka_output_end_overlap(out);
+    CHECK(ka_output_capture_drain(out, back + 2 * 1000, 100) == 100);
+    ka_output_end_overlap(out); /* asked for again, it doesn't take longer */
+    CHECK(ka_output_capture_drain(out, back + 2 * 1100, 2900) == 2900);
+    CHECK(!ka_output_is_overlapping(out));
+    CHECK(has_no_click(back, 4000));
+    CHECK(back[2 * (1000 + RAMP - 1)] > 0.0f && back[2 * (1000 + RAMP)] == 0.0f);
+    CHECK(ka_output_read_position(out, 0) == 1000 + RAMP);
+    CHECK(is_near(back[2 * 3999 + 1], (3999 - START) / 5000.0)); /* the new one still fades in as before */
+    ka_output_destroy(out);
+}
+
+/* The old deck has `left` frames when the cut begins, and the next ones are late for good. */
+static void test_a_cut_does_not_wait_for_an_old_deck_that_is_late(void)
+{
+    for (uint32_t left = 0; left <= 100; left += 50) {
+        static float back[2 * 4000];
+        ka_output* out = two_levels(1000 + left, 6000);
+        ka_output_set_overlapping_join(out, START, FALL, 400);
+        CHECK(ka_output_capture_drain(out, back, 1000) == 1000);
+        if (left == 0) CHECK(ka_output_capture_drain(out, back + 2 * 1000, 100) == 0); /* without a cut both wait */
+        CHECK(ka_output_is_overlapping(out));
+        ka_output_end_overlap(out);
+        CHECK(ka_output_capture_drain(out, back + 2 * 1000, 3000) == 3000);
+        CHECK(!ka_output_is_overlapping(out));
+        CHECK(has_no_click(back, 4000)); /* it goes on at its last level while its gain falls */
+        CHECK(is_level(back + 2 * (1000 + RAMP), 3000 - RAMP, 0.0f, 1.0f));
+        ka_output_destroy(out);
+    }
+}
+
 /* The next overlap can begin while the fade in of the one before still runs. */
 static void test_a_deck_that_still_fades_in_fades_out_from_the_level_it_has_reached(void)
 {
@@ -1327,6 +1366,8 @@ int main(void)
     test_a_new_deck_that_is_over_leaves_the_old_one_to_fade_out();
     test_the_volume_and_a_pause_act_on_both_decks_of_an_overlap();
     test_playing_a_deck_ends_the_overlap();
+    test_an_overlap_that_is_cut_short_ends_within_5_ms_without_a_click();
+    test_a_cut_does_not_wait_for_an_old_deck_that_is_late();
     test_a_deck_that_still_fades_in_fades_out_from_the_level_it_has_reached();
     test_overlaps_never_click_while_the_output_runs();
     test_a_flush_brings_100_ms_to_a_full_deck_at_any_rate();

@@ -258,7 +258,8 @@ public interface INowPlaying : IDisposable
     /// <summary>
     /// Sets how an <b>Entry</b> that follows by itself overlaps the end of the one before; null, as at first, for not at
     /// all. It then is the playing Entry from the start of the overlap. A change counts for the playing Entry too, unless the
-    /// next has started already.
+    /// next has started already. With <see cref="CrossfadeSettings.WhenSkipping"/> an Entry that the user starts overlaps the one that
+    /// plays as well, unless one of the two is marked not to crossfade, the new one is too short for it, or both are the same file.
     /// </summary>
     void SetCrossfade(CrossfadeSettings? settings);
 }

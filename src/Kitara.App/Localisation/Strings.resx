@@ -426,6 +426,10 @@
     <value>seconds</value>
     <comment>Preferences dialog, Player tab: follows the numbers in "Crossfade tracks for 5 seconds" and "Fade in new track for 0.5 seconds".</comment>
   </data>
+  <data name="CrossfadeWhenSkipping" xml:space="preserve">
+    <value>Crossfade when skipping tracks</value>
+    <comment>Preferences dialog, Player tab, under "Crossfade tracks for 5 seconds": check box. While it is ticked, a track that the user starts while another plays begins at once, and the other fades out over those seconds.</comment>
+  </data>
   <data name="CrossfadeExceptAlbums" xml:space="preserve">
     <value>Do not crossfade when playing albums</value>
     <comment>Preferences dialog, Player tab, under "Crossfade tracks for 5 seconds": check box. While it is ticked, a track that comes right after the one before it on their album follows it without a gap instead.</comment>

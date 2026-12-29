@@ -123,7 +123,7 @@ The **Entries** before the playing one that the **Now Playing list** still keeps
 _Avoid_: history, recently played
 
 **Crossfade**:
-The overlap of two **Tracks** where the next one starts by itself: it begins a set time before the playing one ends, which falls silent while the new one rises. The new **Track** is the playing one from the start of the overlap. Without it, one follows the other without a gap.
+The overlap of two **Tracks** where the next one starts by itself: it begins a set time before the playing one ends, which falls silent while the new one rises. The new **Track** is the playing one from the start of the overlap. Without it, one follows the other without a gap. A **Track** that the user starts while another plays can overlap that one in the same way, if a **Preference** says so.
 _Avoid_: transition, blend, mix
 
 ## Layout

@@ -56,6 +56,7 @@ public sealed class RandomOperationsTests : LibraryTestBase
         _player = new ScriptedPlayer();
         _player.Joining += CheckIsTheNamed;
         _player.Joining += CheckOverlap;
+        _player.Replacing += CheckOverlapOfSkip;
         _crossfades = [null];
         return new NowPlaying(_player, _library, _log, new Random(seed));
     }
@@ -67,6 +68,17 @@ public sealed class RandomOperationsTests : LibraryTestBase
         if (_crossfades.All(settings => crossfade != (settings is null || isMarked ? null : new Crossfade(settings.Period, settings.FadeIn))))
         {
             _wrongStarts.Enqueue($"{path} started with {crossfade?.ToString() ?? "no crossfade"}, marked: {isMarked}; ");
+        }
+    }
+
+    /// <summary>What the user starts overlaps what plays as the settings say, unless one of the two is marked not to, or they are the same.</summary>
+    private void CheckOverlapOfSkip(string path, Crossfade? crossfade)
+    {
+        var playing = _player.Current.Path;
+        var mayNot = playing == path || new[] { playing, path }.Any(either => Marked.Contains(Path.GetFileNameWithoutExtension(either)!, StringComparison.Ordinal));
+        if (_crossfades.All(settings => crossfade != (settings is not { WhenSkipping: true } || mayNot ? null : new Crossfade(settings.Period, settings.FadeIn))))
+        {
+            _wrongStarts.Enqueue($"{path} was started beside {playing} with {crossfade?.ToString() ?? "no crossfade"}; ");
         }
     }
 
@@ -153,7 +165,6 @@ public sealed class RandomOperationsTests : LibraryTestBase
                 var (settings, change) = PickCrossfade(crossfadeRandom);
                 var (first, second) = crossfadeRandom.Next(2) == 0 ? (change, action) : (action, change);
                 action = () => { first(); second(); };
-                _crossfades = [.. _crossfades, settings];
                 crossfade = settings is null ? " with crossfade off" : $" with crossfade {settings.Period.TotalSeconds} s";
             }
 
@@ -193,8 +204,12 @@ public sealed class RandomOperationsTests : LibraryTestBase
 
     private (CrossfadeSettings? Settings, Action Change) PickCrossfade(Random random)
     {
-        var settings = random.Next(4) == 0 ? null : new CrossfadeSettings(TimeSpan.FromSeconds(random.Next(1, 31)), TimeSpan.FromSeconds(random.Next(11)), random.Next(2) == 0);
-        return (settings, () => _nowPlaying.SetCrossfade(settings));
+        var settings = random.Next(4) == 0 ? null : new CrossfadeSettings(TimeSpan.FromSeconds(random.Next(1, 31)), TimeSpan.FromSeconds(random.Next(11)), random.Next(2) == 0, WhenSkipping: random.Next(3) > 0);
+        return (settings, () =>
+        {
+            _crossfades = [.. _crossfades, settings]; // here, as a restart just before it begins without one
+            _nowPlaying.SetCrossfade(settings);
+        });
     }
 
     private (string Name, Action Action) PickStop(Random random, NowPlayingSnapshot now) => random.Next(3) switch

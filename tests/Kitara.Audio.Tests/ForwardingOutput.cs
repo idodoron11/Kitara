@@ -35,7 +35,9 @@ internal abstract class ForwardingOutput(IAudioOutput inner) : IAudioOutput
 
     public int SetOverlappingJoin(long start, int frames, int fadeInFrames) => inner.SetOverlappingJoin(start, frames, fadeInFrames);
 
-    public bool IsOverlapping => inner.IsOverlapping;
+    public virtual bool IsOverlapping => inner.IsOverlapping;
+
+    public void EndOverlap() => inner.EndOverlap();
 
     public void PlayDeck(int deck) => inner.PlayDeck(deck);
 

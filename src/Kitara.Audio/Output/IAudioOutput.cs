@@ -111,6 +111,9 @@ public interface IAudioOutput : IDisposable
     /// <summary>Two decks are heard together; until that is over, the one that does not play is not free.</summary>
     bool IsOverlapping { get; }
 
+    /// <summary>Cuts an overlap under way short: the old deck falls silent within 5 ms, without a click. Does nothing without one.</summary>
+    void EndOverlap();
+
     /// <summary>
     /// Plays <paramref name="deck"/> from the next read on, whatever is left in the other, with no join, and neither an overlap
     /// nor a fade in that was under way. Opened, an output plays deck 0.

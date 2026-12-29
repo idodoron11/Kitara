@@ -78,6 +78,14 @@ void ka_deck_read_ready(ka_deck* deck, float* dst, uint32_t frameCount)
     memset(dst + (size_t)got * channels, 0, (size_t)(frameCount - got) * channels * sizeof(float));
 }
 
+void ka_deck_read_held(ka_deck* deck, float* dst, uint32_t frameCount, float* last)
+{
+    uint32_t channels = deck->ring.channels;
+    uint32_t got = ka_ring_read(&deck->ring, dst, frameCount);
+    if (got) memcpy(last, dst + (size_t)(got - 1) * channels, channels * sizeof(float));
+    for (; got < frameCount; got++) memcpy(dst + (size_t)got * channels, last, channels * sizeof(float));
+}
+
 int ka_deck_expects_data(ka_deck* deck)
 {
     return atomic_load(&deck->expectsData);

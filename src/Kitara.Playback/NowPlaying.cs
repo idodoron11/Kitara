@@ -571,7 +571,7 @@ public sealed partial class NowPlaying : INowPlaying
             {
                 var fields = FieldsOf(entry);
                 _next = null; // the player discards it
-                var opened = Wait(_player.OpenAsync(entry.Path));
+                var opened = Wait(_player.OpenAsync(entry.Path, OverlapOfSkip(entry)));
                 _followFrom = opened.OpenId;
                 error = opened.LastError;
                 if (error is null || error.IsOfOutput)

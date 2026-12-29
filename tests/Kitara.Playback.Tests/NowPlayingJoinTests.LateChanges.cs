@@ -42,7 +42,7 @@ public sealed partial class NowPlayingJoinTests
     /// <param name="Later">How the one after the ready one follows, when the change comes just after that has started.</param>
     private sealed record Ways(CrossfadeSettings? Settings, Crossfade? Ready, Crossfade? Next, Crossfade? Later);
 
-    private static readonly CrossfadeSettings On = new(TimeSpan.FromSeconds(Period), TimeSpan.FromSeconds(FadeIn), ExceptAlbums: false);
+    private static readonly CrossfadeSettings On = new(TimeSpan.FromSeconds(Period), TimeSpan.FromSeconds(FadeIn), ExceptAlbums: false, WhenSkipping: false);
     private static readonly CrossfadeSettings ExceptAlbums = On with { ExceptAlbums = true };
     private static readonly CrossfadeSettings Shorter = On with { Period = TimeSpan.FromSeconds(Period / 2), FadeIn = TimeSpan.Zero };
     private static readonly Crossfade Overlap = new(On.Period, On.FadeIn);

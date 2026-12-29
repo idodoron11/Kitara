@@ -63,11 +63,15 @@ public static class NowPlayingSettings
     public static readonly Setting<bool> CrossfadeExceptAlbums =
         Setting.Preference("player.crossfadeExceptAlbums", true, NowPlayingJson.Default.Boolean, PreferencesTab.Player);
 
+    /// <summary>Whether a Track that the user starts overlaps the one that plays too. <b>Default</b>: no.</summary>
+    public static readonly Setting<bool> CrossfadeWhenSkipping =
+        Setting.Preference("player.crossfadeWhenSkipping", false, NowPlayingJson.Default.Boolean, PreferencesTab.Player);
+
     /// <summary>What <see cref="CrossfadePeriod"/> and <see cref="CrossfadeFadeIn"/> can be, in seconds.</summary>
     public const double LeastCrossfadePeriod = 1, MostCrossfadePeriod = 30, MostCrossfadeFadeIn = 10;
 
     /// <summary>The settings that together say how Tracks overlap; see <see cref="NowPlayingPreferences.CrossfadeSettings"/>.</summary>
-    public static readonly IReadOnlyList<Setting> AllCrossfadeSettings = [Crossfade, CrossfadePeriod, CrossfadeFadeIn, CrossfadeExceptAlbums];
+    public static readonly IReadOnlyList<Setting> AllCrossfadeSettings = [Crossfade, CrossfadePeriod, CrossfadeFadeIn, CrossfadeExceptAlbums, CrossfadeWhenSkipping];
 
     /// <summary>How the Playing Tracks <b>Panel</b> sets off the playing <b>Entry</b>. <b>Default</b>: not at all.</summary>
     public static readonly Setting<PlayingHighlight> HighlightInPlayingTracks =

@@ -78,6 +78,9 @@ internal static unsafe partial class NativeMethods
     internal static partial int ka_output_is_overlapping(nint output);
 
     [LibraryImport(Library)]
+    internal static partial void ka_output_end_overlap(nint output);
+
+    [LibraryImport(Library)]
     internal static partial void ka_output_play_deck(nint output, int deck);
 
     [LibraryImport(Library)]

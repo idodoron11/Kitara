@@ -22,7 +22,7 @@ public sealed partial class AudioEngine : IAudioEngine
     private readonly ILogger<AudioEngine> _logger;
     private volatile OpenedFile? _file; // the open one; changes under _positionLock, and while a producer runs under _endLock too
     private OpenedFile? _next; // in the other deck
-    private OpenedFile? _fading; // or this: the one before the open one, still heard beside it or closed by now
+    private volatile OpenedFile? _fading; // or this: the one before the open one, still heard beside it or closed by now
     private Loading? _loading; // what is still being opened for that, or waits to be put there
     private PreparedPlace? _place; // of the open file; what plays once SwitchToPrepared is called
     private readonly long[] _written = new long[2]; // frames written to each deck since the output opened; its producer's while that runs
@@ -175,7 +175,7 @@ public sealed partial class AudioEngine : IAudioEngine
         var loading = new Loading();
         var opened = Load(path, 1 - open.Deck, _sampleRate, loading.Reading, out var file);
         if (file is null) return opened;
-        if (_fading is { IsClosed: false })
+        if (_fading is { HasLeftDeck: false })
         {
             loading.Finish(file); // its deck is still heard, until the switch
             _loading = loading;
@@ -201,7 +201,7 @@ public sealed partial class AudioEngine : IAudioEngine
             try
             {
                 opened = Load(path, deck, rate, loading.Reading, out file);
-                if (file is not null) fading?.WaitUntilClosed(loading.Reading.Token); // the deck is free then
+                if (file is not null) fading?.WaitUntilDeckIsLeft(loading.Reading.Token);
             }
             catch (OperationCanceledException)
             {
@@ -238,7 +238,12 @@ public sealed partial class AudioEngine : IAudioEngine
             PutInDeck(file);
         }
 
-        var overlap = crossfade is null ? null : OverlapOf(open, crossfade);
+        LetPreparedStart(open, crossfade is null ? null : OverlapOf(open, crossfade));
+    }
+
+    /// <summary>Has the file in the other deck start by itself, with <paramref name="overlap"/> or at the end of the open one.</summary>
+    private void LetPreparedStart(OpenedFile open, Overlap? overlap)
+    {
         lock (_endLock)
         {
             if (_joins && _overlap == overlap) return;
@@ -261,6 +266,40 @@ public sealed partial class AudioEngine : IAudioEngine
         // After a seek the start can lie before all that the deck was ever given.
         var missed = Math.Max(0, -start);
         return new Overlap(start + missed, (int)Math.Max(0, frames - missed), (int)FramesIn(crossfade.FadeIn));
+    }
+
+    public Task EndCrossfadeAsync()
+    {
+        if (_fading is not { HasLeftDeck: false } fading) return Task.CompletedTask;
+        _output.EndOverlap();
+        return fading.LeftDeck;
+    }
+
+    public bool IsCrossfadeHeldUp => _fading is { HasLeftDeck: false } fading && _output.IsOverlapping && _output.ReadPosition(fading.Deck) >= Volatile.Read(ref _written[fading.Deck]);
+
+    /// <summary>Once an overlap is over, frees the deck of the file that was heard beside the open one; that file's own producer may still wait for the disk. The open file's producer.</summary>
+    private void FreeSilentDeck()
+    {
+        if (_fading is { HasLeftDeck: false } fading && !_output.IsOverlapping) fading.LeaveDeck();
+    }
+
+    public void CrossfadeToPrepared(Crossfade crossfade)
+    {
+        if (_fading is { HasLeftDeck: false }) throw new InvalidOperationException("The file before the open one is still heard.");
+        if (_next is null && _loading?.Take() is { } waiting)
+        {
+            _loading = null;
+            PutInDeck(waiting);
+        }
+
+        if (_file is not { } open || _next is null) throw new InvalidOperationException("Nothing is prepared.");
+        TimeSpan length;
+        lock (_lengthLock) length = open.Info.Duration;
+        // After a seek the consumer can still be before the frames of the new place.
+        var start = Math.Max(_output.ReadPosition(open.Deck), open.StartWritten);
+        var frames = FramesIn(crossfade.Period);
+        if (length > TimeSpan.Zero) frames = Math.Clamp(open.StartWritten + FramesIn(length) - open.StartFrame - start, 1, frames);
+        LetPreparedStart(open, new Overlap(start, (int)frames, (int)FramesIn(crossfade.FadeIn)));
     }
 
     private long FramesIn(TimeSpan time) => (long)((Int128)time.Ticks * _sampleRate / TimeSpan.TicksPerSecond);
@@ -292,6 +331,7 @@ public sealed partial class AudioEngine : IAudioEngine
         {
             CancelLengthCount(old); // a length is of the next file from here on
             MakeNextTheOpenFile(playNow: false);
+            _fileThreads.Add(old.Producer.Thread!);
             (old.IsLeft, _fading) = (true, old);
         }
         else
@@ -359,8 +399,9 @@ public sealed partial class AudioEngine : IAudioEngine
     {
         if (_fading is not { } fading) return;
         _fading = null;
-        if (!fading.IsClosed) _output.PlayDeck(_file!.Deck);
-        fading.StopProducer();
+        if (fading.HasLeftDeck) return;
+        _output.PlayDeck(_file!.Deck);
+        fading.LeaveDeck();
     }
 
     private void MakeNextTheOpenFile(bool playNow)
@@ -479,7 +520,7 @@ public sealed partial class AudioEngine : IAudioEngine
         _place = null;
         if (_file is { } file)
         {
-            _fading?.StopProducer();
+            _fading?.LeaveDeck();
             _fading = null;
             file.StopProducer();
             CancelLengthCount(file);
@@ -531,7 +572,7 @@ public sealed partial class AudioEngine : IAudioEngine
     private sealed class OpenedFile
     {
         private readonly CancellationTokenSource _reading;
-        private readonly ManualResetEventSlim _closed = new(false, spinCount: 0);
+        private readonly TaskCompletionSource _leftDeck = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private volatile bool _isLeft;
 
         /// <param name="reading">Cancelled once nobody needs the file any more, so that a slow disk holds nobody up.</param>
@@ -573,12 +614,20 @@ public sealed partial class AudioEngine : IAudioEngine
             set => _isLeft = value;
         }
 
-        /// <summary>For a file that was left: nothing uses it or its deck any more.</summary>
-        public bool IsClosed => _closed.IsSet;
+        /// <summary>For a file that was left: another may have its deck.</summary>
+        public bool HasLeftDeck => _leftDeck.Task.IsCompleted;
 
-        public void WaitUntilClosed(CancellationToken cancellation) => _closed.Wait(cancellation);
+        public Task LeftDeck => _leftDeck.Task;
 
-        public void SetClosed() => _closed.Set();
+        public void WaitUntilDeckIsLeft(CancellationToken cancellation) => _leftDeck.Task.Wait(cancellation);
+
+        /// <summary>For a file that was left: gives up its deck at once, without waiting for a producer that waits for the disk. That one closes the file when it gets to it.</summary>
+        public void LeaveDeck()
+        {
+            _reading.Cancel();
+            Producer.LeaveDeck();
+            _leftDeck.TrySetResult();
+        }
 
         /// <summary>Stops the producer for good, also when it waits for the disk.</summary>
         public void StopProducer()

@@ -110,6 +110,11 @@ public abstract class NativeAudioOutput : IAudioOutput
 
     public bool IsOverlapping => Handle != 0 && NativeMethods.ka_output_is_overlapping(Handle) != 0;
 
+    public void EndOverlap()
+    {
+        if (Handle != 0) NativeMethods.ka_output_end_overlap(Handle);
+    }
+
     public void PlayDeck(int deck)
     {
         if (Handle != 0) NativeMethods.ka_output_play_deck(Handle, deck);

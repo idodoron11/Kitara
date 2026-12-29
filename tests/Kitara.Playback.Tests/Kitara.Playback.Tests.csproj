@@ -17,6 +17,7 @@
     <Compile Include="..\Kitara.Audio.Tests\Media\EncodedMedia.cs" Link="Media\EncodedMedia.cs" />
     <Compile Include="..\Kitara.Audio.Tests\Media\BadMedia.cs" Link="Media\BadMedia.cs" />
     <Compile Include="..\Kitara.Audio.Tests\NoDeviceOutput.cs" Link="NoDeviceOutput.cs" />
+    <Compile Include="..\Kitara.Audio.Tests\ForwardingOutput.cs" Link="ForwardingOutput.cs" />
     <Compile Include="..\Kitara.Audio.Tests\ListLogger.cs" Link="ListLogger.cs" />
     <Compile Include="..\Kitara.Audio.Tests\FadeCurve.cs" Link="FadeCurve.cs" />
     <Compile Include="..\Kitara.Settings.Tests\FakeTime.cs" Link="FakeTime.cs" />
