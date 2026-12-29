@@ -324,6 +324,7 @@ public sealed class PseudoLocaleFitTests : MainWindowTestBase
         // The list's own entries are no names, in the user's language either.
         foreach (var entry in new[] { Strings.EqualiserManual, Strings.EqualiserByGenre })
         {
+            Part<TextBlock>(save, "Problem").Text = null; // that of the name before it
             Part<TextBox>(save, "NameBox").Text = entry;
             Click(Part<Button>(save, "SaveButton"));
             Assert.Equal((Strings.EqualiserNameReserved, true), (Part<TextBlock>(save, "Problem").Text, save.IsVisible));
