@@ -23,7 +23,7 @@ public sealed class CrossfadeTests : MainWindowTestBase
 {
     private const int Rate = 48000;
 
-    private static readonly CrossfadeSettings Defaults = new(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(0.5), ExceptAlbums: true);
+    private static readonly CrossfadeSettings Defaults = new(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(0.5), ExceptAlbums: true, WhenSkipping: false);
 
     private CrossfadeSettings? InEffect => _viewModel.NowPlayingPreferences.CrossfadeSettings;
 

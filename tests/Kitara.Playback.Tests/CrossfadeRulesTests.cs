@@ -10,7 +10,7 @@ namespace Kitara.Playback.Tests;
 /// <summary>Which <b>Tracks</b> overlap, over a scripted player: there every file plays for 100 s.</summary>
 public sealed class CrossfadeRulesTests : LibraryTestBase
 {
-    private static readonly CrossfadeSettings Settings = new(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(0.5), ExceptAlbums: true);
+    private static readonly CrossfadeSettings Settings = new(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(0.5), ExceptAlbums: true, WhenSkipping: false);
     private static readonly Crossfade Overlap = new(Settings.Period, Settings.FadeIn);
 
     private readonly ScriptedPlayer _player = new();

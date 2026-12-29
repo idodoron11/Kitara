@@ -142,9 +142,9 @@ public sealed record NowPlayingSnapshot(
     public bool IsPlayingOrPaused => State is PlayerState.Playing or PlayerState.Paused;
 }
 
-/// <summary>How an <b>Entry</b> that follows by itself overlaps the end of the one before, and maybe one that the user starts what plays then.</summary>
+/// <summary>How an <b>Entry</b> that follows by itself overlaps the end of the one before. With <see cref="WhenSkipping"/>, also how one that the user starts overlaps the one that plays.</summary>
 /// <param name="Period">How long the old one takes to fall silent, at its end or from the skip on.</param>
 /// <param name="FadeIn">How long the new one takes to full level.</param>
 /// <param name="ExceptAlbums">Consecutive <b>Tracks</b> of an album join without a gap instead, when one follows the other by itself.</param>
 /// <param name="WhenSkipping">An Entry that the user starts overlaps the one that plays; else that one falls silent first.</param>
-public sealed record CrossfadeSettings(TimeSpan Period, TimeSpan FadeIn, bool ExceptAlbums, bool WhenSkipping = false);
+public sealed record CrossfadeSettings(TimeSpan Period, TimeSpan FadeIn, bool ExceptAlbums, bool WhenSkipping);

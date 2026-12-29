@@ -465,7 +465,8 @@ public sealed partial class NowPlayingJoinTests : LibraryTestBase
         await _player.HoldNextAsync();
         _player.LetNextStart();
 
-        // D is the one that shows before anything of it is heard, and B and C never are.
+        // D is the one that shows before anything of it is heard. B and C never are, but only because nothing is taken while C and D open: on a
+        // device B goes on, and shows, for as long as C takes to open.
         Assert.Equal(("D", TimeSpan.Zero, TimeSpan.FromSeconds(Seconds)), (Title(_nowPlaying.Current), _nowPlaying.Current.Position, _nowPlaying.Current.Duration));
         Assert.Equal(["B", "C", "D"], opened);
         HearUntil(1.5 + Period + 0.5);

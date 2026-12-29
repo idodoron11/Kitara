@@ -90,14 +90,14 @@ public sealed class NowPlayingFaultTests : NowPlayingTestBase
         using var player = new ScriptedPlayer();
         var library = FaultyLibrary.Over(_library);
         using var nowPlaying = new NowPlaying(player, library, _log, new Random(1));
-        nowPlaying.SetCrossfade(new CrossfadeSettings(TimeSpan.FromSeconds(5), TimeSpan.Zero, false));
+        nowPlaying.SetCrossfade(new CrossfadeSettings(TimeSpan.FromSeconds(5), TimeSpan.Zero, ExceptAlbums: false, WhenSkipping: false));
         await nowPlaying.PlayNowAsync(tracks, 0);
         player.Seek(TimeSpan.FromSeconds(95));
         await nowPlaying.QueueLastAsync([]);
         Assert.Equal(Mp3("B"), player.Next);
 
         ((FaultyLibrary)library).Throws = true;
-        nowPlaying.SetCrossfade(new CrossfadeSettings(TimeSpan.FromSeconds(4), TimeSpan.Zero, false));
+        nowPlaying.SetCrossfade(new CrossfadeSettings(TimeSpan.FromSeconds(4), TimeSpan.Zero, ExceptAlbums: false, WhenSkipping: false));
         await nowPlaying.QueueLastAsync([]).WaitAsync(Limit, TestContext.Current.CancellationToken);
 
         AssertLogged();
@@ -153,7 +153,7 @@ public sealed class NowPlayingFaultTests : NowPlayingTestBase
         using var player = new ScriptedPlayer();
         var library = FaultyLibrary.Over(_library);
         using var nowPlaying = new NowPlaying(player, library, _log, new Random(1));
-        nowPlaying.SetCrossfade(new CrossfadeSettings(TimeSpan.FromSeconds(5), TimeSpan.Zero, false));
+        nowPlaying.SetCrossfade(new CrossfadeSettings(TimeSpan.FromSeconds(5), TimeSpan.Zero, ExceptAlbums: false, WhenSkipping: false));
         nowPlaying.SetRepeat(repeat);
         await nowPlaying.PlayNowAsync(tracks, 0);
 
