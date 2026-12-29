@@ -20,12 +20,15 @@ public interface IPlayer : IDisposable
 
     /// <summary>
     /// Opens <paramref name="path"/>, replacing any open file, and starts playing it, after the fade out
-    /// of a file that still plays. Completes, without waiting for that fade, once
+    /// of a file that still plays. With a <paramref name="crossfade"/> it starts beside that one instead, which goes on until then and
+    /// fades out over the period, or over what is left of it. What is still heard of a file before that is then cut first, so there are never
+    /// more than two. Completes, without waiting for any of this, once
     /// the open has succeeded or failed; a failure leaves the player stopped with the error in the
     /// snapshot. Never throws for a bad file.
     /// </summary>
+    /// <param name="crossfade">How the two overlap; null for not at all. It does not count when nothing plays, or what plays is fading out already.</param>
     /// <returns>The snapshot the open led to.</returns>
-    Task<PlayerSnapshot> OpenAsync(string path);
+    Task<PlayerSnapshot> OpenAsync(string path, Crossfade? crossfade = null);
 
     /// <summary>
     /// Opens <paramref name="path"/>, replacing any open file, and pauses at <paramref name="position"/>

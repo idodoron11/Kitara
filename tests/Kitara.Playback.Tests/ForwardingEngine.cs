@@ -21,6 +21,10 @@ internal abstract class ForwardingEngine(IAudioEngine inner) : IAudioEngine
 
     public virtual void DropPrepared() => inner.DropPrepared();
 
+    public virtual Task EndCrossfadeAsync() => inner.EndCrossfadeAsync();
+
+    public virtual void CrossfadeToPrepared(Crossfade crossfade) => inner.CrossfadeToPrepared(crossfade);
+
     public void PrepareSeek(TimeSpan position) => inner.PrepareSeek(position);
 
     public void SwitchToPrepared() => inner.SwitchToPrepared();

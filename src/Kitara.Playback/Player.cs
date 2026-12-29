@@ -47,6 +47,12 @@ public sealed partial class Player : IPlayer
         /// <summary>It only bridges a seek while playing, so it comes back as fast as it went.</summary>
         public bool IsCut { get; init; }
 
+        /// <summary>
+        /// For a <see cref="AfterFade.Switch"/>: nothing falls silent, but the prepared file starts beside the one that is heard, as soon as
+        /// what is left of an earlier one has gone. That takes a moment. What else is asked meanwhile makes it an ordinary switch.
+        /// </summary>
+        public Crossfade? Crossfade { get; init; }
+
         /// <summary>It makes way for another file, but the one asked for could not open.</summary>
         public bool WaitsForAnother { get; init; }
     }
@@ -104,7 +110,7 @@ public sealed partial class Player : IPlayer
 
     public event EventHandler<PlayerSnapshot>? Changed;
 
-    public Task<PlayerSnapshot> OpenAsync(string path) => RunAsync(() => OpenAndPlay(path));
+    public Task<PlayerSnapshot> OpenAsync(string path, Crossfade? crossfade = null) => RunAsync(() => OpenAndPlay(path, crossfade));
 
     public Task<PlayerSnapshot> OpenPausedAsync(string path, TimeSpan position) => RunAsync(() => OpenAndPause(path, position));
 
@@ -217,6 +223,11 @@ public sealed partial class Player : IPlayer
     private void FadeOut(TimeSpan length, Fade fade)
     {
         _engine.FadeOut(length);
+        BeginFade(fade);
+    }
+
+    private void BeginFade(Fade fade)
+    {
         if (_fade is null) _fadeTimer.Change(FadeLimit, Timeout.InfiniteTimeSpan);
         _fade = fade;
     }
@@ -310,6 +321,7 @@ public sealed partial class Player : IPlayer
     /// <summary>From here on the open file stays the open one, until <see cref="JoinWhenReady"/>.</summary>
     private void KeepFromJoining()
     {
+        if (_fade is { Crossfade: not null }) return; // it is the file asked for that is to start; nothing follows that yet
         if (!_engine.HoldJoin()) FollowJoin();
     }
 
@@ -325,29 +337,46 @@ public sealed partial class Player : IPlayer
     /// <summary>The next file is heard: it is the open one now.</summary>
     private void FollowJoin()
     {
-        if (!_engine.HasJoined || _next is not { } next) return;
+        if (!_engine.HasJoined) return;
+        if (_fade is { Crossfade: not null })
+        {
+            FollowCrossfade();
+            return;
+        }
+
+        if (_next is not { } next) return;
         // Before the engine reports anything about it.
         Interlocked.Increment(ref _openId);
         Interlocked.Increment(ref _heardFile);
-        AudioFileInfo? file = null;
-        Exception? failure = null;
-        try
-        {
-            file = _engine.FollowJoin();
-        }
-        catch (Exception ex)
-        {
-            LogCommandFailed(_logger, ex);
-            failure = ex;
-        }
-
+        var failure = TakeOver(out var file);
         _next = null;
         next.Done.TrySetResult(null);
         _joinCount++;
         _brokenOnPause = null;
         LogPlaying(_logger, next.Path);
         Publish(new PlayerSnapshot(_current.State, next.Path, file?.Duration ?? TimeSpan.Zero, failure is null ? _engine.Position : TimeSpan.Zero, null));
-        // It is the one that is heard, but the engine cannot go on with it.
+        FailAfterTakeOver(failure);
+    }
+
+    /// <summary>Has the engine make the file that has started the open one. Null, or what it threw.</summary>
+    private Exception? TakeOver(out AudioFileInfo? file)
+    {
+        try
+        {
+            file = _engine.FollowJoin();
+            return null;
+        }
+        catch (Exception ex)
+        {
+            LogCommandFailed(_logger, ex);
+            file = null;
+            return ex;
+        }
+    }
+
+    /// <summary>After a <paramref name="failure"/> to take it over the file is the one that is heard, but the engine cannot go on with it.</summary>
+    private void FailAfterTakeOver(Exception? failure)
+    {
         if (failure is not null) DoFail(_heardFile, new AudioFailedEventArgs(AudioError.UnreadableFile, failure.Message));
     }
 
@@ -359,9 +388,16 @@ public sealed partial class Player : IPlayer
 
     // ------------------------------------------------------------------ opening and transport
 
-    private void OpenAndPlay(string path)
+    private void OpenAndPlay(string path, Crossfade? crossfade = null)
     {
         DropNext();
+        HoldCrossfade();
+        if (crossfade is not null && CanCrossfade)
+        {
+            CrossfadeAndPlay(path, crossfade);
+            return;
+        }
+
         if (IsSounding)
         {
             ReplaceAndPlay(path);
@@ -394,6 +430,85 @@ public sealed partial class Player : IPlayer
 
         LogPlaying(_logger, path);
         Publish(new PlayerSnapshot(PlayerState.Playing, path, file.Duration, TimeSpan.Zero, null));
+    }
+
+    /// <summary>What is heard plays at its level, or another file is about to start beside it, or it only just began to make way for one that could not open.</summary>
+    private bool CanCrossfade => _fade switch
+    {
+        null => _current.State == PlayerState.Playing,
+        { Crossfade: not null } => true,
+        { WaitsForAnother: true } => !_engine.IsFadedOut,
+        _ => false,
+    };
+
+    /// <summary>
+    /// Opens the file while the one that is heard goes on, and starts it beside that one. As in <see cref="ReplaceAndPlay"/>, the player is at the new
+    /// file at once.
+    /// </summary>
+    private void CrossfadeAndPlay(string path, Crossfade crossfade)
+    {
+        if (_fade is { WaitsForAnother: true })
+        {
+            EndFade();
+            _engine.Play(_fades.Resume); // turns it around
+        }
+
+        var hasRoom = _engine.EndCrossfadeAsync(); // while the file opens
+        Interlocked.Increment(ref _openId);
+        var opened = _engine.Prepare(path);
+        if (opened.File is not { } file)
+        {
+            FadeOut(_fades.Replace, new Fade(AfterFade.Close) { WaitsForAnother = true });
+            FailToOpen(path, opened);
+            return;
+        }
+
+        _brokenOnPause = null;
+        var fade = new Fade(AfterFade.Switch) { Crossfade = crossfade };
+        BeginFade(fade);
+        LogPlaying(_logger, path);
+        Publish(new PlayerSnapshot(PlayerState.Playing, path, file.Duration, TimeSpan.Zero, null));
+        if (hasRoom.IsCompleted) StartCrossfade(fade);
+        else hasRoom.ContinueWith(_ => TryPost(() => StartCrossfade(fade)), TaskScheduler.Default);
+    }
+
+    /// <summary>The file before the one that is heard has gone, so the prepared one can start.</summary>
+    private void StartCrossfade(Fade fade)
+    {
+        if (!ReferenceEquals(fade, _fade)) return; // something else was asked for meanwhile
+        try
+        {
+            _engine.CrossfadeToPrepared(fade.Crossfade!);
+        }
+        catch (Exception ex)
+        {
+            LogCommandFailed(_logger, ex);
+            CutInsteadOfCrossfade();
+        }
+    }
+
+    /// <summary>The file asked for is heard: from here on the engine is at that one, too.</summary>
+    private void FollowCrossfade()
+    {
+        EndFade();
+        Interlocked.Increment(ref _heardFile);
+        var failure = TakeOver(out _);
+        if (failure is null) Publish(_current with { Position = _engine.Position });
+        FailAfterTakeOver(failure);
+        OpenNext();
+    }
+
+    /// <summary>From here on no crossfade that was asked for begins by itself: either it has begun, or the file is still only prepared.</summary>
+    private void HoldCrossfade()
+    {
+        if (_fade is { Crossfade: not null } && !_engine.HoldJoin()) FollowJoin();
+    }
+
+    /// <summary>Something is asked of a file that is about to start beside another: it starts after a cut of that instead, as asked. Does nothing once it has started.</summary>
+    private void CutInsteadOfCrossfade()
+    {
+        HoldCrossfade();
+        if (_fade is { Crossfade: not null } fade) FadeOut(TimeSpan.Zero, fade with { Crossfade = null });
     }
 
     private void OpenAndPause(string path, TimeSpan position)
@@ -473,6 +588,7 @@ public sealed partial class Player : IPlayer
 
     private void DoPause()
     {
+        CutInsteadOfCrossfade();
         if (_current.State != PlayerState.Playing) return;
         if (_fade is null && _engine.HasEnded)
         {
@@ -495,6 +611,7 @@ public sealed partial class Player : IPlayer
     {
         if (!_current.IsPlayingOrPaused) return;
         DropNext();
+        HoldCrossfade();
         if (IsSounding && !hasEnded)
         {
             FadeOut(_fades.Stop, new Fade(AfterFade.Close));
@@ -512,6 +629,7 @@ public sealed partial class Player : IPlayer
     private void DoSeek(TimeSpan position)
     {
         KeepFromJoining();
+        CutInsteadOfCrossfade();
         if (!_current.IsPlayingOrPaused) return;
         if (position < TimeSpan.Zero) position = TimeSpan.Zero;
         // A zero duration means unknown: the engine then stops at the real end (a seek past it ends the track).
@@ -634,6 +752,8 @@ public sealed partial class Player : IPlayer
             StopIfEnded(); // else the next file starts when it is ready
             return;
         }
+
+        if (fade.Crossfade is not null) return; // the file asked for starts by itself, also after the end
 
         // While it fades out nothing follows by itself: a pause then stays one, at the end of the file.
         // The fade has nothing left to be heard on.

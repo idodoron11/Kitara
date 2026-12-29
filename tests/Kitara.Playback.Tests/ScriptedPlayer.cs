@@ -45,7 +45,15 @@ public sealed class ScriptedPlayer : IPlayer
     /// <summary>What <see cref="OpenAsync"/> throws, instead of opening the file.</summary>
     public Exception? OpenThrows { get; set; }
 
-    public Task<PlayerSnapshot> OpenAsync(string path) => OpenThrows is { } fault ? Task.FromException<PlayerSnapshot>(fault) : Open(new PlayerSnapshot(PlayerState.Playing, path, Length, TimeSpan.Zero, null));
+    /// <summary>A file is opened while another plays: its path and how it overlaps that one, before anything is raised about it.</summary>
+    public event Action<string, Crossfade?>? Replacing;
+
+    public Task<PlayerSnapshot> OpenAsync(string path, Crossfade? crossfade)
+    {
+        if (OpenThrows is { } fault) return Task.FromException<PlayerSnapshot>(fault);
+        if (Current.State == PlayerState.Playing) Replacing?.Invoke(path, crossfade);
+        return Open(new PlayerSnapshot(PlayerState.Playing, path, Length, TimeSpan.Zero, null));
+    }
 
     public Task<PlayerSnapshot> OpenPausedAsync(string path, TimeSpan position) => Open(new PlayerSnapshot(PlayerState.Paused, path, Length, position, null));
 
