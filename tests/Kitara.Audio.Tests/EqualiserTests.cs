@@ -147,6 +147,20 @@ public sealed class EqualiserTests : IDisposable
         Assert.Equal(12, LevelAt(8000, rate), 0.001);
     }
 
+    [Fact]
+    public void From_nine_tenths_of_half_the_sample_rate_up_a_band_is_left_out_and_just_below_that_it_acts()
+    {
+        Open(24000); // the limit is 10.8 kHz
+        var noise = Noise(24000, 0.1);
+        _capture.SetEqualiser(new EqualiserCurve(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 15, 0), deck: 0); // 11,468 Hz
+        Assert.Equal(noise, Play(noise));
+
+        _capture.Close();
+        Open(40000); // 18 kHz
+        _capture.SetEqualiser(new EqualiserCurve(0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 12), deck: 0);
+        Assert.Equal(12, LevelAt(16000, 40000), 0.001);
+    }
+
     [Theory]
     [InlineData(1)]
     [InlineData(6)]
