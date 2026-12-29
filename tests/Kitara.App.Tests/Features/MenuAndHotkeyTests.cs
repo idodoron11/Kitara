@@ -367,6 +367,43 @@ public sealed class MenuAndHotkeyTests : MainWindowTestBase
         window.Close();
     }
 
+    [AvaloniaTheory]
+    [InlineData(HostOs.Windows, "Ctrl+Alt+V")] // AltGr+V
+    [InlineData(HostOs.Windows, "Ctrl+Alt+Shift+Minus")]
+    [InlineData(HostOs.MacOS, "Alt+V")]
+    [InlineData(HostOs.Linux, "S")]
+    [InlineData(HostOs.Linux, "Shift+NumPadPlus")]
+    [InlineData(HostOs.Linux, "Space")]
+    public void Every_character_can_be_typed_in_a_text_box(HostOs os, string keys)
+    {
+        _settings.Set(HotkeySettings.Keys, [new StoredHotkey("PlaybackStop", keys, false)]);
+        var hotkey = Hotkey.Parse(keys);
+        var window = ShowWindow(os);
+        var box = new TextBox();
+        Part<Panel>(window, "Frame").Children.Add(box);
+        Dispatcher.UIThread.RunJobs();
+        var ran = new List<string>();
+        window.Commands.Ran += (_, name) => ran.Add(name);
+
+        // An unhandled key-down is what lets the character through.
+        bool IsTaken()
+        {
+            var down = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = hotkey.Key, KeyModifiers = hotkey.Modifiers, Source = box };
+            box.RaiseEvent(down);
+            Dispatcher.UIThread.RunJobs();
+            return down.Handled;
+        }
+
+        box.Focus();
+        Assert.False(IsTaken());
+        Assert.Empty(ran);
+
+        Assert.True(Part<Button>(window, "VolumeButton").Focus());
+        Assert.True(IsTaken());
+        Assert.Equal(["PlaybackStop"], ran);
+        window.Close();
+    }
+
     [AvaloniaFact]
     public async Task Hotkeys_fire_only_while_the_window_is_active()
     {
