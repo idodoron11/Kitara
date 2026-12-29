@@ -105,8 +105,7 @@ public sealed class OutputDeviceTests(FadeTestBase.Files files) : FadeTestBase(f
         });
         _capture.Devices = [_speakers, slow];
         await PlayAsync();
-        _player.SetOutputDevice(slow.Device);
-        ListenUntil(() => isOpening.IsSet, "it opens");
+        ListenThroughMove(() => _player.SetOutputDevice(slow.Device), isOver: () => isOpening.IsSet);
 
         _player.Seek(TimeSpan.FromSeconds(5)); // each returns at once
         _player.Pause();

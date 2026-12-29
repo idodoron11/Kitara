@@ -21,6 +21,7 @@ public abstract class FadeTestBase : IClassFixture<FadeTestBase.Files>, IDisposa
     private protected readonly CaptureAudioOutput _capture = new();
     private protected readonly CaptureDevice _speakers = new(new AudioDevice("1", "Speakers"), Rate); // the default one
     private protected readonly CaptureDevice _headphones = new(new AudioDevice("2", "Headphones"), Rate); // at the same rate, so each frame can still be told
+    private protected readonly ListenedOutput _output;
     private protected readonly AudioEngine _engine;
     private protected readonly BreakingEngine _breaking;
     private protected readonly FakeTime _time = new();
@@ -32,7 +33,8 @@ public abstract class FadeTestBase : IClassFixture<FadeTestBase.Files>, IDisposa
     protected FadeTestBase(Files files)
     {
         _files = files;
-        _engine = new AudioEngine(_capture, NullLogger<AudioEngine>.Instance);
+        _output = new ListenedOutput(_capture);
+        _engine = new AudioEngine(_output, NullLogger<AudioEngine>.Instance);
         _breaking = new BreakingEngine(_engine);
         _capture.Devices = [_speakers, _headphones];
         _player = new Player(_breaking, NullLogger<Player>.Instance, _time);
@@ -149,21 +151,24 @@ public abstract class FadeTestBase : IClassFixture<FadeTestBase.Files>, IDisposa
         }
     }
 
-    /// <summary>Does what makes the player go on with another device, and plays until it does.</summary>
-    private protected void ListenThroughMove(Action change)
+    /// <summary>Does what makes the player go on with another device, and listens to how the one before falls silent, until <paramref name="isOver"/> (else until it has moved).</summary>
+    private protected void ListenThroughMove(Action change, Func<bool>? isOver = null)
     {
+        WaitUntil(() => _output.HasFrames(4 * RampFrames), "there is enough to fall silent with");
         var moves = _breaking.Moves;
-        _movesUntil = int.MaxValue;
+        var period = new float[48 * 2];
+        List<float> taken = [];
+        _output.Listen = () =>
+        {
+            var got = _capture.Drain(period);
+            taken.AddRange(period.AsSpan(0, got * 2)); // looked at below: this is the player's thread
+            return got;
+        };
         change();
-        ListenUntil(
-            () =>
-            {
-                // Not as fast as it can: what is in the decks is to last until the player has silenced it.
-                for (var since = Stopwatch.GetTimestamp(); Stopwatch.GetElapsedTime(since) < TimeSpan.FromMilliseconds(0.5);) Thread.SpinWait(10);
-                return _breaking.Moves > moves;
-            },
-            "it has moved",
-            step: 48);
+        WaitUntil(isOver ?? (() => _breaking.Moves > moves), "it has moved");
+        _output.Listen = null;
+        _movesUntil = int.MaxValue;
+        for (var i = 0; i < taken.Count; i += 2) Hear(taken[i], taken[i + 1]);
         _movesUntil = _heard.Count + RampFrames + 1;
     }
 

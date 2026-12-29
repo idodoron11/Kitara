@@ -7,7 +7,7 @@ internal abstract class ForwardingOutput(IAudioOutput inner) : IAudioOutput
 
     public virtual AudioOutputResult Open(AudioFormat format, AudioDevice? device) => inner.Open(format, device);
 
-    public void Silence() => inner.Silence();
+    public virtual void Silence() => inner.Silence();
 
     public bool IsSilenced => inner.IsSilenced;
 
