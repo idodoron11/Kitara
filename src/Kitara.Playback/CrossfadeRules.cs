@@ -4,10 +4,10 @@ using Kitara.Library;
 
 namespace Kitara.Playback;
 
-/// <summary>Which <b>Tracks</b> overlap when one follows the other by itself, and which join without a gap instead.</summary>
+/// <summary>Which <b>Tracks</b> overlap when one follows the other, and which join without a gap instead, or start once the other is silent.</summary>
 internal static class CrossfadeRules
 {
-    /// <summary>The <b>Fields</b> that <see cref="Allow"/> needs.</summary>
+    /// <summary>The <b>Fields</b> that <see cref="Allow"/> and <see cref="AllowSkip"/> need.</summary>
     public static IReadOnlyList<FieldCode> Fields { get; } =
         [.. Album.Fields, FieldCode.DiscNo, FieldCode.TrackNo, FieldCode.DisableCrossfade, FieldCode.FileDuration];
 
@@ -19,12 +19,18 @@ internal static class CrossfadeRules
     /// </summary>
     public static bool IsLongEnough(TimeSpan length, CrossfadeSettings settings) => length >= settings.Period + NowPlaying.JoinLead;
 
-    /// <summary>Whether <paramref name="next"/> may begin while <paramref name="playing"/> still plays.</summary>
-    public static bool Allow(CrossfadeSettings settings, FieldValues playing, FieldValues next)
+    /// <summary>Whether <paramref name="next"/>, which follows by itself, may begin while <paramref name="playing"/> still plays.</summary>
+    public static bool Allow(CrossfadeSettings settings, FieldValues playing, FieldValues next) =>
+        AllowSkip(settings, playing, next) && !(settings.ExceptAlbums && ContinuesAlbum(playing, next));
+
+    /// <summary>
+    /// Whether <paramref name="next"/> may begin while <paramref name="playing"/> still plays when the user starts it. Also the next track of the
+    /// same album may: the exception for albums keeps them running on as they were made, and a skip breaks that off anyway. How much of the playing one is left doesn't matter: the overlap is as short as that.
+    /// </summary>
+    public static bool AllowSkip(CrossfadeSettings settings, FieldValues playing, FieldValues next)
     {
         if (IsMarked(playing) || IsMarked(next)) return false;
-        if (next[FieldCode.FileDuration].Time is { } length && length > TimeSpan.Zero && !IsLongEnough(length, settings)) return false;
-        return !settings.ExceptAlbums || !ContinuesAlbum(playing, next);
+        return next[FieldCode.FileDuration].Time is not { } length || length <= TimeSpan.Zero || IsLongEnough(length, settings);
     }
 
     private static bool IsMarked(FieldValues track) => track[FieldCode.DisableCrossfade].Boolean == true;

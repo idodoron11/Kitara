@@ -97,6 +97,15 @@ public sealed partial class NowPlayingJoinTests : LibraryTestBase
             return held;
         }
 
+        /// <summary>Runs before a file that was asked for is opened while another plays, on the player's thread, and may hold that up.</summary>
+        public Action<string>? Opening { get; set; }
+
+        public override AudioOpenResult Prepare(string path)
+        {
+            Opening?.Invoke(Path.GetFileNameWithoutExtension(path));
+            return base.Prepare(path);
+        }
+
         public override Task<AudioOpenResult> PrepareNextAsync(string path)
         {
             lock (_asked) _asked.Add(Path.GetFileNameWithoutExtension(path));
@@ -425,6 +434,46 @@ public sealed partial class NowPlayingJoinTests : LibraryTestBase
         Assert.True(_nowPlaying.Current.Position < TimeSpan.FromSeconds(1));
         HearUntil(4.5);
         AssertHeardTone(4.5);
+    }
+
+    [Fact]
+    public async Task Next_several_times_while_a_file_is_slow_to_open_ends_on_the_last_one_asked_for()
+    {
+        const double Seconds = 6;
+        _nowPlaying.SetCrossfade(On with { WhenSkipping = true });
+        await _nowPlaying.PlayNowAsync(await AddToneAsync("ABCDE", Seconds), 0);
+        HearUntil(1);
+        using var opening = new SemaphoreSlim(0);
+        using var mayOpen = new ManualResetEventSlim();
+        var opened = new List<string>();
+        _watched.Opening = title =>
+        {
+            opened.Add(title);
+            opening.Release();
+            Assert.True(mayOpen.Wait(TimeSpan.FromSeconds(20)));
+        };
+
+        _nowPlaying.Next();
+        Assert.True(await opening.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken));
+        _nowPlaying.Next();
+        _nowPlaying.Next();
+        HearUntil(1.5); // A goes on while B opens
+        AssertHeardTone(1.5);
+        Assert.Equal("A", Title(_nowPlaying.Current));
+        mayOpen.Set();
+        await _nowPlaying.QueueLastAsync([]);
+        await _player.HoldNextAsync();
+        _player.LetNextStart();
+
+        // D is the one that shows before anything of it is heard, and B and C never are.
+        Assert.Equal(("D", TimeSpan.Zero, TimeSpan.FromSeconds(Seconds)), (Title(_nowPlaying.Current), _nowPlaying.Current.Position, _nowPlaying.Current.Duration));
+        Assert.Equal(["B", "C", "D"], opened);
+        HearUntil(1.5 + Period + 0.5);
+        AssertNeverStopped();
+        var tone = new float[Rate / 4 * 2];
+        EncodedMedia.Tone(tone, (3 * (int)(Seconds * Rate)) + (int)((Period + 0.25) * Rate), Rate / 4, Rate);
+        AssertSame(tone, (int)((1.5 + Period + 0.25) * Rate), "it is not D alone");
+        Assert.Equal("ABCD", Started());
     }
 
     [Theory]

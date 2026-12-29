@@ -22,6 +22,7 @@ public abstract class OverlapTestBase : IDisposable
 
     private protected readonly string _folder = TestMedia.TempFolder();
     private protected readonly CaptureAudioOutput _capture = new();
+    private protected readonly WatchedOutput _output;
     private protected readonly AudioEngine _engine;
     private protected readonly CountingEngine _counting;
     private protected readonly FakeTime _time = new();
@@ -32,7 +33,8 @@ public abstract class OverlapTestBase : IDisposable
 
     protected OverlapTestBase()
     {
-        _engine = new AudioEngine(_capture, NullLogger<AudioEngine>.Instance);
+        _output = new WatchedOutput(_capture);
+        _engine = new AudioEngine(_output, NullLogger<AudioEngine>.Instance);
         _counting = new CountingEngine(_engine);
         _player = new Player(_counting, NullLogger<Player>.Instance, _time);
         _recorder = new SnapshotRecorder(_player);
@@ -48,6 +50,49 @@ public abstract class OverlapTestBase : IDisposable
         _engine.Dispose();
         _capture.Dispose();
         Directory.Delete(_folder, recursive: true);
+    }
+
+    /// <summary>Knows how much is in the decks.</summary>
+    private protected sealed class WatchedOutput(IAudioOutput inner) : ForwardingOutput(inner)
+    {
+        /// <summary>What a producer gives at a time; on a device a deck that is heard has less only when the disk is slow.</summary>
+        private const int Plenty = Rate / 10;
+
+        private readonly long[] _written = new long[2];
+        private readonly bool[] _ended = new bool[2];
+
+        /// <summary>Whether what is heard can go on for a while, or has all that is to come. So it is when closed, too.</summary>
+        public bool HasPlenty => Format == default || (HasPlentyIn(PlayingDeck) && (!IsOverlapping || HasPlentyIn(1 - PlayingDeck)));
+
+        private bool HasPlentyIn(int deck) => Volatile.Read(ref _ended[deck]) || Volatile.Read(ref _written[deck]) - ReadPosition(deck) >= Plenty;
+
+        public override AudioOutputResult Open(AudioFormat format)
+        {
+            for (var deck = 0; deck < 2; deck++)
+            {
+                Volatile.Write(ref _written[deck], 0);
+                Volatile.Write(ref _ended[deck], false);
+            }
+
+            return base.Open(format);
+        }
+
+        public override int Write(ReadOnlySpan<float> interleavedFrames, int deck) => Wrote(base.Write(interleavedFrames, deck), deck);
+
+        public override int Flush(ReadOnlySpan<float> replacement, int deck) => Wrote(base.Flush(replacement, deck), deck);
+
+        private int Wrote(int frames, int deck)
+        {
+            Volatile.Write(ref _ended[deck], false);
+            Volatile.Write(ref _written[deck], _written[deck] + frames);
+            return frames;
+        }
+
+        public override void MarkEndOfStream(int deck, bool isComplete)
+        {
+            base.MarkEndOfStream(deck, isComplete);
+            Volatile.Write(ref _ended[deck], true);
+        }
     }
 
     /// <summary>Counts how often a prepared file was let start by itself, and how often one that was asked for beside another.</summary>
@@ -101,10 +146,11 @@ public abstract class OverlapTestBase : IDisposable
         return ((short)(left * level), (short)(right * level));
     });
 
-    // The frames come as fast as they are taken, not in real time. So what the player is asked has to reach it before
-    // the test listens on: else a thread that is held up for a moment finds the whole overlap over.
+    // The frames come as fast as they are taken, not in real time. So this waits for the producers, which on a device are far ahead, and
+    // what the player is asked has to reach it before the test listens on: else a thread that is held up for a moment finds the whole overlap over.
     private protected void Listen(int frames)
     {
+        WaitUntil(() => _output.HasPlenty, "the decks are full");
         var buffer = new float[frames * 2];
         var got = _capture.Drain(buffer);
         for (var i = 0; i < got; i++) _heard.Add((buffer[i * 2], buffer[(i * 2) + 1]));

@@ -124,6 +124,14 @@ public sealed partial class NowPlaying
         return known.IsAllowed;
     }
 
+    /// <summary>How <paramref name="next"/>, which the user starts, overlaps the playing Entry; null for not at all. What already plays is no other Track: it starts again as without a crossfade.</summary>
+    private Crossfade? OverlapOfSkip(Entry next)
+    {
+        if (_crossfade is not { WhenSkipping: true } on || !IsPlaying || _playing?.Entry is not { } playing || playing.Path == next.Path) return null;
+        var isAllowed = Read(() => FieldsOf([playing, next], CrossfadeRules.Fields) is [var from, var to] && CrossfadeRules.AllowSkip(on, from, to), false);
+        return isAllowed ? new Crossfade(on.Period, on.FadeIn) : null;
+    }
+
     /// <summary>Keeps the next Entry from starting until <see cref="PrepareNext"/> finds that nothing else waits in the queue. If it has started already, it is the playing one after this.</summary>
     private void HoldNext()
     {

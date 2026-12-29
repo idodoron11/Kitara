@@ -1,4 +1,5 @@
 using Kitara.Audio;
+using Kitara.Audio.Tests;
 using Kitara.Fields;
 using Kitara.Library;
 using Kitara.Tags.Tests;
@@ -220,6 +221,143 @@ public sealed class CrossfadeRulesTests : LibraryTestBase
     /// <summary>Waits until the second Track may start, in this way, without another command: each of those has the player told anew.</summary>
     private void WaitUntilPrepared(Crossfade? overlap) =>
         Assert.True(SpinWait.SpinUntil(() => Prepared() == ("2", overlap) && !_player.IsNextHeld, TimeSpan.FromSeconds(10)), $"{Prepared()} is prepared");
+
+    // ------------------------------------------------------------------ the user starts another
+
+    private static readonly CrossfadeSettings Skipping = Settings with { WhenSkipping = true };
+
+    /// <summary>Plays the first of four Tracks of 100 s: 1 and 2 on one album, 3 and 4 on another.</summary>
+    /// <returns>Which files were opened while another played, and how each overlaps that.</returns>
+    private async Task<List<(string? File, Crossfade? Overlap)>> PlayFourAsync(CrossfadeSettings? settings, int first = 0)
+    {
+        for (var i = 1; i <= 4; i++)
+        {
+            TaggedMedia.Mp3(_music, $"{i}.mp3", new TestTags(Title: $"{i}", Album: i < 3 ? "X" : "Y", AlbumArtist: "A", TrackNo: (uint)i));
+        }
+
+        await ScanAsync();
+        SetField(FieldCode.FileDuration, TimeSpan.FromSeconds(100).Ticks, "1", "2", "3", "4");
+        _nowPlaying.SetCrossfade(settings);
+        await _nowPlaying.PlayNowAsync([.. "1234".Select(title => _tracks[title.ToString()])], first);
+        List<(string?, Crossfade?)> opened = [];
+        _player.Replacing += (path, overlap) => opened.Add((Path.GetFileNameWithoutExtension(path), overlap));
+        return opened;
+    }
+
+    private static readonly Dictionary<string, (int From, Action<CrossfadeRulesTests> Do, string Starts)> Starts = new()
+    {
+        ["Next, to the next track of the album"] = (0, test => test._nowPlaying.Next(), "2"),
+        ["Next, to another album"] = (1, test => test._nowPlaying.Next(), "3"),
+        ["Previous"] = (1, test => test._nowPlaying.Previous(), "1"),
+        ["Next Album"] = (0, test => test._nowPlaying.NextAlbum(), "3"),
+        ["Previous Album"] = (2, test => test._nowPlaying.PreviousAlbum(), "1"),
+        ["Play an Entry"] = (0, test => test._nowPlaying.PlayEntry(test._nowPlaying.Current.Entries[3].Id), "4"),
+        ["Play Now"] = (0, test => test._nowPlaying.PlayNowAsync([test._tracks["4"]]), "4"),
+        ["Play Now, from one of several"] = (0, test => test._nowPlaying.PlayNowAsync([test._tracks["1"], test._tracks["3"]], 1), "3"),
+        ["Play Album Now"] = (0, test => test._nowPlaying.PlayAlbumNowAsync(test._tracks["4"], startAtTrack: false), "3"),
+        ["Play a random one"] = (0, test => test._nowPlaying.PlayRandomAsync([test._tracks["4"]]), "4"),
+        ["Play Shuffled"] = (0, test => test._nowPlaying.PlayShuffledAsync([test._tracks["1"], test._tracks["3"]], 1), "3"),
+        ["Queue Next and Play"] = (0, test => test._nowPlaying.QueueNextAndPlayAsync([test._tracks["4"]]), "4"),
+        ["Remove the one that plays"] = (0, test => test._nowPlaying.Remove([test._nowPlaying.Current.Playing!.Entry.Id]), "2"),
+        ["Next with Stop After Current"] = (0, test => { test._nowPlaying.ToggleStopAfterCurrent(); test._nowPlaying.Next(); }, "2"),
+    };
+
+    public static TheoryData<string, bool> AllStarts => [.. Starts.Keys.SelectMany(start => new[] { (start, true), (start, false) })];
+
+    [Theory]
+    [MemberData(nameof(AllStarts))]
+    public async Task Whatever_starts_another_track_overlaps_the_one_that_plays_when_skips_crossfade(string start, bool whenSkipping)
+    {
+        var (from, command, starts) = Starts[start];
+        var opened = await PlayFourAsync(Settings with { WhenSkipping = whenSkipping }, from);
+
+        command(this);
+        _nowPlaying.Settle(_player);
+
+        Assert.Equal([(starts, whenSkipping ? Overlap : null)], opened);
+        Assert.Equal((PlayerState.Playing, starts), (_nowPlaying.Current.State, Path.GetFileNameWithoutExtension(_nowPlaying.Current.Playing!.Entry.Path)));
+        Assert.Null(_nowPlaying.Current.StopAfter);
+    }
+
+    [Fact]
+    public async Task With_crossfade_off_a_skip_does_not_overlap()
+    {
+        var opened = await PlayFourAsync(null);
+
+        _nowPlaying.Next();
+        _nowPlaying.Settle(_player);
+
+        Assert.Equal([("2", null)], opened);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_track_that_plays_starts_again_without_an_overlap(bool byPrevious)
+    {
+        var opened = await PlayFourAsync(Skipping);
+        PlayAt(50); // far enough for Previous
+
+        if (byPrevious) _nowPlaying.Previous();
+        else await _nowPlaying.PlayNowAsync([_tracks["1"]]);
+        _nowPlaying.Settle(_player);
+
+        Assert.Equal([("1", null)], opened);
+    }
+
+    [Theory]
+    [InlineData("1")]
+    [InlineData("2")]
+    public async Task A_track_marked_not_to_crossfade_does_not_when_skipping_either(string marked)
+    {
+        var opened = await PlayFourAsync(Skipping);
+        SetField(FieldCode.DisableCrossfade, 1, marked);
+
+        _nowPlaying.Next();
+        _nowPlaying.Settle(_player);
+
+        Assert.Equal([("2", null)], opened);
+    }
+
+    [Theory]
+    [InlineData("2", 8.5, true)]
+    [InlineData("2", 8.4, false)]
+    [InlineData("2", 0, true)] // not known
+    [InlineData("1", 6, true)] // it matters only how much is left, and that to the player
+    public async Task Only_a_track_to_start_can_be_too_short_for_a_skip_to_overlap(string title, double length, bool overlaps)
+    {
+        var opened = await PlayFourAsync(Skipping);
+        SetField(FieldCode.FileDuration, TimeSpan.FromSeconds(length).Ticks, title);
+
+        _nowPlaying.Next();
+        _nowPlaying.Settle(_player);
+
+        Assert.Equal([("2", overlaps ? Overlap : null)], opened);
+    }
+
+    [Theory]
+    [InlineData(9, true)]
+    [InlineData(8, false)]
+    public async Task A_file_outside_the_library_is_as_long_as_it_says(int seconds, bool overlaps)
+    {
+        var opened = await PlayFourAsync(Skipping);
+
+        await _nowPlaying.PlayFileAsync(TestMedia.WriteToneWav(_folder, "outside.wav", 8000, seconds * 8000));
+
+        Assert.Equal([("outside", overlaps ? Overlap : null)], opened);
+    }
+
+    [Fact]
+    public async Task A_skip_past_a_file_that_is_gone_overlaps_the_one_after_it()
+    {
+        var opened = await PlayFourAsync(Skipping);
+        File.Delete(Mp3("2"));
+
+        _nowPlaying.Next();
+        _nowPlaying.Settle(_player);
+
+        Assert.Equal([("3", Overlap)], opened);
+    }
 
     [Fact]
     public void A_period_of_nothing_is_no_crossfade()
