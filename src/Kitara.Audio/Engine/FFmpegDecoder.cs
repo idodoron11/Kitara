@@ -35,6 +35,8 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
     private string? _lastDamage;
     private bool _packetHeld;       // _packet was refused with EAGAIN: send it again after draining the decoder
     private long _skipTo = -1;      // after a seek: the first input sample to keep, until reached
+    private readonly Queue<long> _earlier = new(); // from where else that can be looked for, when it isn't found from here; empty: what comes is taken for it
+    private long _unplaced;         // samples dropped since then because nothing says where they are
     private long _nextSample = -1;  // where the next decoded frame starts when it carries no timestamp
 
     private FFmpegDecoder(AVFormatContext* format, int stream, GCHandle interrupt)
@@ -363,21 +365,43 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
     }
 
     /// <summary>
+    /// How many samples before its target a seek starts to decode, where the codec isn't lossless: what such a decoder gives also
+    /// depends on the frames before, in MP3 on several.
+    /// </summary>
+    private const int WarmUp = 8 * 1152;
+
+    /// <summary>
     /// Moves to <paramref name="target"/>, sample-exact: seeks the demuxer to the seek point at or
     /// before it, then drops the decoded samples up to it. The next <see cref="Read"/> starts there.
     /// </summary>
     /// <exception cref="AudioDecodeException">The file could not be seeked.</exception>
     public void Seek(TimeSpan target)
     {
-        var stream = _format->streams[_stream];
         var rate = _codec->sample_rate;
         var sample = (long)((Int128)Math.Max(0, target.Ticks) * rate / TimeSpan.TicksPerSecond);
-        var start = stream->start_time == ffmpeg.AV_NOPTS_VALUE ? 0 : stream->start_time;
-        var tb = stream->time_base;
+        var descriptor = ffmpeg.avcodec_descriptor_get(_codec->codec_id);
+        var from = descriptor != null && (descriptor->props & ffmpeg.AV_CODEC_PROP_LOSSY) == 0 ? sample : sample - WarmUp;
 
-        // FFmpeg does not find some places in the last 300 ms of a FLAC file without a seek table. From an earlier one there is only more to drop.
-        var r = SeekFile(sample);
-        if (r < 0) r = SeekFile(sample - rate);
+        // In Ogg only the end of a page has a time, so what FFmpeg says of the first page it comes to can be wrong. One is about a second long.
+        if (Marshal.PtrToStringUTF8((nint)_format->iformat->name) == "ogg") from -= 2 * rate;
+
+        // Not each place is found, or can be read from, or says where it is: FLAC without a seek table fails near its end. From an earlier
+        // place there is only more to drop. Before 0 is what an encoder put before the sound.
+        _earlier.Clear();
+        _earlier.Enqueue(from);
+        if (from < 0) _earlier.Enqueue(0);
+        if (sample >= rate) _earlier.Enqueue(sample - rate);
+        _earlier.Enqueue(Math.Max(0, sample - (3 * rate)));
+        _earlier.Enqueue(sample);
+        _skipTo = sample;
+        StartEarlier();
+    }
+
+    /// <summary>Goes to the next of the places to look for the target from.</summary>
+    private void StartEarlier()
+    {
+        var r = -1;
+        while (r < 0 && _earlier.TryDequeue(out var from)) r = SeekFile(from);
         if (r < 0) throw new AudioDecodeException(AudioError.CorruptFile, ErrorText(r));
         ffmpeg.avcodec_flush_buffers(_codec);
         if (_packetHeld)
@@ -389,16 +413,22 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
         if (r < 0) throw new AudioDecodeException(AudioError.CorruptFile, ErrorText(r));
         _demuxEnded = _decoderEnded = _resamplerDrained = false;
         _pendingOffset = _pendingFrames = 0;
-        _skipTo = sample;
         _nextSample = -1;
-
-        int SeekFile(long to)
-        {
-            var ts = start + (long)((Int128)Math.Max(0, to) * tb.den / ((long)tb.num * rate));
-            var result = ffmpeg.avformat_seek_file(_format, _stream, long.MinValue, ts, ts, 0);
-            return result < 0 ? ffmpeg.av_seek_frame(_format, _stream, ts, ffmpeg.AVSEEK_FLAG_BACKWARD) : result;
-        }
+        _unplaced = 0;
     }
+
+    private int SeekFile(long sample)
+    {
+        var stream = _format->streams[_stream];
+        var start = stream->start_time == ffmpeg.AV_NOPTS_VALUE ? 0 : stream->start_time;
+        var tb = stream->time_base;
+        var ts = start + (long)((Int128)sample * tb.den / ((long)tb.num * _codec->sample_rate));
+        var result = ffmpeg.avformat_seek_file(_format, _stream, long.MinValue, ts, ts, 0);
+        return result < 0 ? ffmpeg.av_seek_frame(_format, _stream, ts, ffmpeg.AVSEEK_FLAG_BACKWARD) : result;
+    }
+
+    /// <summary>Whether the target of the last seek is not reached yet, and can still be looked for from another place.</summary>
+    private bool CanStartEarlier => _skipTo >= 0 && _earlier.Count > 0;
 
     /// <summary>The input sample (from the stream's start) where <paramref name="frame"/> begins, or -1 if unknown.</summary>
     private long FrameStart(AVFrame* frame)
@@ -419,6 +449,16 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
         var first = FrameStart(frame);
         if (first >= 0) _nextSample = first + frames;
         if (_skipTo < 0) return Convert(frame->extended_data, frames);
+
+        if (CanStartEarlier)
+        {
+            if (first < 0 && (_unplaced += frames) < 2 * _codec->sample_rate) return 0; // until something says where this is
+            if (first < 0 || first > _skipTo)
+            {
+                StartEarlier();
+                return 0;
+            }
+        }
 
         // Unknown start: take the frame as starting at the target.
         var skip = first < 0 ? 0 : _skipTo - first;
@@ -460,6 +500,24 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
 
     /// <summary>Decodes and converts the next batch into the pending buffer; false at the end.</summary>
     private bool Produce()
+    {
+        while (true)
+        {
+            try
+            {
+                if (ProduceFromHere()) return true;
+                if (!CanStartEarlier || _nextSample >= 0) return false; // the target is at the end, or after it
+            }
+            catch (AudioDecodeException) when (CanStartEarlier)
+            {
+                // The file has a place that it can't be read from; from an earlier one it may be.
+            }
+
+            StartEarlier();
+        }
+    }
+
+    private bool ProduceFromHere()
     {
         var eagain = ffmpeg.AVERROR(ffmpeg.EAGAIN);
         while (true)
