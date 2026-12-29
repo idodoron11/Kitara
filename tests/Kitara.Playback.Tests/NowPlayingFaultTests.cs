@@ -107,6 +107,113 @@ public sealed class NowPlayingFaultTests : NowPlayingTestBase
         Assert.Equal((PlayerState.Playing, "B"), (nowPlaying.Current.State, NameOf(nowPlaying.Current)));
     }
 
+    private static Task SettleAsync(NowPlaying nowPlaying) => nowPlaying.QueueLastAsync([]).WaitAsync(Limit, TestContext.Current.CancellationToken);
+
+    private int Errors => _log.Entries.Count(entry => entry.Level == LogLevel.Error);
+
+    /// <summary>What plays goes on from one position to the next, and each is raised.</summary>
+    private static async Task PlayFromToAsync(ScriptedPlayer player, NowPlaying nowPlaying, int from, int to)
+    {
+        for (var second = from; second <= to; second++)
+        {
+            player.Seek(TimeSpan.FromSeconds(second));
+            await SettleAsync(nowPlaying);
+        }
+    }
+
+    [Theory]
+    [InlineData(RepeatMode.Off, "B")]
+    [InlineData(RepeatMode.One, "A")]
+    public async Task Fields_that_cannot_be_read_for_a_crossfade_give_a_join_without_one_and_one_error(RepeatMode repeat, string next)
+    {
+        var tracks = await AddAsync("ABC");
+        SetField(FieldCode.FileDuration, TimeSpan.FromSeconds(100).Ticks, "A", "B", "C"); // as the scripted player says
+        using var player = new ScriptedPlayer();
+        var library = FaultyLibrary.Over(_library);
+        using var nowPlaying = new NowPlaying(player, library, _log, new Random(1));
+        nowPlaying.SetCrossfade(new CrossfadeSettings(TimeSpan.FromSeconds(5), TimeSpan.Zero, false));
+        nowPlaying.SetRepeat(repeat);
+        await nowPlaying.PlayNowAsync(tracks, 0);
+
+        ((FaultyLibrary)library).Throws = true;
+        await PlayFromToAsync(player, nowPlaying, 90, 99);
+
+        Assert.Equal((Mp3(next), null, 1), (player.Next, player.NextOverlaps, Errors));
+        ((FaultyLibrary)library).Throws = false;
+        player.End();
+        await SettleAsync(nowPlaying);
+        Assert.Equal((PlayerState.Playing, next, 1), (nowPlaying.Current.State, NameOf(nowPlaying.Current), Errors));
+
+        await PlayFromToAsync(player, nowPlaying, 90, 92);
+        Assert.Equal(TimeSpan.FromSeconds(5), player.NextOverlaps?.Period);
+    }
+
+    [Fact]
+    public async Task An_entry_whose_fields_cannot_be_read_still_starts_after_the_end()
+    {
+        var tracks = await AddAsync("AB");
+        using var player = new ScriptedPlayer();
+        var library = FaultyLibrary.Over(_library);
+        using var nowPlaying = new NowPlaying(player, library, _log, new Random(1));
+        await nowPlaying.PlayNowAsync(tracks, 0);
+        ((FaultyLibrary)library).Throws = true;
+
+        player.End(); // nothing is prepared yet
+        await SettleAsync(nowPlaying);
+
+        Assert.Equal((PlayerState.Playing, "B", 1), (nowPlaying.Current.State, NameOf(nowPlaying.Current), Errors));
+        Assert.Equal((PlayerState.Playing, Mp3("B")), (player.Current.State, player.Current.Path));
+    }
+
+    [Fact]
+    public async Task A_random_order_whose_fields_cannot_be_read_still_plays_everything()
+    {
+        var tracks = await AddAsync("ABC");
+        using var player = new ScriptedPlayer();
+        var library = FaultyLibrary.Over(_library);
+        using var nowPlaying = new NowPlaying(player, library, _log, new Random(1));
+        nowPlaying.SetShuffleSettings(new ShuffleSettings(ShuffleBy.Album));
+        nowPlaying.SetRepeat(RepeatMode.All);
+        await nowPlaying.PlayNowAsync(tracks, 0);
+
+        ((FaultyLibrary)library).Throws = true;
+        nowPlaying.SetShuffle(true);
+        var played = new List<string?>();
+        for (var i = 0; i < 6; i++)
+        {
+            await PlayFromToAsync(player, nowPlaying, 10, 10);
+            played.Add(NameOf(nowPlaying.Current));
+            var errors = Errors;
+            await PlayFromToAsync(player, nowPlaying, 11, 15);
+            Assert.Equal(errors, Errors);
+            Assert.Equal((PlayerState.Playing, player.Current.Path), (nowPlaying.Current.State, nowPlaying.Current.Playing?.Entry.Path));
+            player.End();
+        }
+
+        Assert.Equal(["A", "B", "C"], played.Take(3).Order());
+        Assert.Equal(["A", "B", "C"], played.Skip(3).Order());
+    }
+
+    /// <summary>Nothing can be started at the end, and why not is unexpected.</summary>
+    [Fact]
+    public async Task When_going_on_fails_playback_has_stopped_and_the_next_command_works()
+    {
+        var tracks = await AddAsync("AB");
+        using var player = new ScriptedPlayer();
+        using var nowPlaying = new NowPlaying(player, _library, _log, new Random(1));
+        await nowPlaying.PlayNowAsync(tracks, 0);
+        player.OpenThrows = new InvalidOperationException("It is broken.");
+
+        player.End();
+        await SettleAsync(nowPlaying);
+
+        Assert.Equal((PlayerState.Stopped, "A", 1), (nowPlaying.Current.State, NameOf(nowPlaying.Current), Errors));
+        player.OpenThrows = null;
+        nowPlaying.Next();
+        await SettleAsync(nowPlaying);
+        Assert.Equal((PlayerState.Playing, "B"), (nowPlaying.Current.State, NameOf(nowPlaying.Current)));
+    }
+
     [Theory]
     [InlineData(FaultyEngine.Fault.Prepare)]
     [InlineData(FaultyEngine.Fault.PrepareLater)]

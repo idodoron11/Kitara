@@ -1,5 +1,4 @@
 using Kitara.Audio;
-using Kitara.Fields;
 
 namespace Kitara.Playback;
 
@@ -112,13 +111,13 @@ public sealed partial class NowPlaying
         return null; // when the playing one ends they are all tried again
     }
 
-    /// <summary>Whether <paramref name="next"/> may overlap the playing Entry when it follows that by itself.</summary>
+    /// <summary>Whether <paramref name="next"/> may overlap the playing Entry when it follows that by itself; not when their Fields cannot be read.</summary>
     private bool MayOverlap(Entry next, CrossfadeSettings settings)
     {
         if (_playing?.Entry is not { } playing) return false;
         if (_mayOverlap is not { } known || known.Playing != playing.Id || known.Next != next.Id)
         {
-            var isAllowed = FieldsOf([playing, next], CrossfadeRules.Fields) is [var from, var to] && CrossfadeRules.Allow(settings, from, to);
+            var isAllowed = Read(() => FieldsOf([playing, next], CrossfadeRules.Fields) is [var from, var to] && CrossfadeRules.Allow(settings, from, to), false);
             _mayOverlap = known = (playing.Id, next.Id, isAllowed);
         }
 
@@ -164,9 +163,6 @@ public sealed partial class NowPlaying
             passedOver = error;
         }
 
-        // It is heard already, so it is the playing one also when its Fields cannot be read.
-        var fields = FieldValues.Empty;
-        Try(() => fields = FieldsOf(next.Entry));
-        FollowStarted(next.Entry, fields, passed, passedOver);
+        FollowStarted(next.Entry, FieldsOf(next.Entry), passed, passedOver);
     }
 }

@@ -56,7 +56,11 @@ public sealed partial class NowPlaying : INowPlaying
         _startUp = startUp;
         _positionSaveTimer = (time ?? TimeProvider.System).CreateTimer(_ => TryEnqueue(Save), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         _random = random ?? Random.Shared;
-        _shuffle = new ShuffleOrder(_random, FieldsOf, () => Wait(library.FindTracksKeptInSequenceAsync()));
+        _shuffle = new ShuffleOrder(
+            _random,
+            // Playback goes on in an order that a failed read made plainer, rather than not at all.
+            (entries, fields) => Read(() => FieldsOf(entries, fields), [.. entries.Select(_ => FieldValues.Empty)]),
+            () => Read(() => Wait(library.FindTracksKeptInSequenceAsync()), []));
         _list = new EntryList(_shuffle);
         _player = player;
         _library = library;
@@ -605,6 +609,7 @@ public sealed partial class NowPlaying : INowPlaying
         _stopRequested = _isResumedPaused = false;
         _playGoesOn = false;
         _cannotFollow.Clear();
+        _mayOverlap = null; // the same two can follow each other again
         Publish();
     }
 
@@ -639,10 +644,17 @@ public sealed partial class NowPlaying : INowPlaying
         _list.SetStopAfter(null);
     }
 
-    private FieldValues FieldsOf(Entry entry)
+    /// <summary>What <paramref name="entry"/> is shown with; empty when that cannot be read, which keeps no Entry from playing.</summary>
+    private FieldValues FieldsOf(Entry entry) => Read(
+        () => entry.Track is { } track && Wait(_library.ReadFieldsAsync([track], DisplayFields)).TryGetValue(track, out var found) ? found : FileFieldsOf(entry),
+        FieldValues.Empty);
+
+    /// <summary>What <paramref name="read"/> gives, or <paramref name="otherwise"/> when it throws, which is logged.</summary>
+    private T Read<T>(Func<T> read, T otherwise)
     {
-        if (entry.Track is { } track && Wait(_library.ReadFieldsAsync([track], DisplayFields)).TryGetValue(track, out var found)) return found;
-        return FileFieldsOf(entry);
+        var result = otherwise;
+        Try(() => result = read());
+        return result;
     }
 
     /// <summary>The Fields from the file's tags, for one that the Library does not know: a file outside it, or a Track that left it.</summary>
@@ -682,9 +694,18 @@ public sealed partial class NowPlaying : INowPlaying
             Publish();
         }
         else if (_stopRequested || _isResumedPaused) Publish();
-        else if (snapshot.HasEnded) GoOnAfterEnd();
-        else if (snapshot.LastError is { IsOfOutput: false } error) GoOnAfterBreak(_playing.Entry, error);
+        else if (snapshot.HasEnded) GoOn(GoOnAfterEnd);
+        else if (snapshot.LastError is { IsOfOutput: false } error) GoOn(() => GoOnAfterBreak(_playing.Entry, error));
         else Publish();
+    }
+
+    /// <summary>Has <paramref name="start"/> start what follows. If it throws before anything plays, playback has stopped, and says so.</summary>
+    private void GoOn(Action start)
+    {
+        Try(start);
+        if (!IsStopped || !_current.IsPlayingOrPaused) return;
+        StopAtPlaying();
+        Publish();
     }
 
     private void GoOnAfterEnd()

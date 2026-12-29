@@ -42,7 +42,10 @@ public sealed class ScriptedPlayer : IPlayer
 
     private EndsAtHold _endsAtHold;
 
-    public Task<PlayerSnapshot> OpenAsync(string path) => Open(new PlayerSnapshot(PlayerState.Playing, path, Length, TimeSpan.Zero, null));
+    /// <summary>What <see cref="OpenAsync"/> throws, instead of opening the file.</summary>
+    public Exception? OpenThrows { get; set; }
+
+    public Task<PlayerSnapshot> OpenAsync(string path) => OpenThrows is { } fault ? Task.FromException<PlayerSnapshot>(fault) : Open(new PlayerSnapshot(PlayerState.Playing, path, Length, TimeSpan.Zero, null));
 
     public Task<PlayerSnapshot> OpenPausedAsync(string path, TimeSpan position) => Open(new PlayerSnapshot(PlayerState.Paused, path, Length, position, null));
 
