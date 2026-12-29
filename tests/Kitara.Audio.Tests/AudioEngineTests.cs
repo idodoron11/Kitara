@@ -262,6 +262,12 @@ public sealed class AudioEngineTests : IDisposable
 
         public void SetVolume(double gain) => capture.SetVolume(gain);
 
+        public void FadeOut(TimeSpan length) => capture.FadeOut(length);
+
+        public void FadeIn(TimeSpan length) => capture.FadeIn(length);
+
+        public bool IsFadedOut => capture.IsFadedOut;
+
         public long FramesConsumed => capture.FramesConsumed;
 
         public long ReadPosition => capture.ReadPosition;

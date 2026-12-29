@@ -1,4 +1,5 @@
 #include "kitara_audio.h"
+#include "ka_fade.h"
 #include "ka_gain.h"
 #include "ka_ring.h"
 
@@ -21,6 +22,7 @@ struct ka_output {
     ka_ring ring;
     int ringReady;
     ka_gain volume;                  /* on the finished mix; outlives close and open */
+    ka_fade fade;                    /* on the finished mix, whatever the volume is */
     uint32_t channels;
     uint32_t sampleRate;
     _Atomic uint64_t framesConsumed;
@@ -73,27 +75,33 @@ static void on_log(void* user, ma_uint32 level, const char* message)
 /* The next frames to be heard: from the ring, then through the processing, which acts at once
  * because it comes after the ring. Devices and the capture output all play what this makes. It runs
  * on the audio thread: it never allocates, locks, waits or calls managed code. Returns how many
- * frames there were. */
-static uint32_t render(ka_output* o, float* dst, uint32_t frameCount)
+ * frames there were. *wanted receives how many it asked the ring for: fewer than frameCount where a
+ * fade out ends, none after it. */
+static uint32_t render(ka_output* o, float* dst, uint32_t frameCount, uint32_t* wanted)
 {
-    uint32_t got = ka_ring_read(&o->ring, dst, frameCount);
+    *wanted = ka_fade_begin(&o->fade, frameCount);
+    uint32_t got = ka_ring_read(&o->ring, dst, *wanted);
     ka_gain_apply(&o->volume, dst, got, o->channels);
+    ka_fade_apply(&o->fade, dst, got, o->channels);
     atomic_fetch_add_explicit(&o->framesConsumed, got, memory_order_relaxed);
     return got;
 }
 
-/* The device's callback: renders, and zeroes and counts what is missing. */
+/* The device's callback: renders, zeroes what is missing, and counts what the ring should have had. */
 static void on_data(ma_device* device, void* output, const void* input, ma_uint32 frameCount)
 {
     ka_output* o = (ka_output*)device->pUserData;
     float* dst = (float*)output;
     (void)input;
-    uint32_t got = render(o, dst, frameCount);
-    if (got < frameCount) {
-        memset(dst + (size_t)got * o->channels, 0, (size_t)(frameCount - got) * o->channels * sizeof(float));
-        if (atomic_load_explicit(&o->expectData, memory_order_relaxed))
-            atomic_fetch_add_explicit(&o->underrunFrames, frameCount - got, memory_order_relaxed);
-    }
+    uint32_t wanted;
+    uint32_t got = render(o, dst, frameCount, &wanted);
+    if (got == frameCount) return;
+    float* missing = dst + (size_t)got * o->channels;
+    memset(missing, 0, (size_t)(frameCount - got) * o->channels * sizeof(float));
+    if (got == wanted) return;
+    ka_fade_apply(&o->fade, missing, wanted - got, o->channels); /* the fade goes on, and so ends, without frames */
+    if (atomic_load_explicit(&o->expectData, memory_order_relaxed))
+        atomic_fetch_add_explicit(&o->underrunFrames, wanted - got, memory_order_relaxed);
 }
 
 /* ---------------------------------------------------------------- lifecycle */
@@ -106,6 +114,7 @@ KA_API int ka_output_create(int backend, ka_output** output)
     if (!o) return KA_ERROR_OUT_OF_MEMORY;
     o->backend = backend;
     ka_gain_init(&o->volume, 1.0f);
+    ka_fade_init(&o->fade, 1);
     atomic_init(&o->framesConsumed, 0);
     atomic_init(&o->underrunFrames, 0);
     atomic_init(&o->expectData, 0);
@@ -182,6 +191,7 @@ KA_API int ka_output_open(ka_output* o, uint32_t channels, uint32_t sampleRate, 
     o->ringReady = 1;
     o->channels = channels;
     o->sampleRate = rate;
+    ka_fade_init(&o->fade, rate / RAMPS_PER_SECOND);
     atomic_store(&o->framesConsumed, 0);
     atomic_store(&o->underrunFrames, 0);
     atomic_store(&o->expectData, 0);
@@ -279,6 +289,26 @@ KA_API void ka_output_set_volume(ka_output* o, float gain)
     if (o) ka_gain_set(&o->volume, gain);
 }
 
+static uint32_t frames_in(const ka_output* o, uint32_t milliseconds)
+{
+    return (uint32_t)((uint64_t)o->sampleRate * milliseconds / 1000);
+}
+
+KA_API void ka_output_fade_out(ka_output* o, uint32_t milliseconds)
+{
+    if (o && o->ringReady) ka_fade_out(&o->fade, frames_in(o, milliseconds), consumer_may_run(o));
+}
+
+KA_API void ka_output_fade_in(ka_output* o, uint32_t milliseconds)
+{
+    if (o && o->ringReady) ka_fade_in(&o->fade, frames_in(o, milliseconds), consumer_may_run(o));
+}
+
+KA_API int ka_output_is_faded_out(ka_output* o)
+{
+    return o && ka_fade_is_out(&o->fade);
+}
+
 KA_API uint64_t ka_output_frames_consumed(ka_output* o)
 {
     return o ? atomic_load_explicit(&o->framesConsumed, memory_order_relaxed) : 0;
@@ -304,7 +334,8 @@ KA_API uint64_t ka_output_underrun_frames(ka_output* o)
 KA_API uint32_t ka_output_capture_drain(ka_output* o, float* dst, uint32_t frameCount)
 {
     if (!o || o->backend != KA_BACKEND_CAPTURE || !o->ringReady || !dst || !atomic_load(&o->captureRunning)) return 0;
-    return render(o, dst, frameCount);
+    uint32_t wanted;
+    return render(o, dst, frameCount, &wanted);
 }
 
 KA_API int ka_output_capture_raise(ka_output* o, uint32_t events, const char* message)

@@ -51,6 +51,15 @@ internal static unsafe partial class NativeMethods
     internal static partial void ka_output_set_volume(nint output, float gain);
 
     [LibraryImport(Library)]
+    internal static partial void ka_output_fade_out(nint output, uint milliseconds);
+
+    [LibraryImport(Library)]
+    internal static partial void ka_output_fade_in(nint output, uint milliseconds);
+
+    [LibraryImport(Library)]
+    internal static partial int ka_output_is_faded_out(nint output);
+
+    [LibraryImport(Library)]
     internal static partial ulong ka_output_frames_consumed(nint output);
 
     [LibraryImport(Library)]
