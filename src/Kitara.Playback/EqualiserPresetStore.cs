@@ -30,6 +30,12 @@ public sealed partial class EqualiserPresetStore
     /// <summary>Moves a finished file over the one at its place. Tests put themselves before and after it.</summary>
     internal Action<string, string> MoveIntoPlace { get; init; } = (from, to) => File.Move(from, to, overwrite: true);
 
+    /// <summary>Lists the preset files in a folder. Tests let it fail, as rights can't make it fail for every account.</summary>
+    internal Func<string, IEnumerable<string>> ListFolder { get; init; } = folder => Directory.EnumerateFiles(
+        folder,
+        "*" + EqualiserPresetFile.Extension,
+        new EnumerationOptions { MatchCasing = MatchCasing.CaseInsensitive, AttributesToSkip = 0, IgnoreInaccessible = false });
+
     /// <summary>Raised when <see cref="All"/> has changed, on the thread that changed it.</summary>
     public event EventHandler? Changed;
 
@@ -205,12 +211,8 @@ public sealed partial class EqualiserPresetStore
         .FirstOrDefault();
 
     /// <summary>The preset files, always in the same order. Those that begin with a dot are the system's, such as macOS's companions of copied files.</summary>
-    private List<string> Files()
-    {
-        if (!Directory.Exists(_folder)) return [];
-        var options = new EnumerationOptions { MatchCasing = MatchCasing.CaseInsensitive, AttributesToSkip = 0, IgnoreInaccessible = false };
-        return [.. Directory.EnumerateFiles(_folder, "*" + EqualiserPresetFile.Extension, options).Where(path => Path.GetFileName(path)[0] != '.').Order(StringComparer.Ordinal)];
-    }
+    private List<string> Files() =>
+        Directory.Exists(_folder) ? [.. ListFolder(_folder).Where(path => Path.GetFileName(path)[0] != '.').Order(StringComparer.Ordinal)] : [];
 
     private static string NameOf(string path) => EqualiserPresetName.Tidy(Path.GetFileNameWithoutExtension(path));
 

@@ -1,7 +1,5 @@
 using System.Globalization;
 using System.Runtime.InteropServices;
-using System.Security.AccessControl;
-using System.Security.Principal;
 using System.Text;
 using Kitara.Audio;
 using Kitara.Audio.Tests;
@@ -297,51 +295,40 @@ public sealed partial class EqualiserPresetStoreTests : IDisposable
         Assert.Equal((Ten, 1), (store.Find("Mine")!.Curve, changes));
     }
 
-    [Fact]
-    public void Saving_and_deleting_count_at_once_though_the_folder_cannot_be_read_for_a_moment()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Saving_and_deleting_count_at_once_though_the_folder_cannot_be_read_for_a_moment(bool isDenied)
     {
         _store.Save("Mine", Fifteen);
         _store.Save("Other", Fifteen);
-        var store = Open((from, to) =>
+        var list = _store.ListFolder;
+        var (isUnreadable, refusals) = (false, 0);
+        // Not by taking away the right to list the folder: an administrator's or root's program may do it all the same.
+        var store = new EqualiserPresetStore(Folder, _log)
         {
-            File.Move(from, to, overwrite: true);
-            AllowListing(false);
-        });
+            ListFolder = folder =>
+            {
+                if (!isUnreadable) return list(folder);
+                refusals++;
+                throw isDenied ? new UnauthorizedAccessException("no") : new IOException("no");
+            },
+            MoveIntoPlace = (from, to) =>
+            {
+                File.Move(from, to, overwrite: true);
+                isUnreadable = true;
+            },
+        };
+        store.Reload();
 
-        try
-        {
-            store.Save("Mine", Ten, replace: true);
-            Assert.ThrowsAny<UnauthorizedAccessException>(() => Files);
-            Assert.Equal((Ten, Fifteen), (store.Find("Mine")!.Curve, store.Find("Other")!.Curve));
+        store.Save("Mine", Ten, replace: true);
+        Assert.Equal(1, refusals);
+        Assert.Equal((Ten, Fifteen), (store.Find("Mine")!.Curve, store.Find("Other")!.Curve));
 
-            store.Delete("Mine");
-            Assert.Equal((null, Fifteen), (store.Find("Mine"), store.Find("Other")!.Curve));
-        }
-        finally
-        {
-            AllowListing(true);
-        }
-
+        store.Delete("Mine");
+        Assert.Equal(2, refusals);
+        Assert.Equal((null, Fifteen), (store.Find("Mine"), store.Find("Other")!.Curve));
         Assert.Equal(["Other.sde"], Files);
-    }
-
-    /// <summary>Whether the user may see which files the folder has. Writing and deleting in it go on.</summary>
-    private void AllowListing(bool isAllowed)
-    {
-        if (OperatingSystem.IsWindows())
-        {
-            var folder = new DirectoryInfo(Folder);
-            var security = folder.GetAccessControl();
-            var rule = new FileSystemAccessRule(WindowsIdentity.GetCurrent().User!, FileSystemRights.ListDirectory, AccessControlType.Deny);
-            if (isAllowed) security.RemoveAccessRule(rule);
-            else security.AddAccessRule(rule);
-            folder.SetAccessControl(security);
-        }
-        else
-        {
-            const UnixFileMode change = UnixFileMode.UserWrite | UnixFileMode.UserExecute;
-            File.SetUnixFileMode(Folder, isAllowed ? change | UnixFileMode.UserRead : change);
-        }
     }
 
     [Fact]
