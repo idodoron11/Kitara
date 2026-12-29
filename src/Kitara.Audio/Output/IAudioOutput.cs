@@ -52,6 +52,15 @@ public interface IAudioOutput : IDisposable
     void SetVolume(double gain);
 
     /// <summary>
+    /// Sets the equaliser of one deck; null is off, as at first. It acts on the frames of that deck before the two are
+    /// mixed, and behind the decks, so it is heard at once; a change glides within 5 ms so it does not
+    /// click. Off or flat, it leaves the samples exactly as they are. While it acts, what would be above full scale
+    /// is cut off there. A band from nine tenths of half the sample rate up has no filter. It stays when the
+    /// output is closed and opened again. Any thread may call it, but not during Dispose.
+    /// </summary>
+    void SetEqualiser(EqualiserCurve? curve, int deck);
+
+    /// <summary>
     /// Fades everything the output plays down to silence, from the level it has reached, and then holds:
     /// the output runs on but takes no more frames until <see cref="FadeIn"/>. It drops fast and then
     /// tails off: the gain is 1 − ln(p) / ln(100), with p the per cent of the time gone by, from 1 to

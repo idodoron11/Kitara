@@ -80,6 +80,13 @@ public abstract class NativeAudioOutput : IAudioOutput
         if (Handle != 0) NativeMethods.ka_output_set_volume(Handle, (float)gain);
     }
 
+    public unsafe void SetEqualiser(EqualiserCurve? curve, int deck)
+    {
+        if (Handle == 0) return;
+        var gains = curve is null ? [] : curve.GainSpan;
+        fixed (double* first = gains) NativeMethods.ka_output_set_equaliser(Handle, deck, curve?.PreAmp ?? 0, first, (uint)gains.Length);
+    }
+
     public void FadeOut(TimeSpan length)
     {
         if (Handle != 0) NativeMethods.ka_output_fade_out(Handle, (uint)length.TotalMilliseconds);

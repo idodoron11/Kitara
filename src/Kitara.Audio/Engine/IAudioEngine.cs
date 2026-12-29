@@ -13,7 +13,7 @@ namespace Kitara.Audio;
 /// <see cref="EndCrossfadeAsync"/>, <see cref="CrossfadeToPrepared"/>,
 /// <see cref="Play"/>, <see cref="FadeOut"/>, <see cref="Pause"/>, <see cref="Seek"/>, <see cref="Close"/>, <see cref="IDisposable.Dispose"/>)
 /// come from one thread at a time (Playback's own thread).
-/// <see cref="Position"/> may be read, and <see cref="SetVolume"/> called, from any thread. <see cref="Ended"/>, <see cref="Joined"/>, <see cref="FadedOut"/> and <see cref="Failed"/>
+/// <see cref="Position"/> may be read, and <see cref="SetVolume"/> and <see cref="SetEqualiser"/> called, from any thread. <see cref="Ended"/>, <see cref="Joined"/>, <see cref="FadedOut"/> and <see cref="Failed"/>
 /// are raised on Audio's own threads (a producer or the output's notification thread).
 /// </remarks>
 public interface IAudioEngine : IDisposable
@@ -145,6 +145,12 @@ public interface IAudioEngine : IDisposable
     /// and those after it. It is heard at once, without a click. Any thread may call it, but not during Dispose.
     /// </summary>
     void SetVolume(double gain);
+
+    /// <summary>
+    /// Sets the equaliser, null for off (as at first), for what plays, for a next file that is prepared and for those after it. It
+    /// is heard at once, without a click; off or flat, the samples are unchanged. Any thread may call it, but not during Dispose.
+    /// </summary>
+    void SetEqualiser(EqualiserCurve? curve);
 
     /// <summary>
     /// Stops the producer and closes the file and the output. When it returns, as when Dispose does,

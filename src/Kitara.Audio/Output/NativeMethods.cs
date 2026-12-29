@@ -51,6 +51,9 @@ internal static unsafe partial class NativeMethods
     internal static partial void ka_output_set_volume(nint output, float gain);
 
     [LibraryImport(Library)]
+    internal static partial int ka_output_set_equaliser(nint output, int deck, double preAmp, double* gains, uint bands);
+
+    [LibraryImport(Library)]
     internal static partial void ka_output_fade_out(nint output, uint milliseconds);
 
     [LibraryImport(Library)]

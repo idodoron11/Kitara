@@ -19,6 +19,8 @@ internal abstract class ForwardingOutput(IAudioOutput inner) : IAudioOutput
 
     public void SetVolume(double gain) => inner.SetVolume(gain);
 
+    public virtual void SetEqualiser(EqualiserCurve? curve, int deck) => inner.SetEqualiser(curve, deck);
+
     public void FadeOut(TimeSpan length) => inner.FadeOut(length);
 
     public void FadeIn(TimeSpan length) => inner.FadeIn(length);
