@@ -39,7 +39,7 @@ public abstract class NativeAudioOutput : IAudioOutput
     /// <summary>As <c>ka_list_devices</c>: fills an array of so many devices and returns how many there are, or an error.</summary>
     internal delegate int DeviceList(nint devices, int capacity);
 
-    internal static unsafe IReadOnlyList<AudioDevice> ListDevices(DeviceList list)
+    internal static unsafe IReadOnlyList<AudioDevice>? ListDevices(DeviceList list)
     {
         var devices = new NativeMethods.Device[32];
         int count;
@@ -50,6 +50,7 @@ public abstract class NativeAudioOutput : IAudioOutput
             devices = new NativeMethods.Device[count];
         }
 
+        if (count < 0) return null;
         var found = new List<AudioDevice>();
         for (var i = 0; i < count; i++)
         {
@@ -62,7 +63,7 @@ public abstract class NativeAudioOutput : IAudioOutput
         static string Text(byte* text) => Encoding.UTF8.GetString(MemoryMarshal.CreateReadOnlySpanFromNullTerminated(text));
     }
 
-    public virtual IReadOnlyList<AudioDevice> ListDevices()
+    public virtual IReadOnlyList<AudioDevice>? ListDevices()
     {
         var handle = Handle;
         return handle == 0 ? [] : ListDevices((devices, capacity) => { unsafe { return NativeMethods.ka_output_list_devices(handle, (NativeMethods.Device*)devices, capacity); } });

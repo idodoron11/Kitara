@@ -522,6 +522,26 @@ public sealed class OutputDeviceTests : IDisposable
     }
 
     [Fact]
+    public void A_device_is_not_missing_because_the_system_does_not_say_which_there_are()
+    {
+        _capture.FailsToList = true;
+        _engine.OutputDevice = _headphones.Device;
+        Start(Tone("tone.flac", FileRate));
+
+        Assert.Equal(_headphones, _capture.OpenDevice);
+        Assert.Null(_engine.MissingDevice);
+        Assert.False(_engine.HasMissingDeviceReturned);
+
+        _capture.Devices = [_speakers]; // it is gone, and that is found out by opening it
+        Assert.Equal(AudioError.NoOutputDevice, _engine.Open(Path.Combine(_folder, "tone.flac")).Error);
+        _capture.FailsToList = false;
+        Start(Path.Combine(_folder, "tone.flac"));
+        Assert.Equal((_speakers, _headphones.Device), (_capture.OpenDevice, _engine.MissingDevice));
+        _capture.FailsToList = true;
+        Assert.False(_engine.HasMissingDeviceReturned); // nobody knows
+    }
+
+    [Fact]
     public void A_saved_device_is_found_by_its_identifier_and_then_by_its_name()
     {
         AudioDevice first = new("1", "Speakers"), second = new("2", "Speakers"), other = new("3", "Headphones");
@@ -573,7 +593,7 @@ public sealed class OutputDeviceTests : IDisposable
     {
         using var output = new NullAudioOutput();
         using var engine = new AudioEngine(output, NullLogger<AudioEngine>.Instance);
-        var device = Assert.Single(output.ListDevices());
+        var device = Assert.Single(output.ListDevices()!);
         Assert.Equal(AudioError.None, engine.Open(Tone("tone.flac", 20 * FileRate)).Error);
         Assert.Equal(AudioError.None, engine.Play());
         var last = TimeSpan.Zero;

@@ -3,7 +3,7 @@ namespace Kitara.Audio.Tests;
 /// <summary>Another output, which stays the test's to dispose. A test derives from it to change one thing.</summary>
 internal abstract class ForwardingOutput(IAudioOutput inner) : IAudioOutput
 {
-    public virtual IReadOnlyList<AudioDevice> ListDevices() => inner.ListDevices();
+    public virtual IReadOnlyList<AudioDevice>? ListDevices() => inner.ListDevices();
 
     public virtual AudioOutputResult Open(AudioFormat format, AudioDevice? device) => inner.Open(format, device);
 

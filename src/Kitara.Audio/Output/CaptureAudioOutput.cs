@@ -38,7 +38,10 @@ public sealed class CaptureAudioOutput() : NativeAudioOutput(NativeMethods.Backe
         }
     }
 
-    public override IReadOnlyList<AudioDevice> ListDevices() => [.. Devices.Select(device => device.Device)];
+    /// <summary>Whether the system fails to say which devices it has. They can be opened all the same.</summary>
+    public bool FailsToList { get; set; }
+
+    public override IReadOnlyList<AudioDevice>? ListDevices() => FailsToList ? null : [.. Devices.Select(device => device.Device)];
 
     public override bool HasDefaultMoved
     {

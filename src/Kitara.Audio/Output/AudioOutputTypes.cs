@@ -20,7 +20,7 @@ public sealed record AudioDevice(string Id, string Name)
     /// disturbs nothing that plays. Empty when the system has none or doesn't say.
     /// </summary>
     public static IReadOnlyList<AudioDevice> List() => NativeAudioOutput.ListDevices(
-        (devices, capacity) => { unsafe { return NativeMethods.ka_list_devices(NativeMethods.BackendDevice, (NativeMethods.Device*)devices, capacity); } });
+        (devices, capacity) => { unsafe { return NativeMethods.ka_list_devices(NativeMethods.BackendDevice, (NativeMethods.Device*)devices, capacity); } }) ?? [];
 }
 
 public enum AudioOutputError

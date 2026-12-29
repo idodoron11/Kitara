@@ -17,7 +17,7 @@ public sealed partial class AudioEngine
 
     public bool HasDefaultDeviceMoved => _file is not null && _output.HasDefaultMoved;
 
-    public bool HasMissingDeviceReturned => MissingDevice is { } missing && missing.FindIn(_output.ListDevices()) is not null;
+    public bool HasMissingDeviceReturned => MissingDevice is { } missing && _output.ListDevices() is { } devices && missing.FindIn(devices) is not null;
 
     public bool HasOutputFailed => _output.HasFailed;
 
@@ -26,8 +26,9 @@ public sealed partial class AudioEngine
     {
         MissingDevice = null;
         if (OutputDevice is not { } chosen) return null;
-        var found = chosen.FindIn(_output.ListDevices());
-        if (found is not null) return found;
+        // Without a list nobody can say that it is missing: opening it tells.
+        if (_output.ListDevices() is not { } devices) return chosen;
+        if (chosen.FindIn(devices) is { } found) return found;
         MissingDevice = chosen;
         LogDeviceMissing(_logger, chosen.Name, chosen.Id);
         return null;

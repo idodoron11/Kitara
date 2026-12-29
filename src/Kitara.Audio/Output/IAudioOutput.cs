@@ -19,11 +19,11 @@ namespace Kitara.Audio;
 /// </remarks>
 public interface IAudioOutput : IDisposable
 {
-    /// <summary>The devices it can be opened on now. It can take a while. Empty when there are none, or the system doesn't say.</summary>
-    IReadOnlyList<AudioDevice> ListDevices();
+    /// <summary>The devices it can be opened on now. It can take a while. Empty when there are none; null when the system doesn't say.</summary>
+    IReadOnlyList<AudioDevice>? ListDevices();
 
     /// <summary>Opens the output. A sample rate of 0 asks for the device's own rate.</summary>
-    /// <param name="device">One of <see cref="ListDevices"/>; null for the system's default device.</param>
+    /// <param name="device">One of <see cref="ListDevices"/>, or as saved from there; null for the system's default device.</param>
     /// <returns>The format the output actually runs at, or why it could not open.</returns>
     AudioOutputResult Open(AudioFormat format, AudioDevice? device = null);
 
