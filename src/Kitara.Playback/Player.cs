@@ -439,7 +439,13 @@ public sealed partial class Player : IPlayer
     private void DoPause()
     {
         if (_current.State != PlayerState.Playing) return;
-        if (_fade is null)
+        if (_fade is null && _engine.HasEnded)
+        {
+            // It waits for the next file, which would else begin in what is left of the fade.
+            _engine.Pause();
+            Publish(_current with { State = PlayerState.Paused });
+        }
+        else if (_fade is null)
         {
             FadeOut(_fades.Pause, new Fade(AfterFade.Hold));
             Publish(_current with { State = PlayerState.Paused, Position = _engine.Position });
