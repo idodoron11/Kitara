@@ -5,7 +5,7 @@ using Kitara.Settings;
 
 namespace Kitara.App.Features.NowPlaying;
 
-/// <summary>The <b>Preferences</b> of the <b>Now Playing list</b>.</summary>
+/// <summary>The <b>Preferences</b> of the <b>Now Playing list</b> and of how it plays.</summary>
 public static class NowPlayingSettings
 {
     /// <summary>What plays when a <b>Track</b> or the list ends. <b>Default</b>: off.</summary>
@@ -42,6 +42,10 @@ public static class NowPlayingSettings
     /// <summary>The <b>Track</b> the user selects in the main panel plays next. <b>Default</b>: off.</summary>
     public static readonly Setting<bool> FollowCursor =
         Setting.Preference("nowPlaying.followCursor", false, NowPlayingJson.Default.Boolean, PreferencesTab.NowPlaying);
+
+    /// <summary>Whether pause, stop and a skip fade the sound out over half a second, and resume fades it in. <b>Default</b>: yes.</summary>
+    public static readonly Setting<bool> SmoothFades =
+        Setting.Preference("player.smoothFades", true, NowPlayingJson.Default.Boolean, PreferencesTab.Player);
 
     /// <summary>How the Playing Tracks <b>Panel</b> sets off the playing <b>Entry</b>. <b>Default</b>: not at all.</summary>
     public static readonly Setting<PlayingHighlight> HighlightInPlayingTracks =

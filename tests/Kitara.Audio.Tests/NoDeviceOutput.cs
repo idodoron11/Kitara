@@ -19,6 +19,12 @@ public sealed class NoDeviceOutput : IAudioOutput
 
     public void SetVolume(double gain) { }
 
+    public void FadeOut(TimeSpan length) { }
+
+    public void FadeIn(TimeSpan length) { }
+
+    public bool IsFadedOut => false;
+
     public long FramesConsumed => 0;
 
     public long ReadPosition => 0;

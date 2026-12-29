@@ -80,6 +80,18 @@ public abstract class NativeAudioOutput : IAudioOutput
         if (Handle != 0) NativeMethods.ka_output_set_volume(Handle, (float)gain);
     }
 
+    public void FadeOut(TimeSpan length)
+    {
+        if (Handle != 0) NativeMethods.ka_output_fade_out(Handle, (uint)length.TotalMilliseconds);
+    }
+
+    public void FadeIn(TimeSpan length)
+    {
+        if (Handle != 0) NativeMethods.ka_output_fade_in(Handle, (uint)length.TotalMilliseconds);
+    }
+
+    public bool IsFadedOut => Handle != 0 && NativeMethods.ka_output_is_faded_out(Handle) != 0;
+
     public long FramesConsumed => Handle == 0 ? 0 : (long)NativeMethods.ka_output_frames_consumed(Handle);
 
     public long ReadPosition => Handle == 0 ? 0 : (long)NativeMethods.ka_output_read_position(Handle);

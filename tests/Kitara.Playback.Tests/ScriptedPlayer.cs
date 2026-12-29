@@ -55,6 +55,8 @@ public sealed class ScriptedPlayer : IPlayer
 
     public void SetVolume(double gain) { }
 
+    public void SetSmoothFades(bool on) { }
+
     /// <summary>The playing file reaches its end.</summary>
     public void End()
     {

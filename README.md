@@ -84,7 +84,7 @@ how to open it (on macOS, clear the quarantine flag with `xattr -dr com.apple.qu
 | `src/Kitara.App` | Avalonia app: composition root, views, view models. The only project that references Avalonia. |
 | `src/Kitara.Platform` | Per-OS services (folders and the like). |
 | `src/Kitara.{Fields,Tags,Library,Audio,Playback,Playlists,Settings,Layout}` | Core modules. They never reference Avalonia or Platform. |
-| `native/` | The native wrapper (CMake): output ring, the sound processing in the audio callback (the volume), miniaudio output, capture output, and its C test program. |
+| `native/` | The native wrapper (CMake): output ring, the sound processing in the audio callback (the volume and the fades), miniaudio output, capture output, and its C test program. |
 | `tests/` | xUnit v3 test projects. |
 | `build/` | Packaging scripts and the macOS bundle's `Info.plist`. |
 | `external/ffmpeg/` | Kitara's FFmpeg: `build.sh` (built and released by the FFmpeg workflow as `ffmpeg-<version>-k<n>`) and `pin.json` (the pinned release and its SHA-256 per RID). |

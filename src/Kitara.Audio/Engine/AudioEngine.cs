@@ -3,7 +3,7 @@ using Microsoft.Extensions.Logging;
 namespace Kitara.Audio;
 
 /// <summary>
-/// The product <see cref="IAudioEngine"/>: one producer thread per open file ("kitara-producer")
+/// The product <see cref="IAudioEngine"/>: one producer thread for the open file ("kitara-producer")
 /// decodes with Kitara's FFmpeg and keeps the output's ring full. Shared mode: the output opens at
 /// the device's own rate and Kitara resamples to it.
 /// </summary>
@@ -19,10 +19,15 @@ public sealed partial class AudioEngine : IAudioEngine
     private readonly ILogger<AudioEngine> _logger;
     private FFmpegDecoder? _decoder;
     private Producer? _producer;
+    private Prepared? _prepared; // what plays once SwitchToPrepared is called
+    private volatile int _fadesOut; // asked for so far
+    private volatile bool _isCut; // the last one is over in milliseconds, and something waits for that
+    private int _fadesReported; // of those; the producers', of which one runs at a time
     private volatile int _sampleRate;
     private volatile string? _path;
     private readonly Lock _scanLock = new();
     private CancellationTokenSource? _scan; // the open file's length count, while it runs
+    private readonly List<Thread> _countThreads = []; // that count's and those of earlier files that may still run; the controlling thread's
 
     // Position = the frame a seek landed on + frames the consumer has passed since the flush.
     private readonly Lock _positionLock = new();
@@ -42,6 +47,10 @@ public sealed partial class AudioEngine : IAudioEngine
     public event EventHandler<AudioFailedEventArgs>? Failed;
 
     public event EventHandler<TimeSpan>? DurationChanged;
+
+    public event EventHandler? FadedOut;
+
+    public bool IsFadedOut => _output.IsFadedOut;
 
     public bool HasEnded => _producer?.HasEnded ?? false;
 
@@ -76,24 +85,21 @@ public sealed partial class AudioEngine : IAudioEngine
         }
         LogOutputOpened(_logger, output.Format.SampleRate, output.Format.Channels);
 
-        var configured = decoder!.ConfigureOutput(output.Format.SampleRate, Channels);
+        var configured = ConfigureDecoder(path, decoder!, output.Format.SampleRate);
         if (!configured.Succeeded)
         {
-            decoder.Dispose();
             _output.Close();
             return OpenFailed(path, configured);
         }
 
-        _decoder = decoder;
+        _decoder = decoder!;
         lock (_positionLock) (_segmentFrame, _segmentWritten) = (0, 0);
         _sampleRate = output.Format.SampleRate;
         _path = path;
-        var info = decoder.Info;
-        LogFileOpened(_logger, path, info.Codec, info.SampleRate, info.Channels, info.Duration, output.Format.SampleRate, decoder.Resampler);
 
         // Fill the ring before returning, so the first frame is ready the moment Play starts the output.
         // A file that fails here (damaged from its first frames) fails the open rather than play.
-        _producer = new Producer(this, decoder);
+        _producer = new Producer(this, path, _decoder);
         var prefill = _producer.Prefill();
         if (prefill is not null)
         {
@@ -102,8 +108,101 @@ public sealed partial class AudioEngine : IAudioEngine
             return OpenFailed(path, prefill);
         }
         _producer.Start();
-        if (info.DurationEstimated) StartLengthCount(path, decoder.StreamIndex);
+        CountLengthIfEstimated(path, _decoder);
         return opened;
+    }
+
+    /// <summary>Has the decoder make frames for the output, or disposes it.</summary>
+    private AudioOpenResult ConfigureDecoder(string path, FFmpegDecoder decoder, int outputRate)
+    {
+        var configured = decoder.ConfigureOutput(outputRate, Channels);
+        if (!configured.Succeeded)
+        {
+            decoder.Dispose();
+            return configured;
+        }
+
+        var info = decoder.Info;
+        LogFileOpened(_logger, path, info.Codec, info.SampleRate, info.Channels, info.Duration, outputRate, decoder.Resampler);
+        return configured;
+    }
+
+    public AudioOpenResult Prepare(string path)
+    {
+        if (_decoder is null) throw new InvalidOperationException("Only while a file is open can another be prepared.");
+        DropPrepared();
+        CancelLengthCount(); // from here on a length is of the prepared file
+
+        var opened = FFmpegDecoder.Open(path, out var decoder);
+        if (!opened.Succeeded) return OpenFailed(path, opened);
+        var configured = ConfigureDecoder(path, decoder!, _sampleRate);
+        if (!configured.Succeeded) return OpenFailed(path, configured);
+        var producer = new Producer(this, path, decoder!);
+        if (producer.DecodeFirst() is { } failed)
+        {
+            decoder!.Dispose();
+            return OpenFailed(path, failed);
+        }
+
+        _prepared = new Prepared(path, decoder!, producer, 0);
+        CountLengthIfEstimated(path, decoder!);
+        return opened;
+    }
+
+    public void PrepareSeek(TimeSpan position)
+    {
+        if (_decoder is null || _producer is null) return;
+        if (position < TimeSpan.Zero) position = TimeSpan.Zero;
+        DropPrepared();
+        // The decoder goes to the new place; what the ring holds of the old one plays meanwhile.
+        _producer.StopAndJoin();
+        _producer = _producer.WithoutDecoding();
+        _producer.Start();
+        LogSeek(_logger, position);
+        var frame = (long)((Int128)position.Ticks * _sampleRate / TimeSpan.TicksPerSecond);
+        _prepared = new Prepared(_path!, _decoder, new Producer(this, _path!, _decoder), frame);
+        _prepared.Producer.SeekAndDecode(position);
+        _output.MarkEndOfStream(); // of the old place
+    }
+
+    public void SwitchToPrepared()
+    {
+        if (_prepared is not { } prepared || _producer is null || _decoder is null)
+            throw new InvalidOperationException("Nothing is prepared.");
+        _producer.StopAndJoin();
+        var written = _producer.FramesWritten;
+        if (prepared.Decoder != _decoder)
+        {
+            _decoder.Dispose();
+            LogClosed(_logger, _path ?? "");
+        }
+
+        (_decoder, _producer, _path, _prepared) = (prepared.Decoder, prepared.Producer, prepared.Path, null);
+        lock (_positionLock) (_segmentFrame, _segmentWritten) = (prepared.Frame, written);
+        // What is decoded takes the place of what the output holds in one step: the device's next read
+        // finds the new frames. The rest is left to the producer, so a slow disk doesn't hold up Play.
+        _producer.FlushOutput(written);
+        _producer.Start();
+    }
+
+    private void DropPrepared()
+    {
+        if (_prepared?.Decoder != _decoder) _prepared?.Decoder.Dispose();
+        _prepared = null;
+    }
+
+    private void CountLengthIfEstimated(string path, FFmpegDecoder decoder)
+    {
+        if (decoder.Info.DurationEstimated) StartLengthCount(path, decoder.StreamIndex);
+    }
+
+    private void CancelLengthCount()
+    {
+        lock (_scanLock)
+        {
+            _scan?.Cancel();
+            _scan = null;
+        }
     }
 
     /// <summary>Counts the exact length on a background thread and reports it unless the file was closed first.</summary>
@@ -113,6 +212,7 @@ public sealed partial class AudioEngine : IAudioEngine
         lock (_scanLock) _scan = scan;
         var thread = new Thread(() =>
         {
+            LogCountingLength(_logger, path);
             var exact = FFmpegDecoder.PacketDuration(path, stream, scan.Token);
             if (exact is null) return;
             // Under the lock, so Close cannot finish (and another file open) between the check and the event.
@@ -122,11 +222,32 @@ public sealed partial class AudioEngine : IAudioEngine
                 LogLengthCounted(_logger, path, exact.Value);
                 DurationChanged?.Invoke(this, exact.Value);
             }
-        }) { IsBackground = true, Name = "kitara-length-count", Priority = ThreadPriority.BelowNormal };
+        }) { IsBackground = true, Name = "kitara-length-count" }; // not a low priority: Start and Close wait for it
+        _countThreads.RemoveAll(count => !count.IsAlive);
+        _countThreads.Add(thread);
         thread.Start();
     }
 
-    public AudioError Play() => Transport(_output.Start, LogStarted);
+    /// <summary>Waits until no length count, cancelled before, has its file open.</summary>
+    private void JoinLengthCounts()
+    {
+        foreach (var count in _countThreads) count.Join();
+        _countThreads.Clear();
+    }
+
+    public AudioError Play(TimeSpan fadeIn = default)
+    {
+        _isCut = false;
+        _output.FadeIn(fadeIn);
+        return Transport(_output.Start, LogStarted);
+    }
+
+    public void FadeOut(TimeSpan length)
+    {
+        _output.FadeOut(length);
+        _isCut = length == TimeSpan.Zero;
+        _fadesOut++; // after it: the producer then never takes the end of an earlier fade for this one's
+    }
 
     public AudioError Pause() => Transport(_output.Stop, LogPaused);
 
@@ -141,43 +262,33 @@ public sealed partial class AudioEngine : IAudioEngine
 
     public void Seek(TimeSpan position)
     {
-        if (_decoder is null || _producer is null) return;
-        if (position < TimeSpan.Zero) position = TimeSpan.Zero;
-        _producer.StopAndJoin();
-        var written = _producer.FramesWritten;
-        var frame = (long)((Int128)position.Ticks * _sampleRate / TimeSpan.TicksPerSecond);
-        LogSeek(_logger, position);
-        _producer = new Producer(this, _decoder, written);
-        // Seek and decode the first chunk while the old frames still play, then have it take their
-        // place: the device's next read finds it, however late the rest of the refill comes.
-        var sought = _producer.SeekAndDecode(position);
-        lock (_positionLock) (_segmentFrame, _segmentWritten) = (frame, written);
-        _producer.FlushOutput();
-        if (!sought || !_producer.PrefillOrFail()) return;
-        _producer.Start();
+        if (_decoder is null) return;
+        PrepareSeek(position);
+        SwitchToPrepared();
     }
 
     public void SetVolume(double gain) => _output.SetVolume(gain);
 
     public void Close()
     {
-        if (_producer is not null && Thread.CurrentThread == _producer.Thread)
+        if (Thread.CurrentThread == _producer?.Thread || _countThreads.Contains(Thread.CurrentThread))
             throw new InvalidOperationException("Close the engine from the controlling thread, not from an Audio event handler.");
         _producer?.StopAndJoin();
         _producer = null;
-        lock (_scanLock)
+        _isCut = false;
+        DropPrepared();
+        CancelLengthCount();
+        if (_decoder is not null)
         {
-            _scan?.Cancel();
-            _scan = null;
+            _output.Stop();
+            _output.Close();
+            _decoder.Dispose();
+            _decoder = null;
+            _sampleRate = 0;
+            LogClosed(_logger, _path ?? "");
+            _path = null;
         }
-        if (_decoder is null) return;
-        _output.Stop();
-        _output.Close();
-        _decoder.Dispose();
-        _decoder = null;
-        _sampleRate = 0;
-        LogClosed(_logger, _path ?? "");
-        _path = null;
+        JoinLengthCounts(); // last: the sound has stopped by now, also when a slow disk holds a count up
     }
 
     public void Dispose()
@@ -207,14 +318,19 @@ public sealed partial class AudioEngine : IAudioEngine
 
     private void RaiseFailed(AudioError error, string message) => Failed?.Invoke(this, new AudioFailedEventArgs(error, message));
 
-    /// <summary>The producer for one open file: decode, write, and notice the end once the output has consumed it all.</summary>
-    private sealed class Producer(AudioEngine engine, FFmpegDecoder decoder, long framesWritten = 0)
+    /// <summary>A file, or another place in the open one, whose first frames are decoded.</summary>
+    /// <param name="Decoder">The open file's own when it is a place in that.</param>
+    /// <param name="Frame">Where in the file the producer's first frame is.</param>
+    private sealed record Prepared(string Path, FFmpegDecoder Decoder, Producer Producer, long Frame);
+
+    /// <summary>The producer for one open file: decode, write, and notice the end of a fade out and of the file, once the output has consumed it all.</summary>
+    private sealed class Producer(AudioEngine engine, string path, FFmpegDecoder decoder)
     {
         private readonly float[] _buffer = new float[ChunkFrames * Channels];
         private int _offset, _frames;
         private bool _endOfFile, _finished;
-        private long _framesWritten = framesWritten; // since the output opened, across seeks
-        private volatile bool _stopRequested;
+        private long _framesWritten; // since the output opened, also by the producers before
+        private readonly ManualResetEventSlim _stopRequested = new(false, spinCount: 0);
         private volatile bool _ended;
 
         public Thread? Thread { get; private set; }
@@ -224,39 +340,45 @@ public sealed partial class AudioEngine : IAudioEngine
         /// <summary>Frames written to the output since it opened. Read only while the thread is stopped.</summary>
         public long FramesWritten => _framesWritten;
 
-        /// <summary>Seeks the decoder and decodes the first chunk, writing nothing. False if that failed (already reported).</summary>
-        public bool SeekAndDecode(TimeSpan position)
+        /// <summary>Seeks the decoder and decodes the first chunk, writing nothing. A failure is reported, and nothing follows then.</summary>
+        public void SeekAndDecode(TimeSpan position)
         {
             try
             {
                 decoder.Seek(position);
                 Decode();
-                return true;
             }
             catch (Exception ex)
             {
                 Fail(ex);
-                return false;
             }
         }
 
-        /// <summary>Flushes the output, with what is decoded and not written yet in place of what it held.</summary>
-        public void FlushOutput() => Wrote(engine._output.Flush(Pending));
+        /// <summary>Decodes the first chunk, writing nothing. Null, or why that failed.</summary>
+        public AudioOpenResult? DecodeFirst() => FailureOf(Decode);
 
-        /// <summary>Prefills. False if that failed (already reported).</summary>
-        public bool PrefillOrFail()
+        /// <summary>Flushes the output, with what is decoded and not written yet in place of what it held.</summary>
+        /// <param name="written">Frames written to the output before.</param>
+        public void FlushOutput(long written)
         {
-            if (Prefill() is not { } failed) return true;
-            Fail(new AudioDecodeException(failed.Error, failed.Message ?? failed.Error.ToString()));
-            return false;
+            _framesWritten = written;
+            Wrote(engine._output.Flush(Pending));
         }
 
+        /// <summary>One to go on from this stopped one, which only notices ends: the decoder is no longer its own.</summary>
+        public Producer WithoutDecoding() => new(engine, path, decoder) { _framesWritten = _framesWritten, _finished = true, _ended = _ended, _endOfFile = true };
+
         /// <summary>Writes until the ring is full or the file ends. Null, or why decoding failed.</summary>
-        public AudioOpenResult? Prefill()
+        public AudioOpenResult? Prefill() => FailureOf(() =>
+        {
+            while (Pump()) { }
+        });
+
+        private static AudioOpenResult? FailureOf(Action decoding)
         {
             try
             {
-                while (Pump()) { }
+                decoding();
                 return null;
             }
             catch (Exception ex)
@@ -273,30 +395,44 @@ public sealed partial class AudioEngine : IAudioEngine
 
         public void StopAndJoin()
         {
-            _stopRequested = true;
+            _stopRequested.Set();
             Thread?.Join();
         }
 
         private void Run()
         {
-            try
+            while (!_stopRequested.IsSet)
             {
-                while (!_stopRequested)
+                try
                 {
+                    ReportEnds();
                     if (Pump()) continue;
-                    if (_endOfFile && _frames == 0 && !_finished && engine._output.ReadPosition >= _framesWritten)
-                    {
-                        _finished = _ended = true;
-                        LogEnded(engine._logger, engine._path ?? "");
-                        engine.Ended?.Invoke(engine, EventArgs.Empty);
-                    }
-                    Thread.Sleep(5);
                 }
+                catch (Exception ex)
+                {
+                    Fail(ex); // and goes on: what is in the ring still plays, and may fade out
+                }
+
+                // A wait can take 15 ms, which after a cut would be silence that a listener hears.
+                if (engine._isCut && engine._fadesOut != engine._fadesReported) Thread.Yield();
+                else _stopRequested.Wait(5);
             }
-            catch (Exception ex)
+        }
+
+        /// <summary>Raises what the output has reached since the last time: the end of the file, then that of a fade out.</summary>
+        private void ReportEnds()
+        {
+            if (_endOfFile && _frames == 0 && !_finished && engine._output.ReadPosition >= _framesWritten)
             {
-                Fail(ex);
+                _finished = _ended = true;
+                LogEnded(engine._logger, path);
+                engine.Ended?.Invoke(engine, EventArgs.Empty);
             }
+
+            var fades = engine._fadesOut; // before asking about the last one
+            if (fades == engine._fadesReported || !engine.IsFadedOut) return;
+            engine._fadesReported = fades;
+            engine.FadedOut?.Invoke(engine, EventArgs.Empty);
         }
 
         /// <summary>One step: decode a chunk if none is pending, write what fits. True if frames moved.</summary>
@@ -328,11 +464,13 @@ public sealed partial class AudioEngine : IAudioEngine
             engine._output.MarkEndOfStream();
         }
 
+        /// <summary>Reports the failure, after which nothing more is decoded; of no interest once another takes over.</summary>
         private void Fail(Exception ex)
         {
+            if (_stopRequested.IsSet) return;
             _endOfFile = _finished = true;
+            _frames = 0;
             engine._output.MarkEndOfStream();
-            var path = engine._path ?? "";
             if (ex is AudioDecodeException decode)
             {
                 LogDecodeFailed(engine._logger, path, decode.Message);
@@ -378,6 +516,9 @@ public sealed partial class AudioEngine : IAudioEngine
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Every frame of {Path} was played")]
     private static partial void LogEnded(ILogger logger, string path);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Counting the exact length of {Path}")]
+    private static partial void LogCountingLength(ILogger logger, string path);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Counted the exact length of {Path}: {Duration}")]
     private static partial void LogLengthCounted(ILogger logger, string path, TimeSpan duration);

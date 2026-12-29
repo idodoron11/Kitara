@@ -1,0 +1,51 @@
+using Kitara.Audio;
+
+namespace Kitara.Playback.Tests;
+
+/// <summary>The real engine, which stays the test's to dispose. A test derives from it to change one thing.</summary>
+internal abstract class ForwardingEngine(IAudioEngine inner) : IAudioEngine
+{
+    public virtual AudioOpenResult Open(string path) => inner.Open(path);
+
+    public virtual AudioOpenResult Prepare(string path) => inner.Prepare(path);
+
+    public void PrepareSeek(TimeSpan position) => inner.PrepareSeek(position);
+
+    public void SwitchToPrepared() => inner.SwitchToPrepared();
+
+    public AudioError Play(TimeSpan fadeIn) => inner.Play(fadeIn);
+
+    public void FadeOut(TimeSpan length) => inner.FadeOut(length);
+
+    public bool IsFadedOut => inner.IsFadedOut;
+
+    public AudioError Pause() => inner.Pause();
+
+    public void Seek(TimeSpan position) => inner.Seek(position);
+
+    public void SetVolume(double gain) => inner.SetVolume(gain);
+
+    public void Close() => inner.Close();
+
+    public TimeSpan Position => inner.Position;
+
+    public bool HasEnded => inner.HasEnded;
+
+    public event EventHandler? Ended { add => inner.Ended += value; remove => inner.Ended -= value; }
+
+    public event EventHandler? FadedOut { add => inner.FadedOut += value; remove => inner.FadedOut -= value; }
+
+    public virtual event EventHandler<AudioFailedEventArgs>? Failed { add => inner.Failed += value; remove => inner.Failed -= value; }
+
+    public virtual event EventHandler<TimeSpan>? DurationChanged { add => inner.DurationChanged += value; remove => inner.DurationChanged -= value; }
+
+    public void Dispose() { }
+}
+
+/// <summary>Reports a failure when told to, as the engine does for a file damaged further on or a lost device.</summary>
+internal sealed class BreakingEngine(IAudioEngine inner) : ForwardingEngine(inner)
+{
+    public override event EventHandler<AudioFailedEventArgs>? Failed;
+
+    public void Break(AudioError error) => Failed?.Invoke(this, new AudioFailedEventArgs(error, "broke"));
+}

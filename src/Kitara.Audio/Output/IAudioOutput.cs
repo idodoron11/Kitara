@@ -8,8 +8,8 @@ namespace Kitara.Audio;
 /// </summary>
 /// <remarks>
 /// One producer thread calls <see cref="Write"/> and <see cref="Flush"/>.
-/// The control calls (open, start, stop, close, dispose) must not overlap each other or the producer.
-/// <see cref="FramesConsumed"/> and <see cref="UnderrunFrames"/> may be read from any thread. <see cref="DeviceLost"/> and
+/// The control calls (open, start, stop, fade, close, dispose) must not overlap each other nor, except
+/// for the fades, the producer. <see cref="IsFadedOut"/>, <see cref="FramesConsumed"/> and <see cref="UnderrunFrames"/> may be read from any thread. <see cref="DeviceLost"/> and
 /// <see cref="Error"/> are raised on the output's own notification thread.
 /// </remarks>
 public interface IAudioOutput : IDisposable
@@ -47,6 +47,25 @@ public interface IAudioOutput : IDisposable
     /// </summary>
     void SetVolume(double gain);
 
+    /// <summary>
+    /// Fades everything the output plays down to silence, from the level it has reached, and then holds:
+    /// the output runs on but takes no more frames until <see cref="FadeIn"/>. It drops fast and then
+    /// tails off: the gain is 1 − ln(p) / ln(100), with p the per cent of the time gone by, from 1 to
+    /// 100. Zero, like all up to 5 ms, is a straight ramp of 5 ms. A fade out under way is never made
+    /// longer. It acts behind the ring, beside the volume. A stopped output holds at once.
+    /// </summary>
+    void FadeOut(TimeSpan length);
+
+    /// <summary>
+    /// Ends the hold, or turns a fade out around: up to full level in a straight line, which takes
+    /// <paramref name="length"/> from silence and less from a level already reached. Zero is full level
+    /// at once, for the start of a file. When stopped, it does so from silence once it starts.
+    /// </summary>
+    void FadeIn(TimeSpan length);
+
+    /// <summary>Whether the fade out asked for last has reached silence, so that the output holds.</summary>
+    bool IsFadedOut { get; }
+
     /// <summary>Frames the output has actually consumed since it was opened (flushed frames excluded).</summary>
     long FramesConsumed { get; }
 
@@ -65,7 +84,7 @@ public interface IAudioOutput : IDisposable
     void MarkEndOfStream();
 
     /// <summary>
-    /// Silent frames the device played because the ring ran dry while frames were expected, since
+    /// Silent frames the device played, other than in a hold, because the ring ran dry while frames were expected, since
     /// the output was opened. A capture output never underruns: its consumer waits for the producer.
     /// </summary>
     long UnderrunFrames { get; }

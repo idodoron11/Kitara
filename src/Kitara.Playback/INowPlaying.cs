@@ -247,4 +247,11 @@ public interface INowPlaying : IDisposable
     /// other commands it is not queued: it is heard at once, whatever the list is busy with. Any thread may call it, but not during Dispose.
     /// </summary>
     void SetVolume(double gain);
+
+    /// <summary>
+    /// Whether pause, stop and another <b>Entry</b> started while one plays fade out what is heard over half a
+    /// second, and resuming fades in over a quarter (on at first). Off, they act at once, or for stop and
+    /// resume nearly so, still without a click. Holds from the next command on. Any thread may call it.
+    /// </summary>
+    void SetSmoothFades(bool on);
 }

@@ -64,6 +64,7 @@ public sealed class PlayerTests : IDisposable
         _player.Pause();
         var paused = _recorder.WaitFor(s => s.State == PlayerState.Paused);
         Assert.Equal(path, paused.Path);
+        _capture.PlayFadeOut();
         Assert.Equal(0, _capture.Drain(new float[480 * 2])); // a paused output consumes nothing
 
         _recorder.Clear();
@@ -176,6 +177,7 @@ public sealed class PlayerTests : IDisposable
         Assert.Equal(path, stopped.Path);
         Assert.Equal(TimeSpan.FromSeconds(2), stopped.Duration);
         Assert.Null(stopped.LastError);
+        _capture.PlayFadeOut();
         Assert.Equal(0, _capture.Drain(new float[480 * 2])); // nothing plays
     }
 
@@ -207,13 +209,16 @@ public sealed class PlayerTests : IDisposable
         _player.Stop();
         _recorder.WaitFor(s => s.State == PlayerState.Stopped);
         _recorder.Clear();
+        _capture.PlayFadeOut();
 
         _player.Play();
 
         var playing = _recorder.WaitFor(s => s.State == PlayerState.Playing);
         Assert.Equal(TimeSpan.Zero, playing.Position);
         var again = new float[480 * 2];
-        Assert.Equal(480, _capture.Drain(again));
+        var taken = 0;
+        Assert.True(SpinWait.SpinUntil(() => (taken = _capture.Drain(again)) > 0, TimeSpan.FromSeconds(10)));
+        Assert.Equal(480, taken);
         Assert.Equal(first, again);
         _recorder.WaitFor(s => s.Position == TimeSpan.FromSeconds(0.01));
     }
@@ -230,8 +235,29 @@ public sealed class PlayerTests : IDisposable
 
         var seeked = _recorder.WaitFor(s => s.Position == TimeSpan.FromSeconds(1.25));
         Assert.Equal(PlayerState.Playing, seeked.State);
+        Take(240); // the cut of 5 ms at the old place
         Take(12_000);
         _recorder.WaitFor(s => s.Position == TimeSpan.FromSeconds(1.5));
+    }
+
+    [Fact]
+    public async Task Seeks_on_an_output_that_runs_in_real_time_never_leave_it_without_frames()
+    {
+        var path = TestMedia.WriteToneWav(_folder, "tone.wav", 44100, 10 * 44100);
+        using var output = new NullAudioOutput();
+        using var engine = new AudioEngine(output, NullLogger<AudioEngine>.Instance);
+        using var player = new Player(engine, NullLogger<Player>.Instance);
+        await player.OpenAsync(path);
+
+        for (var second = 1; second <= 8; second++)
+        {
+            var target = TimeSpan.FromSeconds(second);
+            player.Seek(target);
+            Assert.True(SpinWait.SpinUntil(() => engine.Position > target && engine.Position < target + TimeSpan.FromSeconds(0.5), TimeSpan.FromSeconds(10)));
+        }
+
+        Assert.Equal(PlayerState.Playing, player.Current.State);
+        Assert.Equal(0, output.UnderrunFrames);
     }
 
     [Fact]
@@ -248,6 +274,7 @@ public sealed class PlayerTests : IDisposable
 
         var seeked = _recorder.WaitFor(s => s.Position == TimeSpan.FromSeconds(1.5));
         Assert.Equal(PlayerState.Paused, seeked.State);
+        _capture.PlayFadeOut();
         Assert.Equal(0, _capture.Drain(new float[480 * 2]));
         _player.Play();
         _recorder.WaitFor(s => s.State == PlayerState.Playing);
@@ -350,40 +377,19 @@ public sealed class PlayerTests : IDisposable
     /// The real engine, except that it reports every file's length as unknown (zero), as it does
     /// for a stream whose container and packets give no length.
     /// </summary>
-    private sealed class UnknownLengthEngine(IAudioEngine inner) : IAudioEngine
+    private sealed class UnknownLengthEngine(IAudioEngine inner) : ForwardingEngine(inner)
     {
-        public AudioOpenResult Open(string path)
-        {
-            var result = inner.Open(path);
-            return result.File is null ? result : result with { File = result.File with { Duration = TimeSpan.Zero } };
-        }
+        public override AudioOpenResult Open(string path) => WithoutLength(base.Open(path));
 
-        public AudioError Play() => inner.Play();
-        public AudioError Pause() => inner.Pause();
-        public void Seek(TimeSpan position) => inner.Seek(position);
-        public void SetVolume(double gain) => inner.SetVolume(gain);
-        public void Close() => inner.Close();
-        public TimeSpan Position => inner.Position;
-        public bool HasEnded => inner.HasEnded;
+        public override AudioOpenResult Prepare(string path) => WithoutLength(base.Prepare(path));
 
-        public event EventHandler? Ended
-        {
-            add => inner.Ended += value;
-            remove => inner.Ended -= value;
-        }
+        private static AudioOpenResult WithoutLength(AudioOpenResult result) =>
+            result.File is null ? result : result with { File = result.File with { Duration = TimeSpan.Zero } };
 
-        public event EventHandler<AudioFailedEventArgs>? Failed
-        {
-            add => inner.Failed += value;
-            remove => inner.Failed -= value;
-        }
-
-        public event EventHandler<TimeSpan>? DurationChanged;
+        public override event EventHandler<TimeSpan>? DurationChanged;
 
         /// <summary>Reports the open file's length, as the engine does once it has counted it.</summary>
         public void RaiseDurationChanged(TimeSpan duration) => DurationChanged?.Invoke(this, duration);
-
-        public void Dispose() { } // the test class owns the inner engine
     }
 
     [Fact]
@@ -399,7 +405,8 @@ public sealed class PlayerTests : IDisposable
 
         var playing = _recorder.WaitFor(s => s.State == PlayerState.Playing && s.Path == second);
         Assert.Equal(TimeSpan.FromSeconds(0.25), playing.Duration);
-        // Everything the output hands back from now on is the second file: exactly its 12,000 frames, then the end.
+        // What the output hands back from now on is the fade out of the first and then the second file: exactly its 12,000 frames, then the end.
+        Take(24_000);
         var drained = 0;
         var buffer = new float[1024 * 2];
         var deadline = DateTime.UtcNow.AddSeconds(10);

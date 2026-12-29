@@ -65,7 +65,8 @@ public sealed partial class NowPlayingTests : NowPlayingTestBase
         WhileHeld(() =>
         {
             _nowPlaying.SetVolume(0);
-            Assert.Equal(4800, _capture.Drain(samples));
+            var taken = 0; // the producer may still be filling the ring after the seek
+            Assert.True(SpinWait.SpinUntil(() => (taken += _capture.Drain(samples.AsSpan(taken * 2))) == 4800, TimeSpan.FromSeconds(10)));
             Assert.All(samples[(240 * 2)..], sample => Assert.Equal(0f, sample)); // after the 5 ms glide
         });
     }
@@ -84,6 +85,7 @@ public sealed partial class NowPlayingTests : NowPlayingTestBase
         _nowPlaying.Changed += hold;
         _nowPlaying.Seek(TimeSpan.FromSeconds(1));
         Assert.True(held.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        PlayOut(() => _engine.Position > TimeSpan.FromSeconds(1), "it plays at the new place");
         meanwhile();
         release.Set();
         _nowPlaying.Changed -= hold;
@@ -407,6 +409,24 @@ public sealed partial class NowPlayingTests : NowPlayingTestBase
     }
 
     [Fact]
+    public async Task Skips_do_not_wait_for_the_fade_and_only_the_last_one_is_heard()
+    {
+        await PlayAtAsync(await AddLongTracksAsync("One", "Two", "Three"), 0, 5);
+
+        _nowPlaying.Next();
+        _nowPlaying.Next();
+        _recorder.WaitFor(s => Plays(s, "Three")); // while nothing takes what plays
+
+        var period = new float[4800 * 2];
+        Assert.Equal(240, _capture.Drain(period)); // the rest of One, which the seek has cut
+        // Only a little of Three: taken as fast as it decodes, it can be over before its position is published.
+        Assert.True(SpinWait.SpinUntil(() => _capture.Drain(period) > 0, TimeSpan.FromSeconds(10)), $"nothing follows One: {_nowPlaying.Current.State}");
+        _recorder.WaitFor(s => Plays(s, "Three") && s.Position > TimeSpan.Zero);
+        Assert.Equal(["Two", "Three"], Started());
+        Assert.All(_recorder.Seen.Where(s => Plays(s.Snapshot, "Two")), s => Assert.Equal(TimeSpan.Zero, s.Snapshot.Position));
+    }
+
+    [Fact]
     public async Task A_file_that_breaks_while_it_plays_is_passed_over_but_a_failed_output_stops()
     {
         var tracks = await AddTracksAsync("One", "Two");
@@ -420,13 +440,47 @@ public sealed partial class NowPlayingTests : NowPlayingTestBase
         var second = recorder.WaitFor(s => Plays(s, "Two"));
         Assert.Equal("One.mp3", Path.GetFileName(second.PassedOver!.Path));
 
+        nowPlaying.SetSmoothFades(false);
         await nowPlaying.PlayNowAsync(tracks, 0);
+        Assert.Equal(240, _capture.Drain(new float[240 * 2])); // Two, going silent
+        Assert.True(SpinWait.SpinUntil(() => _capture.Drain(new float[240 * 2]) > 0, TimeSpan.FromSeconds(10)), "One did not start");
         recorder.Clear();
         engine.Break(AudioError.DeviceLost);
         var lost = recorder.WaitFor(s => s.State == PlayerState.Stopped);
         Assert.Equal("One", Title(lost));
         Assert.Equal(AudioError.DeviceLost, lost.LastError!.Error);
         Assert.Null(lost.PassedOver);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_file_that_breaks_after_a_pause_stays_paused_and_play_goes_on_past_it(bool onceSilent)
+    {
+        var tracks = await AddTracksAsync("One", "Two");
+        var logger = new ListLogger<Player>();
+        using var engine = new BreakingEngine(_engine);
+        using var player = new Player(engine, logger);
+        using var nowPlaying = new NowPlaying(player, _library, NullLogger<NowPlaying>.Instance);
+        using var recorder = new NowPlayingRecorder(nowPlaying);
+        await nowPlaying.PlayNowAsync(tracks, 0);
+        nowPlaying.Pause();
+        recorder.WaitFor(s => s.State == PlayerState.Paused);
+        if (onceSilent)
+        {
+            _capture.PlayFadeOut();
+            recorder.WaitFor(s => s.State == PlayerState.Paused && s.Position > TimeSpan.Zero);
+        }
+
+        engine.Break(AudioError.CorruptFile);
+        Assert.True(SpinWait.SpinUntil(() => logger.Entries.Any(entry => entry.Message.Contains("One.mp3 failed", StringComparison.Ordinal)), TimeSpan.FromSeconds(10)));
+        await nowPlaying.QueueNextAsync([]); // after what the failure led to
+        Assert.Equal((PlayerState.Paused, "One"), (nowPlaying.Current.State, Title(nowPlaying.Current)));
+        Assert.Null(nowPlaying.Current.LastError);
+
+        nowPlaying.Play();
+
+        Assert.Equal("One.mp3", Path.GetFileName(recorder.WaitFor(s => Plays(s, "Two")).PassedOver!.Path));
     }
 
     [Fact]
@@ -443,37 +497,6 @@ public sealed partial class NowPlayingTests : NowPlayingTestBase
         Assert.Equal("One", Title(nowPlaying.Current));
         Assert.Equal(AudioError.NoOutputDevice, nowPlaying.Current.LastError!.Error);
         Assert.Null(nowPlaying.Current.PassedOver);
-    }
-
-    /// <summary>The real engine, which also reports a failure while playing when told to, as it does for a file damaged further on.</summary>
-    private sealed class BreakingEngine(IAudioEngine inner) : IAudioEngine
-    {
-        public AudioOpenResult Open(string path) => inner.Open(path);
-        public AudioError Play() => inner.Play();
-        public AudioError Pause() => inner.Pause();
-        public void Seek(TimeSpan position) => inner.Seek(position);
-        public void SetVolume(double gain) => inner.SetVolume(gain);
-        public void Close() => inner.Close();
-        public TimeSpan Position => inner.Position;
-        public bool HasEnded => inner.HasEnded;
-
-        public event EventHandler? Ended
-        {
-            add => inner.Ended += value;
-            remove => inner.Ended -= value;
-        }
-
-        public event EventHandler<TimeSpan>? DurationChanged
-        {
-            add => inner.DurationChanged += value;
-            remove => inner.DurationChanged -= value;
-        }
-
-        public event EventHandler<AudioFailedEventArgs>? Failed;
-
-        public void Break(AudioError error) => Failed?.Invoke(this, new AudioFailedEventArgs(error, "broke"));
-
-        public void Dispose() { } // the test class owns the inner engine
     }
 
     /// <summary>Adds a 30 s WAV per title to the Library and returns the Tracks in that order.</summary>

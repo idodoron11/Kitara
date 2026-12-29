@@ -262,7 +262,7 @@ public sealed partial class NowPlaying : INowPlaying
 
     public void TogglePlayPause() => TryPost(() =>
     {
-        if (IsStopped) DoPlay();
+        if (IsStopped || _isResumedPaused) DoPlay();
         else _player.TogglePlayPause();
     });
 
@@ -281,6 +281,8 @@ public sealed partial class NowPlaying : INowPlaying
     public void Seek(TimeSpan position) => TryPost(() => _player.Seek(position));
 
     public void SetVolume(double gain) => _player.SetVolume(gain);
+
+    public void SetSmoothFades(bool on) => _player.SetSmoothFades(on);
 
     public void Dispose()
     {
@@ -477,6 +479,7 @@ public sealed partial class NowPlaying : INowPlaying
     {
         if (!IsStopped)
         {
+            _isResumedPaused = false; // from here on what happens to it leads to the next, as for any other
             _player.Play();
             return;
         }

@@ -1,6 +1,7 @@
 /* Kitara native wrapper tests. Runs under CTest (cmake --workflow --preset default).
  * Each test is a function; CHECK records a failure and keeps going. Exit code = failures. */
 #include "ka_convert.h"
+#include "ka_fade.h"
 #include "ka_gain.h"
 #include "ka_ring.h"
 #include "kitara_audio.h"
@@ -370,6 +371,31 @@ static void test_a_gain_takes_its_target_without_a_lock_and_ramps_across_reads(v
     }
 }
 
+static void test_a_fade_takes_its_request_without_a_lock_and_ends_in_the_middle_of_a_read(void)
+{
+    ka_fade fade;
+    float frames[2 * 10];
+    ka_fade_init(&fade, 8);
+    CHECK(atomic_is_lock_free(&fade.request));
+    CHECK(atomic_is_lock_free(&fade.heldFor));
+    CHECK(ka_fade_begin(&fade, 10) == 10);
+
+    /* The shortest fade, 8 frames, read 5 at a time: an eighth less per frame, in both channels. */
+    ka_fade_out(&fade, 0, 1);
+    for (int i = 0; i < 20; i++) frames[i] = 1.0f;
+    CHECK(ka_fade_begin(&fade, 5) == 5);
+    ka_fade_apply(&fade, frames, 5, 2);
+    CHECK(!ka_fade_is_out(&fade));
+    CHECK(ka_fade_begin(&fade, 5) == 3);
+    ka_fade_apply(&fade, frames + 2 * 5, 3, 2);
+    for (int i = 0; i < 8; i++) {
+        CHECK(frames[i * 2] == 1.0f - (float)(i + 1) / 8.0f);
+        CHECK(frames[i * 2 + 1] == frames[i * 2]);
+    }
+    CHECK(ka_fade_is_out(&fade));
+    CHECK(ka_fade_begin(&fade, 5) == 0);
+}
+
 enum { CONVERT_SAMPLES = 1 << 16 };
 
 static void test_f32_to_s32_keeps_every_24_bit_sample_through_an_s24_device_format(void)
@@ -664,6 +690,7 @@ int main(void)
     test_flushes_never_hand_the_consumer_torn_or_stale_frames();
     test_discard_empties_the_ring_while_no_consumer_runs();
     test_a_gain_takes_its_target_without_a_lock_and_ramps_across_reads();
+    test_a_fade_takes_its_request_without_a_lock_and_ends_in_the_middle_of_a_read();
     test_f32_to_s32_keeps_every_24_bit_sample_through_an_s24_device_format();
     test_f32_to_s32_keeps_every_16_bit_sample_through_an_s16_device_format();
     test_f32_to_s32_clamps_full_scale_and_beyond();

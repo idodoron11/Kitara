@@ -6,21 +6,22 @@
  *   KA_BACKEND_CAPTURE  no device: whoever calls ka_output_capture_drain is the consumer (tests);
  *   KA_BACKEND_NULL     miniaudio's null backend, a real device thread with no sound (CI lifecycle tests).
  *
- * The device callback takes frames out of the ring, applies the volume, zero-fills any shortfall and
- * counts them; a capture output runs the same code. It never allocates, locks or waits. Processing
- * sits behind the ring so that a change is heard at once, not after what is buffered: settings
- * reach the callback as whole values swapped in atomically. Nothing calls back into the host: there
- * is no callback registration in this API, so no managed code ever runs on the audio thread.
- * Notifications (device lost, errors) are delivered by a host thread blocking in
+ * The device callback takes frames out of the ring, applies the volume and the fade, zero-fills any
+ * shortfall and counts them; a capture output runs the same code. It never allocates, locks or
+ * waits. Processing sits behind the ring so that a change is heard at once, not after what is
+ * buffered: settings reach the callback as whole values swapped in atomically. Nothing calls back
+ * into the host: there is no callback registration in this API, so no managed code ever runs on the
+ * audio thread. Notifications (device lost, errors) are delivered by a host thread blocking in
  * ka_output_wait_events.
  *
  * Shared mode only. The wrapper never changes a device's sample rate, exclusive state or the
  * system's default device: it opens the default device as it is, at its own rate.
  *
  * Threads: one producer thread calls ka_output_write / ka_output_writable / ka_output_flush; the
- * control calls (open, start, stop, close, destroy) must not overlap each other or the producer.
- * ka_output_set_volume, ka_output_frames_consumed, ka_output_read_position and
- * ka_output_underrun_frames may be called from any thread. */
+ * control calls (open, start, stop, fade_out, fade_in, close, destroy) must not overlap each other,
+ * nor, except for the fades, the producer. ka_output_set_volume, ka_output_is_faded_out,
+ * ka_output_frames_consumed, ka_output_read_position and ka_output_underrun_frames may be called from
+ * any thread. */
 #ifndef KITARA_AUDIO_H
 #define KITARA_AUDIO_H
 
@@ -94,6 +95,20 @@ KA_API uint32_t ka_output_flush(ka_output* output, const float* frames, uint32_t
  * does not click; a stopped output starts at it. It outlives close and open. Any thread. */
 KA_API void ka_output_set_volume(ka_output* output, float gain);
 
+/* Fades everything the output plays down to silence, from the level it has reached, and then holds: no
+ * frame is taken from the ring until the next fade in, though the device runs on. The gain is
+ * 1 - ln(p) / ln(100), p being the per cent of the time gone by, from 1 to 100; as short as 5 ms, the
+ * least it takes, it is a straight line. A fade out under way is never made longer. It acts behind the
+ * ring and beside the volume, as that does. A stopped output holds at once. A fade out also comes to
+ * its end when the stream does. */
+KA_API void ka_output_fade_out(ka_output* output, uint32_t milliseconds);
+/* Ends a hold or turns a fade out around: up to full level in a straight line that takes this long
+ * from silence, and less from a level already reached. 0 is full level at once, for the start of a
+ * file. A stopped output does this from silence, once it starts. */
+KA_API void ka_output_fade_in(ka_output* output, uint32_t milliseconds);
+/* Whether the fade out asked for last has reached silence, so that the output holds. */
+KA_API int ka_output_is_faded_out(ka_output* output);
+
 /* Frames the consumer has taken from the ring since open (flushed frames are not counted). */
 KA_API uint64_t ka_output_frames_consumed(ka_output* output);
 
@@ -105,8 +120,9 @@ KA_API uint64_t ka_output_read_position(ka_output* output);
 /* Producer call: no frames follow until the next write, so the silence the device plays after the
  * last frame is not an underrun. The next write with frames ends that state. */
 KA_API void ka_output_end_of_stream(ka_output* output);
-/* Silent frames the device callback played because the ring ran dry while frames were expected
- * (after a write and before end of stream), since open. Capture outputs never underrun. */
+/* Silent frames the device callback played, other than in a hold, because the ring ran dry while
+ * frames were expected (after a write and before end of stream), since open. Capture outputs never
+ * underrun. */
 KA_API uint64_t ka_output_underrun_frames(ka_output* output);
 
 /* Capture outputs only: takes up to frameCount frames into dst, as fast as the caller likes.

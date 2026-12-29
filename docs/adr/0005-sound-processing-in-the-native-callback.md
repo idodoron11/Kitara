@@ -14,3 +14,5 @@ The callback is C, not C#: a managed callback can be stopped by the garbage coll
 ## Consequences
 
 Processing is written and tested in C. The device callback and the capture output that tests read from share one function, so tests measure exactly what a device plays. What is in the ring is unprocessed: the position is counted from it, and a seek replaces its content without touching the volume.
+
+A fade out ends in the callback too: at silence it stops taking frames from the ring until the next fade in. So nothing is lost between the end of a fade and the moment C# acts on it (stops the device, closes the file or puts another in its place), and a pause resumes at the very next frame. A seek while music plays uses the same hold: the new place is found and decoded while the old one still plays, which is then cut over 5 ms, and the new one rises over 5 ms.

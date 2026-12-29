@@ -410,6 +410,10 @@
     <value>Sound effects</value>
     <comment>Preferences dialog, Player tab: heading over settings of what is done to the sound.</comment>
   </data>
+  <data name="SmoothFades" xml:space="preserve">
+    <value>Smooth fade when pausing, stopping or skipping</value>
+    <comment>Preferences dialog, Player tab: check box. While it is ticked, the sound fades out over half a second on pause, on stop and before another track that the user starts, and fades in on resume.</comment>
+  </data>
   <data name="LogarithmicVolume" xml:space="preserve">
     <value>Use logarithmic volume scaling</value>
     <comment>Preferences dialog, Player tab: check box. While it is ticked, the lower part of the volume slider is much quieter, so quiet levels are easier to set.</comment>
