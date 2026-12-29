@@ -384,15 +384,12 @@ public sealed partial class ShuffleTests : NowPlayingTestBase
         await ShuffleAsync();
         _nowPlaying.SetRepeat(RepeatMode.All);
 
-        var played = new List<string>();
-        PlayOut(
-            _nowPlaying,
-            () =>
-            {
-                if (Playing != played.LastOrDefault()) played.Add(Playing!);
-                return played.Count == 4;
-            },
-            "two orders have played");
+        var played = new List<string> { Playing! };
+        _nowPlaying.Changed += (_, now) =>
+        {
+            if (TitleOf(now.Playing?.Entry) is { } title && title != played[^1]) played.Add(title);
+        };
+        PlayTracks(_nowPlaying, 3);
 
         Assert.Equal(["A1", "B1", "A1", "B1"], played);
     }

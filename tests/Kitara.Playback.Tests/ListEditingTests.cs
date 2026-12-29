@@ -355,7 +355,8 @@ public sealed class ListEditingTests : NowPlayingTestBase
         await QueueNextAsync("E");
 
         Assert.Equal(("ED", "ED", "B"), (List, Upcoming, Playing));
-        PlayOut(_nowPlaying, () => Playing == "E", "the queued one starts");
+        PlayTracks(_nowPlaying, 1);
+        Assert.Equal("E", Playing);
         await DoAsync(_nowPlaying.Previous); // B is not in the list
         Assert.Equal("E", Playing);
     }
@@ -521,14 +522,8 @@ public sealed class ListEditingTests : NowPlayingTestBase
 
         Assert.Equal(before, (List, Upcoming));
         Assert.Equal((PlayerState.Playing, "F"), (Now.State, Playing));
-        // Of what is raised: the Entry after it may play already when this looks.
-        string? after = null;
-        _nowPlaying.Changed += (_, now) =>
-        {
-            if (TitleOf(now.Playing!.Entry) != "F") Interlocked.CompareExchange(ref after, TitleOf(now.Playing.Entry), null);
-        };
-        PlayOut(_nowPlaying, () => Volatile.Read(ref after) is not null, "the old list goes on");
-        Assert.Equal(before.Upcoming[..1], after);
+        PlayTracks(_nowPlaying, 1);
+        Assert.Equal(before.Upcoming[..1], Playing);
     }
 
     [Theory]

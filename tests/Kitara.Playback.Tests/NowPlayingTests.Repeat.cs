@@ -27,7 +27,7 @@ public sealed partial class NowPlayingTests
         await _nowPlaying.PlayNowAsync(await AddTracksAsync("One", "Two"), 0);
         _nowPlaying.SetRepeat(RepeatMode.One);
 
-        PlayOut(_nowPlaying, () => Started().Length == 4, "One has played three times");
+        PlayTracks(_nowPlaying, 3);
         Assert.Equal(["One", "One", "One", "One"], Started());
 
         _nowPlaying.Next();
@@ -43,7 +43,7 @@ public sealed partial class NowPlayingTests
         await _nowPlaying.PlayNowAsync(await AddTracksAsync("One", "Two"), 1);
         _nowPlaying.SetRepeat(RepeatMode.All);
 
-        PlayOut(_nowPlaying, () => Started().Length == 3, "the list has started again");
+        PlayTracks(_nowPlaying, 2);
         Assert.Equal(["Two", "One", "Two"], Started());
 
         _nowPlaying.Next();
@@ -148,7 +148,7 @@ public sealed partial class NowPlayingTests
         await _nowPlaying.QueueNextAsync([tracks[2]]);
         _nowPlaying.SetRepeat(RepeatMode.One);
 
-        PlayOut(_nowPlaying, () => Started().Length == 2, "One has started again");
+        PlayTracks(_nowPlaying, 1);
         Assert.Equal(["One", "One"], Started());
         Assert.Single(_nowPlaying.Current.Queued);
 

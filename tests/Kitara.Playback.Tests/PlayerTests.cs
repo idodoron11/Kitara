@@ -114,7 +114,7 @@ public sealed class PlayerTests : IDisposable
         var deadline = DateTime.UtcNow.AddSeconds(10);
         while (_player.Current.State == PlayerState.Playing)
         {
-            Assert.True(DateTime.UtcNow < deadline, "the track did not end");
+            Assert.True(DateTime.UtcNow < deadline, $"the track did not end; the player: {_player.Current}");
             if (_capture.Drain(buffer) == 0) Thread.Sleep(1);
         }
     }
