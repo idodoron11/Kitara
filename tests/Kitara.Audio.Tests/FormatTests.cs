@@ -136,16 +136,14 @@ public sealed class FormatTests : IDisposable
     // periodic tone, so a lossy decoder's warm-up makes its offset unmeasurable (-1.8 ms seen).
     private static readonly Dictionary<string, double> SeekToleranceMs = new()
     {
-        [".mka"] = 20, [".wma"] = 20, [".spx"] = 5,
+        [".spx"] = 5,
     };
 
-    /// <summary>Their files give times that are only right to the millisecond, or to a few of them (see <see cref="SeekToleranceMs"/>).</summary>
+    /// <summary>Their files give times that are only right to the millisecond.</summary>
     private static readonly string[] Inexact = [".mka", ".webm", ".wma"];
 
-    public static TheoryData<string> ExactExtensions => [.. FormatMedia.Extensions.Except(Inexact)];
-
     [Theory]
-    [MemberData(nameof(ExactExtensions))]
+    [MemberData(nameof(Extensions))]
     public void Each_sample_after_a_seek_is_that_of_an_unbroken_decode(string extension)
     {
         // At the file's own rate, so no resampler stands between; also near the end, and from the first sample on, where a lossy
@@ -161,6 +159,9 @@ public sealed class FormatTests : IDisposable
         engine.Open(sample.Path);
         var unbroken = AudioEngineTests.PlayToEnd(engine, capture);
 
+        // Opus in WebM starts to decode less far before the place than in Ogg, and what it gives first is then within -50 dB.
+        var (tolerance, limit) = Inexact.Contains(extension) ? (output.Rate / 1000, 3e-3) : (0, 1e-4);
+
         for (var at = 9500; at < unbroken.Length / 2; at += 9001)
         {
             engine.Open(sample.Path);
@@ -168,9 +169,10 @@ public sealed class FormatTests : IDisposable
             Assert.Null(failure);
             var seeked = AudioEngineTests.PlayToEnd(engine, capture);
 
-            Assert.Equal((unbroken.Length / 2) - at, seeked.Length / 2);
+            var from = (unbroken.Length - seeked.Length) / 2; // both end with the file
+            Assert.InRange(from, at - tolerance, at + tolerance);
             for (var i = 0; i < seeked.Length; i++)
-                if (Math.Abs(unbroken[(at * 2) + i] - seeked[i]) > 1e-4) Assert.Fail($"after a seek to frame {at}, frame {i / 2} is {seeked[i]} and not {unbroken[(at * 2) + i]}");
+                if (Math.Abs(unbroken[(from * 2) + i] - seeked[i]) > limit) Assert.Fail($"after a seek to frame {at}, frame {i / 2} is {seeked[i]} and not {unbroken[(from * 2) + i]}");
         }
     }
 

@@ -37,12 +37,14 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
     private long _skipTo = -1;      // after a seek: the first input sample to keep, until reached
     private readonly Queue<long> _earlier = new(); // from where else that can be looked for, when it isn't found from here; empty: what comes is taken for it
     private long _unplaced;         // samples dropped since then because nothing says where they are
+    private long? _firstSample;     // where the file's times have the first decoded sample, which is the one at 0; null until that is known
     private long _nextSample = -1;  // where the next decoded frame starts when it carries no timestamp
 
     private FFmpegDecoder(AVFormatContext* format, int stream, GCHandle interrupt)
     {
         _format = format;
         _stream = stream;
+        if (!IsFormat("asf")) _firstSample = 0;
         _interrupt = interrupt;
     }
 
@@ -377,13 +379,14 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
     /// <exception cref="AudioDecodeException">The file could not be seeked.</exception>
     public void Seek(TimeSpan target)
     {
+        FindFirstSample();
         var rate = _codec->sample_rate;
         var sample = (long)((Int128)Math.Max(0, target.Ticks) * rate / TimeSpan.TicksPerSecond);
         var descriptor = ffmpeg.avcodec_descriptor_get(_codec->codec_id);
         var from = descriptor != null && (descriptor->props & ffmpeg.AV_CODEC_PROP_LOSSY) == 0 ? sample : sample - WarmUp;
 
         // In Ogg only the end of a page has a time, so what FFmpeg says of the first page it comes to can be wrong. One is about a second long.
-        if (Marshal.PtrToStringUTF8((nint)_format->iformat->name) == "ogg") from -= 2 * rate;
+        if (IsFormat("ogg")) from -= 2 * rate;
 
         // Not each place is found, or can be read from, or says where it is: FLAC without a seek table fails near its end. From an earlier
         // place there is only more to drop. Before 0 is what an encoder put before the sound.
@@ -395,6 +398,26 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
         _earlier.Enqueue(sample);
         _skipTo = sample;
         StartEarlier();
+    }
+
+    private bool IsFormat(string name) => Marshal.PtrToStringUTF8((nint)_format->iformat->name) == name;
+
+    /// <summary>
+    /// Decodes the first frame, where its time has to be seen: a WMA decoder gives nothing for the first packets, and unlike other files these
+    /// don't say how much that is. The first frame that comes can have a time of 93 ms, but is what is heard first.
+    /// </summary>
+    private void FindFirstSample()
+    {
+        try
+        {
+            if (_firstSample is null && _framesDecoded == 0) ProduceFromHere();
+        }
+        catch (AudioDecodeException)
+        {
+            // It is damaged there. Another place may not be.
+        }
+
+        _firstSample ??= 0;
     }
 
     /// <summary>Goes to the next of the places to look for the target from.</summary>
@@ -422,7 +445,7 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
         var stream = _format->streams[_stream];
         var start = stream->start_time == ffmpeg.AV_NOPTS_VALUE ? 0 : stream->start_time;
         var tb = stream->time_base;
-        var ts = start + (long)((Int128)sample * tb.den / ((long)tb.num * _codec->sample_rate));
+        var ts = start + (long)((Int128)(sample + _firstSample!.Value) * tb.den / ((long)tb.num * _codec->sample_rate));
         var result = ffmpeg.avformat_seek_file(_format, _stream, long.MinValue, ts, ts, 0);
         return result < 0 ? ffmpeg.av_seek_frame(_format, _stream, ts, ffmpeg.AVSEEK_FLAG_BACKWARD) : result;
     }
@@ -430,7 +453,7 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
     /// <summary>Whether the target of the last seek is not reached yet, and can still be looked for from another place.</summary>
     private bool CanStartEarlier => _skipTo >= 0 && _earlier.Count > 0;
 
-    /// <summary>The input sample (from the stream's start) where <paramref name="frame"/> begins, or -1 if unknown.</summary>
+    /// <summary>The input sample (from the first decoded one) where <paramref name="frame"/> begins, or -1 if unknown.</summary>
     private long FrameStart(AVFrame* frame)
     {
         var pts = frame->best_effort_timestamp != ffmpeg.AV_NOPTS_VALUE ? frame->best_effort_timestamp : frame->pts;
@@ -439,7 +462,11 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
         var start = stream->start_time == ffmpeg.AV_NOPTS_VALUE ? 0 : stream->start_time;
         var tb = stream->time_base;
         var scaled = (Int128)(pts - start) * tb.num * _codec->sample_rate;
-        return (long)((scaled + tb.den / 2) / tb.den);
+        var sample = (long)((scaled + tb.den / 2) / tb.den);
+        sample -= _firstSample ??= sample;
+        // A time that is only right to the millisecond leaves a hole after the frame before, or overlaps it, where there is neither.
+        var coarseness = 2L * tb.num * _codec->sample_rate / tb.den;
+        return _nextSample >= 0 && Math.Abs(sample - _nextSample) <= coarseness ? _nextSample : sample;
     }
 
     /// <summary>Converts a decoded frame, dropping the samples before a pending seek target. Returns frames produced.</summary>
