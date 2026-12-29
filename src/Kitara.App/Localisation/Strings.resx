@@ -414,6 +414,22 @@
     <value>Smooth fade when pausing, stopping or skipping</value>
     <comment>Preferences dialog, Player tab: check box. While it is ticked, the sound fades out over half a second on pause, on stop and before another track that the user starts, and fades in on resume.</comment>
   </data>
+  <data name="Crossfade" xml:space="preserve">
+    <value>Crossfade tracks for</value>
+    <comment>Preferences dialog, Player tab: check box, followed by a box with a number and then by the text of CrossfadeUnit. While it is ticked, a track that starts by itself begins that many seconds before the one before it ends, which fades out.</comment>
+  </data>
+  <data name="CrossfadeFadeIn" xml:space="preserve">
+    <value>Fade in new track for</value>
+    <comment>Preferences dialog, Player tab, under "Crossfade tracks for 5 seconds": followed by a box with a number and then by the text of CrossfadeUnit: how long the new track takes to its full volume.</comment>
+  </data>
+  <data name="CrossfadeUnit" xml:space="preserve">
+    <value>seconds</value>
+    <comment>Preferences dialog, Player tab: follows the numbers in "Crossfade tracks for 5 seconds" and "Fade in new track for 0.5 seconds".</comment>
+  </data>
+  <data name="CrossfadeExceptAlbums" xml:space="preserve">
+    <value>Do not crossfade when playing albums</value>
+    <comment>Preferences dialog, Player tab, under "Crossfade tracks for 5 seconds": check box. While it is ticked, a track that comes right after the one before it on their album follows it without a gap instead.</comment>
+  </data>
   <data name="LogarithmicVolume" xml:space="preserve">
     <value>Use logarithmic volume scaling</value>
     <comment>Preferences dialog, Player tab: check box. While it is ticked, the lower part of the volume slider is much quieter, so quiet levels are easier to set.</comment>

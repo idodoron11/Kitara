@@ -79,6 +79,11 @@ public sealed partial class MainWindow
         Commands.Register(HeaderButton.Separator, () => { });
         _menuActions[MainMenu.AddFilesToLibrary] = AddFilesAsync;
         RegisterShuffleActions();
+        _menuActions[MainMenu.Crossfade] = () =>
+        {
+            ViewModel?.NowPlayingPreferences.ToggleCrossfade();
+            return Task.CompletedTask;
+        };
         RegisterThemeActions();
         RegisterSnapshotActions();
         // The menus of Windows and Linux are built as they open; the macOS menu bar has to follow.

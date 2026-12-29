@@ -49,9 +49,10 @@ public sealed partial class MainWindow
     /// <summary>The item that undoes the last change of the <b>Now Playing list</b>: it names the change, and is disabled without one.</summary>
     private MenuEntry WithLastChange(MenuEntry item) => item with { Text = ViewModel?.PlayingTracks.LastChangeText, IsEnabled = ViewModel?.PlayingTracks.LastChangeText is not null };
 
-    /// <summary>Whether the menu-only action is the choice in effect of its set.</summary>
-    private bool IsActionChecked(string action) =>
-        ViewModel is { } viewModel && ShuffleChoice.Find(action)?.IsInEffect(viewModel.NowPlayingPreferences.ShuffleSettings) == true;
+    /// <summary>Whether the menu-only action is on, or the choice in effect of its set.</summary>
+    private bool IsActionChecked(string action) => action == MainMenu.Crossfade
+        ? _settings.Get(NowPlayingSettings.Crossfade)
+        : ViewModel is { } viewModel && ShuffleChoice.Find(action)?.IsInEffect(viewModel.NowPlayingPreferences.ShuffleSettings) == true;
 
     /// <summary>The <b>Quick menu</b> as it shows now, with the <b>Hotkeys</b> and the <b>Theme mode</b> in effect.</summary>
     private IReadOnlyList<MenuEntry> BuildQuickMenu() =>

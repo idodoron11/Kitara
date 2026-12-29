@@ -27,7 +27,7 @@ public enum MenuEntryKind
 /// a submenu, or a separator. <see cref="LabelKey"/> names its label in the menu labels resource:
 /// the <b>Command</b> or action it runs, or "Menu." and the path of a submenu.
 /// <see cref="IsChecked"/> is true for the <see cref="MenuEntryKind.Choice"/> in effect and for a
-/// toggle <b>Command</b> (<see cref="IsToggle"/>) that is on: every menu shows a check mark then.
+/// toggle <b>Command</b> or action (<see cref="IsToggle"/>) that is on: every menu shows a check mark then.
 /// <see cref="IsEnabled"/> is false for an item that shows but cannot run now. <see cref="Group"/>
 /// tells apart the choices of a submenu that has more than one set of them.
 /// </summary>
@@ -50,6 +50,9 @@ public sealed record MenuEntry(
     public static MenuEntry Command(string command) => new(MenuEntryKind.Command, command, command, []);
 
     public static MenuEntry Action(string action) => new(MenuEntryKind.Action, action, action, []);
+
+    /// <summary>A menu-only action that turns something on and off; the menu shows a check mark while it is on.</summary>
+    public static MenuEntry Toggle(string action) => Action(action) with { IsToggle = true };
 
     /// <summary>
     /// A leaf that runs <paramref name="command"/> under a label of its own, not the
@@ -107,6 +110,9 @@ public static class MainMenu
 
     /// <summary>Edit ▸ Undo ▸ Playing Tracks List: takes back the last change of the <b>Now Playing list</b>.</summary>
     public const string UndoNowPlayingList = "Edit.UndoNowPlayingList";
+
+    /// <summary>Controls ▸ Crossfade: turns it on and off.</summary>
+    public const string Crossfade = "Controls.Crossfade";
 
     // Controls ▸ Shuffle Settings: two sets of choices, what shuffle prefers and what it picks.
     public const string ShuffleRandomly = "Controls.ShuffleRandomly";
@@ -216,7 +222,7 @@ public static class MainMenu
             C(CommandNames.GeneralToggleRepeatMode),
             C(CommandNames.GeneralToggleShuffle),
             C("GeneralToggleScrobbling"),
-            A("Controls.Crossfade"),
+            MenuEntry.Toggle(Crossfade),
             Sep,
             C("PlaybackToggleReplayGain"),
             C("PlaybackReplayGainSmart"),
@@ -318,8 +324,8 @@ public static class MenuTree
     /// <paramref name="tree"/> as it shows now: leaves whose <b>Command</b> or action cannot run now
     /// dropped, then submenus and menus left empty, and separators left at an edge or doubled. Each
     /// <b>Command</b> leaf shows the first key <b>Hotkey</b> bound to it and is checked if
-    /// <paramref name="isCommandOn"/> says it is on (null: it is no toggle); each choice is ticked if
-    /// <paramref name="isActionChecked"/> says it is in effect.
+    /// <paramref name="isCommandOn"/> says it is on (null: it is no toggle); each choice and toggle action is
+    /// ticked if <paramref name="isActionChecked"/> says it is in effect.
     /// </summary>
     public static IReadOnlyList<MenuEntry> Prune(
         IReadOnlyList<MenuEntry> tree,
@@ -337,7 +343,7 @@ public static class MenuTree
                 MenuEntry? shown = item.Kind switch
                 {
                     MenuEntryKind.Command when isCommandVisible(item.Target!) => WithState(item) with { Hotkey = HotkeyOf(item.Target!) },
-                    MenuEntryKind.Action when isActionVisible(item.Target!) => item,
+                    MenuEntryKind.Action when isActionVisible(item.Target!) => item with { IsChecked = item.IsToggle && isActionChecked(item.Target!) },
                     MenuEntryKind.Choice when isActionVisible(item.Target!) => item with { IsChecked = isActionChecked(item.Target!) },
                     MenuEntryKind.Submenu => Kept(item.Items) is { Count: > 0 } children ? item with { Items = children } : null,
                     MenuEntryKind.Separator when kept.Count > 0 && kept[^1].Kind != MenuEntryKind.Separator => item,
