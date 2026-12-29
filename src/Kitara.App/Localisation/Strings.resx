@@ -186,6 +186,10 @@
     <value>The output device failed. Check your output device.</value>
     <comment>Message bar: the sound device stopped working for another reason.</comment>
   </data>
+  <data name="OutputDeviceMissing" xml:space="preserve">
+    <value>{device} was not found. Playing on the default device.</value>
+    <comment>Message bar: the sound device that the user chose is not there as playback starts. {device} is its name, for example "Headphones (USB Audio)".</comment>
+  </data>
   <data name="PreferencesRestoredFromBackup" xml:space="preserve">
     <value>Your preferences could not be read, so Kitara restored them from their backup.</value>
     <comment>Message bar at start-up: the preferences file was damaged and its backup copy was used.</comment>
@@ -405,6 +409,18 @@
   <data name="OnStartupResumePosition" xml:space="preserve">
     <value>Resume position</value>
     <comment>Preferences dialog, Player tab, after "On startup:": the last track is opened where it was when Kitara closed, but paused.</comment>
+  </data>
+  <data name="AudioPlayerHeader" xml:space="preserve">
+    <value>Audio player</value>
+    <comment>Preferences dialog, Player tab: heading over settings of how the sound leaves the computer.</comment>
+  </data>
+  <data name="SoundDeviceLabel" xml:space="preserve">
+    <value>Sound device:</value>
+    <comment>Preferences dialog, Player tab: label of the drop-down list of sound devices (speakers, headphones) to play on.</comment>
+  </data>
+  <data name="DefaultDevice" xml:space="preserve">
+    <value>Default device</value>
+    <comment>Preferences dialog, Player tab: first entry of the list of sound devices. Kitara then plays on whichever device the operating system uses.</comment>
   </data>
   <data name="SoundEffectsHeader" xml:space="preserve">
     <value>Sound effects</value>

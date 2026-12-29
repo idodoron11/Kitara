@@ -3,7 +3,19 @@ namespace Kitara.Audio.Tests;
 /// <summary>A hand-written output for a machine with no output device: every open fails.</summary>
 public sealed class NoDeviceOutput : IAudioOutput
 {
-    public AudioOutputResult Open(AudioFormat format) => new(AudioOutputError.NoOutputDevice, default);
+    public IReadOnlyList<AudioDevice> ListDevices() => [];
+
+    public AudioOutputResult Open(AudioFormat format, AudioDevice? device) => new(AudioOutputError.NoOutputDevice, default);
+
+    public void Silence() { }
+
+    public bool IsSilenced => false;
+
+    public AudioOutputResult Reopen(AudioDevice? device) => new(AudioOutputError.NotOpen, default);
+
+    public bool HasDefaultMoved => false;
+
+    public bool HasFailed => false;
 
     public AudioFormat Format => default;
 
@@ -50,6 +62,8 @@ public sealed class NoDeviceOutput : IAudioOutput
     public event EventHandler<AudioOutputErrorEventArgs>? DeviceLost { add { } remove { } }
 
     public event EventHandler<AudioOutputErrorEventArgs>? Error { add { } remove { } }
+
+    public event EventHandler? DefaultDeviceChanged { add { } remove { } }
 
     public void Dispose() { }
 }

@@ -28,6 +28,10 @@ typedef struct ka_fade {
 /* Only while no consumer runs: full level, no fade. */
 void ka_fade_init(ka_fade* fade, uint32_t rampFrames);
 
+/* Only while no consumer runs: the output goes on at another rate. A fade under way, or a hold, goes on from
+ * where it is and ends at the same time. */
+void ka_fade_change_rate(ka_fade* fade, uint32_t rampFrames, uint32_t from, uint32_t to);
+
 /* Control thread. Down to silence in `frames`, then hold: gain = 1 - ln(p) / ln(100), p being the
  * per cent of the time gone by, from 1 to 100. As short as the ramp (0 too), it is a straight line. A
  * fade out under way never takes longer because of another one, only shorter. */

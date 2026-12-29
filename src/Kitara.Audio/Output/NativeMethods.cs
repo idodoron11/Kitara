@@ -22,6 +22,22 @@ internal static unsafe partial class NativeMethods
     internal const uint EventDeviceLost = 1;
     internal const uint EventError = 2;
     internal const uint EventWake = 4;
+    internal const uint EventDefaultChanged = 8;
+
+    internal const int DeviceTextSize = 256;
+
+    /// <summary>ka_device: two UTF-8 texts that end at their first zero.</summary>
+    internal struct Device
+    {
+        internal fixed byte Id[DeviceTextSize];
+        internal fixed byte Name[DeviceTextSize];
+    }
+
+    [LibraryImport(Library)]
+    internal static partial int ka_list_devices(int backend, Device* devices, int capacity);
+
+    [LibraryImport(Library)]
+    internal static partial int ka_output_list_devices(nint output, Device* devices, int capacity);
 
     [LibraryImport(Library)]
     internal static partial int ka_output_create(int backend, out nint output);
@@ -29,8 +45,23 @@ internal static unsafe partial class NativeMethods
     [LibraryImport(Library)]
     internal static partial void ka_output_destroy(nint output);
 
+    [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int ka_output_open(nint output, uint channels, uint sampleRate, string? deviceId, out uint actualSampleRate);
+
     [LibraryImport(Library)]
-    internal static partial int ka_output_open(nint output, uint channels, uint sampleRate, out uint actualSampleRate);
+    internal static partial void ka_output_silence(nint output);
+
+    [LibraryImport(Library)]
+    internal static partial int ka_output_is_silenced(nint output);
+
+    [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
+    internal static partial int ka_output_reopen(nint output, uint sampleRate, string? deviceId, out uint actualSampleRate);
+
+    [LibraryImport(Library)]
+    internal static partial int ka_output_has_default_moved(nint output);
+
+    [LibraryImport(Library)]
+    internal static partial int ka_output_has_failed(nint output);
 
     [LibraryImport(Library)]
     internal static partial int ka_output_start(nint output);

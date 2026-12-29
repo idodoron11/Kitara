@@ -276,6 +276,14 @@ public interface INowPlaying : IDisposable
     void SetSmoothFades(bool on);
 
     /// <summary>
+    /// Chooses the output device; null, as at first, for the system's default one, which is then followed when it changes. What plays goes on there
+    /// from the same position after a short gap, and what is paused stays paused. Every start of playback looks for the
+    /// device by its identifier, then by its name, and plays on the default one while it is missing
+    /// (<see cref="NowPlayingSnapshot.MissingDevice"/>). The choice stays. Any thread may call it, but not during Dispose.
+    /// </summary>
+    void SetOutputDevice(AudioDevice? device);
+
+    /// <summary>
     /// Sets how an <b>Entry</b> that follows by itself overlaps the end of the one before; null, as at first, for not at
     /// all. It then is the playing Entry from the start of the overlap. A change counts for the playing Entry too, unless the
     /// next has started already. With <see cref="CrossfadeSettings.WhenSkipping"/> an Entry that the user starts overlaps the one that

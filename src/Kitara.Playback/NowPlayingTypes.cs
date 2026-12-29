@@ -116,6 +116,12 @@ public sealed record NowPlayingSnapshot(
     /// </summary>
     public PlayerError? PassedOver { get; init; }
 
+    /// <summary>
+    /// The name of the chosen output device (<see cref="INowPlaying.SetOutputDevice"/>) when it was not there as playback started, so that the default
+    /// one plays. It stays until playback stops, also while paused; null when what is chosen plays.
+    /// </summary>
+    public string? MissingDevice { get; init; }
+
     /// <summary>What plays when the playing Entry or the list ends.</summary>
     public RepeatMode Repeat { get; init; }
 

@@ -5,6 +5,9 @@ public sealed partial class AudioEngine
     /// <summary>The producer of one opened file: decode, write, and notice what the output has reached: the file's start when it joined, the end of a fade out, and the file's end.</summary>
     private sealed class Producer(AudioEngine engine, OpenedFile file, int outputRate)
     {
+        /// <summary>The rate of the frames it makes.</summary>
+        public int OutputRate => outputRate;
+
         private readonly float[] _buffer = new float[Math.Max(1, outputRate / ChunksPerSecond) * Channels];
         private int _offset, _frames;
         private bool _endOfFile;       // nothing more is decoded
@@ -15,6 +18,8 @@ public sealed partial class AudioEngine
         private Exception? _failure;   // not reported yet
         private readonly Lock _deckLock = new(); // one step into the deck, or leaving it
         private bool _hasLeftDeck;
+        private bool _isHandedOver; // another producer goes on with the file, so this one doesn't close it; under the lock of the deck, as is:
+        private bool _hasFinished;
         private readonly ManualResetEventSlim _stopRequested = new(false, spinCount: 0);
 
         public Thread? Thread { get; private set; }
@@ -29,6 +34,9 @@ public sealed partial class AudioEngine
         {
             try
             {
+                if (file.WaitsToBeOpened) file.OpenDecoderAgain(outputRate);
+                else if (file.Decoder.OutputRate != outputRate && file.Decoder.ConfigureOutput(outputRate, Channels) is { Succeeded: false } failed)
+                    throw new AudioDecodeException(failed.Error, failed.Message ?? "");
                 file.Decoder.Seek(position);
                 Decode();
             }
@@ -46,6 +54,47 @@ public sealed partial class AudioEngine
 
         /// <summary>One to go on from this stopped one, which only notices ends: the decoder is no longer its own.</summary>
         public Producer WithoutDecoding() => new(engine, file, outputRate) { _isOver = true, _ended = _ended, _endOfFile = true, _isEndMarked = true };
+
+        /// <summary>
+        /// One to go on from this stopped one with an output of another rate, whose deck is empty. What this one had noticed
+        /// it knows too: a file that has ended, or failed, does not do that again.
+        /// </summary>
+        public Producer AtRate(int rate) =>
+            _isOver ? new(engine, file, rate) { _isOver = true, _ended = _ended, _endOfFile = true, _isEndMarked = true, _failure = _failure } : new(engine, file, rate);
+
+        /// <summary>Decodes the first chunk from the position on and puts it in the deck, which holds nothing. One that is over only says so there.</summary>
+        public void GoOnFrom(TimeSpan position)
+        {
+            if (!_isOver) SeekAndDecode(position);
+            lock (_deckLock)
+            {
+                if (_hasLeftDeck) return;
+                if (_isOver) engine._output.MarkEndOfStream(file.Deck, isComplete: _ended);
+                else FlushOutput();
+            }
+        }
+
+        /// <summary>
+        /// Stops this producer of a file that was left, so that another goes on with it. False when it closes the file
+        /// instead, as soon as the disk lets it: it doesn't stop in time, or had just finished.
+        /// </summary>
+        public bool TryHandOver(TimeSpan patience)
+        {
+            lock (_deckLock)
+            {
+                if (_hasFinished) return false;
+                _isHandedOver = true;
+            }
+
+            RequestStop();
+            if (Thread!.Join(patience)) return true;
+            lock (_deckLock)
+            {
+                if (_hasFinished) return true;
+                _isHandedOver = false;
+                return false;
+            }
+        }
 
         /// <summary>Writes until the deck is full or the file ends. Null, or why decoding failed.</summary>
         public AudioOpenResult? Prefill() => FailureOf(() =>
@@ -74,9 +123,48 @@ public sealed partial class AudioEngine
             if (_ended) _ended = _isOver = false;
         }
 
-        public void Start()
+        /// <summary>
+        /// One to make this one's frames again from the start of the file, at another rate, once <see cref="OpenAgain"/> is called. This one, whose
+        /// file nobody hears yet, puts nothing in the deck from here on, and is not waited for: it may be reading from a slow disk.
+        /// </summary>
+        public Producer Again(int rate)
         {
-            Thread = new Thread(Run) { IsBackground = true, Name = "kitara-producer", Priority = ThreadPriority.AboveNormal };
+            LeaveDeck();
+            return new(engine, file, rate) { _before = this };
+        }
+
+        private Producer? _before; // which may still use the decoder
+
+        /// <summary>
+        /// Opens the file anew and puts its first frames in the deck, which holds nothing. A seek to the start isn't enough: in MP3 and AAC what an
+        /// encoder put before the sound is then not cut off as it is when the file opens.
+        /// </summary>
+        public void OpenAgain()
+        {
+            try
+            {
+                _before?.Thread?.Join();
+                _before = null;
+                if (_stopRequested.IsSet) return; // whoever goes on with the file opens it
+                file.OpenDecoderAgain(outputRate);
+                Decode();
+            }
+            catch (Exception ex)
+            {
+                Fail(ex);
+                return;
+            }
+
+            lock (_deckLock)
+            {
+                if (!_hasLeftDeck) FlushOutput();
+            }
+        }
+
+        /// <param name="opensAgain">For one of <see cref="Again"/>: <see cref="OpenAgain"/> first, on its own thread, so that a slow disk holds up nobody.</param>
+        public void Start(bool opensAgain = false)
+        {
+            Thread = new Thread(() => Run(opensAgain)) { IsBackground = true, Name = "kitara-producer", Priority = ThreadPriority.AboveNormal };
             Thread.Start();
         }
 
@@ -95,8 +183,9 @@ public sealed partial class AudioEngine
             Thread?.Join();
         }
 
-        private void Run()
+        private void Run(bool opensAgain)
         {
+            if (opensAgain) OpenAgain();
             while (!_stopRequested.IsSet && !(file.IsLeft && !engine._output.IsOverlapping))
             {
                 try
@@ -115,7 +204,12 @@ public sealed partial class AudioEngine
                 else _stopRequested.Wait(5);
             }
 
-            if (!file.IsLeft) return;
+            lock (_deckLock)
+            {
+                _hasFinished = true;
+                if (!file.IsLeft || _isHandedOver) return;
+            }
+
             engine.CloseFile(file);
             file.LeaveDeck();
         }
@@ -218,6 +312,11 @@ public sealed partial class AudioEngine
         private void ReportFailure()
         {
             if (_failure is not { } failure) return;
+            lock (_deckLock)
+            {
+                if (_hasLeftDeck) return; // another producer makes this one's frames
+            }
+
             _failure = null;
             engine.RaiseFailed(ErrorOf(failure), failure.Message);
         }

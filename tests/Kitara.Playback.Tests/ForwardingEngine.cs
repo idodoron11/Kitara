@@ -41,6 +41,30 @@ internal abstract class ForwardingEngine(IAudioEngine inner) : IAudioEngine
 
     public void Seek(TimeSpan position) => inner.Seek(position);
 
+    public AudioDevice? OutputDevice { get => inner.OutputDevice; set => inner.OutputDevice = value; }
+
+    public AudioDevice? MissingDevice => inner.MissingDevice;
+
+    /// <summary>How often the engine has gone on with another device, or found nothing open.</summary>
+    public int Moves => Volatile.Read(ref _moves);
+
+    private int _moves;
+
+    public AudioError ReopenOutput()
+    {
+        var error = inner.ReopenOutput();
+        Interlocked.Increment(ref _moves);
+        return error;
+    }
+
+    public bool HasDefaultDeviceMoved => inner.HasDefaultDeviceMoved;
+
+    public bool HasMissingDeviceReturned => inner.HasMissingDeviceReturned;
+
+    public virtual bool HasOutputFailed => inner.HasOutputFailed;
+
+    public event EventHandler? DefaultDeviceChanged { add => inner.DefaultDeviceChanged += value; remove => inner.DefaultDeviceChanged -= value; }
+
     public void SetVolume(double gain) => inner.SetVolume(gain);
 
     public void UpdateEqualiser() => inner.UpdateEqualiser();
@@ -67,7 +91,29 @@ internal abstract class ForwardingEngine(IAudioEngine inner) : IAudioEngine
 /// <summary>Reports a failure when told to, as the engine does for a file damaged further on or a lost device.</summary>
 internal sealed class BreakingEngine(IAudioEngine inner) : ForwardingEngine(inner)
 {
-    public override event EventHandler<AudioFailedEventArgs>? Failed;
+    private EventHandler<AudioFailedEventArgs>? _broke;
+    private volatile bool _isBroken;
 
-    public void Break(AudioError error) => Failed?.Invoke(this, new AudioFailedEventArgs(error, "broke"));
+    public override event EventHandler<AudioFailedEventArgs>? Failed
+    {
+        add
+        {
+            _broke += value;
+            base.Failed += value;
+        }
+
+        remove
+        {
+            _broke -= value;
+            base.Failed -= value;
+        }
+    }
+
+    public override bool HasOutputFailed => _isBroken || base.HasOutputFailed;
+
+    public void Break(AudioError error)
+    {
+        _isBroken = true; // for good: only the output that it broke reports it
+        _broke?.Invoke(this, new AudioFailedEventArgs(error, "broke"));
+    }
 }

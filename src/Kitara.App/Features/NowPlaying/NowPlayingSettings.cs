@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Kitara.App.Controls.TrackList;
+using Kitara.Audio;
 using Kitara.Playback;
 using Kitara.Settings;
 
@@ -42,6 +43,13 @@ public static class NowPlayingSettings
     /// <summary>The <b>Track</b> the user selects in the main panel plays next. <b>Default</b>: off.</summary>
     public static readonly Setting<bool> FollowCursor =
         Setting.Preference("nowPlaying.followCursor", false, NowPlayingJson.Default.Boolean, PreferencesTab.NowPlaying);
+
+    /// <summary>The device to play on, as it was when it was chosen; see <see cref="UsableDevice"/>. <b>Default</b>: null, the one the system says.</summary>
+    public static readonly Setting<AudioDevice?> OutputDevice =
+        Setting.Preference<AudioDevice?>("player.output.device", null, NowPlayingJson.Default.AudioDevice!, PreferencesTab.Player);
+
+    /// <summary>The saved device, or null for the default one. The settings file can be edited by hand, so half a device is none.</summary>
+    public static AudioDevice? UsableDevice(AudioDevice? saved) => saved is { Id: not null, Name: not null } ? saved : null;
 
     /// <summary>Whether pause, stop and a skip fade the sound out over half a second, and resume fades it in. <b>Default</b>: yes.</summary>
     public static readonly Setting<bool> SmoothFades =
@@ -91,4 +99,5 @@ public static class NowPlayingSettings
 [JsonSerializable(typeof(ShuffleBy))]
 [JsonSerializable(typeof(PlayingHighlight))]
 [JsonSerializable(typeof(int))]
+[JsonSerializable(typeof(AudioDevice))]
 internal sealed partial class NowPlayingJson : JsonSerializerContext;

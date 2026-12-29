@@ -65,6 +65,27 @@ static void take(ka_fade* fade, uint64_t request)
     }
 }
 
+void ka_fade_change_rate(ka_fade* fade, uint32_t rampFrames, uint32_t from, uint32_t to)
+{
+    uint64_t request = atomic_load_explicit(&fade->request, memory_order_relaxed);
+    if (request != fade->taken) take(fade, request);
+    int isRamp = fade->length <= fade->rampFrames;
+    double done = fade->length ? (double)fade->done / fade->length : 0.0;
+    fade->rampFrames = rampFrames ? rampFrames : 1;
+    if (fade->length) {
+        fade->length = isRamp ? fade->rampFrames : (uint32_t)((uint64_t)fade->length * to / from);
+        fade->done = (uint32_t)(done * fade->length);
+    }
+
+    /* The request says how long it takes, too. It stays the same one: whoever waits for its end still does. */
+    uint32_t length = (uint32_t)((uint64_t)length_of(request) * to / from);
+    if ((request & OUTWARD) && length < fade->rampFrames) length = fade->rampFrames;
+    int isHeld = atomic_load_explicit(&fade->heldFor, memory_order_relaxed) == request;
+    fade->taken = (request & ~(uint64_t)UINT32_MAX) | length;
+    atomic_store_explicit(&fade->request, fade->taken, memory_order_release);
+    if (isHeld) atomic_store_explicit(&fade->heldFor, fade->taken, memory_order_release);
+}
+
 void ka_fade_out(ka_fade* fade, uint32_t frames, int consumerRuns)
 {
     uint64_t last = atomic_load_explicit(&fade->request, memory_order_relaxed);

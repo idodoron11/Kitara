@@ -10,14 +10,15 @@ namespace Kitara.App.Features.Messages;
 
 /// <summary>
 /// The window's non-modal message: it names what went wrong when a file cannot be opened or
-/// played (also one that was passed over for another), until the owner dismisses it or the next file starts playing; and it shows how a
-/// <b>Scan</b> is going, with Cancel, and what it did. A playback error wins over the scan's text
+/// played (also one that was passed over for another), until the owner dismisses it or the next file starts playing; it says at each start that
+/// the chosen output device is missing; and it shows how a <b>Scan</b> is going, with Cancel, and what it did. What is about playback wins over the scan's text
 /// until it is dismissed. UI-thread-only (see <see cref="NowPlayingViewModel"/>).
 /// </summary>
 public sealed partial class MessageBarViewModel : NowPlayingViewModel, IScanMessages
 {
     private PlayerError? _shown;
-    private bool _showingError;
+    private string? _missing; // the device that was missing last
+    private string? _errorText, _deviceText; // what of the message is about playback
     private Action? _cancel;
 
     public MessageBarViewModel(INowPlaying nowPlaying) : base(nowPlaying) => Apply(nowPlaying.Current);
@@ -41,22 +42,22 @@ public sealed partial class MessageBarViewModel : NowPlayingViewModel, IScanMess
 
     /// <summary>
     /// Shows a running Scan's progress with a Cancel button that calls <paramref name="cancel"/>
-    /// (no confirmation). Not shown while a playback error is.
+    /// (no confirmation). Not shown while a message about playback is.
     /// </summary>
     public void ShowProgress(string text, Action cancel)
     {
         _cancel = cancel;
-        if (_showingError) return;
+        if (IsAboutPlayback) return;
         Text = text;
         CanCancel = true;
         IsVisible = true;
     }
 
-    /// <summary>Shows a note (a Scan's summary) until it is dismissed or replaced. Not shown while a playback error is.</summary>
+    /// <summary>Shows a note (a Scan's summary) until it is dismissed or replaced. Not shown while a message about playback is.</summary>
     public void ShowNote(string text)
     {
         _cancel = null;
-        if (_showingError) return;
+        if (IsAboutPlayback) return;
         Text = text;
         CanCancel = false;
         IsVisible = true;
@@ -87,8 +88,10 @@ public sealed partial class MessageBarViewModel : NowPlayingViewModel, IScanMess
         IsVisible = false;
         Text = "";
         CanCancel = false;
-        _showingError = false;
+        _errorText = _deviceText = null;
     }
+
+    private bool IsAboutPlayback => _errorText is not null || _deviceText is not null;
 
     [RelayCommand(CanExecute = nameof(CanCancel))]
     private void Cancel()
@@ -117,18 +120,37 @@ public sealed partial class MessageBarViewModel : NowPlayingViewModel, IScanMess
 
     protected override void Apply(NowPlayingSnapshot snapshot)
     {
-        if ((snapshot.LastError ?? snapshot.PassedOver) is { } error)
+        var (error, device) = (_errorText, _deviceText);
+        if ((snapshot.LastError ?? snapshot.PassedOver) is { } failure)
         {
-            if (ReferenceEquals(error, _shown)) return; // already shown (or dismissed)
-            _shown = error;
-            _showingError = true;
-            Text = Describe(error);
-            CanCancel = false;
-            IsVisible = true;
+            if (!ReferenceEquals(failure, _shown)) error = Describe(failure); // else already shown (or dismissed)
+            _shown = failure;
         }
-        else if (snapshot.State == PlayerState.Playing && _showingError)
+        else if (snapshot.State == PlayerState.Playing)
         {
-            Dismiss(); // another file plays: the old message no longer applies
+            error = null; // another file plays: the old message no longer applies
         }
+
+        if (snapshot.MissingDevice is { } missing)
+        {
+            if (missing != _missing) device = Message.Format(Strings.OutputDeviceMissing, ("device", missing)); // else likewise
+        }
+        else if (snapshot.State == PlayerState.Playing)
+        {
+            device = null; // it plays on the chosen one
+        }
+
+        _missing = snapshot.MissingDevice;
+        if ((error, device) == (_errorText, _deviceText)) return;
+        if (error is null && device is null)
+        {
+            Dismiss();
+            return;
+        }
+
+        (_errorText, _deviceText) = (error, device);
+        Text = string.Join(" ", new[] { error, device }.Where(text => text is not null));
+        CanCancel = false;
+        IsVisible = true;
     }
 }

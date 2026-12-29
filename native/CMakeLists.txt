@@ -43,6 +43,7 @@ add_library(kitara_audio_objects OBJECT
   src/ka_crossfade.c
   src/ka_equaliser.c
   src/ka_convert.c
+  src/ka_devices.c
   src/ka_output.c
   src/miniaudio_impl.c)
 target_include_directories(kitara_audio_objects PUBLIC include src "${miniaudio_SOURCE_DIR}")
@@ -64,7 +65,9 @@ if(MSVC)
 endif()
 
 set(KITARA_SYSTEM_LIBS)
-if(APPLE)
+if(WIN32)
+  list(APPEND KITARA_SYSTEM_LIBS ole32)
+elseif(APPLE)
   list(APPEND KITARA_SYSTEM_LIBS "-framework CoreFoundation" "-framework CoreAudio" "-framework AudioToolbox")
 elseif(UNIX)
   find_package(Threads REQUIRED)

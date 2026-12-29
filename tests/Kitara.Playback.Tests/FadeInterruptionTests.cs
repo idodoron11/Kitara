@@ -10,6 +10,7 @@ public abstract class FadeInterruptionTestBase(FadeTestBase.Files files) : FadeT
         Stop,
         Open,
         Seek,
+        Device,
     }
 
     /// <summary>Where the commands lead, whatever is still heard.</summary>
@@ -17,6 +18,8 @@ public abstract class FadeInterruptionTestBase(FadeTestBase.Files files) : FadeT
 
     /// <summary>Set by a command that goes to another place: the frame to be heard from there on, after how many others.</summary>
     private protected (int Frame, int After)? _start;
+
+    private bool _isMoved; // to the device that is not the default one
 
     private bool HasReachedStart()
     {
@@ -54,6 +57,10 @@ public abstract class FadeInterruptionTestBase(FadeTestBase.Files files) : FadeT
                 _start = (FrameAt(position), _heard.Count);
                 _player.Seek(position);
                 WaitUntil(() => _player.Current.Position == position, "it is at the position");
+                break;
+            case Asked.Device:
+                MoveTo(_isMoved ? null : _headphones);
+                _isMoved = !_isMoved;
                 break;
         }
 
@@ -198,7 +205,7 @@ public sealed class ManyCommandsDuringFadesTests(FadeTestBase.Files files) : Fad
         for (var i = 0; i < 60; i++)
         {
             if (random.Next(5) == 0) _player.SetSmoothFades(random.Next(2) == 0);
-            await AskAsync((Asked)random.Next(5), (_expected.File + 1 + random.Next(2)) % 3, TimeSpan.FromSeconds(random.Next(1, 10)));
+            await AskAsync((Asked)random.Next(6), (_expected.File + 1 + random.Next(2)) % 3, TimeSpan.FromSeconds(random.Next(1, 10)));
             Listen(random.Next(4) switch { 0 => 0, 1 => random.Next(500), 2 => random.Next(5000), _ => random.Next(30_000) });
             if (random.Next(6) == 0) AssertSettles();
         }

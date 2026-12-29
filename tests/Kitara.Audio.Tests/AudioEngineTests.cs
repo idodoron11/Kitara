@@ -197,6 +197,36 @@ public sealed class AudioEngineTests : IDisposable
     }
 
     [Fact]
+    public void Every_place_near_the_end_of_a_flac_file_is_found()
+    {
+        // Without a seek table, FFmpeg looks for a place by reading packets, and gives up on some near the end.
+        var folder = TestMedia.TempFolder();
+        try
+        {
+            var path = EncodedMedia.Write(Path.Combine(folder, "tone.flac"), "flac", "flac", 48000, 3 * 48000);
+            using var capture = new CaptureAudioOutput();
+            using var engine = new AudioEngine(capture, NullLogger<AudioEngine>.Instance);
+            string? failure = null;
+            engine.Failed += (_, e) => failure = e.Message;
+            for (var fromEnd = 10; fromEnd <= 400; fromEnd += 10)
+            {
+                Assert.True(engine.Open(path).Succeeded);
+                engine.Seek(TimeSpan.FromMilliseconds(3000 - fromEnd));
+                engine.Play();
+                var heard = Take(capture, fromEnd * 48);
+                Assert.Null(failure);
+                var tone = new float[heard.Length];
+                EncodedMedia.Tone(tone, (3000 - fromEnd) * 48, fromEnd * 48, 48000);
+                for (var i = 0; i < tone.Length; i++) Assert.Equal(tone[i], heard[i], 1e-3f);
+            }
+        }
+        finally
+        {
+            Directory.Delete(folder, recursive: true);
+        }
+    }
+
+    [Fact]
     public void Seeks_while_playing_refill_the_output_before_it_runs_dry()
     {
         // The null backend consumes in real time, as a device does. A seek flushes the full ring:

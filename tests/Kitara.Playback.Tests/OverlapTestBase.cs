@@ -22,6 +22,8 @@ public abstract class OverlapTestBase : IDisposable
 
     private protected readonly string _folder = TestMedia.TempFolder();
     private protected readonly CaptureAudioOutput _capture = new();
+    private protected readonly CaptureDevice _speakers = new(new AudioDevice("1", "Speakers"), Rate); // the default one
+    private protected readonly CaptureDevice _headphones = new(new AudioDevice("2", "Headphones"), Rate);
     private protected readonly WatchedOutput _output;
     private protected readonly AudioEngine _engine;
     private protected readonly CountingEngine _counting;
@@ -33,6 +35,7 @@ public abstract class OverlapTestBase : IDisposable
 
     protected OverlapTestBase()
     {
+        _capture.Devices = [_speakers, _headphones];
         _output = new WatchedOutput(_capture);
         _engine = new AudioEngine(_output, NullLogger<AudioEngine>.Instance);
         _counting = new CountingEngine(_engine);
@@ -54,20 +57,18 @@ public abstract class OverlapTestBase : IDisposable
     }
 
     /// <summary>Knows how much is in the decks, and can let the disk of one file stall.</summary>
-    private protected sealed class WatchedOutput(IAudioOutput inner) : ForwardingOutput(inner)
+    private protected sealed class WatchedOutput(IAudioOutput inner) : ListenedOutput(inner)
     {
         /// <summary>What a producer gives at a time; on a device a deck that is heard has less only when the disk is slow.</summary>
         private const int Plenty = Rate / 10;
 
-        private readonly long[] _written = new long[2];
-        private readonly bool[] _ended = new bool[2];
         private readonly ManualResetEventSlim _disk = new(true);
         private volatile int _stalled = -1; // the deck that gets nothing more
         private volatile Thread? _producer; // of that one
         private volatile bool _isStuck;
 
         /// <summary>Whether what is heard can go on for a while, or has all that is to come. So it is when closed, too.</summary>
-        public bool HasPlenty => Format == default || (HasPlentyIn(PlayingDeck) && (!IsOverlapping || HasPlentyIn(1 - PlayingDeck)));
+        public bool HasPlenty => HasFrames(Plenty);
 
         /// <summary>
         /// From here on the producer of <paramref name="deck"/> gives nothing more. With <paramref name="isStuck"/> its thread also hangs, as in a
@@ -86,9 +87,6 @@ public abstract class OverlapTestBase : IDisposable
             _disk.Set();
         }
 
-        /// <summary>How many frames wait in the deck.</summary>
-        public long LeftIn(int deck) => Volatile.Read(ref _written[deck]) - ReadPosition(deck);
-
         // The first that a producer asks between two steps of its own, holding nothing.
         public override bool IsOverlapping
         {
@@ -99,42 +97,18 @@ public abstract class OverlapTestBase : IDisposable
             }
         }
 
-        private bool HasPlentyIn(int deck) => deck == _stalled || Volatile.Read(ref _ended[deck]) || Volatile.Read(ref _written[deck]) - ReadPosition(deck) >= Plenty;
-
-        public override AudioOutputResult Open(AudioFormat format)
-        {
-            for (var deck = 0; deck < 2; deck++)
-            {
-                Volatile.Write(ref _written[deck], 0);
-                Volatile.Write(ref _ended[deck], false);
-            }
-
-            return base.Open(format);
-        }
+        protected override bool HasFramesIn(int deck, int frames) => deck == _stalled || base.HasFramesIn(deck, frames);
 
         public override int Write(ReadOnlySpan<float> interleavedFrames, int deck)
         {
             if (deck == _stalled && Thread.CurrentThread.Name == "kitara-producer") _producer ??= Thread.CurrentThread;
-            return Thread.CurrentThread == _producer ? 0 : Wrote(base.Write(interleavedFrames, deck), deck);
+            return Thread.CurrentThread == _producer ? 0 : base.Write(interleavedFrames, deck);
         }
 
         public override int Flush(ReadOnlySpan<float> replacement, int deck)
         {
             if (deck == _stalled) _stalled = -1; // it is another file's now
-            return Wrote(base.Flush(replacement, deck), deck);
-        }
-
-        private int Wrote(int frames, int deck)
-        {
-            Volatile.Write(ref _ended[deck], false);
-            Volatile.Write(ref _written[deck], _written[deck] + frames);
-            return frames;
-        }
-
-        public override void MarkEndOfStream(int deck, bool isComplete)
-        {
-            base.MarkEndOfStream(deck, isComplete);
-            Volatile.Write(ref _ended[deck], true);
+            return base.Flush(replacement, deck);
         }
     }
 
@@ -208,6 +182,25 @@ public abstract class OverlapTestBase : IDisposable
             Assert.True(DateTime.UtcNow < deadline, $"timed out waiting until {what}; the player: {_player.Current}, heard {_heard.Count}");
             Listen(48);
         }
+    }
+
+    /// <summary>Goes on with another device, and listens to how the one before falls silent.</summary>
+    private protected void MoveTo(CaptureDevice? device)
+    {
+        WaitUntil(() => _output.HasPlenty, "the decks are full");
+        var moves = _counting.Moves;
+        var buffer = new float[48 * 2];
+        List<float> taken = [];
+        _output.Listen = () =>
+        {
+            var got = _capture.Drain(buffer);
+            taken.AddRange(buffer.AsSpan(0, got * 2));
+            return got;
+        };
+        _player.SetOutputDevice(device?.Device);
+        WaitUntil(() => _counting.Moves > moves, "it has moved");
+        _output.Listen = null;
+        for (var i = 0; i < taken.Count; i += 2) _heard.Add((taken[i], taken[i + 1]));
     }
 
     private protected void ListenTo(int frame) => ListenUntil(() => _heard.Count >= frame, $"{frame} frames are heard");

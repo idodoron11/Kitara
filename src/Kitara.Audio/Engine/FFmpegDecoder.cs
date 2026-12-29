@@ -35,16 +35,23 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
     private string? _lastDamage;
     private bool _packetHeld;       // _packet was refused with EAGAIN: send it again after draining the decoder
     private long _skipTo = -1;      // after a seek: the first input sample to keep, until reached
+    private readonly Queue<long> _earlier = new(); // from where else that can be looked for, when it isn't found from here; empty: what comes is taken for it
+    private long _unplaced;         // samples dropped since then because nothing says where they are
+    private long? _firstSample;     // where the file's times have the first decoded sample, which is the one at 0; null until that is known
     private long _nextSample = -1;  // where the next decoded frame starts when it carries no timestamp
 
     private FFmpegDecoder(AVFormatContext* format, int stream, GCHandle interrupt)
     {
         _format = format;
         _stream = stream;
+        if (!IsFormat("asf")) _firstSample = 0;
         _interrupt = interrupt;
     }
 
     public AudioFileInfo Info { get; private set; } = null!;
+
+    /// <summary>The rate of the frames it gives, once <see cref="ConfigureOutput"/> has set that.</summary>
+    public int OutputRate { get; private set; }
 
     /// <summary>"soxr", "swr", or "none" while the rates match.</summary>
     public string ResamplerName { get; private set; } = "none";
@@ -330,9 +337,13 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
     private static TimeSpan Ticks(long value, int num, int den) =>
         new((long)((Int128)value * num * TimeSpan.TicksPerSecond / den));
 
-    /// <summary>Sets up conversion to interleaved f32 at <paramref name="sampleRate"/> and <paramref name="channels"/>.</summary>
+    /// <summary>
+    /// Sets up conversion to interleaved f32 at <paramref name="sampleRate"/> and <paramref name="channels"/>. Again for
+    /// another output: then what was decoded is gone, and a <see cref="Seek"/> has to follow.
+    /// </summary>
     public AudioOpenResult ConfigureOutput(int sampleRate, int channels)
     {
+        FreeConversion();
         _outChannels = channels;
         AVChannelLayout inLayout = _codec->ch_layout;
         if (inLayout.order == AVChannelOrder.AV_CHANNEL_ORDER_UNSPEC) ffmpeg.av_channel_layout_default(&inLayout, inLayout.nb_channels);
@@ -351,9 +362,15 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
             return AudioOpenResult.Failed(AudioError.UnsupportedFormat, ErrorText(r));
         }
         _swr = swr;
-        ResamplerName = resampler;
+        (ResamplerName, OutputRate) = (resampler, sampleRate);
         return new AudioOpenResult(AudioError.None, Info, null);
     }
+
+    /// <summary>
+    /// How many samples before its target a seek starts to decode, where the codec isn't lossless: what such a decoder gives also
+    /// depends on the frames before, in MP3 on several.
+    /// </summary>
+    private const int WarmUp = 8 * 1152;
 
     /// <summary>
     /// Moves to <paramref name="target"/>, sample-exact: seeks the demuxer to the seek point at or
@@ -362,15 +379,52 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
     /// <exception cref="AudioDecodeException">The file could not be seeked.</exception>
     public void Seek(TimeSpan target)
     {
-        var stream = _format->streams[_stream];
+        FindFirstSample();
         var rate = _codec->sample_rate;
         var sample = (long)((Int128)Math.Max(0, target.Ticks) * rate / TimeSpan.TicksPerSecond);
-        var start = stream->start_time == ffmpeg.AV_NOPTS_VALUE ? 0 : stream->start_time;
-        var tb = stream->time_base;
-        var ts = start + (long)((Int128)sample * tb.den / ((long)tb.num * rate));
+        var descriptor = ffmpeg.avcodec_descriptor_get(_codec->codec_id);
+        var from = descriptor != null && (descriptor->props & ffmpeg.AV_CODEC_PROP_LOSSY) == 0 ? sample : sample - WarmUp;
 
-        var r = ffmpeg.avformat_seek_file(_format, _stream, long.MinValue, ts, ts, 0);
-        if (r < 0) r = ffmpeg.av_seek_frame(_format, _stream, ts, ffmpeg.AVSEEK_FLAG_BACKWARD);
+        // In Ogg only the end of a page has a time, so what FFmpeg says of the first page it comes to can be wrong. One is about a second long.
+        if (IsFormat("ogg")) from -= 2 * rate;
+
+        // Not each place is found, or can be read from, or says where it is: FLAC without a seek table fails near its end. From an earlier
+        // place there is only more to drop. Before 0 is what an encoder put before the sound.
+        _earlier.Clear();
+        _earlier.Enqueue(from);
+        if (from < 0) _earlier.Enqueue(0);
+        if (sample >= rate) _earlier.Enqueue(sample - rate);
+        _earlier.Enqueue(Math.Max(0, sample - (3 * rate)));
+        _earlier.Enqueue(sample);
+        _skipTo = sample;
+        StartEarlier();
+    }
+
+    private bool IsFormat(string name) => Marshal.PtrToStringUTF8((nint)_format->iformat->name) == name;
+
+    /// <summary>
+    /// Decodes the first frame, where its time has to be seen: a WMA decoder gives nothing for the first packets, and unlike other files these
+    /// don't say how much that is. The first frame that comes can have a time of 93 ms, but is what is heard first.
+    /// </summary>
+    private void FindFirstSample()
+    {
+        try
+        {
+            if (_firstSample is null && _framesDecoded == 0) ProduceFromHere();
+        }
+        catch (AudioDecodeException)
+        {
+            // It is damaged there. Another place may not be.
+        }
+
+        _firstSample ??= 0;
+    }
+
+    /// <summary>Goes to the next of the places to look for the target from.</summary>
+    private void StartEarlier()
+    {
+        var r = -1;
+        while (r < 0 && _earlier.TryDequeue(out var from)) r = SeekFile(from);
         if (r < 0) throw new AudioDecodeException(AudioError.CorruptFile, ErrorText(r));
         ffmpeg.avcodec_flush_buffers(_codec);
         if (_packetHeld)
@@ -382,11 +436,24 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
         if (r < 0) throw new AudioDecodeException(AudioError.CorruptFile, ErrorText(r));
         _demuxEnded = _decoderEnded = _resamplerDrained = false;
         _pendingOffset = _pendingFrames = 0;
-        _skipTo = sample;
         _nextSample = -1;
+        _unplaced = 0;
     }
 
-    /// <summary>The input sample (from the stream's start) where <paramref name="frame"/> begins, or -1 if unknown.</summary>
+    private int SeekFile(long sample)
+    {
+        var stream = _format->streams[_stream];
+        var start = stream->start_time == ffmpeg.AV_NOPTS_VALUE ? 0 : stream->start_time;
+        var tb = stream->time_base;
+        var ts = start + (long)((Int128)(sample + _firstSample!.Value) * tb.den / ((long)tb.num * _codec->sample_rate));
+        var result = ffmpeg.avformat_seek_file(_format, _stream, long.MinValue, ts, ts, 0);
+        return result < 0 ? ffmpeg.av_seek_frame(_format, _stream, ts, ffmpeg.AVSEEK_FLAG_BACKWARD) : result;
+    }
+
+    /// <summary>Whether the target of the last seek is not reached yet, and can still be looked for from another place.</summary>
+    private bool CanStartEarlier => _skipTo >= 0 && _earlier.Count > 0;
+
+    /// <summary>The input sample (from the first decoded one) where <paramref name="frame"/> begins, or -1 if unknown.</summary>
     private long FrameStart(AVFrame* frame)
     {
         var pts = frame->best_effort_timestamp != ffmpeg.AV_NOPTS_VALUE ? frame->best_effort_timestamp : frame->pts;
@@ -395,7 +462,11 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
         var start = stream->start_time == ffmpeg.AV_NOPTS_VALUE ? 0 : stream->start_time;
         var tb = stream->time_base;
         var scaled = (Int128)(pts - start) * tb.num * _codec->sample_rate;
-        return (long)((scaled + tb.den / 2) / tb.den);
+        var sample = (long)((scaled + tb.den / 2) / tb.den);
+        sample -= _firstSample ??= sample;
+        // A time that is only right to the millisecond leaves a hole after the frame before, or overlaps it, where there is neither.
+        var coarseness = 2L * tb.num * _codec->sample_rate / tb.den;
+        return _nextSample >= 0 && Math.Abs(sample - _nextSample) <= coarseness ? _nextSample : sample;
     }
 
     /// <summary>Converts a decoded frame, dropping the samples before a pending seek target. Returns frames produced.</summary>
@@ -405,6 +476,16 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
         var first = FrameStart(frame);
         if (first >= 0) _nextSample = first + frames;
         if (_skipTo < 0) return Convert(frame->extended_data, frames);
+
+        if (CanStartEarlier)
+        {
+            if (first < 0 && (_unplaced += frames) < 2 * _codec->sample_rate) return 0; // until something says where this is
+            if (first < 0 || first > _skipTo)
+            {
+                StartEarlier();
+                return 0;
+            }
+        }
 
         // Unknown start: take the frame as starting at the target.
         var skip = first < 0 ? 0 : _skipTo - first;
@@ -446,6 +527,24 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
 
     /// <summary>Decodes and converts the next batch into the pending buffer; false at the end.</summary>
     private bool Produce()
+    {
+        while (true)
+        {
+            try
+            {
+                if (ProduceFromHere()) return true;
+                if (!CanStartEarlier || _nextSample >= 0) return false; // the target is at the end, or after it
+            }
+            catch (AudioDecodeException) when (CanStartEarlier)
+            {
+                // The file has a place that it can't be read from; from an earlier one it may be.
+            }
+
+            StartEarlier();
+        }
+    }
+
+    private bool ProduceFromHere()
     {
         var eagain = ffmpeg.AVERROR(ffmpeg.EAGAIN);
         while (true)
@@ -558,9 +657,15 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
     {
         var frame = _frame; ffmpeg.av_frame_free(&frame); _frame = null;
         var packet = _packet; ffmpeg.av_packet_free(&packet); _packet = null;
-        var swr = _swr; ffmpeg.swr_free(&swr); _swr = null;
-        _resampler?.Dispose();
+        FreeConversion();
         var codec = _codec; ffmpeg.avcodec_free_context(&codec); _codec = null;
         var format = _format; ffmpeg.avformat_close_input(&format); _format = null;
+    }
+
+    private void FreeConversion()
+    {
+        var swr = _swr; ffmpeg.swr_free(&swr); _swr = null;
+        _resampler?.Dispose();
+        _resampler = null;
     }
 }

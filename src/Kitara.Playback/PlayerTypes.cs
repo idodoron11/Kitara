@@ -46,6 +46,12 @@ public sealed record PlayerSnapshot(PlayerState State, string? Path, TimeSpan Du
     /// <summary>How many files have started by themselves so far (<see cref="IPlayer.PrepareNextAsync"/>).</summary>
     public int JoinCount { get; init; }
 
+    /// <summary>
+    /// The name of the chosen output device (<see cref="IPlayer.SetOutputDevice"/>) when it was not there as playback started, so that the default
+    /// one plays. It stays until the player stops, also while paused; null when what is chosen plays.
+    /// </summary>
+    public string? MissingDevice { get; init; }
+
     /// <summary>Whether the player stopped because the file played to its end, not because it was told to stop or failed.</summary>
     public bool HasEnded { get; init; }
 

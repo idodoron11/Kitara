@@ -11,6 +11,7 @@ namespace Kitara.Audio;
 /// The control calls (<see cref="Open"/>, <see cref="Prepare"/>, <see cref="PrepareNextAsync"/>, <see cref="JoinPrepared"/>,
 /// <see cref="HoldJoin"/>, <see cref="FollowJoin"/>, <see cref="DropPrepared"/>, <see cref="PrepareSeek"/>, <see cref="SwitchToPrepared"/>,
 /// <see cref="EndCrossfadeAsync"/>, <see cref="CrossfadeToPrepared"/>,
+/// <see cref="OutputDevice"/>, <see cref="ReopenOutput"/>, <see cref="HasDefaultDeviceMoved"/>,
 /// <see cref="Play"/>, <see cref="FadeOut"/>, <see cref="Pause"/>, <see cref="Seek"/>, <see cref="Close"/>, <see cref="IDisposable.Dispose"/>)
 /// come from one thread at a time (Playback's own thread).
 /// <see cref="Position"/> may be read, and <see cref="SetVolume"/> and <see cref="UpdateEqualiser"/> called, from any thread. <see cref="Ended"/>, <see cref="Joined"/>, <see cref="FadedOut"/> and <see cref="Failed"/>
@@ -144,6 +145,32 @@ public interface IAudioEngine : IDisposable
     void Seek(TimeSpan position);
 
     /// <summary>
+    /// The chosen output device, as it was saved; null, as at first, for the system's default one. <see cref="Open"/> looks for it by its
+    /// identifier and then by its name, and what is open goes to it with <see cref="ReopenOutput"/>.
+    /// </summary>
+    AudioDevice? OutputDevice { get; set; }
+
+    /// <summary>The chosen device when the output was opened last and it wasn't there, so that the default one plays; else null.</summary>
+    AudioDevice? MissingDevice { get; }
+
+    /// <summary>
+    /// Goes on with the device that <see cref="OutputDevice"/> now says, at its own rate, from the same position, with a short gap: playing, paused,
+    /// or in the middle of a fade or a crossfade. A file that waits to follow stays prepared, but is held back
+    /// (<see cref="HoldJoin"/>), and so is one that was to fade in now. Does nothing while no file is open.
+    /// </summary>
+    /// <returns>Why there is no output now; the file is closed then.</returns>
+    AudioError ReopenOutput();
+
+    /// <summary>The default device plays, and the system has another one now: <see cref="ReopenOutput"/> is due.</summary>
+    bool HasDefaultDeviceMoved { get; }
+
+    /// <summary>The <see cref="MissingDevice"/> is there again. It asks the system, which can take a while.</summary>
+    bool HasMissingDeviceReturned { get; }
+
+    /// <summary>The open output device was lost or has failed. Lets a handler of <see cref="Failed"/> that runs later tell whether that is still current.</summary>
+    bool HasOutputFailed { get; }
+
+    /// <summary>
     /// Sets the gain on everything that plays, 0 (silent) to 1 (unchanged, as at first), for this file
     /// and those after it. It is heard at once, without a click. Any thread may call it, but not during Dispose.
     /// </summary>
@@ -181,6 +208,9 @@ public interface IAudioEngine : IDisposable
     /// failed before; fewer times when several follow each other quickly.
     /// </summary>
     event EventHandler? FadedOut;
+
+    /// <summary>The system may have another default device: see <see cref="HasDefaultDeviceMoved"/>. Raised on Audio's own thread, sometimes without need.</summary>
+    event EventHandler? DefaultDeviceChanged;
 
     /// <summary>Playback failed after the file opened (decode error, device lost, output error).</summary>
     event EventHandler<AudioFailedEventArgs>? Failed;
