@@ -57,6 +57,13 @@ public sealed class KitaraModulesTests : IDisposable
         Assert.Equal(17, settings.Get(FontSettings.Size));
     }
 
+    /// <summary>Takes the next frames that play, as many as fit: right after a seek they may still be decoding.</summary>
+    private static void Fill(CaptureAudioOutput output, float[] samples)
+    {
+        var taken = 0;
+        Assert.True(SpinWait.SpinUntil(() => (taken += output.Drain(samples.AsSpan(taken * 2))) == samples.Length / 2, TimeSpan.FromSeconds(10)));
+    }
+
     [Fact]
     public async Task What_resumes_at_start_up_plays_at_the_saved_volume_from_its_first_frame()
     {
@@ -76,10 +83,10 @@ public sealed class KitaraModulesTests : IDisposable
         await WaitForAsync(_modules.NowPlaying, s => s.State == PlayerState.Playing);
 
         var samples = new float[4800 * 2];
-        Assert.Equal(4800, output.Drain(samples));
+        Fill(output, samples);
         Assert.InRange(samples.Max(), 0.01, 0.041); // at most a tenth of the tone's 0.4, still fading in
-        Assert.Equal(4800, output.Drain(samples));
-        Assert.Equal(4800, output.Drain(samples));
+        Fill(output, samples);
+        Fill(output, samples);
         Assert.InRange(samples.Max(), 0.03, 0.041);
     }
 
@@ -106,7 +113,7 @@ public sealed class KitaraModulesTests : IDisposable
         float Peak()
         {
             var samples = new float[240 * 2];
-            Assert.Equal(240, output.Drain(samples));
+            Fill(output, samples);
             return samples.Max();
         }
 

@@ -65,7 +65,8 @@ public sealed partial class NowPlayingTests : NowPlayingTestBase
         WhileHeld(() =>
         {
             _nowPlaying.SetVolume(0);
-            Assert.Equal(4800, _capture.Drain(samples));
+            var taken = 0; // the producer may still be filling the ring after the seek
+            Assert.True(SpinWait.SpinUntil(() => (taken += _capture.Drain(samples.AsSpan(taken * 2))) == 4800, TimeSpan.FromSeconds(10)));
             Assert.All(samples[(240 * 2)..], sample => Assert.Equal(0f, sample)); // after the 5 ms glide
         });
     }
@@ -416,7 +417,11 @@ public sealed partial class NowPlayingTests : NowPlayingTestBase
         _nowPlaying.Next();
         _recorder.WaitFor(s => Plays(s, "Three")); // while nothing takes what plays
 
-        PlayOut(() => _nowPlaying.Current.Position > TimeSpan.Zero, "Three is heard");
+        var period = new float[4800 * 2];
+        Assert.Equal(240, _capture.Drain(period)); // the rest of One, which the seek has cut
+        // Only a little of Three: taken as fast as it decodes, it can be over before its position is published.
+        Assert.True(SpinWait.SpinUntil(() => _capture.Drain(period) > 0, TimeSpan.FromSeconds(10)), $"nothing follows One: {_nowPlaying.Current.State}");
+        _recorder.WaitFor(s => Plays(s, "Three") && s.Position > TimeSpan.Zero);
         Assert.Equal(["Two", "Three"], Started());
         Assert.All(_recorder.Seen.Where(s => Plays(s.Snapshot, "Two")), s => Assert.Equal(TimeSpan.Zero, s.Snapshot.Position));
     }

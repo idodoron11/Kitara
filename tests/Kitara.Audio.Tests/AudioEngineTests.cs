@@ -287,6 +287,15 @@ public sealed class AudioEngineTests : IDisposable
 
         public Action? OnWrite { set => _onWrite = value; }
 
+        /// <summary>What <see cref="OnWrite"/> becomes once other frames take the place of what plays.</summary>
+        public Action? OnWriteAfterFlush { private get; set; }
+
+        public override int Flush(ReadOnlySpan<float> replacement = default)
+        {
+            if (OnWriteAfterFlush is { } onWrite) OnWrite = onWrite;
+            return base.Flush(replacement);
+        }
+
         public override int Write(ReadOnlySpan<float> interleavedFrames)
         {
             Interlocked.Increment(ref _writes);
@@ -369,6 +378,37 @@ public sealed class AudioEngineTests : IDisposable
         engine.SwitchToPrepared();
 
         Assert.Equal(0, Volatile.Read(ref failures));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void What_was_prepared_plays_before_a_slow_source_has_given_more(bool seek)
+    {
+        var path = TestMedia.WriteToneWav(_folder, "tone.wav", 48000, 5 * 48000);
+        using var capture = new CaptureAudioOutput();
+        var output = new WatchedOutput(capture);
+        using var engine = new AudioEngine(output, NullLogger<AudioEngine>.Instance);
+        using var fadedOut = new ManualResetEventSlim();
+        using var more = new ManualResetEventSlim();
+        var gaveUp = false;
+        engine.FadedOut += (_, _) => fadedOut.Set();
+        Assert.Equal(AudioError.None, engine.Open(path).Error);
+        Assert.Equal(AudioError.None, engine.Play());
+        if (seek) engine.PrepareSeek(TimeSpan.FromSeconds(3));
+        else Assert.Equal(AudioError.None, engine.Prepare(path).Error);
+        engine.FadeOut(TimeSpan.Zero);
+        capture.Drain(new float[480 * 2]);
+        Assert.True(fadedOut.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        output.OnWriteAfterFlush = () => gaveUp |= !more.Wait(TimeSpan.FromSeconds(5));
+
+        engine.SwitchToPrepared();
+        Assert.Equal(AudioError.None, engine.Play());
+
+        Assert.Equal(4096, capture.Drain(new float[48000 * 2])); // what was decoded before
+        Assert.False(gaveUp);
+        more.Set();
+        Assert.True(SpinWait.SpinUntil(() => capture.Drain(new float[480 * 2]) > 0, TimeSpan.FromSeconds(10)));
     }
 
     [Fact]

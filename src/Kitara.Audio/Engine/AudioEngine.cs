@@ -179,9 +179,8 @@ public sealed partial class AudioEngine : IAudioEngine
         (_decoder, _producer, _path, _prepared) = (prepared.Decoder, prepared.Producer, prepared.Path, null);
         lock (_positionLock) (_segmentFrame, _segmentWritten) = (prepared.Frame, written);
         // What is decoded takes the place of what the output holds in one step: the device's next read
-        // finds the new frames, however late the rest comes.
+        // finds the new frames. The rest is left to the producer, so a slow disk doesn't hold up Play.
         _producer.FlushOutput(written);
-        _producer.PrefillOrFail();
         _producer.Start();
     }
 
@@ -317,7 +316,7 @@ public sealed partial class AudioEngine : IAudioEngine
         private int _offset, _frames;
         private bool _endOfFile, _finished;
         private long _framesWritten; // since the output opened, also by the producers before
-        private volatile bool _stopRequested;
+        private readonly ManualResetEventSlim _stopRequested = new(false, spinCount: 0);
         private volatile bool _ended;
 
         public Thread? Thread { get; private set; }
@@ -352,12 +351,6 @@ public sealed partial class AudioEngine : IAudioEngine
             Wrote(engine._output.Flush(Pending));
         }
 
-        /// <summary>Prefills. A failure is reported.</summary>
-        public void PrefillOrFail()
-        {
-            if (Prefill() is { } failed) Fail(new AudioDecodeException(failed.Error, failed.Message ?? failed.Error.ToString()));
-        }
-
         /// <summary>One to go on from this stopped one, which only notices ends: the decoder is no longer its own.</summary>
         public Producer WithoutDecoding() => new(engine, path, decoder) { _framesWritten = _framesWritten, _finished = true, _ended = _ended, _endOfFile = true };
 
@@ -388,13 +381,13 @@ public sealed partial class AudioEngine : IAudioEngine
 
         public void StopAndJoin()
         {
-            _stopRequested = true;
+            _stopRequested.Set();
             Thread?.Join();
         }
 
         private void Run()
         {
-            while (!_stopRequested)
+            while (!_stopRequested.IsSet)
             {
                 try
                 {
@@ -406,9 +399,9 @@ public sealed partial class AudioEngine : IAudioEngine
                     Fail(ex); // and goes on: what is in the ring still plays, and may fade out
                 }
 
-                // A sleep can take 15 ms, which after a cut would be silence that a listener waits for.
+                // A wait can take 15 ms, which after a cut would be silence that a listener hears.
                 if (engine._isCut && engine._fadesOut != engine._fadesReported) Thread.Yield();
-                else Thread.Sleep(5);
+                else _stopRequested.Wait(5);
             }
         }
 
@@ -460,7 +453,7 @@ public sealed partial class AudioEngine : IAudioEngine
         /// <summary>Reports the failure, after which nothing more is decoded; of no interest once another takes over.</summary>
         private void Fail(Exception ex)
         {
-            if (_stopRequested) return;
+            if (_stopRequested.IsSet) return;
             _endOfFile = _finished = true;
             _frames = 0;
             engine._output.MarkEndOfStream();
