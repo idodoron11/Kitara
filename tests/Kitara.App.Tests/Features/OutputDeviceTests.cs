@@ -92,6 +92,27 @@ public sealed class OutputDeviceTests : MainWindowTestBase
     }
 
     [AvaloniaFact]
+    public async Task A_list_that_comes_after_a_later_one_is_not_shown()
+    {
+        var reads = new[] { new TaskCompletionSource<IReadOnlyList<AudioDevice>>(), new TaskCompletionSource<IReadOnlyList<AudioDevice>>() };
+        var (_, picker) = OpenPlayerTab(() => reads[Interlocked.Increment(ref _reads) - 1].Task.GetAwaiter().GetResult());
+        UiWaitUntil(() => Volatile.Read(ref _reads) == 1, "the first read is under way");
+        picker.IsDropDownOpen = true;
+        UiWaitUntil(() => Volatile.Read(ref _reads) == 2, "the second is too");
+        reads[1].SetResult([Speakers.Device, Headphones.Device]);
+        WaitForLines(picker, "Default device", "Speakers", "Headphones");
+
+        reads[0].SetResult([Speakers.Device]);
+        for (var i = 0; i < 20; i++) // it has nothing to tell that it was dropped
+        {
+            await Task.Delay(10, TestContext.Current.CancellationToken);
+            Dispatcher.UIThread.RunJobs();
+        }
+
+        Assert.Equal(["Default device", "Speakers", "Headphones"], LinesOf(picker));
+    }
+
+    [AvaloniaFact]
     public void A_saved_device_is_shown_before_the_list_is_read_and_under_its_present_name_after()
     {
         _settings.Set(NowPlayingSettings.OutputDevice, new AudioDevice("2", "Old headphones"));

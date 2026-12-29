@@ -91,15 +91,29 @@ internal abstract class ForwardingEngine(IAudioEngine inner) : IAudioEngine
 /// <summary>Reports a failure when told to, as the engine does for a file damaged further on or a lost device.</summary>
 internal sealed class BreakingEngine(IAudioEngine inner) : ForwardingEngine(inner)
 {
-    public override event EventHandler<AudioFailedEventArgs>? Failed;
-
+    private EventHandler<AudioFailedEventArgs>? _broke;
     private volatile bool _isBroken;
+
+    public override event EventHandler<AudioFailedEventArgs>? Failed
+    {
+        add
+        {
+            _broke += value;
+            base.Failed += value;
+        }
+
+        remove
+        {
+            _broke -= value;
+            base.Failed -= value;
+        }
+    }
 
     public override bool HasOutputFailed => _isBroken || base.HasOutputFailed;
 
     public void Break(AudioError error)
     {
         _isBroken = true; // for good: only the output that it broke reports it
-        Failed?.Invoke(this, new AudioFailedEventArgs(error, "broke"));
+        _broke?.Invoke(this, new AudioFailedEventArgs(error, "broke"));
     }
 }

@@ -120,6 +120,28 @@ public sealed class OutputDeviceTests(FadeTestBase.Files files) : FadeTestBase(f
     }
 
     [Fact]
+    public async Task What_the_old_device_reports_while_the_other_opens_does_not_stop_playback()
+    {
+        using var isTold = new ManualResetEventSlim();
+        _capture.DeviceLost += (_, _) => isTold.Set(); // the engine was told before
+        var other = new CaptureDevice(new AudioDevice("3", "Other"), Rate, Opening: () =>
+        {
+            _capture.SimulateDeviceLost("The old one is gone.");
+            isTold.Wait(TimeSpan.FromSeconds(20));
+        });
+        _capture.Devices = [_speakers, other];
+        await PlayAsync();
+
+        MoveTo(other);
+        await _player.HoldNextAsync(); // the report has been looked at
+
+        Assert.True(isTold.IsSet);
+        Assert.Equal((PlayerState.Playing, null), (_player.Current.State, _player.Current.LastError));
+        ListenUntil(() => _heard.Count >= 2 * Rate, "it plays on");
+        AssertNothingIsLostOrRepeated();
+    }
+
+    [Fact]
     public async Task A_fade_gets_its_time_again_on_a_device_that_was_slow_to_open()
     {
         var slow = new CaptureDevice(new AudioDevice("3", "Slow"), Rate, Opening: () => _time.Advance(TimeSpan.FromSeconds(10)));
