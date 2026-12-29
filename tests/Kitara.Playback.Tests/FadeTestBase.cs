@@ -1,4 +1,3 @@
-using System.Buffers.Binary;
 using System.Diagnostics;
 using Kitara.Audio;
 using Kitara.Audio.Tests;
@@ -78,19 +77,8 @@ public abstract class FadeTestBase : IClassFixture<FadeTestBase.Files>, IDisposa
             Brief = Write("brief.wav", Signs[0], BriefFrames);
         }
 
-        private string Write(string name, (int Left, int Right) signs, int frames)
-        {
-            var path = TestMedia.WriteToneWav(_folder, name, Rate, frames, amplitude: 0);
-            var bytes = File.ReadAllBytes(path);
-            for (var i = 0; i < frames; i++)
-            {
-                BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(44 + (i * 4)), (short)(signs.Left * ((i % Period) + 1)));
-                BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(46 + (i * 4)), (short)(signs.Right * Level));
-            }
-
-            File.WriteAllBytes(path, bytes);
-            return path;
-        }
+        private string Write(string name, (int Left, int Right) signs, int frames) =>
+            TestMedia.WriteWav(_folder, name, Rate, frames, i => ((short)(signs.Left * ((i % Period) + 1)), (short)(signs.Right * Level)));
 
         internal static float LevelOf(float right) => Math.Abs(right) * 32768 / Level;
 

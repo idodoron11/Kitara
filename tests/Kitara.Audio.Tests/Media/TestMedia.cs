@@ -17,7 +17,17 @@ public static class TestMedia
     }
 
     /// <summary>Writes a stereo 16-bit WAV tone of exactly <paramref name="frames"/> frames.</summary>
-    public static string WriteToneWav(string folder, string name, int sampleRate, int frames, double amplitude = 0.4)
+    public static string WriteToneWav(string folder, string name, int sampleRate, int frames, double amplitude = 0.4) =>
+        WriteWav(folder, name, sampleRate, frames, i =>
+        {
+            var t = (double)i / sampleRate;
+            return (
+                (short)Math.Round(amplitude * short.MaxValue * Math.Sin(2 * Math.PI * 440 * t)),
+                (short)Math.Round(amplitude * short.MaxValue * Math.Sin(2 * Math.PI * 660 * t)));
+        });
+
+    /// <summary>Writes a stereo 16-bit WAV of the frames that <paramref name="frameAt"/> gives.</summary>
+    public static string WriteWav(string folder, string name, int sampleRate, int frames, Func<int, (short Left, short Right)> frameAt)
     {
         const int channels = 2, bytesPerSample = 2;
         var dataBytes = frames * channels * bytesPerSample;
@@ -38,9 +48,7 @@ public static class TestMedia
         BinaryPrimitives.WriteInt32LittleEndian(span[40..], dataBytes);
         for (var i = 0; i < frames; i++)
         {
-            var t = (double)i / sampleRate;
-            var left = (short)Math.Round(amplitude * short.MaxValue * Math.Sin(2 * Math.PI * 440 * t));
-            var right = (short)Math.Round(amplitude * short.MaxValue * Math.Sin(2 * Math.PI * 660 * t));
+            var (left, right) = frameAt(i);
             BinaryPrimitives.WriteInt16LittleEndian(span[(44 + i * 4)..], left);
             BinaryPrimitives.WriteInt16LittleEndian(span[(46 + i * 4)..], right);
         }
