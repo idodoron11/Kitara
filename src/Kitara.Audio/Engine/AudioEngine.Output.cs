@@ -42,7 +42,7 @@ public sealed partial class AudioEngine
 
         // All that can take a while comes first: what is in the decks still plays.
         var device = FindOutputDevice();
-        _next?.Producer.StopAndJoin();
+        _next?.StopReading();
         file.Producer.StopAndJoin();
         var fading = TakeOverFading();
 
@@ -88,8 +88,9 @@ public sealed partial class AudioEngine
         if (_next is { } next)
         {
             // It has time until it is heard, so its disk holds up nobody.
-            (next.StartFrame, next.StartWritten, next.Producer) = (0, 0, next.Producer.AtRate(_sampleRate));
-            next.Producer.Start(goOnFrom: TimeSpan.Zero);
+            (next.StartFrame, next.StartWritten) = (0, 0);
+            next.ReadAgain(_sampleRate);
+            next.Producer.Start(opensAgain: true);
         }
 
         return wasRunning ? Transport(_output.Start, LogStarted) : AudioError.None;

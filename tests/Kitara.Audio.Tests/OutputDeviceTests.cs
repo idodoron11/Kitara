@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Kitara.Audio.Tests;
@@ -13,19 +14,20 @@ public sealed class OutputDeviceTests : IDisposable
 
     private readonly string _folder = TestMedia.TempFolder();
     private readonly CaptureAudioOutput _capture = new();
+    private readonly ListenedOutput _output;
     private readonly AudioEngine _engine;
     private readonly List<float> _heard = [];
-    private readonly Lock _draining = new();
     private readonly CaptureDevice _speakers, _headphones;
-    private int _joins, _ends, _heardFrames;
-    private volatile int _movedAt = -1; // the frames heard when the last device opened
+    private int _joins, _ends;
+    private int _movedAt = -1; // the frames heard when the last device opened
 
     public OutputDeviceTests()
     {
         _speakers = Device("speakers", 48000);
         _headphones = Device("headphones", 96000);
         _capture.Devices = [_speakers, _headphones];
-        _engine = new AudioEngine(_capture, NullLogger<AudioEngine>.Instance);
+        _output = new ListenedOutput(_capture);
+        _engine = new AudioEngine(_output, NullLogger<AudioEngine>.Instance);
         _engine.Joined += (_, _) => Interlocked.Increment(ref _joins);
         _engine.Ended += (_, _) => Interlocked.Increment(ref _ends);
     }
@@ -38,23 +40,16 @@ public sealed class OutputDeviceTests : IDisposable
     }
 
     private CaptureDevice Device(string name, int rate, string? id = null) =>
-        new(new AudioDevice(id ?? "id of " + name, name), rate, Opening: () =>
-        {
-            lock (_draining) _movedAt = _heardFrames;
-        });
+        new(new AudioDevice(id ?? "id of " + name, name), rate, Opening: () => _movedAt = _heard.Count / 2);
 
     // ------------------------------------------------------------------ listening
 
     private int Drain(int frames = 480)
     {
         var buffer = new float[frames * 2];
-        lock (_draining)
-        {
-            var got = _capture.Drain(buffer);
-            _heard.AddRange(buffer.AsSpan(0, got * 2));
-            _heardFrames = _heard.Count / 2;
-            return got;
-        }
+        var got = _capture.Drain(buffer);
+        _heard.AddRange(buffer.AsSpan(0, got * 2));
+        return got;
     }
 
     private void Take(int frames)
@@ -75,18 +70,15 @@ public sealed class OutputDeviceTests : IDisposable
 
     private void TakeToEnd() => TakeUntil(() => Volatile.Read(ref _ends) > 0, "it has ended");
 
-    /// <summary>Moves to the device while what plays is taken, as a device does. Returns how many frames were heard on the one before.</summary>
+    /// <summary>Moves to the device, and hears how the one before falls silent. Returns how many frames were heard on the one before.</summary>
     private int MoveTo(CaptureDevice? device, AudioError expected = AudioError.None)
     {
         _engine.OutputDevice = device?.Device;
-        var moving = Task.Run(_engine.ReopenOutput);
-        TakeUntil(() => moving.IsCompleted, "it has moved", () =>
-        {
-            // Not as fast as it can: what is in the decks is to last until the engine has silenced it.
-            for (var since = Stopwatch.GetTimestamp(); Stopwatch.GetElapsedTime(since) < TimeSpan.FromMilliseconds(0.2);) Thread.SpinWait(10);
-            return 48;
-        });
-        Assert.Equal(expected, moving.GetAwaiter().GetResult());
+        Assert.True(SpinWait.SpinUntil(() => _output.HasFrames(960), TimeSpan.FromSeconds(20)), "there is enough to fall silent with");
+        _output.Listen = () => Drain(48);
+        var error = _engine.ReopenOutput();
+        _output.Listen = null;
+        Assert.Equal(expected, error);
         return _movedAt;
     }
 
@@ -110,6 +102,7 @@ public sealed class OutputDeviceTests : IDisposable
     /// <summary>What is heard from frame <paramref name="from"/> on, but for the first 5 ms, is the tone from <paramref name="start"/> on.</summary>
     private void AssertIsTone(int from, int to, TimeSpan start, int rate, double limit = Limit)
     {
+        Assert.True(to - from > rate / 20, $"there are only {to - from} frames to compare");
         var peak = 0.0;
         for (var i = from + (rate / 200); i < to; i++)
         {
@@ -239,6 +232,122 @@ public sealed class OutputDeviceTests : IDisposable
         _engine.FollowJoin();
         TakeToEnd();
         AssertIsTone(moved, _heard.Count / 2, SampleAt(moved / 48000.0), 96000, JoinedLimit);
+    }
+
+    public static TheoryData<string, string> JoinedFormatsAndMoments
+    {
+        get
+        {
+            var data = new TheoryData<string, string>();
+            foreach (var format in new[] { "flac", "mp3", "m4a" })
+                foreach (var moment in new[] { "in its deck", "loaded", "loading" })
+                    data.Add(format, moment);
+            return data;
+        }
+    }
+
+    [Theory]
+    [MemberData(nameof(JoinedFormatsAndMoments))]
+    public async Task A_join_after_a_move_is_heard_as_it_is_without_one(string format, string moment)
+    {
+        const int Half = 66_444;
+        string Of(int part) => format switch
+        {
+            "mp3" => Path.Combine(AppContext.BaseDirectory, "Media", "Committed", $"split-{part}.mp3"), // with a LAME gapless tag
+            "m4a" => EncodedMedia.Write(Path.Combine(_folder, $"{part}.m4a"), "ipod", "aac", FileRate, Half, bitRate: 256_000, first: (part - 1) * Half),
+            _ => Tone($"{part}.flac", Half, first: (part - 1) * Half),
+        };
+        var (first, second) = (Of(1), Of(2));
+        var other = Device("other", FileRate);
+        _capture.Devices = [Device("one", FileRate), other]; // at the rate of the files, so each sample can be compared
+        async Task<(float[] Heard, int Moved)> PlayAsync(bool moves)
+        {
+            _heard.Clear();
+            (_joins, _ends) = (0, 0);
+            _engine.OutputDevice = null;
+            Start(first);
+            Take(24000);
+            var loading = _engine.PrepareNextAsync(second);
+            if (moment != "loading") Assert.Equal(AudioError.None, (await loading).Error);
+            if (moment == "in its deck") _engine.JoinPrepared();
+            var moved = moves ? MoveTo(other) : 0;
+            Assert.Equal(AudioError.None, (await loading).Error);
+            _engine.JoinPrepared();
+            Assert.True(SpinWait.SpinUntil(() => _output.LeftIn(1) >= 4410, TimeSpan.FromSeconds(20)), "the next is there");
+            TakeUntil(() => Volatile.Read(ref _joins) == 1, "it has joined");
+            Assert.NotNull(_engine.FollowJoin());
+            TakeToEnd();
+            return ([.. _heard], moved);
+        }
+
+        var (unbroken, _) = await PlayAsync(moves: false);
+        var (heard, at) = await PlayAsync(moves: true);
+
+        Assert.Equal(2 * Half, unbroken.Length / 2);
+        Assert.Equal(unbroken.Length, heard.Length);
+        for (var i = 0; i < heard.Length; i++)
+        {
+            if (i / 2 > at - 230 && i / 2 < at + 230) continue; // it falls silent and comes back
+            if (Math.Abs(heard[i] - unbroken[i]) > 1e-4) Assert.Fail($"frame {i / 2} is {heard[i]}, not {unbroken[i]}; the device changed at {at}, and the next file starts at {Half}");
+        }
+    }
+
+    /// <summary>The producer of the other deck is held up once, holding nothing, as by a read of a disk that does not answer: where it logs that this broke.</summary>
+    private sealed class HeldUpInTheNext(IAudioOutput inner) : ListenedOutput(inner), ILogger<AudioEngine>
+    {
+        private int _writes;
+
+        public ManualResetEventSlim IsHeld { get; } = new();
+
+        public ManualResetEventSlim IsLetGo { get; } = new();
+
+        public override int Write(ReadOnlySpan<float> interleavedFrames, int deck) =>
+            deck == 1 && Interlocked.Increment(ref _writes) == 1 ? throw new IOException("a test") : base.Write(interleavedFrames, deck);
+
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (exception is not IOException) return;
+            IsHeld.Set();
+            IsLetGo.Wait(TimeSpan.FromSeconds(60));
+        }
+    }
+
+    [Fact]
+    public async Task A_next_file_whose_disk_does_not_answer_holds_no_move_up()
+    {
+        var output = new HeldUpInTheNext(_capture);
+        using var engine = new AudioEngine(output, output);
+        var joins = 0;
+        engine.Joined += (_, _) => Interlocked.Increment(ref joins);
+        Assert.Equal(AudioError.None, engine.Open(Tone("1.flac", FileRate)).Error);
+        Assert.Equal(AudioError.None, (await engine.PrepareNextAsync(Tone("2.flac", FileRate))).Error);
+        engine.JoinPrepared();
+        Assert.True(output.IsHeld.Wait(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken), "it is held up");
+
+        var moving = Task.Run(() =>
+        {
+            foreach (var device in new[] { _headphones, _speakers, _headphones }) // again while the next still waits to be opened
+            {
+                engine.OutputDevice = device.Device;
+                Assert.Equal(AudioError.None, engine.ReopenOutput());
+            }
+        }, TestContext.Current.CancellationToken);
+        var isOver = await Task.WhenAny(moving, Task.Delay(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken)) == moving;
+        output.IsLetGo.Set(); // also when it isn't, or the test would not end
+        await moving;
+
+        Assert.True(isOver, "the moves waited for the disk");
+        engine.JoinPrepared();
+        Assert.True(SpinWait.SpinUntil(() => output.LeftIn(1) >= 9600, TimeSpan.FromSeconds(20)), "the next is there");
+        Assert.Equal(AudioError.None, engine.Play());
+        TakeUntil(() => Volatile.Read(ref joins) == 1, "it has joined");
+        Assert.NotNull(engine.FollowJoin());
+        TakeUntil(() => engine.HasEnded, "it has ended");
+        Assert.Equal(2 * 96000, _heard.Count / 2, tolerance: 4.0);
     }
 
     [Fact]

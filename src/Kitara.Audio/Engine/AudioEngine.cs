@@ -180,9 +180,9 @@ public sealed partial class AudioEngine : IAudioEngine
         {
             // The output has changed since it was loaded.
             _output.Flush([], file.Deck);
-            file.Producer = file.Producer.AtRate(_sampleRate);
-            if (isUrgent) file.Producer.GoOnFrom(TimeSpan.Zero);
-            file.Producer.Start(isUrgent ? null : TimeSpan.Zero);
+            file.ReadAgain(_sampleRate);
+            if (isUrgent) file.Producer.OpenAgain();
+            file.Producer.Start(opensAgain: !isUrgent);
         }
 
         _next = file;
@@ -622,7 +622,7 @@ public sealed partial class AudioEngine : IAudioEngine
     /// <summary>A file with its decoder, in or on its way to a deck of the output.</summary>
     private sealed class OpenedFile
     {
-        private readonly CancellationTokenSource _reading;
+        private CancellationTokenSource _reading;
         private readonly TaskCompletionSource _leftDeck = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private volatile bool _isLeft;
 
@@ -638,7 +638,7 @@ public sealed partial class AudioEngine : IAudioEngine
         /// <summary>Read and changed under the lock of the lengths once a count of its length runs.</summary>
         public AudioFileInfo Info { get; set; }
 
-        public FFmpegDecoder Decoder { get; }
+        public FFmpegDecoder Decoder { get; private set; }
 
         public int Deck { get; }
 
@@ -680,6 +680,36 @@ public sealed partial class AudioEngine : IAudioEngine
             _reading.Cancel();
             Producer.LeaveDeck();
             _leftDeck.TrySetResult();
+        }
+
+        /// <summary>From here on nothing more is read, and nothing of the file, which nobody hears yet, goes to the deck.</summary>
+        public void StopReading()
+        {
+            _reading.Cancel();
+            Producer.LeaveDeck();
+        }
+
+        /// <summary>Has a new producer read the file from its start, for an output with another rate. It is still to be started.</summary>
+        public void ReadAgain(int outputRate)
+        {
+            StopReading();
+            _reading = new CancellationTokenSource();
+            Producer = Producer.Again(outputRate, _reading.Token);
+        }
+
+        /// <summary>The producer's.</summary>
+        /// <exception cref="AudioDecodeException">It can't be opened any more.</exception>
+        public void OpenDecoderAgain(int outputRate, CancellationToken reading)
+        {
+            Decoder.Dispose();
+            var opened = FFmpegDecoder.Open(Path, reading, out var decoder);
+            if (decoder is not null)
+            {
+                Decoder = decoder;
+                opened = decoder.ConfigureOutput(outputRate, Channels);
+            }
+
+            if (!opened.Succeeded) throw new AudioDecodeException(opened.Error, opened.Message ?? "");
         }
 
         /// <summary>Stops the producer for good, also when it waits for the disk.</summary>

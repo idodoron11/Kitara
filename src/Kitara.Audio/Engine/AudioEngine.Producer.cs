@@ -122,10 +122,50 @@ public sealed partial class AudioEngine
             if (_ended) _ended = _isOver = false;
         }
 
-        /// <param name="goOnFrom">For one of <see cref="AtRate"/>, <see cref="GoOnFrom"/> first, on its own thread, so that a slow disk holds up nobody.</param>
-        public void Start(TimeSpan? goOnFrom = null)
+        /// <summary>
+        /// One to make this one's frames again from the start of the file, at another rate, once <see cref="OpenAgain"/> is called. This one, whose
+        /// file nobody hears yet, puts nothing in the deck from here on, and is not waited for: it may be reading from a slow disk.
+        /// </summary>
+        /// <param name="reading">Ends the reading of the file.</param>
+        public Producer Again(int rate, CancellationToken reading)
         {
-            Thread = new Thread(() => Run(goOnFrom)) { IsBackground = true, Name = "kitara-producer", Priority = ThreadPriority.AboveNormal };
+            LeaveDeck();
+            return new(engine, file, rate) { _before = this, _reading = reading };
+        }
+
+        private Producer? _before; // which may still use the decoder
+        private CancellationToken _reading;
+
+        /// <summary>
+        /// Opens the file anew and puts its first frames in the deck, which holds nothing. A seek to the start isn't enough: in MP3 and AAC what an
+        /// encoder put before the sound is then not cut off as it is when the file opens.
+        /// </summary>
+        public void OpenAgain()
+        {
+            try
+            {
+                _before?.Thread?.Join();
+                _before = null;
+                if (_stopRequested.IsSet) return;
+                file.OpenDecoderAgain(outputRate, _reading);
+                Decode();
+            }
+            catch (Exception ex)
+            {
+                Fail(ex);
+                return;
+            }
+
+            lock (_deckLock)
+            {
+                if (!_hasLeftDeck) FlushOutput();
+            }
+        }
+
+        /// <param name="opensAgain">For one of <see cref="Again"/>: <see cref="OpenAgain"/> first, on its own thread, so that a slow disk holds up nobody.</param>
+        public void Start(bool opensAgain = false)
+        {
+            Thread = new Thread(() => Run(opensAgain)) { IsBackground = true, Name = "kitara-producer", Priority = ThreadPriority.AboveNormal };
             Thread.Start();
         }
 
@@ -144,9 +184,9 @@ public sealed partial class AudioEngine
             Thread?.Join();
         }
 
-        private void Run(TimeSpan? goOnFrom)
+        private void Run(bool opensAgain)
         {
-            if (goOnFrom is { } position) GoOnFrom(position);
+            if (opensAgain) OpenAgain();
             while (!_stopRequested.IsSet && !(file.IsLeft && !engine._output.IsOverlapping))
             {
                 try
