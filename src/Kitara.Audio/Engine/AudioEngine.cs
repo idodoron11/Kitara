@@ -623,6 +623,7 @@ public sealed partial class AudioEngine : IAudioEngine
     private sealed class OpenedFile
     {
         private CancellationTokenSource _reading;
+        private CancellationToken _decoderReading; // what the decoder was opened with
         private readonly TaskCompletionSource _leftDeck = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private volatile bool _isLeft;
 
@@ -630,6 +631,7 @@ public sealed partial class AudioEngine : IAudioEngine
         public OpenedFile(AudioEngine engine, string path, AudioFileInfo info, FFmpegDecoder decoder, int deck, int outputRate, CancellationTokenSource reading, IFileEqualiser? equaliser)
         {
             (Path, Info, Decoder, Deck, _reading, Equaliser) = (path, info, decoder, deck, reading, equaliser);
+            _decoderReading = reading.Token;
             Producer = new Producer(engine, this, outputRate);
         }
 
@@ -677,16 +679,15 @@ public sealed partial class AudioEngine : IAudioEngine
         /// <summary>For a file that was left: gives up its deck at once, without waiting for a producer that waits for the disk. That one closes the file when it gets to it.</summary>
         public void LeaveDeck()
         {
-            _reading.Cancel();
-            Producer.LeaveDeck();
+            StopReading();
             _leftDeck.TrySetResult();
         }
 
-        /// <summary>From here on nothing more is read, and nothing of the file, which nobody hears yet, goes to the deck.</summary>
+        /// <summary>From here on nothing more is read by its producer, and nothing of it goes to the deck.</summary>
         public void StopReading()
         {
+            Producer.LeaveDeck(); // first: a read that is cancelled is then not taken for a damaged file
             _reading.Cancel();
-            Producer.LeaveDeck();
         }
 
         /// <summary>Has a new producer read the file from its start, for an output with another rate. It is still to be started.</summary>
@@ -694,14 +695,18 @@ public sealed partial class AudioEngine : IAudioEngine
         {
             StopReading();
             _reading = new CancellationTokenSource();
-            Producer = Producer.Again(outputRate, _reading.Token);
+            Producer = Producer.Again(outputRate);
         }
 
-        /// <summary>The producer's.</summary>
+        /// <summary>The reading of the decoder was ended to read the file again, so nothing comes from it before <see cref="OpenDecoderAgain"/>. For whoever has the decoder.</summary>
+        public bool WaitsToBeOpened => _decoderReading != _reading.Token;
+
+        /// <summary>For whoever has the decoder: the producer, or after it has stopped the one who goes on with the file.</summary>
         /// <exception cref="AudioDecodeException">It can't be opened any more.</exception>
-        public void OpenDecoderAgain(int outputRate, CancellationToken reading)
+        public void OpenDecoderAgain(int outputRate)
         {
             Decoder.Dispose();
+            var reading = _reading.Token; // taken once: ReadAgain can replace it while this opens the file
             var opened = FFmpegDecoder.Open(Path, reading, out var decoder);
             if (decoder is not null)
             {
@@ -710,6 +715,7 @@ public sealed partial class AudioEngine : IAudioEngine
             }
 
             if (!opened.Succeeded) throw new AudioDecodeException(opened.Error, opened.Message ?? "");
+            _decoderReading = reading;
         }
 
         /// <summary>Stops the producer for good, also when it waits for the disk.</summary>

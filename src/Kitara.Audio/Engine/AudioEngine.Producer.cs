@@ -34,7 +34,8 @@ public sealed partial class AudioEngine
         {
             try
             {
-                if (file.Decoder.OutputRate != outputRate && file.Decoder.ConfigureOutput(outputRate, Channels) is { Succeeded: false } failed)
+                if (file.WaitsToBeOpened) file.OpenDecoderAgain(outputRate);
+                else if (file.Decoder.OutputRate != outputRate && file.Decoder.ConfigureOutput(outputRate, Channels) is { Succeeded: false } failed)
                     throw new AudioDecodeException(failed.Error, failed.Message ?? "");
                 file.Decoder.Seek(position);
                 Decode();
@@ -126,15 +127,13 @@ public sealed partial class AudioEngine
         /// One to make this one's frames again from the start of the file, at another rate, once <see cref="OpenAgain"/> is called. This one, whose
         /// file nobody hears yet, puts nothing in the deck from here on, and is not waited for: it may be reading from a slow disk.
         /// </summary>
-        /// <param name="reading">Ends the reading of the file.</param>
-        public Producer Again(int rate, CancellationToken reading)
+        public Producer Again(int rate)
         {
             LeaveDeck();
-            return new(engine, file, rate) { _before = this, _reading = reading };
+            return new(engine, file, rate) { _before = this };
         }
 
         private Producer? _before; // which may still use the decoder
-        private CancellationToken _reading;
 
         /// <summary>
         /// Opens the file anew and puts its first frames in the deck, which holds nothing. A seek to the start isn't enough: in MP3 and AAC what an
@@ -146,8 +145,8 @@ public sealed partial class AudioEngine
             {
                 _before?.Thread?.Join();
                 _before = null;
-                if (_stopRequested.IsSet) return;
-                file.OpenDecoderAgain(outputRate, _reading);
+                if (_stopRequested.IsSet) return; // whoever goes on with the file opens it
+                file.OpenDecoderAgain(outputRate);
                 Decode();
             }
             catch (Exception ex)
@@ -313,6 +312,11 @@ public sealed partial class AudioEngine
         private void ReportFailure()
         {
             if (_failure is not { } failure) return;
+            lock (_deckLock)
+            {
+                if (_hasLeftDeck) return; // another producer makes this one's frames
+            }
+
             _failure = null;
             engine.RaiseFailed(ErrorOf(failure), failure.Message);
         }

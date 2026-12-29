@@ -350,6 +350,88 @@ public sealed class OutputDeviceTests : IDisposable
         Assert.Equal(2 * 96000, _heard.Count / 2, tolerance: 4.0);
     }
 
+    /// <summary>
+    /// The output moves while the disk of the next file, a tone of 2 s, does not answer; that file is then to be heard at once, and before the disk
+    /// answers the engine is asked for <paramref name="more"/>, which waits for it.
+    /// </summary>
+    private async Task<List<AudioFailedEventArgs>> PlayTheNextFromASlowDiskAsync(HeldUpInTheNext output, AudioEngine engine, Action more, Action? meanwhile = null)
+    {
+        var failures = new List<AudioFailedEventArgs>();
+        engine.Failed += (_, e) =>
+        {
+            lock (failures) failures.Add(e);
+        };
+        Assert.Equal(AudioError.None, engine.Open(Tone("1.flac", FileRate)).Error);
+        Assert.Equal(AudioError.None, (await engine.PrepareNextAsync(Tone("2.flac", 2 * FileRate))).Error);
+        engine.JoinPrepared();
+        Assert.True(output.IsHeld.Wait(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken), "it is held up");
+        engine.OutputDevice = _headphones.Device;
+        Assert.Equal(AudioError.None, engine.ReopenOutput());
+        engine.SwitchToPrepared();
+
+        var asking = new Thread(() => more());
+        asking.Start();
+        var waits = 0; // looks at it in a row that found it waiting: a brief wait for a lock is not the one for the disk
+        Assert.True(SpinWait.SpinUntil(() =>
+        {
+            Thread.Sleep(5);
+            waits = asking.ThreadState.HasFlag(System.Threading.ThreadState.WaitSleepJoin) ? waits + 1 : 0;
+            return waits == 20;
+        }, TimeSpan.FromSeconds(20)), "it waits for the disk");
+        meanwhile?.Invoke();
+        output.IsLetGo.Set();
+        asking.Join();
+        return failures;
+    }
+
+    [Theory]
+    [InlineData("seek", 1.5)]
+    [InlineData("move", 2)]
+    [InlineData("seek and move", 1.5)]
+    public async Task A_file_that_waits_for_its_disk_can_be_asked_for_more(string more, double seconds)
+    {
+        var output = new HeldUpInTheNext(_capture);
+        using var engine = new AudioEngine(output, output);
+
+        var failures = await PlayTheNextFromASlowDiskAsync(output, engine, () =>
+        {
+            if (more.StartsWith("seek", StringComparison.Ordinal)) engine.PrepareSeek(TimeSpan.FromSeconds(0.5));
+            if (more.EndsWith("move", StringComparison.Ordinal))
+            {
+                engine.OutputDevice = _speakers.Device;
+                engine.ReopenOutput();
+            }
+
+            if (more.StartsWith("seek", StringComparison.Ordinal)) engine.SwitchToPrepared();
+        });
+
+        Assert.Equal(AudioError.None, engine.Play());
+        TakeUntil(() => engine.HasEnded || failures.Count > 0, "it has ended");
+        Assert.Empty(failures);
+        Assert.Equal(seconds * _capture.OpenDevice!.SampleRate, _heard.Count / 2, tolerance: 4.0);
+        AssertIsTone(0, (_heard.Count / 2) - 100, TimeSpan.FromSeconds(2 - seconds), _capture.OpenDevice.SampleRate);
+    }
+
+    [Fact]
+    public async Task A_file_that_can_not_be_opened_again_says_why_also_after_a_seek()
+    {
+        var output = new HeldUpInTheNext(_capture);
+        using var engine = new AudioEngine(output, output);
+        var path = Path.Combine(_folder, "2.flac");
+
+        var failures = await PlayTheNextFromASlowDiskAsync(output, engine, () => engine.Seek(TimeSpan.FromSeconds(0.5)), meanwhile: () =>
+        {
+            using var file = new FileStream(path, FileMode.Open, FileAccess.Write, FileShare.ReadWrite);
+            file.SetLength(0);
+            file.Write(new byte[100_000]);
+        });
+
+        var why = engine.Open(path); // the same said by an opening of its own
+        Assert.NotEqual(AudioError.None, why.Error);
+        var failure = Assert.Single(failures);
+        Assert.Equal((why.Error, why.Message), (failure.Error, failure.Message));
+    }
+
     [Fact]
     public async Task A_file_that_ended_before_the_next_was_ready_does_not_end_again()
     {
