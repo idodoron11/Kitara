@@ -9,8 +9,11 @@ using Kitara.App.Controls;
 using Kitara.App.Features.Equaliser;
 using Kitara.App.Features.NowPlaying;
 using Kitara.Audio.Tests;
+using Kitara.Fields;
+using Kitara.Library;
 using Kitara.Platform;
 using Kitara.Playback;
+using Kitara.Tags.Tests;
 
 namespace Kitara.App.Tests.Features;
 
@@ -94,6 +97,31 @@ public sealed class ToolTipTests : MainWindowTestBase
             {
                 AssertTakesThePress(equaliser, slider, slider.TranslatePoint(new Point(slider.Bounds.Width / 2, y), equaliser)!.Value);
             }
+        }
+
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task The_tooltip_about_a_tracks_preset_does_not_cover_what_stands_beside_it()
+    {
+        TaggedMedia.Flac(_music, "own.flac", new TestTags(Title: "Own"));
+        await AddMusicAsync(1);
+        SetEqualiserName("Own", "Bass Booster");
+        var window = ShowWindow();
+        await window.Commands.RunAsync("ViewEqualiser");
+        var equaliser = window.OwnedWindows.OfType<EqualiserWindow>().Single();
+        var list = await _library.ReadTrackListAsync(new TrackListQuery([FieldCode.Title]), TestContext.Current.CancellationToken);
+        await _nowPlaying.PlayNowAsync([list.TrackAt(0)], 0);
+        var said = Part<TextBlock>(equaliser, "TrackPreset");
+        UiWaitUntil(() => said.Text is not null && said.Bounds.Width > 0, "it says so");
+
+        ShowTip(equaliser, said, CentreOf(equaliser, said));
+
+        foreach (var name in new[] { "ResetButton", "TenBands", "FifteenBands" })
+        {
+            var control = Part<Control>(equaliser, name);
+            Assert.True(equaliser.InputHitTest(CentreOf(equaliser, control)) is Visual hit && control.IsVisualAncestorOf(hit), name);
         }
 
         window.Close();

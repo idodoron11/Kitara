@@ -50,7 +50,8 @@
             <RadioButton x:Name="TenBands" GroupName="Bands" Content="{x:Static l:Strings.EqualiserTenBands}" IsChecked="{Binding !HasFifteenBands}" />
             <RadioButton x:Name="FifteenBands" GroupName="Bands" Content="{x:Static l:Strings.EqualiserFifteenBands}" IsChecked="{Binding HasFifteenBands}" />
           </StackPanel>
-          <TextBlock x:Name="TrackPreset" Text="{Binding TrackPresetText}" ToolTip.Tip="{Binding TrackPresetText}" Margin="16,0" VerticalAlignment="Center" TextAlignment="Center"
+          <TextBlock x:Name="TrackPreset" Text="{Binding TrackPresetText}" ToolTip.Tip="{Binding TrackPresetText}" ToolTip.Placement="Top" ToolTip.VerticalOffset="0"
+                     Margin="16,0" VerticalAlignment="Center" TextAlignment="Center"
                      TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite" />
         </DockPanel>
       </Border>
