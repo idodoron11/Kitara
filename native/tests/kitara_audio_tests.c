@@ -915,7 +915,7 @@ static int has_no_click(const float* frames, uint32_t count)
     return 1;
 }
 
-static void test_an_old_deck_that_ends_sooner_than_expected_is_silent_by_then(void)
+static void check_old_deck_that_ends_sooner(int complete)
 {
     static float back[2 * 10000];
     for (uint32_t frames = START + 1; frames < START + FALL; frames += 211) {
@@ -923,7 +923,7 @@ static void test_an_old_deck_that_ends_sooner_than_expected_is_silent_by_then(vo
         ka_output_set_overlapping_join(out, START, FALL, 400);
         uint32_t before = frames / 2; /* the end is known while it plays */
         CHECK(ka_output_capture_drain(out, back, before) == before);
-        ka_output_end_of_stream(out, 0, 1);
+        ka_output_end_of_stream(out, 0, complete);
         CHECK(ka_output_capture_drain(out, back + 2 * before, 4000) == 4000);
         CHECK(has_no_click(back, frames));
         if (frames >= before + RAMP) CHECK(has_no_click(back, before + 4000)); /* else it is over before any fade can be */
@@ -931,6 +931,16 @@ static void test_an_old_deck_that_ends_sooner_than_expected_is_silent_by_then(vo
         CHECK(is_level(back + 2 * (START + FALL), 1000, 0.0f, 1.0f));
         ka_output_destroy(out);
     }
+}
+
+static void test_an_old_deck_that_ends_sooner_than_expected_is_silent_by_then(void)
+{
+    check_old_deck_that_ends_sooner(1);
+}
+
+static void test_an_old_deck_that_breaks_off_fades_out_with_the_frames_it_has(void)
+{
+    check_old_deck_that_ends_sooner(0);
 }
 
 static void test_an_old_deck_that_goes_on_longer_than_expected_is_silent_when_the_overlap_ends(void)
@@ -1213,6 +1223,7 @@ int main(void)
     test_joins_lose_no_frame_while_the_output_runs();
     test_an_overlap_fades_one_deck_out_and_the_other_in_and_never_adds_up_to_more_than_one();
     test_an_old_deck_that_ends_sooner_than_expected_is_silent_by_then();
+    test_an_old_deck_that_breaks_off_fades_out_with_the_frames_it_has();
     test_an_old_deck_that_goes_on_longer_than_expected_is_silent_when_the_overlap_ends();
     test_an_overlap_asked_for_late_starts_at_once_and_ends_when_it_would_have();
     test_a_deck_that_is_over_before_the_overlap_is_due_is_joined_at_its_end();

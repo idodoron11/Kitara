@@ -58,7 +58,7 @@ int ka_deck_is_over(ka_deck* deck)
 uint64_t ka_deck_left(ka_deck* deck)
 {
     uint64_t end = atomic_load(&deck->end);
-    if (end == NO_END) return UINT64_MAX;
+    if (end == NO_END) return ka_deck_expects_data(deck) ? UINT64_MAX : ka_ring_readable(&deck->ring);
     uint64_t next = ka_ring_next_position(&deck->ring);
     return end > next ? end - next : 0;
 }
