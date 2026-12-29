@@ -400,6 +400,7 @@ public sealed class PlayingTracksPanelTests : MainWindowTestBase
         var tracks = await AddAsync("One", "Playing", "Two");
         var window = ShowWindow();
         var panel = PanelOf(window);
+        _nowPlaying.SetRepeat(RepeatMode.One); // so the file after it is not opened to follow it
         await _nowPlaying.PlayNowAsync(tracks, 1); // the playing file is in use
         WaitForTitles(panel, "One", "Playing", "Two");
         var gone = panel.Entries[2];

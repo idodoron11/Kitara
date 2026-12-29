@@ -27,7 +27,7 @@ public sealed partial class NowPlayingTests
         await _nowPlaying.PlayNowAsync(await AddTracksAsync("One", "Two"), 0);
         _nowPlaying.SetRepeat(RepeatMode.One);
 
-        PlayOut(() => Started().Length == 4, "One has played three times");
+        PlayOut(_nowPlaying, () => Started().Length == 4, "One has played three times");
         Assert.Equal(["One", "One", "One", "One"], Started());
 
         _nowPlaying.Next();
@@ -43,7 +43,7 @@ public sealed partial class NowPlayingTests
         await _nowPlaying.PlayNowAsync(await AddTracksAsync("One", "Two"), 1);
         _nowPlaying.SetRepeat(RepeatMode.All);
 
-        PlayOut(() => Started().Length == 3, "the list has started again");
+        PlayOut(_nowPlaying, () => Started().Length == 3, "the list has started again");
         Assert.Equal(["Two", "One", "Two"], Started());
 
         _nowPlaying.Next();
@@ -54,10 +54,11 @@ public sealed partial class NowPlayingTests
     [Fact]
     public async Task Repeat_all_with_nothing_playable_stops_after_one_pass()
     {
-        await _nowPlaying.PlayNowAsync(await AddTracksAsync("One", "Two", "Three"), 1);
-        _nowPlaying.SetRepeat(RepeatMode.All);
+        var tracks = await AddTracksAsync("One", "Two", "Three");
         Lose("One");
         Lose("Three");
+        await _nowPlaying.PlayNowAsync(tracks, 1);
+        _nowPlaying.SetRepeat(RepeatMode.All);
         Spoil("Two");
 
         _nowPlaying.Next();
@@ -147,7 +148,7 @@ public sealed partial class NowPlayingTests
         await _nowPlaying.QueueNextAsync([tracks[2]]);
         _nowPlaying.SetRepeat(RepeatMode.One);
 
-        PlayOut(() => Started().Length == 2, "One has started again");
+        PlayOut(_nowPlaying, () => Started().Length == 2, "One has started again");
         Assert.Equal(["One", "One"], Started());
         Assert.Single(_nowPlaying.Current.Queued);
 

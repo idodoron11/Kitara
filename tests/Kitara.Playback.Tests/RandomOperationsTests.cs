@@ -129,7 +129,7 @@ public sealed class RandomOperationsTests : LibraryTestBase
             24 => ("Queue album next", () => _nowPlaying.QueueAlbumNextAsync(tracks[0])),
             25 => ("Queue next and play", () => _nowPlaying.QueueNextAndPlayAsync(tracks)),
             26 => ("Play or pause", _nowPlaying.TogglePlayPause),
-            27 => ("Seek", () => _nowPlaying.Seek(TimeSpan.FromSeconds(50))),
+            27 => ("Seek", () => _nowPlaying.Seek(TimeSpan.FromSeconds(now.Position.TotalSeconds == 50 ? 98 : 50))), // or where the next one is prepared
             28 => ("Break", BreakPlaying),
             29 => ("Lose or bring back", () => LoseOrBringBack(Titles[random.Next(Titles.Length)])),
             30 when random.Next(3) == 0 => ("Restart", () => Restart(seed)),

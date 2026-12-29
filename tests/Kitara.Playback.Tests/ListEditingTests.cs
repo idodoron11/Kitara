@@ -337,7 +337,7 @@ public sealed class ListEditingTests : NowPlayingTestBase
         Assert.Empty(Now.Upcoming);
         Assert.Null(Now.Next);
         Assert.Equal(new ListChange(ListChangeKind.Clear, 4), Now.LastChange);
-        PlayOut(() => Now.State != PlayerState.Playing, "it has ended");
+        PlayOut(_nowPlaying, () => Now.State != PlayerState.Playing, "it has ended");
         Assert.Equal(PlayerState.NoFile, Now.State);
         Assert.Null(Now.Playing);
     }
@@ -355,7 +355,7 @@ public sealed class ListEditingTests : NowPlayingTestBase
         await QueueNextAsync("E");
 
         Assert.Equal(("ED", "ED", "B"), (List, Upcoming, Playing));
-        PlayOut(() => Playing == "E", "the queued one starts");
+        PlayOut(_nowPlaying, () => Playing == "E", "the queued one starts");
         await DoAsync(_nowPlaying.Previous); // B is not in the list
         Assert.Equal("E", Playing);
     }
@@ -371,7 +371,7 @@ public sealed class ListEditingTests : NowPlayingTestBase
         Assert.Null(Now.Next);
 
         _nowPlaying.Stop();
-        PlayOut(() => Now.Playing is null, "nothing is the playing one");
+        PlayOut(_nowPlaying, () => Now.Playing is null, "nothing is the playing one");
 
         Assert.Null(Now.StopAfter);
         await DoAsync(_nowPlaying.Play);
@@ -521,7 +521,14 @@ public sealed class ListEditingTests : NowPlayingTestBase
 
         Assert.Equal(before, (List, Upcoming));
         Assert.Equal((PlayerState.Playing, "F"), (Now.State, Playing));
-        PlayOut(() => Playing == before.Upcoming[..1], "the old list goes on");
+        // Of what is raised: the Entry after it may play already when this looks.
+        string? after = null;
+        _nowPlaying.Changed += (_, now) =>
+        {
+            if (TitleOf(now.Playing!.Entry) != "F") Interlocked.CompareExchange(ref after, TitleOf(now.Playing.Entry), null);
+        };
+        PlayOut(_nowPlaying, () => Volatile.Read(ref after) is not null, "the old list goes on");
+        Assert.Equal(before.Upcoming[..1], after);
     }
 
     [Theory]

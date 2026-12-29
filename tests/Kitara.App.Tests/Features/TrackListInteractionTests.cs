@@ -7,6 +7,7 @@ using Avalonia.Media;
 using Avalonia.Threading;
 using Kitara.App.Controls.TrackList;
 using Kitara.App.Theme;
+using Kitara.Audio.Tests;
 using Kitara.Playback;
 using Kitara.Tags.Tests;
 
@@ -380,9 +381,11 @@ public sealed class TrackListInteractionTests : MainWindowTestBase
         await _nowPlaying.PlayNowAsync(_viewModel.TrackList.Rows.Tracks, 0);
         UiWaitUntil(() => list.PlayingTrack == list.Rows!.TrackAt(0), "row 0 is marked playing");
 
+        var first = _player.Current.Path;
         UiWaitUntil(() =>
         {
-            while (_capture.Drain(new float[4800 * 2]) > 0) { }
+            // No further than into the next: that one would end before the list shows it.
+            while (_player.Current.Path == first && _capture.Drain(new float[4800 * 2]) > 0) { }
             return list.PlayingTrack == list.Rows!.TrackAt(1);
         }, "the marker moves on when the track ends");
         Assert.Equal("Artist - Title 001", _viewModel.PlayerBar.DisplayName);
@@ -395,6 +398,46 @@ public sealed class TrackListInteractionTests : MainWindowTestBase
         UiWaitUntil(() => list.PlayingTrack is null, "no row plays");
         Assert.Equal("Someone - Outside", _viewModel.PlayerBar.DisplayName);
         window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task At_a_join_the_marker_the_name_the_length_and_the_position_switch_together()
+    {
+        const int Rate = 48000;
+        foreach (var (title, seconds) in new[] { ("One", 5), ("Two", 8) })
+        {
+            TaggedMedia.Edit(EncodedMedia.Write(Path.Combine(_music, title + ".flac"), "flac", "flac", Rate, seconds * Rate), file => file.Tag.Title = title);
+        }
+
+        var window = ShowWindow();
+        var list = await AddAsync(window, 2);
+        var bar = _viewModel.PlayerBar;
+        var tracks = Enumerable.Range(0, 2).Select(list.Rows!.TrackAt).ToArray();
+        await _nowPlaying.PlayNowAsync(tracks, 0);
+        UiWaitUntil(() => list.PlayingTrack == tracks[0], "the first is marked playing");
+        var (name, length) = (bar.DisplayName, bar.TotalText);
+        var shown = new List<(string Name, string Length, string Elapsed)>();
+        bar.PropertyChanged += (_, _) => shown.Add((bar.DisplayName, bar.TotalText, bar.ElapsedText));
+
+        Assert.Equal(4 * Rate, Take(4 * Rate));
+        UiWaitUntil(() => bar.ElapsedText == "0:04", "it is near its end");
+        Assert.Equal((name, length, tracks[0]), (bar.DisplayName, bar.TotalText, list.PlayingTrack));
+        UiWaitUntil(() => _player.Current.Path is { } path && Take(Rate / 100) > 0 && _player.Current.Path != _nowPlaying.Current.Entries[0].Path, "the next has started");
+
+        UiWaitUntil(() => list.PlayingTrack == tracks[1], "the marker moves on");
+        Assert.NotEqual((name, length), (bar.DisplayName, bar.TotalText));
+        Assert.Equal(("0:00", PlayerState.Playing), (bar.ElapsedText, _nowPlaying.Current.State));
+        Assert.True(bar.IsPlaying);
+        Assert.DoesNotContain(shown, now => now.Name == name && now.Length == length && now.Elapsed == "0:00"); // it did not stop first
+        window.Close();
+    }
+
+    /// <summary>Has the output play so many frames; returns how many it did.</summary>
+    private int Take(int frames)
+    {
+        var taken = 0;
+        SpinWait.SpinUntil(() => (taken += _capture.Drain(new float[Math.Min(4800, frames - taken) * 2])) == frames, TimeSpan.FromSeconds(10));
+        return taken;
     }
 
     private sealed class CountingWake : IScrollWake

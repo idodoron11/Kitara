@@ -167,7 +167,7 @@ public sealed partial class NowPlayingTests
         _recorder.WaitFor(s => s.Next?.Track == tracks[2]);
         Assert.Equal(["One", "Two"], ListTitles);
 
-        PlayOut(() => _nowPlaying.Current is { State: PlayerState.Stopped }, "the list has ended");
+        PlayOut(_nowPlaying, () => _nowPlaying.Current is { State: PlayerState.Stopped }, "the list has ended");
         Assert.Equal(["One", "Three"], Started());
         Assert.Equal(["One", "Two", "Three"], ListTitles);
     }
@@ -213,8 +213,8 @@ public sealed partial class NowPlayingTests
     public async Task A_selected_track_that_cannot_play_is_passed_over_for_the_normal_order()
     {
         var tracks = await AddTracksAsync("One", "Two", "Three");
-        await _nowPlaying.PlayNowAsync(tracks, 0);
         File.Delete(Path.Combine(_music, "Three.mp3"));
+        await _nowPlaying.PlayNowAsync(tracks, 0);
 
         _nowPlaying.FollowCursor(tracks[2]);
         _nowPlaying.Next();

@@ -11,7 +11,7 @@
  *
  * A flush can bring the first frames to play instead. They become visible together with the flush,
  * so a read never falls between the two and finds the ring empty, however long the producer is held
- * up. A full ring takes them too: it has KA_RING_SPARE_FRAMES slots that ka_ring_write never uses.
+ * up. A full ring takes them too: it has spare slots that ka_ring_write never uses.
  *
  * The space of the dropped frames is free for the producer as soon as the flush is requested, so
  * a seek can go on to refill the whole ring before the consumer's next read. To make that safe the
@@ -24,8 +24,6 @@
 #include <stdatomic.h>
 #include <stdint.h>
 
-#define KA_RING_SPARE_FRAMES 4096u /* at least AudioEngine's ChunkFrames */
-
 typedef struct ka_ring {
     float* data;
     uint32_t channels;
@@ -37,8 +35,9 @@ typedef struct ka_ring {
     _Atomic int reading;         /* written by the consumer only: nonzero while it copies frames out */
 } ka_ring;
 
-/* Returns 0 on success, nonzero when out of memory or the arguments are invalid. */
-int ka_ring_init(ka_ring* ring, uint32_t channels, uint32_t capacityFrames);
+/* spareFrames is what a flush can bring to a full ring. Returns 0 on success, nonzero when out of
+ * memory or the arguments are invalid. */
+int ka_ring_init(ka_ring* ring, uint32_t channels, uint32_t capacityFrames, uint32_t spareFrames);
 void ka_ring_uninit(ka_ring* ring);
 
 /* Producer. Copies up to frameCount frames; returns how many fitted. Never blocks. */
@@ -46,7 +45,7 @@ uint32_t ka_ring_write(ka_ring* ring, const float* frames, uint32_t frameCount);
 /* Producer. Frames that can be written now. */
 uint32_t ka_ring_writable(ka_ring* ring);
 /* Producer. Drops every frame written so far, at the consumer's next read, which goes on with the
- * given frames (none: NULL and 0). Returns how many of those fitted: KA_RING_SPARE_FRAMES always do,
+ * given frames (none: NULL and 0). Returns how many of those fitted: the spare frames always do,
  * unless that is more than the capacity. The dropped frames' space is writable when this returns. */
 uint32_t ka_ring_flush(ka_ring* ring, const float* frames, uint32_t frameCount);
 /* Producer, only while no consumer runs (device stopped): drops every buffered frame now. */

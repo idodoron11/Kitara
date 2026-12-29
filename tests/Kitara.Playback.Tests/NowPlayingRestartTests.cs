@@ -90,7 +90,11 @@ public sealed class NowPlayingRestartTests : IDisposable
         }
 
         /// <summary>Takes what plays from the output until playback stops.</summary>
-        public void PlayOut() => _capture.PlayOut(() => Now.State == PlayerState.Stopped, "playback has stopped");
+        public void PlayOut()
+        {
+            NowPlaying.Settle(_player);
+            _capture.PlayOut(() => Now.State == PlayerState.Stopped, "playback has stopped");
+        }
 
         /// <summary>Ends as a killed process does: nothing more reaches the Library.</summary>
         public void Crash()
@@ -397,7 +401,9 @@ public sealed class NowPlayingRestartTests : IDisposable
 
         var second = Start(startUp: StartUpMode.ResumePlayback);
 
-        var playing = second.Recorder.WaitFor(s => s.State == PlayerState.Playing);
+        // Not by the recorder: it may have started before that listened.
+        Assert.True(SpinWait.SpinUntil(() => second.Now.State == PlayerState.Playing, TimeSpan.FromSeconds(10)), "it does not play");
+        var playing = second.Now;
         Assert.Equal((TimeSpan.FromSeconds(2), "Two"), (playing.Position, Title(playing)));
     }
 
@@ -590,7 +596,9 @@ public sealed class NowPlayingRestartTests : IDisposable
 
         var second = StartAfterCrash(StartUpMode.ResumePlayback);
 
-        var playing = second.Recorder.WaitFor(s => s.State == PlayerState.Playing);
+        // Not by the recorder: it may have started before that listened.
+        Assert.True(SpinWait.SpinUntil(() => second.Now.State == PlayerState.Playing, TimeSpan.FromSeconds(10)), "it does not play");
+        var playing = second.Now;
         Assert.Equal((TimeSpan.FromSeconds(1), "Two"), (playing.Position, Title(playing)));
         Assert.Equal(2, playing.Entries.Count);
         Assert.InRange(NowPlaying.PositionSaveInterval, TimeSpan.Zero, TimeSpan.FromSeconds(5));

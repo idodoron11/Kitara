@@ -9,7 +9,7 @@
 #define RELEASE memory_order_release
 #define RELAXED memory_order_relaxed
 
-int ka_ring_init(ka_ring* ring, uint32_t channels, uint32_t capacityFrames)
+int ka_ring_init(ka_ring* ring, uint32_t channels, uint32_t capacityFrames, uint32_t spareFrames)
 {
     ring->data = NULL;
     ring->channels = ring->capacity = ring->slots = 0;
@@ -18,11 +18,11 @@ int ka_ring_init(ka_ring* ring, uint32_t channels, uint32_t capacityFrames)
     atomic_init(&ring->flushPos, 0);
     atomic_init(&ring->reading, 0);
     if (channels == 0 || capacityFrames == 0) return 1;
-    ring->data = (float*)calloc((size_t)channels * ((size_t)capacityFrames + KA_RING_SPARE_FRAMES), sizeof(float));
+    ring->data = (float*)calloc((size_t)channels * ((size_t)capacityFrames + spareFrames), sizeof(float));
     if (!ring->data) return 1;
     ring->channels = channels;
     ring->capacity = capacityFrames;
-    ring->slots = capacityFrames + KA_RING_SPARE_FRAMES;
+    ring->slots = capacityFrames + spareFrames;
     return 0;
 }
 

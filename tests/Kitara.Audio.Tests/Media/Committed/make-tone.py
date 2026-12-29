@@ -10,3 +10,4 @@ def write(path, rate, frames, amp=0.4):
 out = sys.argv[1]
 write(out + '/tone-44k1.wav', 44100, 132300)
 write(out + '/tone-32k.wav', 32000, 96000)
+write(out + '/split.wav', 44100, 132888)

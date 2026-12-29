@@ -38,9 +38,13 @@ public sealed record PlayerSnapshot(PlayerState State, string? Path, TimeSpan Du
 
     /// <summary>
     /// Which open this belongs to: the player counts its opens, so a snapshot of an earlier open
-    /// (even of the same file) has a lower number.
+    /// (even of the same file) has a lower number. The next file starting by itself counts as one too, and so
+    /// does the same file opened again because the output was lost.
     /// </summary>
     public int OpenId { get; init; }
+
+    /// <summary>How many files have started by themselves so far (<see cref="IPlayer.PrepareNextAsync"/>).</summary>
+    public int JoinCount { get; init; }
 
     /// <summary>Whether the player stopped because the file played to its end, not because it was told to stop or failed.</summary>
     public bool HasEnded { get; init; }

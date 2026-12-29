@@ -18,6 +18,6 @@
   </ItemGroup>
   <ItemGroup>
     <!-- Committed (Git LFS) samples of the formats Kitara's FFmpeg cannot encode; see ORIGIN.txt. -->
-    <None Include="Media/Committed/tone.*" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="Media/Committed/tone.*;Media/Committed/split-*.mp3" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 </Project>

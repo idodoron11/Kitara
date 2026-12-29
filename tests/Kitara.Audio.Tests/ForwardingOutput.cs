@@ -3,7 +3,7 @@ namespace Kitara.Audio.Tests;
 /// <summary>Another output, which stays the test's to dispose. A test derives from it to change one thing.</summary>
 internal abstract class ForwardingOutput(IAudioOutput inner) : IAudioOutput
 {
-    public AudioOutputResult Open(AudioFormat format) => inner.Open(format);
+    public virtual AudioOutputResult Open(AudioFormat format) => inner.Open(format);
 
     public AudioFormat Format => inner.Format;
 
@@ -13,9 +13,9 @@ internal abstract class ForwardingOutput(IAudioOutput inner) : IAudioOutput
 
     public void Close() => inner.Close();
 
-    public virtual int Write(ReadOnlySpan<float> interleavedFrames) => inner.Write(interleavedFrames);
+    public virtual int Write(ReadOnlySpan<float> interleavedFrames, int deck) => inner.Write(interleavedFrames, deck);
 
-    public virtual int Flush(ReadOnlySpan<float> replacement = default) => inner.Flush(replacement);
+    public virtual int Flush(ReadOnlySpan<float> replacement, int deck) => inner.Flush(replacement, deck);
 
     public void SetVolume(double gain) => inner.SetVolume(gain);
 
@@ -27,9 +27,15 @@ internal abstract class ForwardingOutput(IAudioOutput inner) : IAudioOutput
 
     public long FramesConsumed => inner.FramesConsumed;
 
-    public long ReadPosition => inner.ReadPosition;
+    public long ReadPosition(int deck) => inner.ReadPosition(deck);
 
-    public void MarkEndOfStream() => inner.MarkEndOfStream();
+    public void MarkEndOfStream(int deck, bool isComplete = true) => inner.MarkEndOfStream(deck, isComplete);
+
+    public int SetJoin(bool joins) => inner.SetJoin(joins);
+
+    public void PlayDeck(int deck) => inner.PlayDeck(deck);
+
+    public int PlayingDeck => inner.PlayingDeck;
 
     public long UnderrunFrames => inner.UnderrunFrames;
 

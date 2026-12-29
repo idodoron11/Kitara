@@ -51,6 +51,23 @@ public sealed partial class Player : IPlayer
         public bool WaitsForAnother { get; init; }
     }
 
+    /// <summary>The file that is to start by itself when the open one ends.</summary>
+    private sealed class NextFile(string path)
+    {
+        public string Path { get; } = path;
+
+        /// <summary>Whether the engine can start it.</summary>
+        public bool IsReady { get; set; }
+
+        /// <summary>Whether it is still to be found out if it is the one to follow.</summary>
+        public bool IsHeld { get; set; }
+
+        /// <summary>What the engine is doing to open it; null while that has to wait.</summary>
+        public Task<AudioOpenResult>? Opening { get; set; }
+
+        public TaskCompletionSource<PlayerError?> Done { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
     private readonly IAudioEngine _engine;
     private readonly ILogger<Player> _logger;
     private readonly BlockingCollection<Action> _queue = new();
@@ -58,10 +75,13 @@ public sealed partial class Player : IPlayer
     private PlayerSnapshot _current = PlayerSnapshot.Empty;
     private long _lastPositionUpdate;
     private int _openId; // counts, on Playback's thread, the files asked for
-    private int _heardFile; // counts, on Playback's thread, the files the engine plays: one asked for only becomes that once the one before has faded out
+    private int _heardFile; // counts, on Playback's thread, the files the engine plays: one asked for only becomes that once the one before has faded out or ended
+    private int _firstOnOutput; // of those: the first that the output played since it opened
     private volatile Fades _fades = Fades.Smooth;
     private readonly ITimer _fadeTimer; // runs out when a fade takes too long
     private Fade? _fade;
+    private NextFile? _next;
+    private int _joinCount;
     private PlayerError? _brokenOnPause; // the file broke while paused: Play fails with it
 
     public Player(IAudioEngine engine, ILogger<Player> logger, TimeProvider? time = null)
@@ -70,6 +90,7 @@ public sealed partial class Player : IPlayer
         _engine = engine;
         _logger = logger;
         _engine.Ended += OnEnded;
+        _engine.Joined += OnJoined;
         _engine.FadedOut += OnFadedOut;
         _engine.Failed += OnFailed;
         _engine.DurationChanged += OnDurationChanged;
@@ -111,6 +132,39 @@ public sealed partial class Player : IPlayer
 
     public void Seek(TimeSpan position) => TryPost(() => DoSeek(position));
 
+    public Task<PlayerError?> PrepareNextAsync(string path)
+    {
+        var next = new NextFile(path);
+        if (!TryPost(() => PrepareNext(next))) next.Done.TrySetResult(null);
+        return next.Done.Task;
+    }
+
+    public Task<PlayerSnapshot> HoldNextAsync()
+    {
+        var done = new TaskCompletionSource<PlayerSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!TryPost(() =>
+            {
+                KeepFromJoining();
+                if (_next is { } next) next.IsHeld = true;
+                done.SetResult(_current);
+            }))
+            done.SetResult(Current);
+        return done.Task;
+    }
+
+    public void LetNextStart() => TryPost(() =>
+    {
+        if (_next is not { } next) return;
+        next.IsHeld = false;
+        JoinWhenReady();
+    });
+
+    public void DiscardNext() => TryPost(() =>
+    {
+        DropNext();
+        StopIfEnded();
+    });
+
     public void SetVolume(double gain) => _engine.SetVolume(gain);
 
     public void SetSmoothFades(bool on) => _fades = on ? Fades.Smooth : Fades.Short;
@@ -119,6 +173,7 @@ public sealed partial class Player : IPlayer
     {
         if (_queue.IsAddingCompleted) return;
         _engine.Ended -= OnEnded;
+        _engine.Joined -= OnJoined;
         _engine.FadedOut -= OnFadedOut;
         _engine.Failed -= OnFailed;
         _engine.DurationChanged -= OnDurationChanged;
@@ -137,7 +192,12 @@ public sealed partial class Player : IPlayer
             var wait = _current.State == PlayerState.Playing ? PositionInterval : Timeout.InfiniteTimeSpan;
             try
             {
-                if (_queue.TryTake(out var action, wait)) action();
+                if (_queue.TryTake(out var action, wait))
+                {
+                    FollowJoin(); // a command is about the file that is heard
+                    action();
+                }
+
                 if (_current.State == PlayerState.Playing && Stopwatch.GetElapsedTime(_lastPositionUpdate) >= PositionInterval)
                     UpdatePosition();
             }
@@ -180,8 +240,93 @@ public sealed partial class Player : IPlayer
         _fadeTimer.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
     }
 
+    // ------------------------------------------------------------------ the next file
+
+    private void PrepareNext(NextFile next)
+    {
+        DropNext();
+        if (!_current.IsPlayingOrPaused)
+        {
+            next.Done.TrySetResult(null);
+            return;
+        }
+
+        _next = next;
+        OpenNext();
+    }
+
+    /// <summary>Has the engine open the next file, unless a file that is still to take over needs the room.</summary>
+    private void OpenNext()
+    {
+        if (_next is not { } next || _fade is { Then: AfterFade.Switch }) return;
+        next.IsReady = false;
+        var opening = next.Opening = _engine.PrepareNextAsync(next.Path);
+        opening.ContinueWith(opened => TryPost(() => TakeOpenedNext(next, opened)), TaskScheduler.Default);
+    }
+
+    private void TakeOpenedNext(NextFile next, Task<AudioOpenResult> opened)
+    {
+        if (next != _next || next.Opening != opened) return; // discarded, or opened again since
+        if (opened.Result is { Succeeded: false } failed)
+        {
+            _next = null;
+            next.Done.TrySetResult(new PlayerError(failed.Error, next.Path, failed.Message ?? failed.Error.ToString()));
+            StopIfEnded();
+            return;
+        }
+
+        next.IsReady = true;
+        JoinWhenReady();
+        next.Done.TrySetResult(null);
+    }
+
+    /// <summary>Lets the next file start where the open one ends, or at once if it waited for this. Not while a fade leads somewhere else first.</summary>
+    private void JoinWhenReady()
+    {
+        if (_next is { IsReady: true, IsHeld: false } && _fade is null or { Then: AfterFade.Hold, SeekTo: null }) _engine.JoinPrepared();
+    }
+
+    /// <summary>From here on the open file stays the open one, until <see cref="JoinWhenReady"/>.</summary>
+    private void KeepFromJoining()
+    {
+        if (!_engine.HoldJoin()) FollowJoin();
+    }
+
+    private void DropNext()
+    {
+        KeepFromJoining();
+        if (_next is not { } next) return;
+        _next = null;
+        if (next.Opening is not null) _engine.DropPrepared(); // else what is prepared there is to take over from the open one
+        next.Done.TrySetResult(null);
+    }
+
+    /// <summary>The next file is heard: it is the open one now.</summary>
+    private void FollowJoin()
+    {
+        if (!_engine.HasJoined || _next is not { } next) return;
+        // Before the engine reports anything about it.
+        Interlocked.Increment(ref _openId);
+        Interlocked.Increment(ref _heardFile);
+        var file = _engine.FollowJoin()!;
+        _next = null;
+        _joinCount++;
+        _brokenOnPause = null;
+        LogPlaying(_logger, next.Path);
+        Publish(new PlayerSnapshot(_current.State, next.Path, file.Duration, _engine.Position, null));
+    }
+
+    /// <summary>Stops when the open file has ended and there is nothing left to wait for.</summary>
+    private void StopIfEnded()
+    {
+        if (_next is null && _fade is null && _current.State == PlayerState.Playing && _engine.HasEnded) DoStop(hasEnded: true);
+    }
+
+    // ------------------------------------------------------------------ opening and transport
+
     private void OpenAndPlay(string path)
     {
+        DropNext();
         if (IsSounding)
         {
             ReplaceAndPlay(path);
@@ -218,6 +363,7 @@ public sealed partial class Player : IPlayer
 
     private void OpenAndPause(string path, TimeSpan position)
     {
+        DropNext();
         EndFade(); // what is heard ends here
         if (OpenFile(path) is not { } file) return;
         // A seek to the end would end the file.
@@ -233,7 +379,7 @@ public sealed partial class Player : IPlayer
         // From here on, what the Audio threads report (a failure, a length) belongs to this file;
         // a report read before (the previous file's, queued behind this open) is stale.
         Interlocked.Increment(ref _openId);
-        Interlocked.Increment(ref _heardFile);
+        _firstOnOutput = Interlocked.Increment(ref _heardFile);
         _brokenOnPause = null;
         var opened = _engine.Open(path);
         if (opened.Succeeded) return opened.File;
@@ -256,7 +402,7 @@ public sealed partial class Player : IPlayer
             case PlayerState.Paused when _fade is { Then: AfterFade.Switch } or { SeekTo: not null }:
                 Publish(_current with { State = PlayerState.Playing }); // it starts after the fade
                 break;
-            case PlayerState.Paused when _engine.HasEnded: // while it faded out
+            case PlayerState.Paused when _engine.HasEnded && _next is null: // while it faded out
                 DoStop(hasEnded: true);
                 break;
             case PlayerState.Paused when _fade is not null:
@@ -307,6 +453,7 @@ public sealed partial class Player : IPlayer
     private void DoStop(bool hasEnded = false)
     {
         if (!_current.IsPlayingOrPaused) return;
+        DropNext();
         if (IsSounding && !hasEnded)
         {
             FadeOut(_fades.Stop, new Fade(AfterFade.Close));
@@ -324,6 +471,7 @@ public sealed partial class Player : IPlayer
     private void DoSeek(TimeSpan position)
     {
         if (!_current.IsPlayingOrPaused) return;
+        KeepFromJoining();
         if (position < TimeSpan.Zero) position = TimeSpan.Zero;
         // A zero duration means unknown: the engine then stops at the real end (a seek past it ends the track).
         if (_current.Duration > TimeSpan.Zero && position > _current.Duration) position = _current.Duration;
@@ -341,6 +489,7 @@ public sealed partial class Player : IPlayer
         else
         {
             _engine.Seek(position);
+            JoinWhenReady();
         }
 
         LogSeek(_logger, position);
@@ -360,12 +509,14 @@ public sealed partial class Player : IPlayer
                 Interlocked.Increment(ref _heardFile); // before it can fail
                 _engine.SwitchToPrepared();
                 if (fade.SeekTo is { } position) _engine.Seek(position);
+                OpenNext();
                 break;
             case AfterFade.Hold when fade.SeekTo is not null:
                 _engine.SwitchToPrepared();
                 break;
         }
 
+        JoinWhenReady();
         GoOnFromSilence(fade);
     }
 
@@ -404,6 +555,7 @@ public sealed partial class Player : IPlayer
         var position = fade.SeekTo ?? (fade.Then == AfterFade.Hold ? _engine.Position : TimeSpan.Zero);
         if (OpenFile(_current.Path!) is null) return;
         if (position > TimeSpan.Zero) _engine.Seek(position);
+        OpenNext();
         GoOnFromSilence(fade);
     }
 
@@ -417,13 +569,14 @@ public sealed partial class Player : IPlayer
 
     private void Fail(PlayerError error)
     {
+        DropNext();
         LogFailed(_logger, error.Path, error.Error, error.Message);
         Publish(new PlayerSnapshot(PlayerState.Stopped, error.Path, TimeSpan.Zero, TimeSpan.Zero, error));
     }
 
     private void Publish(PlayerSnapshot snapshot)
     {
-        snapshot = snapshot with { OpenId = _openId };
+        snapshot = snapshot with { OpenId = _openId, JoinCount = _joinCount };
         _lastPositionUpdate = Stopwatch.GetTimestamp();
         Volatile.Write(ref _current, snapshot);
         Changed?.Invoke(this, snapshot);
@@ -437,7 +590,7 @@ public sealed partial class Player : IPlayer
         if (!_engine.HasEnded) return;
         if (_fade is not { } fade)
         {
-            DoStop(hasEnded: true);
+            StopIfEnded(); // else the next file starts when it is ready
             return;
         }
 
@@ -446,6 +599,8 @@ public sealed partial class Player : IPlayer
         if (_engine.IsFadedOut) FinishFade(fade);
         else _engine.FadeOut(TimeSpan.Zero);
     });
+
+    private void OnJoined(object? sender, EventArgs e) => TryPost(FollowJoin);
 
     // A command queued before this runs may have turned the fade around: IsFadedOut then says false.
     private void OnFadedOut(object? sender, EventArgs e) => TryPost(() =>
@@ -461,8 +616,9 @@ public sealed partial class Player : IPlayer
 
     private void DoFail(int file, AudioFailedEventArgs e)
     {
-        if (file != _heardFile) return;
         var error = new PlayerError(e.Error, _current.Path ?? "", e.Message);
+        // The output goes on from one file to the next, so when it fails the one that is heard by now does.
+        if (error.IsOfOutput ? file < _firstOnOutput : file != _heardFile) return;
         if (_fade is { Then: not AfterFade.Hold } ending)
         {
             // That file was over: how it fails is of no interest, and what is buffered lasts for its fade.

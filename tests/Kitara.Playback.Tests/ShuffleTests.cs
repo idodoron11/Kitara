@@ -302,6 +302,7 @@ public sealed partial class ShuffleTests : NowPlayingTestBase
 
         var played = new List<string>();
         PlayOut(
+            _nowPlaying,
             () =>
             {
                 if (Playing != played.LastOrDefault()) played.Add(Playing!);
@@ -453,8 +454,8 @@ public sealed partial class ShuffleTests : NowPlayingTestBase
     public async Task A_file_that_cannot_play_is_passed_over()
     {
         await AddAsync(Ten);
-        await _nowPlaying.PlayNowAsync(Tracks(Ten), 0);
         File.Delete(Path.Combine(_music, "B1.mp3"));
+        await _nowPlaying.PlayNowAsync(Tracks(Ten), 0);
         await ShuffleAsync();
 
         var played = new List<string>();

@@ -3,36 +3,41 @@ using Microsoft.Extensions.Logging;
 namespace Kitara.Audio;
 
 /// <summary>
-/// The product <see cref="IAudioEngine"/>: one producer thread for the open file ("kitara-producer")
-/// decodes with Kitara's FFmpeg and keeps the output's ring full. Shared mode: the output opens at
+/// The product <see cref="IAudioEngine"/>: each file has a deck of the output, and a producer thread
+/// ("kitara-producer") that decodes it with Kitara's FFmpeg and keeps that deck full. Two files can be
+/// open: the one that plays, and the one prepared to follow it. Shared mode: the output opens at
 /// the device's own rate and Kitara resamples to it.
 /// </summary>
 public sealed partial class AudioEngine : IAudioEngine
 {
     private const int Channels = 2;
 
-    // At most KA_RING_SPARE_FRAMES (native/src/ka_ring.h): a seek hands its first chunk over in one
-    // step, and over a full ring no more than that fits.
-    private const int ChunkFrames = 4096;
+    /// <summary>
+    /// How much is decoded at a time, and so what a file or a new place plays from until its producer has
+    /// given more: 100 ms. A flush of the output brings no more than that to a full deck.
+    /// </summary>
+    private const int ChunksPerSecond = 10;
 
     private readonly IAudioOutput _output;
     private readonly ILogger<AudioEngine> _logger;
-    private FFmpegDecoder? _decoder;
-    private Producer? _producer;
-    private Prepared? _prepared; // what plays once SwitchToPrepared is called
+    private volatile OpenedFile? _file; // the open one; changes under _positionLock, and while a producer runs under _endLock too
+    private OpenedFile? _next; // in the other deck
+    private Loading? _loading; // what is still being opened for that, or waits to be put there
+    private PreparedPlace? _place; // of the open file; what plays once SwitchToPrepared is called
+    private readonly long[] _written = new long[2]; // frames written to each deck since the output opened; its producer's while that runs
     private volatile int _fadesOut; // asked for so far
     private volatile bool _isCut; // the last one is over in milliseconds, and something waits for that
-    private int _fadesReported; // of those; the producers', of which one runs at a time
+    private int _fadesReported; // of those; the open file's producer's
     private volatile int _sampleRate;
-    private volatile string? _path;
-    private readonly Lock _scanLock = new();
-    private CancellationTokenSource? _scan; // the open file's length count, while it runs
-    private readonly List<Thread> _countThreads = []; // that count's and those of earlier files that may still run; the controlling thread's
 
-    // Position = the frame a seek landed on + frames the consumer has passed since the flush.
+    // Whether the end of the open file is where the next one joins or an end to report is one decision.
+    private readonly Lock _endLock = new();
+    private bool _joins; // until FollowJoin, also when it has joined
+
+    private readonly Lock _lengthLock = new();
+    private readonly List<Thread> _fileThreads = []; // that open a file or count its length, also for earlier files; the controlling thread's
+
     private readonly Lock _positionLock = new();
-    private long _segmentFrame;   // output frame (from the file's start) the current segment starts at
-    private long _segmentWritten; // frames written to the output before the segment's first frame
 
     public AudioEngine(IAudioOutput output, ILogger<AudioEngine> logger)
     {
@@ -44,6 +49,8 @@ public sealed partial class AudioEngine : IAudioEngine
 
     public event EventHandler? Ended;
 
+    public event EventHandler? Joined;
+
     public event EventHandler<AudioFailedEventArgs>? Failed;
 
     public event EventHandler<TimeSpan>? DurationChanged;
@@ -52,19 +59,20 @@ public sealed partial class AudioEngine : IAudioEngine
 
     public bool IsFadedOut => _output.IsFadedOut;
 
-    public bool HasEnded => _producer?.HasEnded ?? false;
+    public bool HasEnded => _file?.Producer.HasEnded ?? false;
 
     public TimeSpan Position
     {
         get
         {
-            var rate = _sampleRate;
-            if (rate == 0) return TimeSpan.Zero;
-            long frame, written;
-            lock (_positionLock) (frame, written) = (_segmentFrame, _segmentWritten);
-            // Before the consumer applies a flush it is still in the frames written before it.
-            frame += Math.Max(0, _output.ReadPosition - written);
-            return new TimeSpan((long)((Int128)frame * TimeSpan.TicksPerSecond / rate));
+            // Under the lock the file keeps its deck.
+            lock (_positionLock)
+            {
+                if (_file is not { } file) return TimeSpan.Zero;
+                // Before the consumer applies a flush it is still in the frames written before it.
+                var frame = file.StartFrame + Math.Max(0, _output.ReadPosition(file.Deck) - file.StartWritten);
+                return new TimeSpan((long)((Int128)frame * TimeSpan.TicksPerSecond / _sampleRate));
+            }
         }
     }
 
@@ -72,7 +80,8 @@ public sealed partial class AudioEngine : IAudioEngine
     {
         Close();
 
-        var opened = FFmpegDecoder.Open(path, out var decoder);
+        var reading = new CancellationTokenSource();
+        var opened = FFmpegDecoder.Open(path, reading.Token, out var decoder);
         if (!opened.Succeeded) return OpenFailed(path, opened);
 
         var output = _output.Open(new AudioFormat(0, Channels));
@@ -92,23 +101,23 @@ public sealed partial class AudioEngine : IAudioEngine
             return OpenFailed(path, configured);
         }
 
-        _decoder = decoder!;
-        lock (_positionLock) (_segmentFrame, _segmentWritten) = (0, 0);
         _sampleRate = output.Format.SampleRate;
-        _path = path;
+        Array.Clear(_written);
+        var file = new OpenedFile(this, path, opened.File!, decoder!, deck: 0, _sampleRate, reading);
 
-        // Fill the ring before returning, so the first frame is ready the moment Play starts the output.
+        // Fill the deck before returning, so the first frame is ready the moment Play starts the output.
         // A file that fails here (damaged from its first frames) fails the open rather than play.
-        _producer = new Producer(this, path, _decoder);
-        var prefill = _producer.Prefill();
-        if (prefill is not null)
+        if (file.Producer.Prefill() is { } prefill)
         {
-            _producer = null;
-            Close();
+            _output.Close();
+            decoder!.Dispose();
+            _sampleRate = 0;
             return OpenFailed(path, prefill);
         }
-        _producer.Start();
-        CountLengthIfEstimated(path, _decoder);
+
+        lock (_positionLock) _file = file;
+        file.Producer.Start();
+        CountLengthIfEstimated(file);
         return opened;
     }
 
@@ -123,116 +132,244 @@ public sealed partial class AudioEngine : IAudioEngine
         }
 
         var info = decoder.Info;
-        LogFileOpened(_logger, path, info.Codec, info.SampleRate, info.Channels, info.Duration, outputRate, decoder.Resampler);
+        LogFileOpened(_logger, path, info.Codec, info.SampleRate, info.Channels, info.Duration, outputRate, decoder.ResamplerName);
         return configured;
     }
 
-    public AudioOpenResult Prepare(string path)
+    /// <summary>Opens <paramref name="path"/> for an output that is open and decodes its first frames, touching nothing that plays. Any thread.</summary>
+    private AudioOpenResult Load(string path, int deck, int outputRate, CancellationTokenSource reading, out OpenedFile? file)
     {
-        if (_decoder is null) throw new InvalidOperationException("Only while a file is open can another be prepared.");
-        DropPrepared();
-        CancelLengthCount(); // from here on a length is of the prepared file
-
-        var opened = FFmpegDecoder.Open(path, out var decoder);
+        file = null;
+        var opened = FFmpegDecoder.Open(path, reading.Token, out var decoder);
         if (!opened.Succeeded) return OpenFailed(path, opened);
-        var configured = ConfigureDecoder(path, decoder!, _sampleRate);
+        var configured = ConfigureDecoder(path, decoder!, outputRate);
         if (!configured.Succeeded) return OpenFailed(path, configured);
-        var producer = new Producer(this, path, decoder!);
-        if (producer.DecodeFirst() is { } failed)
+        var loaded = new OpenedFile(this, path, opened.File!, decoder!, deck, outputRate, reading);
+        if (loaded.Producer.DecodeFirst() is { } failed)
         {
             decoder!.Dispose();
             return OpenFailed(path, failed);
         }
 
-        _prepared = new Prepared(path, decoder!, producer, 0);
-        CountLengthIfEstimated(path, decoder!);
+        file = loaded;
         return opened;
+    }
+
+    /// <summary>Puts a loaded file in its deck, which is free, and has the rest of it follow.</summary>
+    private void PutInDeck(OpenedFile file)
+    {
+        file.StartWritten = _written[file.Deck];
+        file.Producer.FlushOutput();
+        file.Producer.Start();
+        _next = file;
+        CountLengthIfEstimated(file);
+    }
+
+    public AudioOpenResult Prepare(string path)
+    {
+        var open = OpenFileToFollow();
+        _place = null;
+        CancelLengthCount(open); // from here on a length is of the prepared file
+        var opened = Load(path, 1 - open.Deck, _sampleRate, new CancellationTokenSource(), out var file);
+        if (file is not null) PutInDeck(file);
+        return opened;
+    }
+
+    public Task<AudioOpenResult> PrepareNextAsync(string path)
+    {
+        var open = OpenFileToFollow();
+        var (deck, rate) = (1 - open.Deck, _sampleRate);
+        var loading = _loading = new Loading();
+        var done = new TaskCompletionSource<AudioOpenResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        StartFileThread("kitara-prepare", () =>
+        {
+            AudioOpenResult opened;
+            OpenedFile? file = null;
+            try
+            {
+                opened = Load(path, deck, rate, loading.Reading, out file);
+            }
+            catch (Exception ex)
+            {
+                opened = OpenFailed(path, AudioOpenResult.Failed(AudioError.CorruptFile, ex.Message));
+            }
+
+            loading.Finish(file);
+            done.SetResult(opened);
+        });
+        return done.Task;
+    }
+
+    /// <summary>The open file, once the deck beside it is free for another.</summary>
+    private OpenedFile OpenFileToFollow()
+    {
+        if (_file is null) throw new InvalidOperationException("Only while a file is open can another be prepared.");
+        KeepFromJoining();
+        DropPrepared();
+        return _file;
+    }
+
+    public void JoinPrepared()
+    {
+        if (_file is not { } open) throw new InvalidOperationException("Nothing is prepared.");
+        if (_next is null)
+        {
+            var file = _loading?.Take() ?? throw new InvalidOperationException("Nothing is prepared.");
+            _loading = null;
+            file.WaitsToJoin = true;
+            PutInDeck(file);
+        }
+
+        lock (_endLock)
+        {
+            if (_joins) return;
+            open.Producer.TakeBackEnd(); // when that has come already, the next file goes on at once
+            _joins = true;
+            _output.SetJoin(true);
+        }
+    }
+
+    public bool HoldJoin()
+    {
+        lock (_endLock)
+        {
+            if (!_joins) return true;
+            if (_output.SetJoin(false) != _file!.Deck) return false;
+            _joins = false;
+            return true;
+        }
+    }
+
+    /// <summary>From here on the open file stays the open one, until <see cref="JoinPrepared"/>: if the next has started already, that is it.</summary>
+    private void KeepFromJoining()
+    {
+        if (!HoldJoin()) FollowJoin();
+    }
+
+    public bool HasJoined => _next is { } next && _output.PlayingDeck == next.Deck;
+
+    public AudioFileInfo? FollowJoin()
+    {
+        if (!HasJoined) return null;
+        var (old, next) = (_file!, _next!);
+        old.StopProducer();
+        MakeNextTheOpenFile(playNow: false);
+        CloseFile(old);
+        lock (_lengthLock)
+        {
+            next.WaitsToJoin = false;
+            return next.Info;
+        }
     }
 
     public void PrepareSeek(TimeSpan position)
     {
-        if (_decoder is null || _producer is null) return;
+        if (_file is null) return;
+        KeepFromJoining();
+        var file = _file;
         if (position < TimeSpan.Zero) position = TimeSpan.Zero;
-        DropPrepared();
-        // The decoder goes to the new place; what the ring holds of the old one plays meanwhile.
-        _producer.StopAndJoin();
-        _producer = _producer.WithoutDecoding();
-        _producer.Start();
+        // The decoder goes to the new place; what the deck holds of the old one plays meanwhile.
+        file.Producer.StopAndJoin();
+        file.Producer = file.Producer.WithoutDecoding();
+        file.Producer.Start();
         LogSeek(_logger, position);
         var frame = (long)((Int128)position.Ticks * _sampleRate / TimeSpan.TicksPerSecond);
-        _prepared = new Prepared(_path!, _decoder, new Producer(this, _path!, _decoder), frame);
-        _prepared.Producer.SeekAndDecode(position);
-        _output.MarkEndOfStream(); // of the old place
+        _place = new PreparedPlace(new Producer(this, file, _sampleRate), frame);
+        _place.Producer.SeekAndDecode(position);
+        _output.MarkEndOfStream(file.Deck, isComplete: false); // of the old place
     }
 
     public void SwitchToPrepared()
     {
-        if (_prepared is not { } prepared || _producer is null || _decoder is null)
-            throw new InvalidOperationException("Nothing is prepared.");
-        _producer.StopAndJoin();
-        var written = _producer.FramesWritten;
-        if (prepared.Decoder != _decoder)
+        if (_place is { } place)
         {
-            _decoder.Dispose();
-            LogClosed(_logger, _path ?? "");
+            var file = _file!;
+            file.Producer.StopAndJoin();
+            file.Producer = place.Producer;
+            _place = null;
+            lock (_positionLock) (file.StartFrame, file.StartWritten) = (place.Frame, _written[file.Deck]);
+            // What is decoded takes the place of what the deck holds in one step: the device's next read
+            // finds the new frames. The rest is left to the producer, so a slow disk doesn't hold up Play.
+            file.Producer.FlushOutput();
+            file.Producer.Start();
+            return;
         }
 
-        (_decoder, _producer, _path, _prepared) = (prepared.Decoder, prepared.Producer, prepared.Path, null);
-        lock (_positionLock) (_segmentFrame, _segmentWritten) = (prepared.Frame, written);
-        // What is decoded takes the place of what the output holds in one step: the device's next read
-        // finds the new frames. The rest is left to the producer, so a slow disk doesn't hold up Play.
-        _producer.FlushOutput(written);
-        _producer.Start();
+        if (_file is not { } old || _next is null) throw new InvalidOperationException("Nothing is prepared.");
+        old.StopProducer();
+        MakeNextTheOpenFile(playNow: true);
+        CloseFile(old);
     }
 
-    private void DropPrepared()
+    private void MakeNextTheOpenFile(bool playNow)
     {
-        if (_prepared?.Decoder != _decoder) _prepared?.Decoder.Dispose();
-        _prepared = null;
-    }
-
-    private void CountLengthIfEstimated(string path, FFmpegDecoder decoder)
-    {
-        if (decoder.Info.DurationEstimated) StartLengthCount(path, decoder.StreamIndex);
-    }
-
-    private void CancelLengthCount()
-    {
-        lock (_scanLock)
+        lock (_endLock)
+        lock (_positionLock)
         {
-            _scan?.Cancel();
-            _scan = null;
+            if (playNow) _output.PlayDeck(_next!.Deck);
+            (_file, _next, _joins) = (_next, null, false);
         }
+    }
+
+    /// <summary>Closes a file whose producer has stopped.</summary>
+    private void CloseFile(OpenedFile file)
+    {
+        CancelLengthCount(file);
+        file.Decoder.Dispose();
+        LogClosed(_logger, file.Path);
+    }
+
+    public void DropPrepared()
+    {
+        if (!HoldJoin()) return; // it plays: FollowJoin is next
+        _loading?.Drop();
+        _loading = null;
+        if (_next is not { } next) return;
+        _next = null;
+        next.StopProducer();
+        CloseFile(next);
+    }
+
+    private void CountLengthIfEstimated(OpenedFile file)
+    {
+        if (file.Info.DurationEstimated) StartLengthCount(file);
+    }
+
+    private void CancelLengthCount(OpenedFile file)
+    {
+        lock (_lengthLock) file.LengthCount.Cancel();
     }
 
     /// <summary>Counts the exact length on a background thread and reports it unless the file was closed first.</summary>
-    private void StartLengthCount(string path, int stream)
+    private void StartLengthCount(OpenedFile file) => StartFileThread("kitara-length-count", () =>
     {
-        var scan = new CancellationTokenSource();
-        lock (_scanLock) _scan = scan;
-        var thread = new Thread(() =>
+        LogCountingLength(_logger, file.Path);
+        var exact = FFmpegDecoder.PacketDuration(file.Path, file.Decoder.StreamIndex, file.LengthCount.Token);
+        if (exact is null) return;
+        // Under the lock, so Close cannot finish (and another file open) between the check and the event.
+        lock (_lengthLock)
         {
-            LogCountingLength(_logger, path);
-            var exact = FFmpegDecoder.PacketDuration(path, stream, scan.Token);
-            if (exact is null) return;
-            // Under the lock, so Close cannot finish (and another file open) between the check and the event.
-            lock (_scanLock)
-            {
-                if (scan.IsCancellationRequested) return;
-                LogLengthCounted(_logger, path, exact.Value);
-                DurationChanged?.Invoke(this, exact.Value);
-            }
-        }) { IsBackground = true, Name = "kitara-length-count" }; // not a low priority: Start and Close wait for it
-        _countThreads.RemoveAll(count => !count.IsAlive);
-        _countThreads.Add(thread);
+            if (file.LengthCount.IsCancellationRequested) return;
+            LogLengthCounted(_logger, file.Path, exact.Value);
+            file.Info = file.Info with { Duration = exact.Value, DurationEstimated = false };
+            if (!file.WaitsToJoin) DurationChanged?.Invoke(this, exact.Value); // else FollowJoin gives it
+        }
+    });
+
+    /// <summary>Starts a thread that opens a file, which Close waits for.</summary>
+    private void StartFileThread(string name, Action run)
+    {
+        var thread = new Thread(() => run()) { IsBackground = true, Name = name }; // not a low priority: Start and Close wait for it
+        _fileThreads.RemoveAll(other => !other.IsAlive);
+        _fileThreads.Add(thread);
         thread.Start();
     }
 
-    /// <summary>Waits until no length count, cancelled before, has its file open.</summary>
-    private void JoinLengthCounts()
+    /// <summary>Waits until none of the threads that were to stop has its file open.</summary>
+    private void JoinFileThreads()
     {
-        foreach (var count in _countThreads) count.Join();
-        _countThreads.Clear();
+        foreach (var thread in _fileThreads) thread.Join();
+        _fileThreads.Clear();
     }
 
     public AudioError Play(TimeSpan fadeIn = default)
@@ -251,10 +388,10 @@ public sealed partial class AudioEngine : IAudioEngine
 
     public AudioError Pause() => Transport(_output.Stop, LogPaused);
 
-    /// <summary>Starts or stops the output (the ring keeps its frames) and logs the result.</summary>
+    /// <summary>Starts or stops the output (the decks keep their frames) and logs the result.</summary>
     private AudioError Transport(Func<AudioOutputResult> action, Action<ILogger, AudioOutputError> log)
     {
-        if (_decoder is null) return AudioError.OutputFailed;
+        if (_file is null) return AudioError.OutputFailed;
         var result = action();
         log(_logger, result.Error);
         return result.Succeeded ? AudioError.None : AudioError.OutputFailed;
@@ -262,7 +399,7 @@ public sealed partial class AudioEngine : IAudioEngine
 
     public void Seek(TimeSpan position)
     {
-        if (_decoder is null) return;
+        if (_file is null) return;
         PrepareSeek(position);
         SwitchToPrepared();
     }
@@ -271,24 +408,24 @@ public sealed partial class AudioEngine : IAudioEngine
 
     public void Close()
     {
-        if (Thread.CurrentThread == _producer?.Thread || _countThreads.Contains(Thread.CurrentThread))
+        var thread = Thread.CurrentThread;
+        if (thread == _file?.Producer.Thread || thread == _next?.Producer.Thread || _fileThreads.Contains(thread))
             throw new InvalidOperationException("Close the engine from the controlling thread, not from an Audio event handler.");
-        _producer?.StopAndJoin();
-        _producer = null;
         _isCut = false;
+        KeepFromJoining();
         DropPrepared();
-        CancelLengthCount();
-        if (_decoder is not null)
+        _place = null;
+        if (_file is { } file)
         {
+            file.StopProducer();
+            CancelLengthCount(file);
             _output.Stop();
+            lock (_positionLock) _file = null;
             _output.Close();
-            _decoder.Dispose();
-            _decoder = null;
             _sampleRate = 0;
-            LogClosed(_logger, _path ?? "");
-            _path = null;
+            CloseFile(file);
         }
-        JoinLengthCounts(); // last: the sound has stopped by now, also when a slow disk holds a count up
+        JoinFileThreads(); // last: the sound has stopped by now, also when a slow disk holds one up
     }
 
     public void Dispose()
@@ -318,168 +455,93 @@ public sealed partial class AudioEngine : IAudioEngine
 
     private void RaiseFailed(AudioError error, string message) => Failed?.Invoke(this, new AudioFailedEventArgs(error, message));
 
-    /// <summary>A file, or another place in the open one, whose first frames are decoded.</summary>
-    /// <param name="Decoder">The open file's own when it is a place in that.</param>
-    /// <param name="Frame">Where in the file the producer's first frame is.</param>
-    private sealed record Prepared(string Path, FFmpegDecoder Decoder, Producer Producer, long Frame);
+    /// <summary>Another place in the open file, whose first frames are decoded.</summary>
+    /// <param name="Producer">What plays from there on.</param>
+    /// <param name="Frame">Where in the file its first frame is.</param>
+    private sealed record PreparedPlace(Producer Producer, long Frame);
 
-    /// <summary>The producer for one open file: decode, write, and notice the end of a fade out and of the file, once the output has consumed it all.</summary>
-    private sealed class Producer(AudioEngine engine, string path, FFmpegDecoder decoder)
+    /// <summary>A file with its decoder, in or on its way to a deck of the output.</summary>
+    private sealed class OpenedFile
     {
-        private readonly float[] _buffer = new float[ChunkFrames * Channels];
-        private int _offset, _frames;
-        private bool _endOfFile, _finished;
-        private long _framesWritten; // since the output opened, also by the producers before
-        private readonly ManualResetEventSlim _stopRequested = new(false, spinCount: 0);
-        private volatile bool _ended;
+        private readonly CancellationTokenSource _reading;
 
-        public Thread? Thread { get; private set; }
-
-        public bool HasEnded => _ended;
-
-        /// <summary>Frames written to the output since it opened. Read only while the thread is stopped.</summary>
-        public long FramesWritten => _framesWritten;
-
-        /// <summary>Seeks the decoder and decodes the first chunk, writing nothing. A failure is reported, and nothing follows then.</summary>
-        public void SeekAndDecode(TimeSpan position)
+        /// <param name="reading">Cancelled once nobody needs the file any more, so that a slow disk holds nobody up.</param>
+        public OpenedFile(AudioEngine engine, string path, AudioFileInfo info, FFmpegDecoder decoder, int deck, int outputRate, CancellationTokenSource reading)
         {
-            try
-            {
-                decoder.Seek(position);
-                Decode();
-            }
-            catch (Exception ex)
-            {
-                Fail(ex);
-            }
+            (Path, Info, Decoder, Deck, _reading) = (path, info, decoder, deck, reading);
+            Producer = new Producer(engine, this, outputRate);
         }
 
-        /// <summary>Decodes the first chunk, writing nothing. Null, or why that failed.</summary>
-        public AudioOpenResult? DecodeFirst() => FailureOf(Decode);
+        public string Path { get; }
 
-        /// <summary>Flushes the output, with what is decoded and not written yet in place of what it held.</summary>
-        /// <param name="written">Frames written to the output before.</param>
-        public void FlushOutput(long written)
+        /// <summary>Read and changed under the lock of the lengths once a count of its length runs.</summary>
+        public AudioFileInfo Info { get; set; }
+
+        public FFmpegDecoder Decoder { get; }
+
+        public int Deck { get; }
+
+        public Producer Producer { get; set; }
+
+        // Position = the frame a seek landed on + frames the consumer has passed since the flush.
+
+        /// <summary>The output's frame, from the file's start, at which what is in the deck starts.</summary>
+        public long StartFrame { get; set; }
+
+        /// <summary>Frames written to the deck before that one.</summary>
+        public long StartWritten { get; set; }
+
+        /// <summary>It starts by itself, so until then nobody knows it.</summary>
+        public bool WaitsToJoin { get; set; }
+
+        /// <summary>Cancelled when its exact length is of no interest any more.</summary>
+        public CancellationTokenSource LengthCount { get; } = new();
+
+        /// <summary>Stops the producer for good, also when it waits for the disk.</summary>
+        public void StopProducer()
         {
-            _framesWritten = written;
-            Wrote(engine._output.Flush(Pending));
+            Producer.RequestStop();
+            _reading.Cancel();
+            Producer.StopAndJoin();
         }
+    }
 
-        /// <summary>One to go on from this stopped one, which only notices ends: the decoder is no longer its own.</summary>
-        public Producer WithoutDecoding() => new(engine, path, decoder) { _framesWritten = _framesWritten, _finished = true, _ended = _ended, _endOfFile = true };
+    /// <summary>A file that a thread of its own opens, until somebody takes it or it is dropped.</summary>
+    private sealed class Loading
+    {
+        private readonly Lock _lock = new();
+        private OpenedFile? _file;
+        private bool _isDropped;
 
-        /// <summary>Writes until the ring is full or the file ends. Null, or why decoding failed.</summary>
-        public AudioOpenResult? Prefill() => FailureOf(() =>
+        public CancellationTokenSource Reading { get; } = new();
+
+        public void Finish(OpenedFile? file)
         {
-            while (Pump()) { }
-        });
-
-        private static AudioOpenResult? FailureOf(Action decoding)
-        {
-            try
+            lock (_lock)
             {
-                decoding();
-                return null;
-            }
-            catch (Exception ex)
-            {
-                return AudioOpenResult.Failed(ex is AudioDecodeException decode ? decode.Error : AudioError.CorruptFile, ex.Message);
-            }
-        }
-
-        public void Start()
-        {
-            Thread = new Thread(Run) { IsBackground = true, Name = "kitara-producer", Priority = ThreadPriority.AboveNormal };
-            Thread.Start();
-        }
-
-        public void StopAndJoin()
-        {
-            _stopRequested.Set();
-            Thread?.Join();
-        }
-
-        private void Run()
-        {
-            while (!_stopRequested.IsSet)
-            {
-                try
-                {
-                    ReportEnds();
-                    if (Pump()) continue;
-                }
-                catch (Exception ex)
-                {
-                    Fail(ex); // and goes on: what is in the ring still plays, and may fade out
-                }
-
-                // A wait can take 15 ms, which after a cut would be silence that a listener hears.
-                if (engine._isCut && engine._fadesOut != engine._fadesReported) Thread.Yield();
-                else _stopRequested.Wait(5);
+                if (_isDropped) file?.Decoder.Dispose();
+                else _file = file;
             }
         }
 
-        /// <summary>Raises what the output has reached since the last time: the end of the file, then that of a fade out.</summary>
-        private void ReportEnds()
+        public OpenedFile? Take()
         {
-            if (_endOfFile && _frames == 0 && !_finished && engine._output.ReadPosition >= _framesWritten)
+            lock (_lock)
             {
-                _finished = _ended = true;
-                LogEnded(engine._logger, path);
-                engine.Ended?.Invoke(engine, EventArgs.Empty);
+                var file = _file;
+                _file = null;
+                return file;
             }
-
-            var fades = engine._fadesOut; // before asking about the last one
-            if (fades == engine._fadesReported || !engine.IsFadedOut) return;
-            engine._fadesReported = fades;
-            engine.FadedOut?.Invoke(engine, EventArgs.Empty);
         }
 
-        /// <summary>One step: decode a chunk if none is pending, write what fits. True if frames moved.</summary>
-        private bool Pump()
+        public void Drop()
         {
-            Decode();
-            if (_frames == 0) return false;
-            return Wrote(engine._output.Write(Pending)) > 0;
-        }
-
-        private ReadOnlySpan<float> Pending => _buffer.AsSpan(_offset * Channels, _frames * Channels);
-
-        private int Wrote(int frames)
-        {
-            _offset += frames;
-            _frames -= frames;
-            _framesWritten += frames;
-            return frames;
-        }
-
-        /// <summary>Decodes the next chunk if none is pending; at the end of the file, marks the end of stream.</summary>
-        private void Decode()
-        {
-            if (_frames != 0 || _endOfFile) return;
-            _offset = 0;
-            _frames = decoder.Read(_buffer);
-            if (_frames > 0) return;
-            _endOfFile = true;
-            engine._output.MarkEndOfStream();
-        }
-
-        /// <summary>Reports the failure, after which nothing more is decoded; of no interest once another takes over.</summary>
-        private void Fail(Exception ex)
-        {
-            if (_stopRequested.IsSet) return;
-            _endOfFile = _finished = true;
-            _frames = 0;
-            engine._output.MarkEndOfStream();
-            if (ex is AudioDecodeException decode)
+            Reading.Cancel();
+            lock (_lock)
             {
-                LogDecodeFailed(engine._logger, path, decode.Message);
-                engine.RaiseFailed(decode.Error, decode.Message);
-            }
-            else
-            {
-                LogProducerCrashed(engine._logger, ex, path);
-                engine.RaiseFailed(AudioError.CorruptFile, ex.Message);
+                _isDropped = true;
+                _file?.Decoder.Dispose();
+                _file = null;
             }
         }
     }
@@ -511,11 +573,14 @@ public sealed partial class AudioEngine : IAudioEngine
     [LoggerMessage(Level = LogLevel.Debug, Message = "Output stopped for pause ({Result})")]
     private static partial void LogPaused(ILogger logger, AudioOutputError result);
 
-    [LoggerMessage(Level = LogLevel.Debug, Message = "Seek to {Position}; ring flushed")]
+    [LoggerMessage(Level = LogLevel.Debug, Message = "Seek to {Position}")]
     private static partial void LogSeek(ILogger logger, TimeSpan position);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Every frame of {Path} was played")]
     private static partial void LogEnded(ILogger logger, string path);
+
+    [LoggerMessage(Level = LogLevel.Debug, Message = "{Path} follows the file before it")]
+    private static partial void LogJoined(ILogger logger, string path);
 
     [LoggerMessage(Level = LogLevel.Debug, Message = "Counting the exact length of {Path}")]
     private static partial void LogCountingLength(ILogger logger, string path);

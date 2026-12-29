@@ -12,17 +12,20 @@ internal sealed class AudioDecodeException(AudioError error, string message) : E
 
 /// <summary>
 /// Decodes one file's best audio stream with Kitara's FFmpeg and converts it to interleaved f32 at
-/// the output's rate and channel count (soxr when FFmpeg has it, else swr). Encoder delay and
+/// the output's rate and channel count (<see cref="Resampler"/>: soxr when FFmpeg has it, else swr). Encoder delay and
 /// padding are trimmed by FFmpeg's defaults. Not thread-safe: one thread uses it at a time.
 /// </summary>
 internal sealed unsafe class FFmpegDecoder : IDisposable
 {
     private AVFormatContext* _format;
     private AVCodecContext* _codec;
-    private SwrContext* _swr;
+    private SwrContext* _swr;       // to f32 and the output's channels, at the file's rate
+    private Resampler? _resampler;  // from there to the output's rate; null while the rates match
+    private float[] _converted = []; // on its way to the resampler
     private AVPacket* _packet;
     private AVFrame* _frame;
     private readonly int _stream;
+    private readonly GCHandle _interrupt; // the token that ends every read of the file
     private int _outChannels;
     private bool _demuxEnded, _decoderEnded, _resamplerDrained;
     private float[] _pending = new float[8192 * 2];
@@ -34,19 +37,29 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
     private long _skipTo = -1;      // after a seek: the first input sample to keep, until reached
     private long _nextSample = -1;  // where the next decoded frame starts when it carries no timestamp
 
-    private FFmpegDecoder(AVFormatContext* format, int stream)
+    private FFmpegDecoder(AVFormatContext* format, int stream, GCHandle interrupt)
     {
         _format = format;
         _stream = stream;
+        _interrupt = interrupt;
     }
 
     public AudioFileInfo Info { get; private set; } = null!;
 
     /// <summary>"soxr", "swr", or "none" while the rates match.</summary>
-    public string Resampler { get; private set; } = "none";
+    public string ResamplerName { get; private set; } = "none";
 
     /// <summary>Opens the file and its decoder. The result says why when it cannot.</summary>
-    public static AudioOpenResult Open(string path, out FFmpegDecoder? decoder)
+    /// <param name="cancel">Ends the opening, and any later read, with an error at the next read of the file: nobody needs it any more.</param>
+    public static AudioOpenResult Open(string path, CancellationToken cancel, out FFmpegDecoder? decoder)
+    {
+        var interrupt = GCHandle.Alloc(cancel);
+        var result = Open(path, interrupt, out decoder);
+        if (!result.Succeeded) interrupt.Free();
+        return result;
+    }
+
+    private static AudioOpenResult Open(string path, GCHandle interrupt, out FFmpegDecoder? decoder)
     {
         decoder = null;
         KitaraFFmpeg.EnsureLoaded();
@@ -55,7 +68,7 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
         if (string.Equals(Path.GetExtension(path), ".m4p", StringComparison.OrdinalIgnoreCase))
             return AudioOpenResult.Failed(AudioError.ProtectedFile, ProtectedMessage);
 
-        AVFormatContext* format = null;
+        var format = InterruptibleFormat(interrupt);
         var r = ffmpeg.avformat_open_input(&format, path, null, null);
         if (r < 0)
             return AudioOpenResult.Failed(
@@ -94,11 +107,11 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
             return AudioOpenResult.Failed(weak ? AudioError.UnsupportedFormat : AudioError.CorruptFile, "The audio stream has no usable format.");
         }
 
-        var created = new FFmpegDecoder(format, stream);
+        var created = new FFmpegDecoder(format, stream, interrupt);
         var result = created.OpenCodec(path, codec);
         if (!result.Succeeded)
         {
-            created.Dispose();
+            created.Release();
             return result;
         }
         decoder = created;
@@ -219,12 +232,7 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
     public static TimeSpan? PacketDuration(string path, int streamIndex, CancellationToken cancel)
     {
         var token = GCHandle.Alloc(cancel);
-        var format = ffmpeg.avformat_alloc_context();
-        format->interrupt_callback = new AVIOInterruptCB
-        {
-            callback = new AVIOInterruptCB_callback_func { Pointer = (nint)(delegate* unmanaged[Cdecl]<void*, int>)&IsCancelled },
-            opaque = (void*)GCHandle.ToIntPtr(token),
-        };
+        var format = InterruptibleFormat(token);
         AVPacket* packet = null;
         try
         {
@@ -255,6 +263,18 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
             ffmpeg.avformat_close_input(&format);
             token.Free();
         }
+    }
+
+    /// <summary>A context to open a file with, whose reads end once the token behind <paramref name="cancel"/> is cancelled.</summary>
+    private static AVFormatContext* InterruptibleFormat(GCHandle cancel)
+    {
+        var format = ffmpeg.avformat_alloc_context();
+        format->interrupt_callback = new AVIOInterruptCB
+        {
+            callback = new AVIOInterruptCB_callback_func { Pointer = (nint)(delegate* unmanaged[Cdecl]<void*, int>)&IsCancelled },
+            opaque = (void*)GCHandle.ToIntPtr(cancel),
+        };
+        return format;
     }
 
     [UnmanagedCallersOnly(CallConvs = [typeof(CallConvCdecl)])]
@@ -319,24 +339,19 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
         AVChannelLayout outLayout;
         ffmpeg.av_channel_layout_default(&outLayout, channels);
 
-        var resampler = sampleRate == _codec->sample_rate ? "none" : KitaraFFmpeg.Describe().HasSoxr ? "soxr" : "swr";
         SwrContext* swr = null;
-        var r = ffmpeg.swr_alloc_set_opts2(&swr, &outLayout, AVSampleFormat.AV_SAMPLE_FMT_FLT, sampleRate,
+        var r = ffmpeg.swr_alloc_set_opts2(&swr, &outLayout, AVSampleFormat.AV_SAMPLE_FMT_FLT, _codec->sample_rate,
                                            &inLayout, _codec->sample_fmt, _codec->sample_rate, 0, null);
-        if (r >= 0 && resampler == "soxr")
-        {
-            // Probed at load time (KitaraFFmpeg.Describe): av_opt_set alone accepts "soxr" even without libsoxr.
-            r = ffmpeg.av_opt_set(swr, "resampler", "soxr", 0);
-            if (r >= 0) r = ffmpeg.av_opt_set_int(swr, "precision", 28, 0);
-        }
         if (r >= 0) r = ffmpeg.swr_init(swr);
+        var resampler = sampleRate == _codec->sample_rate ? "none" : KitaraFFmpeg.Describe().HasSoxr ? "soxr" : "swr";
+        if (r >= 0 && resampler != "none") _resampler = Resampler.Create(_codec->sample_rate, sampleRate, channels, resampler == "soxr", out r);
         if (r < 0)
         {
             ffmpeg.swr_free(&swr);
             return AudioOpenResult.Failed(AudioError.UnsupportedFormat, ErrorText(r));
         }
         _swr = swr;
-        Resampler = resampler;
+        ResamplerName = resampler;
         return new AudioOpenResult(AudioError.None, Info, null);
     }
 
@@ -363,7 +378,7 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
             ffmpeg.av_packet_unref(_packet); // from before the seek
             _packetHeld = false;
         }
-        r = ffmpeg.swr_init(_swr); // re-initialising empties the resampler's delay line
+        r = _resampler?.Reset() ?? 0;
         if (r < 0) throw new AudioDecodeException(AudioError.CorruptFile, ErrorText(r));
         _demuxEnded = _decoderEnded = _resamplerDrained = false;
         _pendingOffset = _pendingFrames = 0;
@@ -441,9 +456,8 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
                 if (_framesDecoded == 0 && _damagedPackets > 0)
                     throw new AudioDecodeException(AudioError.CorruptFile, _lastDamage ?? "No frame could be decoded.");
                 if (_resamplerDrained) return false;
-                if (Convert(null, 0) > 0) return true; // the resampler's delay line
                 _resamplerDrained = true;
-                return false;
+                return _resampler is not null && SetPending(_resampler.Finish(ref _pending)) > 0;
             }
 
             var r = ffmpeg.avcodec_receive_frame(_codec, _frame);
@@ -504,17 +518,26 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
 
     private int Convert(byte** input, int inputFrames)
     {
-        var capacity = ffmpeg.swr_get_out_samples(_swr, inputFrames) + 64;
-        if (_pending.Length < capacity * _outChannels) _pending = new float[capacity * _outChannels];
-        fixed (float* pending = _pending)
+        if (_resampler is null) return SetPending(ToFloat(input, inputFrames, ref _pending));
+        var frames = ToFloat(input, inputFrames, ref _converted);
+        return SetPending(frames < 0 ? frames : _resampler.Convert(_converted.AsSpan(0, frames * _outChannels), ref _pending));
+    }
+
+    private int ToFloat(byte** input, int inputFrames, ref float[] destination)
+    {
+        if (destination.Length < inputFrames * _outChannels) destination = new float[inputFrames * _outChannels];
+        fixed (float* frames = destination)
         {
-            var output = (byte*)pending;
-            var n = ffmpeg.swr_convert(_swr, &output, capacity, input, inputFrames);
-            if (n < 0) throw new AudioDecodeException(AudioError.CorruptFile, ErrorText(n));
-            _pendingOffset = 0;
-            _pendingFrames = n;
-            return n;
+            var output = (byte*)frames;
+            return ffmpeg.swr_convert(_swr, &output, inputFrames, input, inputFrames);
         }
+    }
+
+    private int SetPending(int frames)
+    {
+        if (frames < 0) throw new AudioDecodeException(AudioError.CorruptFile, ErrorText(frames));
+        _pendingOffset = 0;
+        return _pendingFrames = frames;
     }
 
     internal static string ErrorText(int error)
@@ -526,9 +549,17 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
 
     public void Dispose()
     {
+        if (_format == null) return;
+        Release();
+        _interrupt.Free();
+    }
+
+    private void Release()
+    {
         var frame = _frame; ffmpeg.av_frame_free(&frame); _frame = null;
         var packet = _packet; ffmpeg.av_packet_free(&packet); _packet = null;
         var swr = _swr; ffmpeg.swr_free(&swr); _swr = null;
+        _resampler?.Dispose();
         var codec = _codec; ffmpeg.avcodec_free_context(&codec); _codec = null;
         var format = _format; ffmpeg.avformat_close_input(&format); _format = null;
     }

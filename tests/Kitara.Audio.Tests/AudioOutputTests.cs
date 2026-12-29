@@ -35,7 +35,7 @@ public sealed class AudioOutputTests
         int written = 0, drained = 0;
         while (drained < 3 * 44100)
         {
-            written += output.Write(tone.AsSpan(written * Channels, Math.Min(10_000, 3 * 44100 - written) * Channels));
+            written += output.Write(tone.AsSpan(written * Channels, Math.Min(10_000, 3 * 44100 - written) * Channels), deck: 0);
             drained += capture.Drain(captured.AsSpan(drained * Channels));
         }
 
@@ -51,7 +51,7 @@ public sealed class AudioOutputTests
         Assert.True(output.Open(new AudioFormat(48000, Channels)).Succeeded);
         Assert.True(output.Start().Succeeded);
 
-        Assert.Equal(1000, output.Write(Tone(48000, 1000)));
+        Assert.Equal(1000, output.Write(Tone(48000, 1000), deck: 0));
         Assert.Equal(0, output.FramesConsumed);
         Assert.Equal(300, capture.Drain(new float[300 * Channels]));
         Assert.Equal(300, output.FramesConsumed);
@@ -66,9 +66,9 @@ public sealed class AudioOutputTests
         Assert.True(output.Start().Succeeded);
         var tone = Tone(48000, 2000);
 
-        output.Write(tone.AsSpan(0, 1000 * Channels));
-        output.Flush();
-        output.Write(tone.AsSpan(1000 * Channels));
+        output.Write(tone.AsSpan(0, 1000 * Channels), deck: 0);
+        output.Flush([], deck: 0);
+        output.Write(tone.AsSpan(1000 * Channels), deck: 0);
 
         var captured = new float[2000 * Channels];
         Assert.Equal(1000, capture.Drain(captured));
@@ -81,8 +81,8 @@ public sealed class AudioOutputTests
     {
         using IAudioOutput output = new CaptureAudioOutput();
         Assert.True(output.Open(new AudioFormat(96000, Channels)).Succeeded);
-        Assert.Equal(96000, output.Write(new float[100_000 * Channels]));
-        Assert.Equal(0, output.Write(new float[1 * Channels]));
+        Assert.Equal(96000, output.Write(new float[100_000 * Channels], deck: 0));
+        Assert.Equal(0, output.Write(new float[1 * Channels], deck: 0));
     }
 
     [Fact]
@@ -96,13 +96,13 @@ public sealed class AudioOutputTests
             Assert.True(open.Format.SampleRate > 0);
             Assert.Equal(0, output.FramesConsumed);
 
-            Assert.Equal(4800, output.Write(Tone(open.Format.SampleRate, 4800)));
+            Assert.Equal(4800, output.Write(Tone(open.Format.SampleRate, 4800), deck: 0));
             Assert.True(output.Start().Succeeded);
             Assert.True(SpinWait.SpinUntil(() => output.FramesConsumed == 4800, TimeSpan.FromSeconds(5)),
                 $"consumed {output.FramesConsumed} of 4800");
 
             Assert.True(output.Stop().Succeeded);
-            output.Write(Tone(open.Format.SampleRate, 4800));
+            output.Write(Tone(open.Format.SampleRate, 4800), deck: 0);
             Thread.Sleep(50); // the null device would consume within one period if it were running
             Assert.Equal(4800, output.FramesConsumed);
             output.Close();
@@ -114,7 +114,7 @@ public sealed class AudioOutputTests
     {
         using IAudioOutput output = new NullAudioOutput();
         Assert.Equal(AudioOutputError.NotOpen, output.Start().Error);
-        Assert.Equal(0, output.Write(Tone(48000, 10)));
+        Assert.Equal(0, output.Write(Tone(48000, 10), deck: 0));
     }
 
     [Fact]

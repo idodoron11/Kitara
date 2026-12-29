@@ -29,7 +29,7 @@ public static class FormatMedia
         var path = Path.Combine(folder, "tone" + extension);
         FormatSample Encoded(string muxer, string encoder, int rate, params (string, string)[] options)
         {
-            EncodedMedia.Write(path, muxer, encoder, rate, Seconds * rate, 0, sweep, options);
+            EncodedMedia.Write(path, muxer, encoder, rate, Seconds * rate, 0, sweep, 0, options);
             return new FormatSample(path, TimeSpan.FromSeconds(Seconds), $"encoded now: {muxer}/{encoder} {rate} Hz", sweep);
         }
         FormatSample? Committed(string file)

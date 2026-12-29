@@ -241,9 +241,9 @@ public sealed class AudioEngineTests : IDisposable
     {
         public List<int> FramesRead { get; } = [];
 
-        public override int Flush(ReadOnlySpan<float> replacement = default)
+        public override int Flush(ReadOnlySpan<float> replacement, int deck)
         {
-            var accepted = base.Flush(replacement);
+            var accepted = base.Flush(replacement, deck);
             FramesRead.Add(capture.Drain(new float[480 * 2]));
             return accepted;
         }
@@ -282,25 +282,26 @@ public sealed class AudioEngineTests : IDisposable
     {
         private volatile Action? _onWrite;
         private int _writes;
+        private int _heldDeck = -1; // all
 
         public int Writes => Volatile.Read(ref _writes);
 
         public Action? OnWrite { set => _onWrite = value; }
 
-        /// <summary>What <see cref="OnWrite"/> becomes once other frames take the place of what plays.</summary>
+        /// <summary>What <see cref="OnWrite"/> becomes, for that deck, once other frames take the place of what a deck held.</summary>
         public Action? OnWriteAfterFlush { private get; set; }
 
-        public override int Flush(ReadOnlySpan<float> replacement = default)
+        public override int Flush(ReadOnlySpan<float> replacement, int deck)
         {
-            if (OnWriteAfterFlush is { } onWrite) OnWrite = onWrite;
-            return base.Flush(replacement);
+            if (OnWriteAfterFlush is { } onWrite) (_heldDeck, OnWrite) = (deck, onWrite);
+            return base.Flush(replacement, deck);
         }
 
-        public override int Write(ReadOnlySpan<float> interleavedFrames)
+        public override int Write(ReadOnlySpan<float> interleavedFrames, int deck)
         {
             Interlocked.Increment(ref _writes);
-            _onWrite?.Invoke();
-            return base.Write(interleavedFrames);
+            if (_heldDeck < 0 || _heldDeck == deck) _onWrite?.Invoke();
+            return base.Write(interleavedFrames, deck);
         }
     }
 
@@ -395,17 +396,17 @@ public sealed class AudioEngineTests : IDisposable
         engine.FadedOut += (_, _) => fadedOut.Set();
         Assert.Equal(AudioError.None, engine.Open(path).Error);
         Assert.Equal(AudioError.None, engine.Play());
+        output.OnWriteAfterFlush = () => gaveUp |= !more.Wait(TimeSpan.FromSeconds(5));
         if (seek) engine.PrepareSeek(TimeSpan.FromSeconds(3));
         else Assert.Equal(AudioError.None, engine.Prepare(path).Error);
         engine.FadeOut(TimeSpan.Zero);
         capture.Drain(new float[480 * 2]);
         Assert.True(fadedOut.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
-        output.OnWriteAfterFlush = () => gaveUp |= !more.Wait(TimeSpan.FromSeconds(5));
 
         engine.SwitchToPrepared();
         Assert.Equal(AudioError.None, engine.Play());
 
-        Assert.Equal(4096, capture.Drain(new float[48000 * 2])); // what was decoded before
+        Assert.Equal(4800, capture.Drain(new float[48000 * 2])); // what was decoded before: 100 ms
         Assert.False(gaveUp);
         more.Set();
         Assert.True(SpinWait.SpinUntil(() => capture.Drain(new float[480 * 2]) > 0, TimeSpan.FromSeconds(10)));
