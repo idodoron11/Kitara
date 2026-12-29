@@ -37,13 +37,15 @@ public sealed class RandomSkipTests : OverlapTestBase
     {
         var random = new Random(seed);
         string[] files = [.. Enumerable.Range(0, Levels.Length).Select(WriteRounded)];
+        var bad = Path.Combine(_folder, "bad.wav"); // it can't be opened
+        await File.WriteAllTextAsync(bad, "not audio", TestContext.Current.CancellationToken);
         var done = new List<string>();
         Crossfade PickCrossfade() => new(TimeSpan.FromSeconds(random.Next(1, 4)), TimeSpan.FromSeconds(random.NextDouble() * 2 * random.Next(2)));
         string Pick() => files[random.Next(files.Length)];
 
         async Task DoAsync()
         {
-            var path = Pick();
+            var path = random.Next(5) == 0 ? bad : Pick();
             var crossfade = random.Next(4) == 0 ? null : PickCrossfade();
             var how = $"{Path.GetFileNameWithoutExtension(path)} {(crossfade is null ? "alone" : $"over {crossfade.Period.TotalSeconds} s, {crossfade.FadeIn.TotalSeconds:0.###} s")}";
             switch (random.Next(12))
@@ -51,7 +53,7 @@ public sealed class RandomSkipTests : OverlapTestBase
                 case 0 or 1 or 2 or 3:
                     done.Add($"open {how}");
                     var opened = await _player.OpenAsync(path, crossfade).WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
-                    Assert.Equal((PlayerState.Playing, path), (opened.State, opened.Path));
+                    Assert.Equal((path == bad ? PlayerState.Stopped : PlayerState.Playing, path, path == bad), (opened.State, opened.Path, opened.LastError is not null));
                     break;
                 case 4:
                     done.Add("pause");
