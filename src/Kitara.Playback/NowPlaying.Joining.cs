@@ -27,22 +27,27 @@ public sealed partial class NowPlaying
         try
         {
             var follows = FindNext();
-            if (_next is not null && follows?.Path != _next.Entry.Path)
+            if (_next is { IsHeld: false } && follows?.Path != _next.Entry.Path)
             {
-                DiscardNext();
+                HoldNext();
                 follows = FindNext(); // it may have started before that
             }
 
-            if (_next is { } next)
+            if (follows is null)
             {
-                next.Entry = follows!;
-                if (!next.IsHeld) return;
+                DiscardNext();
+            }
+            else if (_next is not { } next || next.Entry.Path != follows.Path)
+            {
+                // It takes the other's place in the player, which goes on with it also when the playing one has ended by now.
+                _ = AskPlayerAsync(_next = new NextEntry(follows));
+            }
+            else
+            {
+                next.Entry = follows;
+                if (!next.IsHeld || _queue.Count > 0) return; // what is asked already counts too: it comes to this again
                 next.IsHeld = false;
                 _player.LetNextStart();
-            }
-            else if (follows is not null)
-            {
-                _ = AskPlayerAsync(_next = new NextEntry(follows));
             }
         }
         catch (Exception ex)

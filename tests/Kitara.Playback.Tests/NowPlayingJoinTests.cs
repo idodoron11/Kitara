@@ -12,7 +12,7 @@ namespace Kitara.Playback.Tests;
 /// How the <b>Entry</b> that plays next follows the playing one without a gap: one long tone is cut into
 /// <b>Tracks</b>, and what is heard has to be that tone again.
 /// </summary>
-public sealed class NowPlayingJoinTests : LibraryTestBase
+public sealed partial class NowPlayingJoinTests : LibraryTestBase
 {
     private const int Rate = 48000;
 
@@ -23,6 +23,7 @@ public sealed class NowPlayingJoinTests : LibraryTestBase
     private readonly Player _player;
     private readonly NowPlaying _nowPlaying;
     private readonly NowPlayingRecorder _recorder;
+    private readonly SnapshotRecorder _playerRecorder;
     private readonly List<float> _heard = [];
 
     public NowPlayingJoinTests()
@@ -30,13 +31,16 @@ public sealed class NowPlayingJoinTests : LibraryTestBase
         _engine = new AudioEngine(_capture, NullLogger<AudioEngine>.Instance);
         _watched = new WatchedEngine(_engine);
         _player = new Player(_watched, NullLogger<Player>.Instance, _time);
-        _nowPlaying = new NowPlaying(_player, _library, NullLogger<NowPlaying>.Instance);
+        _nowPlaying = new NowPlaying(_player, _library, NullLogger<NowPlaying>.Instance, new Random(2));
         _recorder = new NowPlayingRecorder(_nowPlaying);
+        _playerRecorder = new SnapshotRecorder(_player);
+        _watched.NamedNow = () => TitleOf(_nowPlaying.Current.Next);
     }
 
     public override void Dispose()
     {
         _recorder.Dispose();
+        _playerRecorder.Dispose();
         _nowPlaying.Dispose();
         _player.Dispose();
         _engine.Dispose();
@@ -57,6 +61,40 @@ public sealed class NowPlayingJoinTests : LibraryTestBase
 
         /// <summary>How many files have been prepared, and let start by themselves, so far.</summary>
         public int Ready { get; private set; }
+
+        /// <summary>The file that can start by itself, unless it is held at the moment.</summary>
+        public string? CanJoin => _joins ? Asked[^1] : null;
+
+        public override void DropPrepared()
+        {
+            base.DropPrepared();
+            _joins = false;
+        }
+
+        /// <summary>Which Entry Now Playing names as the next.</summary>
+        public Func<string?> NamedNow { get; set; } = () => null;
+
+        /// <summary>The one it named at each start of a prepared file, before it could hear of that.</summary>
+        public List<string?> Named { get; } = [];
+
+        public override AudioFileInfo? FollowJoin()
+        {
+            Named.Add(NamedNow());
+            return base.FollowJoin();
+        }
+
+        /// <summary>Runs once, just before or just after the next time that the join is held.</summary>
+        public (Action? Before, Action? After) AtHold { get; set; }
+
+        public override bool HoldJoin()
+        {
+            var (before, after) = AtHold;
+            AtHold = default;
+            before?.Invoke();
+            var held = base.HoldJoin();
+            after?.Invoke();
+            return held;
+        }
 
         public override Task<AudioOpenResult> PrepareNextAsync(string path)
         {
@@ -112,7 +150,7 @@ public sealed class NowPlayingJoinTests : LibraryTestBase
     {
         var buffer = new float[480 * 2];
         var deadline = DateTime.UtcNow.AddSeconds(20);
-        while (_nowPlaying.Current.State != PlayerState.Stopped)
+        while (_nowPlaying.Current.IsPlayingOrPaused)
         {
             Assert.True(DateTime.UtcNow < deadline, $"timed out; {_player.Current}");
             var got = _capture.Drain(buffer);

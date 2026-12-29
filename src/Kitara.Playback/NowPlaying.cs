@@ -759,7 +759,11 @@ public sealed partial class NowPlaying : INowPlaying
         return done.Task;
     }
 
-    /// <summary>Queues a command. What it says is about the Entry that plays when it runs, so none starts by itself meanwhile.</summary>
+    /// <summary>
+    /// Queues a command. What it says is about the Entry that plays when it runs, so none starts by itself
+    /// meanwhile. That includes its reads of the Library: with those first, the next Entry could start before a change asked
+    /// for in time was made. A big list then leaves a short gap when the playing Entry ends during that very command.
+    /// </summary>
     private bool TryPost(Action command) => TryEnqueue(() =>
     {
         HoldNext();
