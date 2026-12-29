@@ -435,6 +435,14 @@ public sealed class MainWindowSnapshotTests : MainWindowTestBase
     {
         Dispatcher.UIThread.RunJobs();
         AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        // A button that was pressed grows back for a moment, and its text is drawn a little smaller until then.
+        UiWaitUntil(
+            () =>
+            {
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                return window.GetVisualDescendants().OfType<Button>().All(button => button.RenderTransform is not { } moved || moved.Value.IsIdentity);
+            },
+            "every button has its size again");
         using var frame = window.CaptureRenderedFrame()!;
         var fileName = $"{name}.{OsName}.png";
         var baselinePath = Path.Combine(BaselineFolder(), fileName);
