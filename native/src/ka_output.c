@@ -1,7 +1,7 @@
 #include "kitara_audio.h"
+#include "ka_deck.h"
 #include "ka_fade.h"
 #include "ka_gain.h"
-#include "ka_ring.h"
 
 #include "miniaudio.h"
 
@@ -12,6 +12,9 @@
 
 #define CAPTURE_DEFAULT_RATE 48000u
 #define RAMPS_PER_SECOND 200u /* a change of gain takes 5 ms: too short to hear, too long to click */
+#define SPARES_PER_SECOND 10u /* a flush brings up to 100 ms to a full deck */
+#define DECKS 2
+#define JOINS 2u /* in the route, beside the playing deck's number: the other deck follows at its end */
 
 struct ka_output {
     int backend;
@@ -19,16 +22,18 @@ struct ka_output {
     int contextReady;
     ma_device device;
     int deviceOpen;
-    ka_ring ring;
-    int ringReady;
+    ka_deck decks[DECKS];
+    int decksReady;
+    /* The playing deck and JOINS, in one value, so the end of a deck and a host that changes its mind
+     * at the same moment never both have their way. The callback changes it only while JOINS is set. */
+    _Atomic uint32_t route;
+    _Atomic int reading;             /* written by the consumer only: nonzero while it follows the route */
     ka_gain volume;                  /* on the finished mix; outlives close and open */
     ka_fade fade;                    /* on the finished mix, whatever the volume is */
     uint32_t channels;
     uint32_t sampleRate;
     _Atomic uint64_t framesConsumed;
     _Atomic uint64_t underrunFrames; /* silence played while frames were expected */
-    _Atomic int expectData;          /* set by a write; cleared by end of stream (a flush keeps it: a
-                                        flush nothing refills starves the device) */
     _Atomic int captureRunning;   /* capture: the consumer may read */
     _Atomic int deviceRunning;    /* device/null: started and not yet stopped or lost */
     _Atomic int stopRequested;    /* the host asked for the stop that miniaudio reports next */
@@ -72,22 +77,47 @@ static void on_log(void* user, ma_uint32 level, const char* message)
 
 /* ---------------------------------------------------------------- the audio callback */
 
-/* The next frames to be heard: from the ring, then through the processing, which acts at once
- * because it comes after the ring. Devices and the capture output all play what this makes. It runs
+static ka_deck* playing_deck(ka_output* o)
+{
+    return &o->decks[atomic_load(&o->route) & 1];
+}
+
+/* The next frames of the playing deck and, where its stream ends within them and the other deck is to
+ * join it, of that one from its first frame. Returns how many there were. */
+static uint32_t read_route(ka_output* o, float* dst, uint32_t frameCount)
+{
+    uint32_t route = atomic_load(&o->route);
+    uint32_t got = ka_ring_read(&o->decks[route & 1].ring, dst, frameCount);
+    if (got == frameCount || !(route & JOINS) || !ka_deck_is_over(&o->decks[route & 1])) return got;
+    uint32_t next = !(route & 1);
+    if (!atomic_compare_exchange_strong(&o->route, &route, next)) return got; /* the host was faster: its answer counts from the next read */
+    return got + ka_ring_read(&o->decks[next].ring, dst + (size_t)got * o->channels, frameCount - got);
+}
+
+static uint32_t read_decks(ka_output* o, float* dst, uint32_t frameCount)
+{
+    atomic_store(&o->reading, 1);
+    uint32_t got = read_route(o, dst, frameCount);
+    atomic_store(&o->reading, 0);
+    return got;
+}
+
+/* The next frames to be heard: from the decks, then through the processing, which acts at once
+ * because it comes after their rings. Devices and the capture output all play what this makes. It runs
  * on the audio thread: it never allocates, locks, waits or calls managed code. Returns how many
- * frames there were. *wanted receives how many it asked the ring for: fewer than frameCount where a
+ * frames there were. *wanted receives how many it asked the decks for: fewer than frameCount where a
  * fade out ends, none after it. */
 static uint32_t render(ka_output* o, float* dst, uint32_t frameCount, uint32_t* wanted)
 {
     *wanted = ka_fade_begin(&o->fade, frameCount);
-    uint32_t got = ka_ring_read(&o->ring, dst, *wanted);
+    uint32_t got = read_decks(o, dst, *wanted);
     ka_gain_apply(&o->volume, dst, got, o->channels);
     ka_fade_apply(&o->fade, dst, got, o->channels);
     atomic_fetch_add_explicit(&o->framesConsumed, got, memory_order_relaxed);
     return got;
 }
 
-/* The device's callback: renders, zeroes what is missing, and counts what the ring should have had. */
+/* The device's callback: renders, zeroes what is missing, and counts what the deck should have had. */
 static void on_data(ma_device* device, void* output, const void* input, ma_uint32 frameCount)
 {
     ka_output* o = (ka_output*)device->pUserData;
@@ -100,7 +130,7 @@ static void on_data(ma_device* device, void* output, const void* input, ma_uint3
     memset(missing, 0, (size_t)(frameCount - got) * o->channels * sizeof(float));
     if (got == wanted) return;
     ka_fade_apply(&o->fade, missing, wanted - got, o->channels); /* the fade goes on, and so ends, without frames */
-    if (atomic_load_explicit(&o->expectData, memory_order_relaxed))
+    if (ka_deck_expects_data(playing_deck(o)))
         atomic_fetch_add_explicit(&o->underrunFrames, wanted - got, memory_order_relaxed);
 }
 
@@ -117,7 +147,8 @@ KA_API int ka_output_create(int backend, ka_output** output)
     ka_fade_init(&o->fade, 1);
     atomic_init(&o->framesConsumed, 0);
     atomic_init(&o->underrunFrames, 0);
-    atomic_init(&o->expectData, 0);
+    atomic_init(&o->route, 0);
+    atomic_init(&o->reading, 0);
     atomic_init(&o->captureRunning, 0);
     atomic_init(&o->deviceRunning, 0);
     atomic_init(&o->stopRequested, 0);
@@ -184,17 +215,19 @@ KA_API int ka_output_open(ka_output* o, uint32_t channels, uint32_t sampleRate, 
         }
     }
 
-    if (ka_ring_init(&o->ring, channels, rate) != 0) { /* about 1 s */
+    for (int i = 0; i < DECKS; i++) { /* about 1 s each */
+        if (ka_deck_init(&o->decks[i], channels, rate, rate / SPARES_PER_SECOND) == 0) continue;
+        while (i-- > 0) ka_deck_uninit(&o->decks[i]);
         ka_output_close(o);
         return KA_ERROR_OUT_OF_MEMORY;
     }
-    o->ringReady = 1;
+    o->decksReady = 1;
     o->channels = channels;
     o->sampleRate = rate;
     ka_fade_init(&o->fade, rate / RAMPS_PER_SECOND);
     atomic_store(&o->framesConsumed, 0);
     atomic_store(&o->underrunFrames, 0);
-    atomic_store(&o->expectData, 0);
+    atomic_store(&o->route, 0);
     if (actualSampleRate) *actualSampleRate = rate;
     return KA_OK;
 }
@@ -207,7 +240,7 @@ static int consumer_may_run(ka_output* o)
 
 KA_API int ka_output_start(ka_output* o)
 {
-    if (!o || !o->ringReady) return KA_ERROR_NOT_OPEN;
+    if (!o || !o->decksReady) return KA_ERROR_NOT_OPEN;
     if (consumer_may_run(o)) return KA_OK;
     /* Nothing sounds yet, so the volume need not glide: a change made while stopped holds from the first frame. */
     ka_gain_settle(&o->volume, o->sampleRate / RAMPS_PER_SECOND);
@@ -226,7 +259,7 @@ KA_API int ka_output_start(ka_output* o)
 
 KA_API int ka_output_stop(ka_output* o)
 {
-    if (!o || !o->ringReady) return KA_ERROR_NOT_OPEN;
+    if (!o || !o->decksReady) return KA_ERROR_NOT_OPEN;
     if (o->backend == KA_BACKEND_CAPTURE) {
         atomic_store(&o->captureRunning, 0);
         return KA_OK;
@@ -247,42 +280,74 @@ KA_API void ka_output_close(ka_output* o)
         ma_device_uninit(&o->device); /* stops the device and waits for its thread */
         o->deviceOpen = 0;
     }
-    if (o->ringReady) {
-        ka_ring_uninit(&o->ring);
-        o->ringReady = 0;
+    if (o->decksReady) {
+        for (int i = 0; i < DECKS; i++) ka_deck_uninit(&o->decks[i]);
+        o->decksReady = 0;
     }
     o->channels = o->sampleRate = 0;
 }
 
 /* ---------------------------------------------------------------- producer side */
 
-KA_API uint32_t ka_output_write(ka_output* o, const float* frames, uint32_t frameCount)
+static ka_deck* deck_of(ka_output* o, int deck)
 {
-    if (!o || !o->ringReady || !frames) return 0;
-    uint32_t written = ka_ring_write(&o->ring, frames, frameCount);
-    if (written) atomic_store(&o->expectData, 1);
-    return written;
+    return o && o->decksReady && deck >= 0 && deck < DECKS ? &o->decks[deck] : NULL;
 }
 
-KA_API uint32_t ka_output_writable(ka_output* o)
+KA_API uint32_t ka_output_write(ka_output* o, int deck, const float* frames, uint32_t frameCount)
 {
-    return o && o->ringReady ? ka_ring_writable(&o->ring) : 0;
+    ka_deck* d = deck_of(o, deck);
+    return d && frames ? ka_deck_write(d, frames, frameCount) : 0;
 }
 
-KA_API uint32_t ka_output_flush(ka_output* o, const float* frames, uint32_t frameCount)
+KA_API uint32_t ka_output_writable(ka_output* o, int deck)
 {
-    if (!o || !o->ringReady) return 0;
-    if (!frames) frameCount = 0;
-    uint32_t written;
-    if (consumer_may_run(o)) {
-        written = ka_ring_flush(&o->ring, frames, frameCount);
-    } else {
-        ka_ring_discard(&o->ring);
-        written = ka_ring_write(&o->ring, frames, frameCount);
-    }
-    if (written) atomic_store(&o->expectData, 1);
-    return written;
+    ka_deck* d = deck_of(o, deck);
+    return d ? ka_ring_writable(&d->ring) : 0;
 }
+
+KA_API uint32_t ka_output_flush(ka_output* o, int deck, const float* frames, uint32_t frameCount)
+{
+    ka_deck* d = deck_of(o, deck);
+    return d ? ka_deck_flush(d, frames, frames ? frameCount : 0, consumer_may_run(o)) : 0;
+}
+
+KA_API void ka_output_end_of_stream(ka_output* o, int deck, int complete)
+{
+    ka_deck* d = deck_of(o, deck);
+    if (d) ka_deck_end(d, complete);
+}
+
+KA_API uint64_t ka_output_read_position(ka_output* o, int deck)
+{
+    ka_deck* d = deck_of(o, deck);
+    return d ? ka_ring_read_position(&d->ring) : 0;
+}
+
+/* ---------------------------------------------------------------- which deck plays */
+
+KA_API int ka_output_playing_deck(ka_output* o)
+{
+    return o ? (int)(atomic_load(&o->route) & 1) : 0;
+}
+
+KA_API int ka_output_set_join(ka_output* o, int joins)
+{
+    if (!o) return 0;
+    uint32_t before = joins ? atomic_fetch_or(&o->route, JOINS) : atomic_fetch_and(&o->route, ~JOINS);
+    return (int)(before & 1);
+}
+
+KA_API void ka_output_play_deck(ka_output* o, int deck)
+{
+    if (!deck_of(o, deck)) return;
+    atomic_store(&o->route, (uint32_t)deck);
+    /* A read that began before may still be at the other deck, which is about to take another stream.
+     * As in a flush of the ring, any later read sees the new route. */
+    while (atomic_load(&o->reading)) { /* one read at most */ }
+}
+
+/* ---------------------------------------------------------------- processing */
 
 KA_API void ka_output_set_volume(ka_output* o, float gain)
 {
@@ -296,12 +361,12 @@ static uint32_t frames_in(const ka_output* o, uint32_t milliseconds)
 
 KA_API void ka_output_fade_out(ka_output* o, uint32_t milliseconds)
 {
-    if (o && o->ringReady) ka_fade_out(&o->fade, frames_in(o, milliseconds), consumer_may_run(o));
+    if (o && o->decksReady) ka_fade_out(&o->fade, frames_in(o, milliseconds), consumer_may_run(o));
 }
 
 KA_API void ka_output_fade_in(ka_output* o, uint32_t milliseconds)
 {
-    if (o && o->ringReady) ka_fade_in(&o->fade, frames_in(o, milliseconds), consumer_may_run(o));
+    if (o && o->decksReady) ka_fade_in(&o->fade, frames_in(o, milliseconds), consumer_may_run(o));
 }
 
 KA_API int ka_output_is_faded_out(ka_output* o)
@@ -314,16 +379,6 @@ KA_API uint64_t ka_output_frames_consumed(ka_output* o)
     return o ? atomic_load_explicit(&o->framesConsumed, memory_order_relaxed) : 0;
 }
 
-KA_API uint64_t ka_output_read_position(ka_output* o)
-{
-    return o ? ka_ring_read_position(&o->ring) : 0;
-}
-
-KA_API void ka_output_end_of_stream(ka_output* o)
-{
-    if (o) atomic_store(&o->expectData, 0);
-}
-
 KA_API uint64_t ka_output_underrun_frames(ka_output* o)
 {
     return o ? atomic_load_explicit(&o->underrunFrames, memory_order_relaxed) : 0;
@@ -333,14 +388,15 @@ KA_API uint64_t ka_output_underrun_frames(ka_output* o)
 
 KA_API uint32_t ka_output_capture_drain(ka_output* o, float* dst, uint32_t frameCount)
 {
-    if (!o || o->backend != KA_BACKEND_CAPTURE || !o->ringReady || !dst || !atomic_load(&o->captureRunning)) return 0;
-    /* Read first: from here on every frame of the stream is in the ring. */
-    int ended = !atomic_load(&o->expectData);
+    if (!o || o->backend != KA_BACKEND_CAPTURE || !o->decksReady || !dst || !atomic_load(&o->captureRunning)) return 0;
+    /* Read first: from here on every frame of a stream that has ended is in its deck. */
+    int ended[DECKS];
+    for (int i = 0; i < DECKS; i++) ended[i] = !ka_deck_expects_data(&o->decks[i]);
     uint32_t wanted;
     uint32_t got = render(o, dst, frameCount, &wanted);
-    /* As in on_data, but only where no frames follow: a reader that is faster than time finds the
-     * ring dry while they are only late. */
-    if (ended) ka_fade_apply(&o->fade, dst + (size_t)got * o->channels, wanted - got, o->channels);
+    /* As in on_data, but only where no frames follow: a reader that is faster than time finds a
+     * deck dry while they are only late. */
+    if (ended[ka_output_playing_deck(o)]) ka_fade_apply(&o->fade, dst + (size_t)got * o->channels, wanted - got, o->channels);
     return got;
 }
 

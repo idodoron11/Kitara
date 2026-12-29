@@ -42,10 +42,10 @@ internal static unsafe partial class NativeMethods
     internal static partial void ka_output_close(nint output);
 
     [LibraryImport(Library)]
-    internal static partial uint ka_output_write(nint output, float* frames, uint frameCount);
+    internal static partial uint ka_output_write(nint output, int deck, float* frames, uint frameCount);
 
     [LibraryImport(Library)]
-    internal static partial uint ka_output_flush(nint output, float* frames, uint frameCount);
+    internal static partial uint ka_output_flush(nint output, int deck, float* frames, uint frameCount);
 
     [LibraryImport(Library)]
     internal static partial void ka_output_set_volume(nint output, float gain);
@@ -63,10 +63,19 @@ internal static unsafe partial class NativeMethods
     internal static partial ulong ka_output_frames_consumed(nint output);
 
     [LibraryImport(Library)]
-    internal static partial ulong ka_output_read_position(nint output);
+    internal static partial ulong ka_output_read_position(nint output, int deck);
 
     [LibraryImport(Library)]
-    internal static partial void ka_output_end_of_stream(nint output);
+    internal static partial void ka_output_end_of_stream(nint output, int deck, int complete);
+
+    [LibraryImport(Library)]
+    internal static partial int ka_output_set_join(nint output, int joins);
+
+    [LibraryImport(Library)]
+    internal static partial void ka_output_play_deck(nint output, int deck);
+
+    [LibraryImport(Library)]
+    internal static partial int ka_output_playing_deck(nint output);
 
     [LibraryImport(Library)]
     internal static partial ulong ka_output_underrun_frames(nint output);

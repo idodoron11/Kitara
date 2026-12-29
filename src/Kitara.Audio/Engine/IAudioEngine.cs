@@ -1,22 +1,25 @@
 namespace Kitara.Audio;
 
 /// <summary>
-/// Plays one file at a time through an <see cref="IAudioOutput"/>: a producer thread decodes it with
+/// Plays one file after another through an <see cref="IAudioOutput"/>: a producer thread for each decodes it with
 /// Kitara's FFmpeg, resamples it to the output's rate (soxr when present, else swr) and writes
-/// interleaved f32 frames into the output's ring.
+/// interleaved f32 frames into a deck of the output. While one file is open and plays, the next can be
+/// prepared in the other deck: to take over when told to (<see cref="Prepare"/>), or to follow by itself,
+/// from its first frame directly after the last of the open one (<see cref="PrepareNextAsync"/>).
 /// </summary>
 /// <remarks>
-/// The control calls (<see cref="Open"/>, <see cref="Prepare"/>, <see cref="PrepareSeek"/>, <see cref="SwitchToPrepared"/>,
+/// The control calls (<see cref="Open"/>, <see cref="Prepare"/>, <see cref="PrepareNextAsync"/>, <see cref="JoinPrepared"/>,
+/// <see cref="HoldJoin"/>, <see cref="FollowJoin"/>, <see cref="DropPrepared"/>, <see cref="PrepareSeek"/>, <see cref="SwitchToPrepared"/>,
 /// <see cref="Play"/>, <see cref="FadeOut"/>, <see cref="Pause"/>, <see cref="Seek"/>, <see cref="Close"/>, <see cref="IDisposable.Dispose"/>)
 /// come from one thread at a time (Playback's own thread).
-/// <see cref="Position"/> may be read, and <see cref="SetVolume"/> called, from any thread. <see cref="Ended"/>, <see cref="FadedOut"/> and <see cref="Failed"/>
-/// are raised on Audio's own threads (the producer or the output's notification thread).
+/// <see cref="Position"/> may be read, and <see cref="SetVolume"/> called, from any thread. <see cref="Ended"/>, <see cref="Joined"/>, <see cref="FadedOut"/> and <see cref="Failed"/>
+/// are raised on Audio's own threads (a producer or the output's notification thread).
 /// </remarks>
 public interface IAudioEngine : IDisposable
 {
     /// <summary>
     /// Closes any open file, then opens <paramref name="path"/> and the output at the output's own
-    /// rate, and fills the ring. Does not start: call <see cref="Play"/>. Never throws for a bad file.
+    /// rate, and fills its deck. Does not start: call <see cref="Play"/>. Never throws for a bad file.
     /// </summary>
     AudioOpenResult Open(string path);
 
@@ -30,16 +33,51 @@ public interface IAudioEngine : IDisposable
     AudioOpenResult Prepare(string path);
 
     /// <summary>
+    /// Opens <paramref name="path"/> and decodes its first frames on a thread of its own, so that a slow
+    /// disk holds up nothing. Once that has succeeded, <see cref="JoinPrepared"/> lets it follow the open
+    /// file. Replaces a file prepared before. Whatever it does, the open file isn't touched.
+    /// </summary>
+    /// <returns>Completes on that thread, also when another file is prepared or the open one closes first; the result is of no interest then.</returns>
+    /// <exception cref="InvalidOperationException">No file is open.</exception>
+    Task<AudioOpenResult> PrepareNextAsync(string path);
+
+    /// <summary>
+    /// From now on the file of <see cref="PrepareNextAsync"/> starts by itself where the open one ends, or at
+    /// once if that has ended already: <see cref="Joined"/> follows, and no <see cref="Ended"/>. A file that
+    /// breaks off or fails has no end to join at.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Nothing is prepared.</exception>
+    void JoinPrepared();
+
+    /// <summary>
+    /// Keeps the prepared file from starting by itself, until <see cref="JoinPrepared"/>. True as well when
+    /// none was to; false when it has started already, and <see cref="FollowJoin"/> is due.
+    /// </summary>
+    bool HoldJoin();
+
+    /// <summary>The prepared file plays, but until <see cref="FollowJoin"/> the one before it still is the open one.</summary>
+    bool HasJoined { get; }
+
+    /// <summary>
+    /// Makes a file that has joined the open one, which everything is about from then on, and closes the one before.
+    /// </summary>
+    /// <returns>That file, with its exact length if that was counted meanwhile; null when none has joined.</returns>
+    AudioFileInfo? FollowJoin();
+
+    /// <summary>Closes the prepared file, unless it has started already.</summary>
+    void DropPrepared();
+
+    /// <summary>
     /// As <see cref="Prepare"/>, for another position in the open file: finds it and decodes its first
     /// frames while what is buffered (up to a second) still plays, so that a slow disk is not heard.
-    /// Nothing more is decoded of the old place. Replaces a file prepared before. Does nothing while no
-    /// file is open. A failure is raised as <see cref="Failed"/>.
+    /// Nothing more is decoded of the old place. A file that waits to follow stays prepared, but is held
+    /// back (<see cref="HoldJoin"/>). Does nothing while no file is open. A failure is raised as <see cref="Failed"/>.
     /// </summary>
     void PrepareSeek(TimeSpan position);
 
     /// <summary>
-    /// Puts the prepared file, at its start, in the place of the open one, which it closes, whatever is
-    /// left of that; or goes to the prepared position. The output goes on as it was: playing, faded
+    /// Goes to the prepared position; or without one puts the prepared file, at its start, in the place of
+    /// the open one, which it closes, whatever is left of that. The output goes on as it was: playing, faded
     /// out, or stopped.
     /// </summary>
     /// <exception cref="InvalidOperationException">Nothing is prepared.</exception>
@@ -62,14 +100,14 @@ public interface IAudioEngine : IDisposable
     /// <summary>Whether the last <see cref="FadeOut"/> has reached silence. Lets a handler of <see cref="FadedOut"/> that runs later tell whether that is still current.</summary>
     bool IsFadedOut { get; }
 
-    /// <summary>Stops the output at once where it is; the ring keeps its frames, so <see cref="Play"/> resumes.</summary>
+    /// <summary>Stops the output at once where it is; the decks keep their frames, so <see cref="Play"/> resumes.</summary>
     AudioError Pause();
 
     /// <summary>
     /// Moves playback to <paramref name="position"/>, sample-exact, and keeps the output's state
     /// (a paused output stays paused). Frames already queued are flushed from the consumer side,
     /// so none of them play after the seek. A position past the end ends the file
-    /// (<see cref="Ended"/>). Does nothing while no file is open. While it sounds this is a hard change:
+    /// (<see cref="Ended"/>). A file that waits to follow is held back. Does nothing while no file is open. While it sounds this is a hard change:
     /// <see cref="PrepareSeek"/> leaves room for a fade.
     /// </summary>
     void Seek(TimeSpan position);
@@ -95,8 +133,11 @@ public interface IAudioEngine : IDisposable
     /// </summary>
     bool HasEnded { get; }
 
-    /// <summary>Every frame of the open file has been consumed by the output.</summary>
+    /// <summary>Every frame of the open file has been consumed by the output, and none is to follow by itself.</summary>
     event EventHandler? Ended;
+
+    /// <summary>The prepared file has started by itself; <see cref="FollowJoin"/> makes it the open one.</summary>
+    event EventHandler? Joined;
 
     /// <summary>
     /// A <see cref="FadeOut"/> has reached silence. Raised once for each, also when the file ended or
@@ -109,7 +150,7 @@ public interface IAudioEngine : IDisposable
 
     /// <summary>
     /// The exact length of the open file, once counted, when <see cref="AudioFileInfo.DurationEstimated"/>
-    /// said Open could only estimate it. Raised once, on a background thread, and never after the
+    /// said Open could only estimate it. That of a file still to join comes with <see cref="FollowJoin"/>. Raised once, on a background thread, and never after the
     /// file was closed (or another opened).
     /// </summary>
     event EventHandler<TimeSpan>? DurationChanged;

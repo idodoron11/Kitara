@@ -14,7 +14,10 @@ docker run --rm -v "$work:/w" ubuntu:24.04 bash -c '
   cd /w
   dpkg-query -W lame speex musepack-tools
   lame --quiet -b 128 tone-44k1.wav tone.mp3
+  lame --quiet -b 320 --nores split.wav split.mp3
   speexenc -u tone-32k.wav tone.spx
   mpcenc --silent --standard tone-44k1.wav tone.mpc'
+python3 -I "$here/split-mp3.py" "$work/split.mp3" 66444 "$work/split-1.mp3" "$work/split-2.mp3"
+cp "$work/split-1.mp3" "$work/split-2.mp3" "$here/"
 cp "$work/tone.mp3" "$work/tone.spx" "$work/tone.mpc" "$here/"
 rm -rf "$work"

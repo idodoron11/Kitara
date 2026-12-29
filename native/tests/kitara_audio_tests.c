@@ -33,6 +33,8 @@ static void thread_join(test_thread t) { pthread_join(t, NULL); }
 static void yield_now(void) { sched_yield(); }
 #endif
 
+enum { SPARE = 4096 }; /* frames a flush brings to a full ring */
+
 static int g_failures = 0;
 #define CHECK(cond) do { if (!(cond)) { g_failures++; \
     fprintf(stderr, "%s:%d: CHECK failed: %s\n", __FILE__, __LINE__, #cond); } } while (0)
@@ -58,7 +60,7 @@ static void test_ring_wraps_around_without_losing_or_reordering_frames(void)
     ka_ring ring;
     float in[2 * 70], out[2 * 70];
     uint64_t written = 0, read = 0;
-    CHECK(ka_ring_init(&ring, 2, 100) == 0);
+    CHECK(ka_ring_init(&ring, 2, 100, SPARE) == 0);
 
     /* Chunks of 70 into a 100-frame ring: every second write and read straddles the end. */
     for (int round = 0; round < 20; round++) {
@@ -111,7 +113,7 @@ static void test_ring_is_correct_with_one_producer_and_one_consumer_running_conc
     uint64_t read = 0;
     uint32_t rng = 7;
     int ordered = 1;
-    CHECK(ka_ring_init(&ring, SPSC_CHANNELS, SPSC_CAPACITY) == 0);
+    CHECK(ka_ring_init(&ring, SPSC_CHANNELS, SPSC_CAPACITY, SPARE) == 0);
 
     spsc_args args = { &ring };
     thread_start start = { spsc_producer, &args };
@@ -134,7 +136,7 @@ static void test_flush_drops_exactly_the_frames_written_before_it(void)
 {
     ka_ring ring;
     float in[2 * 50], out[2 * 100];
-    CHECK(ka_ring_init(&ring, 2, 100) == 0);
+    CHECK(ka_ring_init(&ring, 2, 100, SPARE) == 0);
 
     fill_sequence(in, 0, 50, 2);
     CHECK(ka_ring_write(&ring, in, 50) == 50);
@@ -153,7 +155,7 @@ static void test_flushed_frames_free_their_space_for_the_frames_after_the_flush(
 {
     ka_ring ring;
     static float in[2 * 100], out[2 * 100];
-    CHECK(ka_ring_init(&ring, 2, 100) == 0);
+    CHECK(ka_ring_init(&ring, 2, 100, SPARE) == 0);
 
     /* A full ring, then a seek: the refill must not wait for the consumer to apply the flush. */
     fill_sequence(in, 0, 100, 2);
@@ -174,7 +176,7 @@ static void test_a_flush_hands_over_its_replacement_even_when_the_ring_is_full(v
 {
     ka_ring ring;
     static float in[2 * 10000], out[2 * 10000];
-    CHECK(ka_ring_init(&ring, 2, 10000) == 0);
+    CHECK(ka_ring_init(&ring, 2, 10000, SPARE) == 0);
     uint64_t dropped = 0;
 
     /* Twice, so the second flush also comes before the consumer has applied the first. */
@@ -229,7 +231,7 @@ static void test_a_read_at_any_moment_of_a_flush_with_a_replacement_is_full(void
 {
     ka_ring ring;
     static float frames[SPSC_CHANNELS * AROUND_CAPACITY];
-    CHECK(ka_ring_init(&ring, SPSC_CHANNELS, AROUND_CAPACITY) == 0);
+    CHECK(ka_ring_init(&ring, SPSC_CHANNELS, AROUND_CAPACITY, SPARE) == 0);
     around_args args = { &ring, 0, 0, 0, 0 };
     thread_start start = { around_consumer, &args };
     test_thread consumer = thread_run(&start);
@@ -290,7 +292,7 @@ static void test_flushes_never_hand_the_consumer_torn_or_stale_frames(void)
     uint32_t rng = 11;
     int consecutive = 1, monotonic = 1;
     int64_t last = -1;
-    CHECK(ka_ring_init(&ring, SPSC_CHANNELS, FLUSH_CAPACITY) == 0);
+    CHECK(ka_ring_init(&ring, SPSC_CHANNELS, FLUSH_CAPACITY, SPARE) == 0);
 
     flush_args args = { &ring, 0, 0 };
     thread_start start = { flush_producer, &args };
@@ -320,7 +322,7 @@ static void test_discard_empties_the_ring_while_no_consumer_runs(void)
 {
     ka_ring ring;
     float in[2 * 60], out[2 * 100];
-    CHECK(ka_ring_init(&ring, 2, 100) == 0);
+    CHECK(ka_ring_init(&ring, 2, 100, SPARE) == 0);
     fill_sequence(in, 0, 60, 2);
     CHECK(ka_ring_write(&ring, in, 60) == 60);
     ka_ring_discard(&ring);
@@ -333,7 +335,7 @@ static void test_read_position_counts_frames_read_and_frames_dropped_by_a_flush(
 {
     ka_ring ring;
     float in[2 * 80], out[2 * 100];
-    CHECK(ka_ring_init(&ring, 2, 100) == 0);
+    CHECK(ka_ring_init(&ring, 2, 100, SPARE) == 0);
     fill_sequence(in, 0, 80, 2);
     CHECK(ka_ring_write(&ring, in, 80) == 80);
     CHECK(ka_ring_read(&ring, out, 30) == 30);
@@ -469,11 +471,11 @@ static void test_capture_output_hands_back_the_frames_written_and_counts_them(vo
     CHECK(ka_output_create(KA_BACKEND_CAPTURE, &out) == KA_OK);
     CHECK(ka_output_open(out, 2, 44100, &rate) == KA_OK);
     CHECK(rate == 44100);
-    CHECK(ka_output_writable(out) == 44100); /* about 1 s of ring */
+    CHECK(ka_output_writable(out, 0) == 44100); /* about 1 s of ring */
     CHECK(ka_output_start(out) == KA_OK);
 
     fill_sequence(in, 0, 1000, 2);
-    CHECK(ka_output_write(out, in, 1000) == 1000);
+    CHECK(ka_output_write(out, 0, in, 1000) == 1000);
     CHECK(ka_output_capture_drain(out, back, 600) == 600);
     CHECK(ka_output_capture_drain(out, back + 2 * 600, 1000) == 400);
     CHECK(is_sequence(back, 0, 1000, 2));
@@ -497,7 +499,7 @@ static void test_capture_output_drains_much_faster_than_real_time(void)
     double t0 = now_seconds();
     for (uint64_t written = 0; written < 60ull * 48000; written += 4800) { /* one minute of audio */
         fill_sequence(chunk, written, 4800, 2);
-        CHECK(ka_output_write(out, chunk, 4800) == 4800);
+        CHECK(ka_output_write(out, 0, chunk, 4800) == 4800);
         uint32_t n = ka_output_capture_drain(out, chunk, 4800);
         if (!is_sequence(chunk, drained, n, 2)) ordered = 0;
         drained += n;
@@ -519,18 +521,18 @@ static void test_stopped_capture_output_hands_back_nothing_and_flush_empties_it(
     CHECK(ka_output_create(KA_BACKEND_CAPTURE, &out) == KA_OK);
     CHECK(ka_output_open(out, 2, 48000, &rate) == KA_OK);
     fill_sequence(in, 0, 100, 2);
-    CHECK(ka_output_write(out, in, 100) == 100);
+    CHECK(ka_output_write(out, 0, in, 100) == 100);
     CHECK(ka_output_capture_drain(out, back, 100) == 0); /* not started */
-    ka_output_flush(out, NULL, 0);
-    CHECK(ka_output_writable(out) == 48000);
+    ka_output_flush(out, 0, NULL, 0);
+    CHECK(ka_output_writable(out, 0) == 48000);
     CHECK(ka_output_start(out) == KA_OK);
     CHECK(ka_output_capture_drain(out, back, 100) == 0);
 
     /* Flush while running: frames written after the flush survive. */
-    CHECK(ka_output_write(out, in, 50) == 50);
-    ka_output_flush(out, NULL, 0);
+    CHECK(ka_output_write(out, 0, in, 50) == 50);
+    ka_output_flush(out, 0, NULL, 0);
     fill_sequence(in, 500, 20, 2);
-    CHECK(ka_output_write(out, in, 20) == 20);
+    CHECK(ka_output_write(out, 0, in, 20) == 20);
     CHECK(ka_output_capture_drain(out, back, 100) == 20);
     CHECK(is_sequence(back, 500, 20, 2));
     CHECK(ka_output_frames_consumed(out) == 20);
@@ -568,13 +570,13 @@ static void test_null_backend_opens_starts_stops_closes_and_reopens(void)
         CHECK(ka_output_open(out, 2, 0, &rate) == KA_OK);
         CHECK(rate > 0);
         CHECK(ka_output_frames_consumed(out) == 0);
-        CHECK(ka_output_write(out, tone, 4800) == 4800);
+        CHECK(ka_output_write(out, 0, tone, 4800) == 4800);
         CHECK(ka_output_start(out) == KA_OK);
         CHECK(wait_consumed(out, 4800));
         CHECK(ka_output_frames_consumed(out) == 4800); /* silence padding is not counted */
         CHECK(ka_output_stop(out) == KA_OK);
         uint64_t atStop = ka_output_frames_consumed(out);
-        CHECK(ka_output_write(out, tone, 4800) == 4800);
+        CHECK(ka_output_write(out, 0, tone, 4800) == 4800);
         sleep_ms(50);
         CHECK(ka_output_frames_consumed(out) == atStop); /* nothing is consumed while stopped */
         ka_output_close(out);
@@ -609,7 +611,7 @@ static void test_null_backend_counts_underruns_only_while_frames_are_expected(vo
     CHECK(ka_output_underrun_frames(out) == 0);
 
     /* A write, then the ring runs dry: the silence that follows is an underrun. */
-    CHECK(ka_output_write(out, tone, 480) == 480);
+    CHECK(ka_output_write(out, 0, tone, 480) == 480);
     CHECK(wait_consumed(out, 480));
     sleep_ms(100);
     CHECK(ka_output_underrun_frames(out) > 0);
@@ -617,8 +619,8 @@ static void test_null_backend_counts_underruns_only_while_frames_are_expected(vo
     /* Reopening resets the count; after end of stream the trailing silence is not an underrun. */
     CHECK(ka_output_open(out, 2, 0, &rate) == KA_OK);
     CHECK(ka_output_underrun_frames(out) == 0);
-    CHECK(ka_output_write(out, tone, 480) == 480);
-    ka_output_end_of_stream(out);
+    CHECK(ka_output_write(out, 0, tone, 480) == 480);
+    ka_output_end_of_stream(out, 0, 1);
     CHECK(ka_output_start(out) == KA_OK);
     CHECK(wait_consumed(out, 480));
     sleep_ms(100);
@@ -637,14 +639,14 @@ static void test_null_backend_refills_at_once_after_a_flush_and_counts_a_flush_g
     fill_sequence(tone, 0, rate, 2);
 
     /* Playing from a full ring, a flush frees the whole ring for the refill straight away. */
-    CHECK(ka_output_write(out, tone, rate) == rate);
+    CHECK(ka_output_write(out, 0, tone, rate) == rate);
     CHECK(ka_output_start(out) == KA_OK);
     CHECK(wait_consumed(out, 480));
     uint64_t underrunBefore = ka_output_underrun_frames(out);
     double flushedAt = now_seconds();
-    ka_output_flush(out, NULL, 0);
-    CHECK(ka_output_writable(out) == rate);
-    CHECK(ka_output_write(out, tone, rate) == rate);
+    ka_output_flush(out, 0, NULL, 0);
+    CHECK(ka_output_writable(out, 0) == rate);
+    CHECK(ka_output_write(out, 0, tone, rate) == rate);
     double refilledAt = now_seconds();
     sleep_ms(100);
     /* Only the time between the flush and the refill can starve, plus the device periods read in
@@ -655,9 +657,184 @@ static void test_null_backend_refills_at_once_after_a_flush_and_counts_a_flush_g
     CHECK(ka_output_underrun_frames(out) - underrunBefore <= gapFrames + rate / 50);
 
     /* A flush that nothing refills leaves the device starving: that silence is an underrun. */
-    ka_output_flush(out, NULL, 0);
+    ka_output_flush(out, 0, NULL, 0);
     sleep_ms(100);
     CHECK(ka_output_underrun_frames(out) > 0);
+    ka_output_destroy(out);
+}
+
+/* A running capture output with the sequence from 0 in deck 0 and that from 5000 in deck 1. */
+static ka_output* two_decks(uint32_t first, uint32_t second)
+{
+    ka_output* out = NULL;
+    uint32_t rate = 0;
+    static float in[2 * 1000];
+    CHECK(ka_output_create(KA_BACKEND_CAPTURE, &out) == KA_OK);
+    CHECK(ka_output_open(out, 2, 48000, &rate) == KA_OK);
+    fill_sequence(in, 0, first, 2);
+    CHECK(ka_output_write(out, 0, in, first) == first);
+    fill_sequence(in, 5000, second, 2);
+    CHECK(ka_output_write(out, 1, in, second) == second);
+    CHECK(ka_output_start(out) == KA_OK);
+    return out;
+}
+
+static void test_a_join_goes_from_the_last_frame_of_one_deck_to_the_first_of_the_other_within_a_read(void)
+{
+    float back[2 * 300];
+    ka_output* out = two_decks(100, 200);
+    ka_output_end_of_stream(out, 0, 1);
+    ka_output_set_join(out, 1);
+    CHECK(ka_output_playing_deck(out) == 0);
+    CHECK(ka_output_capture_drain(out, back, 300) == 300);
+    CHECK(is_sequence(back, 0, 100, 2));
+    CHECK(is_sequence(back + 2 * 100, 5000, 200, 2));
+    CHECK(ka_output_playing_deck(out) == 1);
+    CHECK(ka_output_read_position(out, 0) == 100);
+    CHECK(ka_output_read_position(out, 1) == 200);
+    /* It joined once: the end of the second deck leads nowhere. */
+    ka_output_end_of_stream(out, 1, 1);
+    CHECK(ka_output_capture_drain(out, back, 300) == 0);
+    CHECK(ka_output_playing_deck(out) == 1);
+    ka_output_destroy(out);
+}
+
+static void test_a_deck_does_not_join_before_its_stream_is_complete_nor_when_the_join_was_taken_back(void)
+{
+    float back[2 * 300];
+    ka_output* out = two_decks(100, 200);
+    ka_output_set_join(out, 1);
+    CHECK(ka_output_capture_drain(out, back, 300) == 100); /* more may follow */
+    ka_output_end_of_stream(out, 0, 0);                    /* it only breaks off */
+    CHECK(ka_output_capture_drain(out, back, 300) == 0);
+    ka_output_end_of_stream(out, 0, 1);
+    ka_output_set_join(out, 0);
+    CHECK(ka_output_capture_drain(out, back, 300) == 0);
+    CHECK(ka_output_playing_deck(out) == 0);
+    /* Asked for again after the end, it joins with the next read. */
+    ka_output_set_join(out, 1);
+    CHECK(ka_output_capture_drain(out, back, 300) == 200);
+    CHECK(is_sequence(back, 5000, 200, 2));
+    ka_output_destroy(out);
+}
+
+static void test_a_flush_takes_the_end_of_the_stream_back(void)
+{
+    float in[2 * 50], back[2 * 300];
+    ka_output* out = two_decks(100, 200);
+    ka_output_end_of_stream(out, 0, 1);
+    ka_output_set_join(out, 1);
+    fill_sequence(in, 700, 50, 2);
+    CHECK(ka_output_flush(out, 0, in, 50) == 50);
+    CHECK(ka_output_capture_drain(out, back, 300) == 50); /* the new place, and no join after it yet */
+    CHECK(is_sequence(back, 700, 50, 2));
+    CHECK(ka_output_playing_deck(out) == 0);
+    ka_output_destroy(out);
+}
+
+static void test_a_held_output_does_not_join(void)
+{
+    float back[2 * 300];
+    ka_output* out = two_decks(240, 200);
+    ka_output_end_of_stream(out, 0, 1);
+    ka_output_set_join(out, 1);
+    ka_output_fade_out(out, 0); /* 240 frames: silent exactly at the end of the deck */
+    CHECK(ka_output_capture_drain(out, back, 300) == 240);
+    CHECK(ka_output_capture_drain(out, back, 300) == 0);
+    CHECK(ka_output_playing_deck(out) == 0);
+    ka_output_fade_in(out, 0);
+    CHECK(ka_output_capture_drain(out, back, 300) == 200);
+    CHECK(is_sequence(back, 5000, 200, 2));
+    ka_output_destroy(out);
+}
+
+static void test_a_switch_leaves_the_rest_of_the_other_deck_unplayed(void)
+{
+    float in[2 * 10], back[2 * 300];
+    ka_output* out = two_decks(100, 200);
+    ka_output_set_join(out, 1);
+    CHECK(ka_output_capture_drain(out, back, 30) == 30);
+    ka_output_play_deck(out, 1);
+    CHECK(ka_output_playing_deck(out) == 1);
+    CHECK(ka_output_capture_drain(out, back, 100) == 100);
+    CHECK(is_sequence(back, 5000, 100, 2));
+    /* The deck that is free now takes another stream, and what is left in it never plays. */
+    fill_sequence(in, 9000, 10, 2);
+    CHECK(ka_output_flush(out, 0, in, 10) == 10);
+    ka_output_end_of_stream(out, 1, 1);
+    ka_output_set_join(out, 1);
+    CHECK(ka_output_capture_drain(out, back, 300) == 110);
+    CHECK(is_sequence(back, 5100, 100, 2));
+    CHECK(is_sequence(back + 2 * 100, 9000, 10, 2));
+    ka_output_destroy(out);
+}
+
+enum { JOIN_ROUNDS = 3000, JOIN_FRAMES = 500 };
+
+typedef struct { ka_output* out; _Atomic int done; int ordered; uint64_t next; } join_args;
+
+static void join_consumer(void* p)
+{
+    join_args* a = (join_args*)p;
+    static float chunk[2 * 777];
+    uint32_t rng = 5;
+    for (;;) {
+        int finished = atomic_load(&a->done);
+        uint32_t n = ka_output_capture_drain(a->out, chunk, 1 + next_random(&rng) % 777);
+        if (n == 0 && finished) return;
+        if (n == 0) { yield_now(); continue; }
+        if (!is_sequence(chunk, a->next, n, 2)) a->ordered = 0;
+        a->next += n;
+    }
+}
+
+/* Streams that follow each other, each in the deck that is free, while another thread plays: no
+ * frame is lost, doubled or out of place, however the joins fall, also when they are taken back. */
+static void test_joins_lose_no_frame_while_the_output_runs(void)
+{
+    ka_output* out = NULL;
+    uint32_t rate = 0;
+    static float in[2 * JOIN_FRAMES];
+    CHECK(ka_output_create(KA_BACKEND_CAPTURE, &out) == KA_OK);
+    CHECK(ka_output_open(out, 2, 48000, &rate) == KA_OK);
+    CHECK(ka_output_start(out) == KA_OK);
+    fill_sequence(in, 0, JOIN_FRAMES, 2);
+    ka_output_flush(out, 0, in, JOIN_FRAMES);
+    join_args args = { out, 0, 1, 0 };
+    thread_start start = { join_consumer, &args };
+    test_thread consumer = thread_run(&start);
+    int playing = 0;
+    for (int round = 1; round < JOIN_ROUNDS; round++) {
+        int other = !playing;
+        fill_sequence(in, (uint64_t)round * JOIN_FRAMES, JOIN_FRAMES, 2);
+        CHECK(ka_output_flush(out, other, in, JOIN_FRAMES) == JOIN_FRAMES);
+        ka_output_set_join(out, 1);
+        ka_output_end_of_stream(out, playing, 1);
+        if (round % 3 == 0 && ka_output_set_join(out, 0) == playing) {
+            yield_now();
+            CHECK(ka_output_playing_deck(out) == playing); /* it was in time, so it stays */
+            ka_output_set_join(out, 1);
+        }
+        while (ka_output_playing_deck(out) == playing) yield_now();
+        playing = other;
+    }
+    atomic_store(&args.done, 1);
+    thread_join(consumer);
+    CHECK(args.ordered);
+    CHECK(args.next == (uint64_t)JOIN_ROUNDS * JOIN_FRAMES);
+    ka_output_destroy(out);
+}
+
+static void test_a_flush_brings_100_ms_to_a_full_deck_at_any_rate(void)
+{
+    static float in[2 * 192000];
+    ka_output* out = NULL;
+    uint32_t rate = 0;
+    CHECK(ka_output_create(KA_BACKEND_CAPTURE, &out) == KA_OK);
+    CHECK(ka_output_open(out, 2, 192000, &rate) == KA_OK);
+    CHECK(ka_output_start(out) == KA_OK);
+    CHECK(ka_output_write(out, 0, in, 192000) == 192000);
+    CHECK(ka_output_flush(out, 0, in, 19200) == 19200);
     ka_output_destroy(out);
 }
 
@@ -701,6 +878,13 @@ int main(void)
     test_null_backend_refuses_a_rate_other_than_the_devices();
     test_null_backend_counts_underruns_only_while_frames_are_expected();
     test_null_backend_refills_at_once_after_a_flush_and_counts_a_flush_gap_as_an_underrun();
+    test_a_join_goes_from_the_last_frame_of_one_deck_to_the_first_of_the_other_within_a_read();
+    test_a_deck_does_not_join_before_its_stream_is_complete_nor_when_the_join_was_taken_back();
+    test_a_flush_takes_the_end_of_the_stream_back();
+    test_a_held_output_does_not_join();
+    test_a_switch_leaves_the_rest_of_the_other_deck_unplayed();
+    test_joins_lose_no_frame_while_the_output_runs();
+    test_a_flush_brings_100_ms_to_a_full_deck_at_any_rate();
     test_events_reach_the_waiting_thread_with_their_message();
     if (g_failures) fprintf(stderr, "%d check(s) failed\n", g_failures);
     else printf("all native tests passed\n");

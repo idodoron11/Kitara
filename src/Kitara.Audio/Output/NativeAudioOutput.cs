@@ -3,7 +3,7 @@ using System.Text;
 namespace Kitara.Audio;
 
 /// <summary>
-/// An <see cref="IAudioOutput"/> backed by the native wrapper. The native side owns the ring and
+/// An <see cref="IAudioOutput"/> backed by the native wrapper. The native side owns the decks and
 /// its consumer; nothing on the audio thread calls back into managed code. Notifications arrive on
 /// a managed thread that blocks in the wrapper until one is pending.
 /// </summary>
@@ -54,20 +54,20 @@ public abstract class NativeAudioOutput : IAudioOutput
         if (Handle != 0) NativeMethods.ka_output_close(Handle);
     }
 
-    public unsafe int Write(ReadOnlySpan<float> interleavedFrames)
+    public unsafe int Write(ReadOnlySpan<float> interleavedFrames, int deck = 0)
     {
         var channels = Format.Channels;
         if (Handle == 0 || channels == 0) return 0;
         var count = WholeFrames(interleavedFrames, channels);
-        fixed (float* frames = interleavedFrames) return (int)NativeMethods.ka_output_write(Handle, frames, count);
+        fixed (float* frames = interleavedFrames) return (int)NativeMethods.ka_output_write(Handle, deck, frames, count);
     }
 
-    public unsafe int Flush(ReadOnlySpan<float> replacement = default)
+    public unsafe int Flush(ReadOnlySpan<float> replacement = default, int deck = 0)
     {
         var channels = Format.Channels;
         if (Handle == 0 || channels == 0) return 0;
         var count = WholeFrames(replacement, channels);
-        fixed (float* frames = replacement) return (int)NativeMethods.ka_output_flush(Handle, frames, count);
+        fixed (float* frames = replacement) return (int)NativeMethods.ka_output_flush(Handle, deck, frames, count);
     }
 
     private static uint WholeFrames(ReadOnlySpan<float> interleavedFrames, int channels) =>
@@ -94,11 +94,20 @@ public abstract class NativeAudioOutput : IAudioOutput
 
     public long FramesConsumed => Handle == 0 ? 0 : (long)NativeMethods.ka_output_frames_consumed(Handle);
 
-    public long ReadPosition => Handle == 0 ? 0 : (long)NativeMethods.ka_output_read_position(Handle);
+    public long ReadPosition(int deck) => Handle == 0 ? 0 : (long)NativeMethods.ka_output_read_position(Handle, deck);
 
-    public void MarkEndOfStream()
+    public void MarkEndOfStream(int deck = 0, bool isComplete = true)
     {
-        if (Handle != 0) NativeMethods.ka_output_end_of_stream(Handle);
+        if (Handle != 0) NativeMethods.ka_output_end_of_stream(Handle, deck, isComplete ? 1 : 0);
+    }
+
+    public int PlayingDeck => Handle == 0 ? 0 : NativeMethods.ka_output_playing_deck(Handle);
+
+    public int SetJoin(bool joins) => Handle == 0 ? 0 : NativeMethods.ka_output_set_join(Handle, joins ? 1 : 0);
+
+    public void PlayDeck(int deck)
+    {
+        if (Handle != 0) NativeMethods.ka_output_play_deck(Handle, deck);
     }
 
     public long UnderrunFrames => Handle == 0 ? 0 : (long)NativeMethods.ka_output_underrun_frames(Handle);

@@ -23,7 +23,7 @@ public static class AudioProbe
     public static AudioProbeResult Probe(string path)
     {
         ArgumentNullException.ThrowIfNull(path);
-        var open = FFmpegDecoder.Open(path, out var decoder);
+        var open = FFmpegDecoder.Open(path, CancellationToken.None, out var decoder);
         if (decoder is null) return new AudioProbeResult(open.Error == AudioError.None ? AudioError.UnreadableFile : open.Error, null, open.Message);
         using (decoder)
         {

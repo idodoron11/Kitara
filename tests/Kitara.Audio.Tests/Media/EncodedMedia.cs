@@ -12,8 +12,9 @@ public static unsafe class EncodedMedia
     /// <summary>Encodes <paramref name="frames"/> frames of the tone with <paramref name="encoder"/> into a <paramref name="muxer"/> file.</summary>
     /// <param name="muxerOptions">Muxer options, for example <c>write_bext=1</c> for a BWF.</param>
     /// <param name="sweep">A rising sweep (not periodic, so positions in it are unambiguous) instead of the tone.</param>
+    /// <param name="first">Which frame of the endless tone the file starts with.</param>
     public static string Write(string path, string muxer, string encoder, int sampleRate, int frames,
-                               long bitRate = 0, bool sweep = false, params (string Key, string Value)[] muxerOptions)
+                               long bitRate = 0, bool sweep = false, long first = 0, params (string Key, string Value)[] muxerOptions)
     {
         KitaraFFmpeg.Describe(); // loads Kitara's FFmpeg from the test's folder
 
@@ -66,7 +67,7 @@ public static unsafe class EncodedMedia
                 var size = smallLast ? n : frameSize; // the encoder's last frame is padded with silence
                 Array.Clear(tone);
                 if (sweep) Sweep(tone, start, n, sampleRate, frames);
-                else Tone(tone, start, n, sampleRate);
+                else Tone(tone, first + start, n, sampleRate);
                 ffmpeg.av_frame_unref(frame);
                 frame->nb_samples = size;
                 frame->format = (int)codec->sample_fmt;

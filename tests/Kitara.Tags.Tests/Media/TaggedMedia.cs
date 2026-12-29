@@ -52,7 +52,7 @@ public static class TaggedMedia
     {
         var path = Path.Combine(folder, name);
         void Encoded(string muxer, string encoder, int rate, int seconds = Seconds) =>
-            EncodedMedia.Write(path, muxer, encoder, rate, seconds * rate, 0, false, ("fflags", "+bitexact"));
+            EncodedMedia.Write(path, muxer, encoder, rate, seconds * rate, 0, false, 0, ("fflags", "+bitexact"));
 
         switch (Path.GetExtension(name).ToLowerInvariant())
         {

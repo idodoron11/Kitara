@@ -11,9 +11,13 @@ File       Frames / rate        Encoder (Ubuntu 24.04 package)     Command
 tone.mp3   132300 @ 44100 Hz    lame 3.100-6build1                 lame -b 128 tone-44k1.wav (LAME gapless tag)
 tone.spx   96000 @ 32000 Hz     speex 1.2.1-2ubuntu2.24.04.2       speexenc -u tone-32k.wav (Ogg Speex, ultra-wideband)
 tone.mpc   132300 @ 44100 Hz    musepack-tools 2:0.1~r495-2build1  mpcenc --standard tone-44k1.wav (Musepack SV8)
+split-1.mp3, split-2.mp3 (added 2026-12-29)
+           66444 each @ 44100  lame 3.100-6build1                 lame -b 320 --nores split.wav, then split-mp3.py: one tone cut in two,
+                                                                  each part with a LAME gapless tag
 
 SHA-256 of the sources (make-tone.py output):
   tone-44k1.wav 4b482f4de5927676bd7a2f6b53a9af307b81d9a538ba5ac4c7d9cc534c51f02d
+  split.wav     0944c40164736de970776f671a03578f1d9ae5f724e8da49e64b0b216b4ee47f
   tone-32k.wav  987a871f1f214bbd0b63930bc229d468a24331bebf26b2383a06e054d0463222
 
 TAK and APE (added 2026-12-08): no Ubuntu package has these encoders, so they were

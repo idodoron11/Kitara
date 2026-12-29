@@ -1,15 +1,18 @@
 namespace Kitara.Audio;
 
 /// <summary>
-/// The audio output seam: where Audio's producer thread writes interleaved f32 frames.
+/// The audio output seam: where Audio's producer threads write interleaved f32 frames. It has two
+/// decks, 0 and 1, each with the frames of one file: one plays while the next file waits in the other,
+/// and where the stream of the first ends, the second can follow without a gap (<see cref="SetJoin"/>).
 /// Implementations: <see cref="DeviceAudioOutput"/> (the OS default device, shared mode),
 /// <see cref="CaptureAudioOutput"/> (tests drain it on demand) and <see cref="NullAudioOutput"/>
 /// (miniaudio's null backend, for lifecycle tests).
 /// </summary>
 /// <remarks>
-/// One producer thread calls <see cref="Write"/> and <see cref="Flush"/>.
-/// The control calls (open, start, stop, fade, close, dispose) must not overlap each other nor, except
-/// for the fades, the producer. <see cref="IsFadedOut"/>, <see cref="FramesConsumed"/> and <see cref="UnderrunFrames"/> may be read from any thread. <see cref="DeviceLost"/> and
+/// One producer thread for each deck calls <see cref="Write"/>, <see cref="Flush"/> and <see cref="MarkEndOfStream"/>.
+/// The control calls (open, start, stop, join, play a deck, fade, close, dispose) must not overlap each other nor,
+/// for open, start, stop, close and dispose, a producer. <see cref="IsFadedOut"/>, <see cref="PlayingDeck"/>,
+/// <see cref="ReadPosition"/>, <see cref="FramesConsumed"/> and <see cref="UnderrunFrames"/> may be read from any thread. <see cref="DeviceLost"/> and
 /// <see cref="Error"/> are raised on the output's own notification thread.
 /// </remarks>
 public interface IAudioOutput : IDisposable
@@ -27,22 +30,22 @@ public interface IAudioOutput : IDisposable
 
     void Close();
 
-    /// <summary>Copies as many whole frames as fit into the ring (about 1 s); never blocks.</summary>
+    /// <summary>Copies as many whole frames as fit into the deck (about 1 s); never blocks.</summary>
     /// <returns>Frames accepted.</returns>
-    int Write(ReadOnlySpan<float> interleavedFrames);
+    int Write(ReadOnlySpan<float> interleavedFrames, int deck = 0);
 
     /// <summary>
-    /// Drops every frame written so far and puts <paramref name="replacement"/> in their place, in one
-    /// step for the consumer: while running, its next read finds the replacement and not an empty ring.
+    /// Drops every frame written to the deck so far and puts <paramref name="replacement"/> in their place, in one
+    /// step for the consumer: while running, its next read finds the replacement and not an empty deck.
     /// Frames written after the flush follow it.
     /// </summary>
-    /// <param name="replacement">Interleaved frames; 4096 of them fit even when the ring is full.</param>
+    /// <param name="replacement">Interleaved frames; 100 ms of them fit even when the deck is full.</param>
     /// <returns>Frames of <paramref name="replacement"/> accepted.</returns>
-    int Flush(ReadOnlySpan<float> replacement = default);
+    int Flush(ReadOnlySpan<float> replacement = default, int deck = 0);
 
     /// <summary>
     /// Sets the gain on everything the output plays, 0 (silent) to 1 (unchanged, as at first). It acts
-    /// behind the ring, so it is heard at once, and glides there within 5 ms so it does not click. It
+    /// behind the decks, so it is heard at once, and glides there within 5 ms so it does not click. It
     /// stays when the output is closed and opened again. Any thread may call it, but not during Dispose.
     /// </summary>
     void SetVolume(double gain);
@@ -52,7 +55,7 @@ public interface IAudioOutput : IDisposable
     /// the output runs on but takes no more frames until <see cref="FadeIn"/>. It drops fast and then
     /// tails off: the gain is 1 − ln(p) / ln(100), with p the per cent of the time gone by, from 1 to
     /// 100. Zero, like all up to 5 ms, is a straight ramp of 5 ms. A fade out under way is never made
-    /// longer. It acts behind the ring, beside the volume. A stopped output holds at once.
+    /// longer. It acts behind the decks, beside the volume. A stopped output holds at once.
     /// </summary>
     void FadeOut(TimeSpan length);
 
@@ -70,21 +73,37 @@ public interface IAudioOutput : IDisposable
     long FramesConsumed { get; }
 
     /// <summary>
-    /// The consumer's place in the stream of frames written since <see cref="Open"/>: every frame
+    /// The consumer's place in the stream of frames written to the deck since <see cref="Open"/>: every frame
     /// written before it has been played or dropped by a flush. Once a flush has been applied, the
     /// frames written after it start at the number of frames written before it, so a producer that
     /// counts what it writes can tell where the consumer is in what follows the flush.
     /// </summary>
-    long ReadPosition { get; }
+    long ReadPosition(int deck);
 
     /// <summary>
     /// Producer call: no frames follow until the next <see cref="Write"/>, so the silence after the
     /// last frame is not counted in <see cref="UnderrunFrames"/>. A write or a flush ends that state.
     /// </summary>
-    void MarkEndOfStream();
+    /// <param name="deck">The deck whose stream it is.</param>
+    /// <param name="isComplete">It is the end of the file, where the other deck may join; false when the stream only breaks off here.</param>
+    void MarkEndOfStream(int deck = 0, bool isComplete = true);
 
     /// <summary>
-    /// Silent frames the device played, other than in a hold, because the ring ran dry while frames were expected, since
+    /// Whether the other deck follows the playing one, from its first frame, directly after the last frame
+    /// of its complete stream, or with the next read if that is over already. It happens once: from then on
+    /// the other deck plays, and nothing joins it until this is called again. Not while a fade out holds.
+    /// </summary>
+    /// <returns>The deck that plays: another than before means that it has joined, so taking that back came too late.</returns>
+    int SetJoin(bool joins);
+
+    /// <summary>Plays <paramref name="deck"/> from the next read on, whatever is left in the other, and with no join. Opened, an output plays deck 0.</summary>
+    void PlayDeck(int deck);
+
+    /// <summary>The deck that plays.</summary>
+    int PlayingDeck { get; }
+
+    /// <summary>
+    /// Silent frames the device played, other than in a hold, because the playing deck ran dry while frames were expected, since
     /// the output was opened. A capture output never underruns: its consumer waits for the producer.
     /// </summary>
     long UnderrunFrames { get; }

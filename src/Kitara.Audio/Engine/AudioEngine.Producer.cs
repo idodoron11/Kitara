@@ -1,0 +1,202 @@
+namespace Kitara.Audio;
+
+public sealed partial class AudioEngine
+{
+    /// <summary>The producer of one opened file: decode, write, and notice what the output has reached: the file's start when it joined, the end of a fade out, and the file's end.</summary>
+    private sealed class Producer(AudioEngine engine, OpenedFile file, int outputRate)
+    {
+        private readonly float[] _buffer = new float[Math.Max(1, outputRate / ChunksPerSecond) * Channels];
+        private int _offset, _frames;
+        private bool _endOfFile;       // nothing more is decoded
+        private bool _isEndMarked;     // and all of it is written, which the output knows
+        private volatile bool _ended;  // the output has played it all; changes under the lock of the ends
+        private bool _isOver;          // no end is to come: it has ended, failed, or never decodes
+        private bool _isJoinReported;
+        private Exception? _failure;   // not reported yet
+        private readonly ManualResetEventSlim _stopRequested = new(false, spinCount: 0);
+
+        public Thread? Thread { get; private set; }
+
+        public bool HasEnded => _ended;
+
+        /// <summary>It is the file that plays as far as the controlling thread knows; what happens to another waits until it is.</summary>
+        private bool IsOpenFile => engine._file == file;
+
+        /// <summary>Seeks the decoder and decodes the first chunk, writing nothing. A failure is reported, and nothing follows then.</summary>
+        public void SeekAndDecode(TimeSpan position)
+        {
+            try
+            {
+                file.Decoder.Seek(position);
+                Decode();
+            }
+            catch (Exception ex)
+            {
+                Fail(ex);
+            }
+        }
+
+        /// <summary>Decodes the first chunk, writing nothing. Null, or why that failed.</summary>
+        public AudioOpenResult? DecodeFirst() => FailureOf(Decode);
+
+        /// <summary>Flushes the deck, with what is decoded and not written yet in place of what it held.</summary>
+        public void FlushOutput() => Wrote(engine._output.Flush(Pending, file.Deck));
+
+        /// <summary>One to go on from this stopped one, which only notices ends: the decoder is no longer its own.</summary>
+        public Producer WithoutDecoding() => new(engine, file, outputRate) { _isOver = true, _ended = _ended, _endOfFile = true, _isEndMarked = true };
+
+        /// <summary>Writes until the deck is full or the file ends. Null, or why decoding failed.</summary>
+        public AudioOpenResult? Prefill() => FailureOf(() =>
+        {
+            while (Pump()) { }
+        });
+
+        private static AudioOpenResult? FailureOf(Action decoding)
+        {
+            try
+            {
+                decoding();
+                return null;
+            }
+            catch (Exception ex)
+            {
+                return AudioOpenResult.Failed(ErrorOf(ex), ex.Message);
+            }
+        }
+
+        private static AudioError ErrorOf(Exception ex) => ex is AudioDecodeException decode ? decode.Error : AudioError.CorruptFile;
+
+        /// <summary>The next file follows after all: the end that was noticed is not one to stop at. Under the lock of the ends.</summary>
+        public void TakeBackEnd()
+        {
+            if (_ended) _ended = _isOver = false;
+        }
+
+        public void Start()
+        {
+            Thread = new Thread(Run) { IsBackground = true, Name = "kitara-producer", Priority = ThreadPriority.AboveNormal };
+            Thread.Start();
+        }
+
+        public void RequestStop() => _stopRequested.Set();
+
+        public void StopAndJoin()
+        {
+            RequestStop();
+            Thread?.Join();
+        }
+
+        private void Run()
+        {
+            while (!_stopRequested.IsSet)
+            {
+                try
+                {
+                    Report();
+                    if (Pump()) continue;
+                }
+                catch (Exception ex)
+                {
+                    Fail(ex); // and goes on: what is in the deck still plays, and may fade out
+                }
+
+                // A wait can take 15 ms, which after a cut would be silence that a listener hears.
+                if (engine._isCut && IsOpenFile && engine._fadesOut != engine._fadesReported) Thread.Yield();
+                else _stopRequested.Wait(5);
+            }
+        }
+
+        /// <summary>Raises what the output has reached since the last time: the start of a file that joined, or of the open one its failure, its end, and then that of a fade out.</summary>
+        private void Report()
+        {
+            if (!IsOpenFile)
+            {
+                ReportJoin();
+                return;
+            }
+
+            ReportFailure();
+            if (HasJustEnded())
+            {
+                LogEnded(engine._logger, file.Path);
+                engine.Ended?.Invoke(engine, EventArgs.Empty);
+            }
+
+            var fades = engine._fadesOut; // before asking about the last one
+            if (fades == engine._fadesReported || !engine.IsFadedOut) return;
+            engine._fadesReported = fades;
+            engine.FadedOut?.Invoke(engine, EventArgs.Empty);
+        }
+
+        private void ReportJoin()
+        {
+            lock (engine._endLock) // a switch to this file is not a join
+            {
+                if (_isJoinReported || IsOpenFile || engine._output.PlayingDeck != file.Deck) return;
+                _isJoinReported = true;
+            }
+
+            LogJoined(engine._logger, file.Path);
+            engine.Joined?.Invoke(engine, EventArgs.Empty);
+        }
+
+        private bool HasJustEnded()
+        {
+            lock (engine._endLock)
+            {
+                if (_isOver || !_isEndMarked || engine._joins) return false;
+                if (engine._output.ReadPosition(file.Deck) < engine._written[file.Deck]) return false;
+                return _isOver = _ended = true;
+            }
+        }
+
+        /// <summary>One step: decode a chunk if none is pending, write what fits. True if frames moved.</summary>
+        private bool Pump()
+        {
+            Decode();
+            if (_frames > 0) return Wrote(engine._output.Write(Pending, file.Deck)) > 0;
+            if (!_isEndMarked) engine._output.MarkEndOfStream(file.Deck);
+            _isEndMarked = true;
+            return false;
+        }
+
+        private ReadOnlySpan<float> Pending => _buffer.AsSpan(_offset * Channels, _frames * Channels);
+
+        private int Wrote(int frames)
+        {
+            _offset += frames;
+            _frames -= frames;
+            engine._written[file.Deck] += frames;
+            return frames;
+        }
+
+        /// <summary>Decodes the next chunk if none is pending.</summary>
+        private void Decode()
+        {
+            if (_frames != 0 || _endOfFile) return;
+            _offset = 0;
+            _frames = file.Decoder.Read(_buffer);
+            _endOfFile = _frames == 0;
+        }
+
+        /// <summary>Nothing more is decoded, and the failure is reported; of no interest once another takes over.</summary>
+        private void Fail(Exception ex)
+        {
+            if (_stopRequested.IsSet) return;
+            _endOfFile = _isEndMarked = _isOver = true;
+            _frames = 0;
+            engine._output.MarkEndOfStream(file.Deck, isComplete: false);
+            if (ex is AudioDecodeException) LogDecodeFailed(engine._logger, file.Path, ex.Message);
+            else LogProducerCrashed(engine._logger, ex, file.Path);
+            _failure = ex;
+            if (IsOpenFile) ReportFailure();
+        }
+
+        private void ReportFailure()
+        {
+            if (_failure is not { } failure) return;
+            _failure = null;
+            engine.RaiseFailed(ErrorOf(failure), failure.Message);
+        }
+    }
+}

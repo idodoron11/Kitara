@@ -9,6 +9,18 @@ internal abstract class ForwardingEngine(IAudioEngine inner) : IAudioEngine
 
     public virtual AudioOpenResult Prepare(string path) => inner.Prepare(path);
 
+    public virtual Task<AudioOpenResult> PrepareNextAsync(string path) => inner.PrepareNextAsync(path);
+
+    public virtual void JoinPrepared() => inner.JoinPrepared();
+
+    public virtual bool HoldJoin() => inner.HoldJoin();
+
+    public bool HasJoined => inner.HasJoined;
+
+    public virtual AudioFileInfo? FollowJoin() => inner.FollowJoin();
+
+    public void DropPrepared() => inner.DropPrepared();
+
     public void PrepareSeek(TimeSpan position) => inner.PrepareSeek(position);
 
     public void SwitchToPrepared() => inner.SwitchToPrepared();
@@ -32,6 +44,8 @@ internal abstract class ForwardingEngine(IAudioEngine inner) : IAudioEngine
     public bool HasEnded => inner.HasEnded;
 
     public event EventHandler? Ended { add => inner.Ended += value; remove => inner.Ended -= value; }
+
+    public event EventHandler? Joined { add => inner.Joined += value; remove => inner.Joined -= value; }
 
     public event EventHandler? FadedOut { add => inner.FadedOut += value; remove => inner.FadedOut -= value; }
 

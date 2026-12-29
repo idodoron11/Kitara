@@ -1,14 +1,17 @@
 /* Kitara native wrapper: the audio output behind Kitara.Audio's output seam.
  *
- * An output owns a ring of interleaved f32 frames (about 1 s at the output's rate) and one
- * consumer of it:
+ * An output owns two decks, each a ring of interleaved f32 frames (about 1 s at the output's rate)
+ * for the stream of one file, and one consumer of them:
  *   KA_BACKEND_DEVICE   miniaudio, shared mode, the OS default playback device (the product);
  *   KA_BACKEND_CAPTURE  no device: whoever calls ka_output_capture_drain is the consumer (tests);
  *   KA_BACKEND_NULL     miniaudio's null backend, a real device thread with no sound (CI lifecycle tests).
  *
- * The device callback takes frames out of the ring, applies the volume and the fade, zero-fills any
+ * One deck plays while the next file waits in the other. Where the stream of the playing deck ends,
+ * the callback goes on with the first frame of the other one, if the host asked for that join.
+ *
+ * The device callback takes frames out of the playing deck, applies the volume and the fade, zero-fills any
  * shortfall and counts them; a capture output runs the same code. It never allocates, locks or
- * waits. Processing sits behind the ring so that a change is heard at once, not after what is
+ * waits. Processing sits behind the decks so that a change is heard at once, not after what is
  * buffered: settings reach the callback as whole values swapped in atomically. Nothing calls back
  * into the host: there is no callback registration in this API, so no managed code ever runs on the
  * audio thread. Notifications (device lost, errors) are delivered by a host thread blocking in
@@ -17,11 +20,12 @@
  * Shared mode only. The wrapper never changes a device's sample rate, exclusive state or the
  * system's default device: it opens the default device as it is, at its own rate.
  *
- * Threads: one producer thread calls ka_output_write / ka_output_writable / ka_output_flush; the
- * control calls (open, start, stop, fade_out, fade_in, close, destroy) must not overlap each other,
- * nor, except for the fades, the producer. ka_output_set_volume, ka_output_is_faded_out,
- * ka_output_frames_consumed, ka_output_read_position and ka_output_underrun_frames may be called from
- * any thread. */
+ * Threads: one producer thread for each deck calls ka_output_write / ka_output_writable /
+ * ka_output_flush / ka_output_end_of_stream; the control calls (open, start, stop, set_join,
+ * play_deck, fade_out, fade_in, close, destroy) must not overlap each other, nor, for open, start,
+ * stop, close and destroy, a producer. ka_output_set_volume, ka_output_is_faded_out,
+ * ka_output_playing_deck, ka_output_frames_consumed, ka_output_read_position and
+ * ka_output_underrun_frames may be called from any thread. */
 #ifndef KITARA_AUDIO_H
 #define KITARA_AUDIO_H
 
@@ -80,23 +84,38 @@ KA_API void ka_output_close(ka_output* output);
 
 /* Producer calls. Never block (a flush while the output runs may spin for the length of one
  * consumer copy). */
-KA_API uint32_t ka_output_write(ka_output* output, const float* frames, uint32_t frameCount);
-KA_API uint32_t ka_output_writable(ka_output* output);
-/* Drops every frame written so far and puts the given frames (none: NULL and 0) in their place, in
+KA_API uint32_t ka_output_write(ka_output* output, int deck, const float* frames, uint32_t frameCount);
+KA_API uint32_t ka_output_writable(ka_output* output, int deck);
+/* Drops every frame written to the deck so far and puts the given frames (none: NULL and 0) in their place, in
  * one step for the consumer: its next read finds them, so a seek leaves no gap. While the output runs
  * the consumer drops the old frames at its next read; while it is stopped they go at once. Either
  * way their space is writable when this returns. Returns how many of the given frames fitted: at
- * least 4096 do. A flush does not end "frames expected": if it brings no frames and none are written
+ * least 100 ms do. A flush does not end "frames expected": if it brings no frames and none are written
  * after it, the silence is an underrun. */
-KA_API uint32_t ka_output_flush(ka_output* output, const float* frames, uint32_t frameCount);
+KA_API uint32_t ka_output_flush(ka_output* output, int deck, const float* frames, uint32_t frameCount);
+/* Nothing follows what is written to the deck, so the silence after it is not an underrun. Complete: it
+ * is the end of the file, and the other deck may join there. Not complete: it only breaks off, as where
+ * a seek or a damaged file leaves it. The next write or flush takes it back. */
+KA_API void ka_output_end_of_stream(ka_output* output, int deck, int complete);
+
+/* Control calls, also while the output runs. After ka_output_open deck 0 plays and nothing joins. */
+/* Whether the deck that does not play follows the playing one, from its first frame, directly after the
+ * last frame of a complete stream (or with the next read, if that is over). A join happens once: the
+ * deck that joined then plays, and what follows it has to be asked for again. Returns the deck that
+ * plays: taking a join back came too late if that is another than before. A held output does not join. */
+KA_API int ka_output_set_join(ka_output* output, int joins);
+/* Plays the given deck from the next read on, whatever is left in the other, and with no join. The other
+ * one is free when this returns (it may spin for the length of one consumer copy). */
+KA_API void ka_output_play_deck(ka_output* output, int deck);
+KA_API int ka_output_playing_deck(ka_output* output);
 
 /* Sets the gain on everything the output plays, clamped to 0 (silent) .. 1 (samples unchanged, as at
- * first). It acts behind the ring, on what the device takes next, and ramps there over 5 ms so it
+ * first). It acts behind the decks, on what the device takes next, and ramps there over 5 ms so it
  * does not click; a stopped output starts at it. It outlives close and open. Any thread. */
 KA_API void ka_output_set_volume(ka_output* output, float gain);
 
 /* Fades everything the output plays down to silence, from the level it has reached, and then holds: no
- * frame is taken from the ring until the next fade in, though the device runs on. The gain is
+ * frame is taken from the decks until the next fade in, though the device runs on. The gain is
  * 1 - ln(p) / ln(100), p being the per cent of the time gone by, from 1 to 100; as short as 5 ms, the
  * least it takes, it is a straight line. A fade out under way is never made longer. It acts behind the
  * ring and beside the volume, as that does. A stopped output holds at once. A fade out also comes to
@@ -109,18 +128,15 @@ KA_API void ka_output_fade_in(ka_output* output, uint32_t milliseconds);
 /* Whether the fade out asked for last has reached silence, so that the output holds. */
 KA_API int ka_output_is_faded_out(ka_output* output);
 
-/* Frames the consumer has taken from the ring since open (flushed frames are not counted). */
+/* Frames the consumer has taken from both decks since open (flushed frames are not counted). */
 KA_API uint64_t ka_output_frames_consumed(ka_output* output);
 
-/* The consumer's place in the stream of written frames since open: every frame written before it
+/* The consumer's place in the stream of frames written to the deck since open: every one written before it
  * has been played or dropped by a flush. Right after a flush is applied it equals the number of
  * frames written before the flush, so a host can place the frames it writes after a flush. */
-KA_API uint64_t ka_output_read_position(ka_output* output);
+KA_API uint64_t ka_output_read_position(ka_output* output, int deck);
 
-/* Producer call: no frames follow until the next write, so the silence the device plays after the
- * last frame is not an underrun. The next write with frames ends that state. */
-KA_API void ka_output_end_of_stream(ka_output* output);
-/* Silent frames the device callback played, other than in a hold, because the ring ran dry while
+/* Silent frames the device callback played, other than in a hold, because the playing deck ran dry while
  * frames were expected (after a write and before end of stream), since open. Capture outputs never
  * underrun. */
 KA_API uint64_t ka_output_underrun_frames(ka_output* output);
