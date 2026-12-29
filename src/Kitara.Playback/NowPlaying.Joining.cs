@@ -30,7 +30,7 @@ public sealed partial class NowPlaying
 
     // Used on Now Playing's thread only.
     private NextEntry? _next;
-    private (EntryId Playing, EntryId Next, bool IsAllowed, FieldValues NextFields)? _mayOverlap; // what the Fields of the two say, so they are read once; null once they or the settings may have changed
+    private (EntryId Playing, EntryId Next, bool IsAllowed, FieldValues? NextFields)? _mayOverlap; // what the Fields of the two say, so they are read once (no NextFields when that failed); null once they or the settings may have changed
     private readonly Dictionary<EntryId, PlayerError> _cannotFollow = []; // those found out about since the playing Entry last came near its end or was resumed
     private PlayingEntry? _endedAtJoin; // what played before the last Entry that started by itself in the player
 
@@ -123,7 +123,7 @@ public sealed partial class NowPlaying
         {
             // Its curve is read with that, once for all.
             var read = Read(() => FieldsOf([playing, next], [.. CrossfadeRules.Fields, .. TrackEqualiser.Fields]), null);
-            _mayOverlap = known = (playing.Id, next.Id, read is [var from, var to] && CrossfadeRules.Allow(settings, from, to), read?[1] ?? FieldValues.Empty);
+            _mayOverlap = known = (playing.Id, next.Id, read is [var from, var to] && CrossfadeRules.Allow(settings, from, to), read?[1]);
         }
 
         return known.IsAllowed;
@@ -177,6 +177,14 @@ public sealed partial class NowPlaying
             passedOver = error;
         }
 
-        FollowStarted(next.Entry, FieldsOf(next.Entry), passed, passedOver);
+        // What was asked about its curve before may have failed, or still be on its way; nothing is known when this fails too.
+        var fields = ReadFieldsOf(next.Entry);
+        if (fields is not null)
+        {
+            next.Equaliser.Reading = null;
+            if (next.Equaliser.Follow(fields)) _player.UpdateEqualiser();
+        }
+
+        FollowStarted(next.Entry, fields ?? FieldValues.Empty, passed, passedOver);
     }
 }

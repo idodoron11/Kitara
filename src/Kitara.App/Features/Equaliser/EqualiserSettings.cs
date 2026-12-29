@@ -34,7 +34,7 @@ public static class EqualiserSettings
         ArgumentNullException.ThrowIfNull(presets);
         var all = presets.All;
         if (settings.Get(ByGenre)) return new EqualiserChoice(null, all);
-        var chosen = settings.Get(Preset) is { } name ? all.FirstOrDefault(p => p.Name == name)?.Curve : settings.Get(Manual)?.ToCurve();
+        var chosen = settings.Get(Preset) is { } name ? all.Find(name)?.Curve : settings.Get(Manual)?.ToCurve();
         return new EqualiserChoice(chosen ?? EqualiserCurve.Flat, all);
     }
 

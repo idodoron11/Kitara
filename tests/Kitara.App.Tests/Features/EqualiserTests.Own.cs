@@ -13,6 +13,7 @@ using Kitara.App.Features.Messages;
 using Kitara.Audio;
 using Kitara.Audio.Tests;
 using Kitara.Platform;
+using Kitara.Playback;
 
 namespace Kitara.App.Tests.Features;
 
@@ -331,12 +332,12 @@ public sealed partial class EqualiserTests
         Answer(dialog, "You already have a preset “Mine”. Replace it?", "NoButton");
         Assert.True(dialog.IsVisible);
         _presets.Reload();
-        Assert.Equal(1, _presets.Find("Mine")!.Curve.Gains[0]);
+        Assert.Equal(1, _presets.All.Find("Mine")!.Curve.Gains[0]);
 
         SaveAs(dialog, "mine");
         Answer(dialog, "You already have a preset “Mine”. Replace it?", "YesButton");
         UiWaitUntil(() => !dialog.IsVisible, "it is saved");
-        Assert.Equal((EqualiserCurve.Flat, "Mine"), (_presets.Find("Mine")!.Curve, Shown(equaliser)));
+        Assert.Equal((EqualiserCurve.Flat, "Mine"), (_presets.All.Find("Mine")!.Curve, Shown(equaliser)));
         Assert.Single(Directory.GetFiles(EqualiserFolder));
 
         Assert.Equal("Mine", Part<TextBox>(OpenSave(equaliser), "NameBox").Text); // the next time, its name is there to keep

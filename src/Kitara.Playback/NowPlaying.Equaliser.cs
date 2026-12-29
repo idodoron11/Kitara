@@ -17,6 +17,7 @@ public sealed partial class NowPlaying
     {
         private readonly Lock _lock = new();
         private volatile TrackEqualiser _track = TrackEqualiser.None;
+        private bool _isKnown; // whether anything was said about it yet
 
         public TrackEqualiser Track => _track;
 
@@ -25,7 +26,7 @@ public sealed partial class NowPlaying
         /// <summary>What is being read about it now; what was asked earlier is of no interest any more. Now Playing's thread only.</summary>
         public Task<FieldValues>? Reading { get; set; }
 
-        /// <summary>Takes what the <b>Fields</b> say. A preset of its own that the user left stays left while it is the same one.</summary>
+        /// <summary>Takes what the <b>Fields</b> say. A preset of its own that the user left, maybe before it was known, stays left while it is the same one.</summary>
         /// <returns>Whether that is something new.</returns>
         public bool Follow(FieldValues fields)
         {
@@ -33,18 +34,19 @@ public sealed partial class NowPlaying
             lock (_lock)
             {
                 var before = _track;
-                if (said.Preset == before.Preset && said.Genres.SequenceEqual(before.Genres)) return false;
-                _track = said with { IsPresetLeft = before.IsPresetLeft && said.Preset == before.Preset };
-                return true;
+                var isNew = said.Preset != before.Preset || !said.Genres.SequenceEqual(before.Genres);
+                if (isNew) _track = said with { IsPresetLeft = before.IsPresetLeft && (said.Preset == before.Preset || !_isKnown) };
+                _isKnown = true;
+                return isNew;
             }
         }
 
-        /// <summary>The curve that the user chose takes the place of its own preset, if it has one.</summary>
+        /// <summary>The curve that the user chose takes the place of its own preset, if it has one or that is still to be known.</summary>
         public void LeavePreset()
         {
             lock (_lock)
             {
-                if (_track is { Preset: not null, IsPresetLeft: false }) _track = _track with { IsPresetLeft = true };
+                if (_track.Preset is not null || !_isKnown) _track = _track with { IsPresetLeft = true };
             }
         }
     }
@@ -78,9 +80,10 @@ public sealed partial class NowPlaying
     /// <summary>The equaliser of <paramref name="next"/>, which is to follow the playing Entry.</summary>
     private EntryEqualiser EqualiserOfNext(Entry next)
     {
-        if (_mayOverlap is { } known && known.Next == next.Id) return EqualiserWith(known.NextFields);
+        var wasAsked = _mayOverlap?.Next == next.Id;
+        if (wasAsked && _mayOverlap?.NextFields is { } fields) return EqualiserWith(fields);
         var equaliser = new EntryEqualiser(this);
-        ReadCurve(equaliser, next, LongestWaitForCurve);
+        ReadCurve(equaliser, next, LongestWaitForCurve, isRetry: wasAsked);
         return equaliser;
     }
 
@@ -88,7 +91,8 @@ public sealed partial class NowPlaying
     /// Asks the Library again what it says about the curve of <paramref name="entry"/>. When it takes longer than <paramref name="patience"/>, or fails,
     /// the Entry keeps the curve it has, until the answer is there.
     /// </summary>
-    private void ReadCurve(EntryEqualiser equaliser, Entry entry, TimeSpan patience = default)
+    /// <param name="isRetry">The same was asked just now and failed, which is logged already.</param>
+    private void ReadCurve(EntryEqualiser equaliser, Entry entry, TimeSpan patience = default, bool isRetry = false)
     {
         var read = equaliser.Reading = ReadCurveFieldsAsync(entry);
         if (Task.WaitAny([read], patience) == 0) Try(Take);
@@ -96,6 +100,7 @@ public sealed partial class NowPlaying
 
         void Take()
         {
+            if (isRetry && read.Exception is not null) return;
             if (equaliser.Reading != read || !equaliser.Follow(read.GetAwaiter().GetResult())) return;
             _player.UpdateEqualiser();
             if (equaliser == _playingEqualiser) Publish();

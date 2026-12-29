@@ -286,7 +286,7 @@ public sealed partial class EqualiserTests : MainWindowTestBase
     public void The_curves_are_those_of_the_presets()
     {
         Assert.Equal(29, EqualiserPresets.BuiltIn.Count);
-        IReadOnlyList<double> Of(string name) => _presets.Find(name)!.Curve.Gains;
+        IReadOnlyList<double> Of(string name) => _presets.All.Find(name)!.Curve.Gains;
 
         // Two of them, and two sums over all that a wrong figure anywhere would change.
         Assert.Equal([5.9, 4.8, 1.5, -1.8, -4.6, -1.1, 2.6, 5.5, 6.6, 7], Of("Rock"));
@@ -294,7 +294,7 @@ public sealed partial class EqualiserTests : MainWindowTestBase
         var gains = EqualiserPresets.BuiltIn.SelectMany(p => p.Curve.Gains.Prepend(p.Curve.PreAmp)).ToList();
         Assert.Equal(260.7, gains.Sum(), 1e-9);
         Assert.Equal(43918.6, gains.Select((gain, i) => gain * (i + 1)).Sum(), 1e-6);
-        Assert.Null(_presets.Find("rock"));
+        Assert.Null(_presets.All.Find("rock"));
     }
 
     // ------------------------------------------------------------------ what is heard

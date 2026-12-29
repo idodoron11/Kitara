@@ -8,6 +8,13 @@ public sealed record EqualiserPreset(string Name, EqualiserCurve Curve);
 /// <summary>The <b>Equaliser presets</b> that come with Kitara, in the order of their names. They cannot be changed; <see cref="EqualiserPresetStore"/> has the user's own too.</summary>
 public static class EqualiserPresets
 {
+    /// <summary>The preset with exactly this name, or null. The letters count, not how Unicode writes them: a tag can do that in another way.</summary>
+    public static EqualiserPreset? Find(this IReadOnlyList<EqualiserPreset> presets, string name)
+    {
+        var tidy = EqualiserPresetName.Tidy(name);
+        return presets.FirstOrDefault(preset => preset.Name == tidy);
+    }
+
     public static IReadOnlyList<EqualiserPreset> BuiltIn { get; } =
     [
         // The pre-amplifier, then the bands from 31.25 Hz to 16 kHz, in dB.

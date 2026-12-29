@@ -175,7 +175,7 @@ public sealed class NowPlayingEqualiserTests : NowPlayingTestBase
     {
         var tracks = await AddAsync(6, "A=Half", "B=Quarter");
         using var nowPlaying = Start(Chosen);
-        nowPlaying.SetCrossfade(new CrossfadeSettings(TimeSpan.FromSeconds(1), TimeSpan.Zero, ExceptAlbums: false, WhenSkipping: true));
+        nowPlaying.SetCrossfade(OneSecond);
         await nowPlaying.PlayNowAsync(tracks, 0);
         Hear(Rate, 0.5, "A alone");
 
@@ -192,6 +192,69 @@ public sealed class NowPlayingEqualiserTests : NowPlayingTestBase
 
         Take(Rate / 2);
         Hear(Rate / 2, 0.25, "B alone");
+    }
+
+    /// <summary>The Track that follows by itself, whose Fields were read to see whether it may overlap. A change counts for it although that was before.</summary>
+    [Theory]
+    [InlineData("Nothing", 0.5, 0.25)]
+    [InlineData("Its preset is replaced", 1, 0.4)]
+    [InlineData("It gets another preset", 0.5, 0.2)]
+    [InlineData("By genre", 0.5, 0.25)]
+    public async Task In_a_crossfade_at_the_end_each_track_keeps_its_own_also_after_a_late_change(string name, double playing, double following)
+    {
+        const int Length = 9 * Rate / 2;
+        var tracks = await AddAsync(4.5, "A=Half", "B=Quarter:Fifth", "C");
+        var engine = new WatchedEngine(_engine);
+        using var player = new Player(engine, new ListLogger<Player>());
+        using var nowPlaying = Start(Chosen, player);
+        nowPlaying.SetCrossfade(OneSecond);
+        await nowPlaying.PlayNowAsync(tracks, 0);
+        nowPlaying.Settle(player);
+        Hear(Rate, 0.5, "A before it");
+        WaitUntil(() => GainOf(engine.Next) == 0.25, "B is prepared");
+
+        // The same as without a crossfade, but that A has a preset of its own.
+        LateChanges[name].Do(this, nowPlaying);
+        nowPlaying.Settle(player);
+        WaitUntil(() => GainOf(engine.Next) == following, "the change is known");
+        nowPlaying.Settle(player);
+
+        HearGlide();
+        Hear(Length - (2 * Rate) - Glide, playing, "A alone");
+        HearGlide(); // the ramp of B
+        var heard = Take(Rate - Glide);
+        for (var i = 0; i < Rate - Glide; i++)
+        {
+            var falling = 1 - ((Glide + i + 1) / (double)Rate);
+            Assert.Equal(Level * ((playing * falling) + following) / (falling + 1), heard[2 * i], 1e-4);
+        }
+
+        Hear(Rate / 2, following, "B alone");
+    }
+
+    [Fact]
+    public async Task The_same_file_as_a_track_of_the_library_has_the_tracks_preset()
+    {
+        var tracks = await AddAsync(3, "A");
+        Write("B", 3);
+        using var nowPlaying = Start(Chosen);
+        nowPlaying.SetSmoothFades(false);
+        await nowPlaying.PlayFileAsync(Path.Combine(_music, "B.wav"));
+        nowPlaying.SetRepeat(RepeatMode.All);
+        await nowPlaying.QueueLastAsync(tracks);
+        await ScanAsync();
+        SetField(FieldCode.EqualiserName, "'Quarter'", "B");
+        nowPlaying.Next();
+        nowPlaying.Settle(_player); // B, still as a file outside the Library, is ready to follow
+        HearGlide(); // the cut
+        Hear(Rate, 0.8, "A");
+
+        await nowPlaying.QueueNextAsync([_tracks["B"]]);
+        nowPlaying.Settle(_player);
+
+        Hear(2 * Rate, 0.8, "A after it");
+        HearGlide();
+        Hear(Rate, 0.25, "B as a Track");
     }
 
     [Fact]
@@ -254,6 +317,24 @@ public sealed class NowPlayingEqualiserTests : NowPlayingTestBase
         Hear(Length - Rate - (2 * Glide), 0.6, "the user's next one");
         HearGlide();
         Hear(Rate / 2, 0.5, "the next");
+    }
+
+    [Fact]
+    public async Task In_the_player_a_file_that_followed_by_itself_keeps_its_equaliser_when_it_starts_again()
+    {
+        await AddAsync(2, "A", "B");
+        await _player.OpenAsync(Path.Combine(_music, "A.wav"));
+        Assert.Null(await _player.PrepareNextAsync(Path.Combine(_music, "B.wav"), equaliser: new FileEqualiser { Curve = Gain(0.5) }));
+        Hear(2 * Rate, 1, "A");
+        HearGlide();
+        Hear(Rate / 2, 0.5, "B");
+
+        _player.Stop();
+        WaitUntil(() => _player.Current is { State: PlayerState.Stopped } now && now.Path!.EndsWith("B.wav", StringComparison.Ordinal), "it is stopped");
+        HearUntilFaded();
+        _player.Play();
+
+        Hear(Rate / 2, 0.5, "B again");
     }
 
     // ------------------------------------------------------------------ late changes
@@ -449,7 +530,8 @@ public sealed class NowPlayingEqualiserTests : NowPlayingTestBase
     {
         private ILibrary _inner = null!;
 
-        public TaskCompletionSource? Answer { get; set; }
+        /// <summary>What a read of these Fields of these Tracks waits for, and fails with; null for nothing.</summary>
+        public Func<IReadOnlyList<TrackId>, IReadOnlyList<FieldCode>, Task?>? Before { get; set; }
 
         /// <summary>The last answer that had to wait.</summary>
         public Task Late { get; private set; } = Task.CompletedTask;
@@ -464,51 +546,141 @@ public sealed class NowPlayingEqualiserTests : NowPlayingTestBase
 
         protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
         {
-            if (Answer is { } answer && targetMethod!.Name == nameof(ILibrary.ReadFieldsAsync) && args is [IReadOnlyList<TrackId> tracks, IReadOnlyList<FieldCode> fields, ..] && fields.SequenceEqual(TrackEqualiser.Fields))
+            if (targetMethod!.Name == nameof(ILibrary.ReadFieldsAsync) && args is [IReadOnlyList<TrackId> tracks, IReadOnlyList<FieldCode> fields, ..] && Before?.Invoke(tracks, fields) is { } before)
             {
-                var late = LaterAsync(answer.Task, tracks, fields);
+                var late = LaterAsync(before, tracks, fields);
                 Late = late;
                 return late;
             }
 
-            return targetMethod!.Invoke(_inner, args);
+            return targetMethod.Invoke(_inner, args);
         }
 
-        private async Task<IReadOnlyDictionary<TrackId, FieldValues>> LaterAsync(Task answer, IReadOnlyList<TrackId> tracks, IReadOnlyList<FieldCode> fields)
+        private async Task<IReadOnlyDictionary<TrackId, FieldValues>> LaterAsync(Task before, IReadOnlyList<TrackId> tracks, IReadOnlyList<FieldCode> fields)
         {
-            await answer.ConfigureAwait(false);
+            await before.ConfigureAwait(false);
             return await _inner.ReadFieldsAsync(tracks, fields).ConfigureAwait(false);
         }
     }
 
+    private static Task Failed => Task.FromException(new IOException("It cannot be read."));
+
+    private static readonly CrossfadeSettings OneSecond = new(TimeSpan.FromSeconds(1), TimeSpan.Zero, ExceptAlbums: false, WhenSkipping: true);
+
+    /// <summary>Everything that asks for B's curve before the join fails, or only comes later; what is read about B once it plays has it.</summary>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task The_next_track_joins_also_when_its_curve_is_not_known_in_time(bool fails)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task The_next_track_joins_also_when_its_curve_is_not_known_in_time_and_gets_it_later(bool fails, bool hasCrossfade)
     {
-        const int Length = 2 * Rate;
-        var tracks = await AddAsync(2, "A=Half", "B=Quarter");
+        const int Length = 9 * Rate / 2;
+        var tracks = await AddAsync(4.5, "A=Half", "B=Quarter");
         var (library, control) = SlowLibrary.Over(_library);
         var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        control.Answer = answer;
-        if (fails) answer.SetException(new IOException("It cannot be read."));
+        var isAsked = false;
+        control.Before = (asked, fields) =>
+        {
+            if (!asked.Contains(tracks[1]) || !fields.Contains(FieldCode.EqualiserName)) return null;
+            if (fields.SequenceEqual(TrackEqualiser.Fields)) Volatile.Write(ref isAsked, true);
+            return fails && !fields.Contains(FieldCode.Title) ? Failed : answer.Task;
+        };
         using var nowPlaying = Start(Chosen, library: library);
+        if (hasCrossfade) nowPlaying.SetCrossfade(OneSecond);
         await nowPlaying.PlayNowAsync(tracks, 0);
-        nowPlaying.Settle(_player);
 
-        Hear(Length, 0.5, "A");
-        HearGlide();
-        Hear(Rate / 2, 0.8, "B, with the user's curve");
-        nowPlaying.Settle(_player);
-        Assert.Equal("B", TitleOf(nowPlaying));
-        Assert.Equal(fails, _log.Entries.Any(entry => entry.Level == LogLevel.Error));
-        if (fails) return;
+        try
+        {
+            Hear(2 * Rate, 0.5, "A");
+            WaitUntil(() => Volatile.Read(ref isAsked), "it is time to prepare B");
+            nowPlaying.Settle(_player);
+            Hear(Length - (2 * Rate), 0.5, "A to its end");
+            HearGlide();
+            Hear(Rate / 2, 0.8, "B, with the user's curve");
+            Assert.Equal(fails, _log.Entries.Any(entry => entry.Level == LogLevel.Error));
+        }
+        finally
+        {
+            answer.SetResult(); // Now Playing waits for it, also to be disposed of
+        }
 
-        answer.SetResult();
         WaitUntil(() => nowPlaying.PlayingEqualiser?.Preset == "Quarter", "it is known");
         nowPlaying.Settle(_player); // the engine is told right after that
         HearGlide();
         Hear(Rate / 2, 0.25, "B, with its own");
+        Assert.Equal("B", TitleOf(nowPlaying));
+    }
+
+    [Fact]
+    public async Task With_a_crossfade_one_failed_read_does_not_take_the_next_tracks_preset()
+    {
+        var tracks = await AddAsync(4.5, "A=Half", "B=Quarter");
+        var (library, control) = SlowLibrary.Over(_library);
+        control.Before = (asked, _) =>
+        {
+            if (asked.Count != 2) return null;
+            control.Before = null;
+            return Failed;
+        };
+        using var nowPlaying = Start(Chosen, library: library);
+        nowPlaying.SetCrossfade(OneSecond);
+        await nowPlaying.PlayNowAsync(tracks, 0);
+        nowPlaying.Settle(_player);
+        Assert.Null(control.Before);
+
+        Hear(9 * Rate / 2, 0.5, "A, which is not overlapped");
+        HearGlide();
+        Hear(Rate, 0.25, "B");
+    }
+
+    [Fact]
+    public async Task A_failed_read_at_the_join_does_not_wipe_a_preset_that_is_known()
+    {
+        var tracks = await AddAsync(2, "A=Half", "B=Quarter");
+        var (library, control) = SlowLibrary.Over(_library);
+        control.Before = (asked, fields) => asked.Contains(tracks[1]) && fields.Contains(FieldCode.Title) ? Failed : null;
+        using var nowPlaying = Start(Chosen, library: library);
+        await nowPlaying.PlayNowAsync(tracks, 0);
+        nowPlaying.Settle(_player);
+
+        Hear(2 * Rate, 0.5, "A");
+        HearGlide();
+        nowPlaying.Settle(_player);
+        Assert.Contains(_log.Entries, entry => entry.Level == LogLevel.Error);
+        Assert.Equal(("Quarter", tracks[1]), (nowPlaying.PlayingEqualiser?.Preset, nowPlaying.Current.Playing?.Entry.Track));
+        Hear(Rate, 0.25, "B");
+    }
+
+    [Fact]
+    public async Task A_curve_chosen_before_the_librarys_answer_stays_after_it()
+    {
+        var tracks = await AddAsync(3, "A=Half", "B=Quarter");
+        var (library, control) = SlowLibrary.Over(_library);
+        var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        control.Before = (asked, fields) => !asked.Contains(tracks[1]) ? null : fields.Contains(FieldCode.Title) ? Failed : answer.Task;
+        using var nowPlaying = Start(Chosen, library: library);
+        await nowPlaying.PlayNowAsync(tracks, 0);
+        nowPlaying.Settle(_player);
+        Hear(3 * Rate, 0.5, "A");
+        HearGlide();
+        Hear(Rate / 2, 0.8, "B, with the user's curve");
+        nowPlaying.Settle(_player);
+
+        nowPlaying.SetEqualiser(Chosen with { Curve = Gain(0.6) });
+        nowPlaying.UseChosenCurve();
+        answer.SetResult();
+        WaitUntil(() => nowPlaying.PlayingEqualiser?.Preset == "Quarter", "it is known");
+        nowPlaying.Settle(_player);
+        HearGlide();
+        Hear(Rate / 2, 0.6, "B, with what the user chose");
+
+        // Another preset is a new wish, as ever.
+        control.Before = null;
+        Retag(FieldCode.EqualiserName, "Fifth", "B");
+        WaitUntil(() => nowPlaying.PlayingEqualiser?.Preset == "Fifth", "it is known");
+        nowPlaying.Settle(_player);
+        HearGlide();
+        Hear(Rate / 2, 0.2, "B, with its new one");
     }
 
     [Fact]
@@ -519,10 +691,11 @@ public sealed class NowPlayingEqualiserTests : NowPlayingTestBase
         using var player = new ScriptedPlayer();
         using var nowPlaying = Start(Chosen, player, library);
         await nowPlaying.PlayNowAsync(tracks, 0);
-        var late = control.Answer = new TaskCompletionSource();
+        var late = new TaskCompletionSource();
+        control.Before = (_, fields) => fields.SequenceEqual(TrackEqualiser.Fields) ? late.Task : null;
         SayChanged();
         await nowPlaying.QueueLastAsync([]);
-        control.Answer = null;
+        control.Before = null;
         Retag(FieldCode.EqualiserName, "Fifth", "A");
         WaitUntil(() => nowPlaying.PlayingEqualiser?.Preset == "Fifth", "the preset is known");
 

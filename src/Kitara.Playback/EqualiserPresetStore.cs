@@ -42,9 +42,6 @@ public sealed partial class EqualiserPresetStore
     /// <summary>Every preset, by name. The same list until something changes.</summary>
     public IReadOnlyList<EqualiserPreset> All => _presets.All;
 
-    /// <summary>The preset with exactly this name, or null.</summary>
-    public EqualiserPreset? Find(string name) => All.FirstOrDefault(p => p.Name == name);
-
     /// <summary>Whether the preset with this name is one of the user's own, which can be deleted.</summary>
     public bool IsOwn(string name) => _presets.Own.Any(p => p.Preset.Name == name);
 

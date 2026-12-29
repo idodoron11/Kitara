@@ -655,9 +655,12 @@ public sealed partial class NowPlaying : INowPlaying
     }
 
     /// <summary>What <paramref name="entry"/> is shown and heard with; empty when that cannot be read, which keeps no Entry from playing.</summary>
-    private FieldValues FieldsOf(Entry entry) => Read(
+    private FieldValues FieldsOf(Entry entry) => ReadFieldsOf(entry) ?? FieldValues.Empty;
+
+    /// <summary>As <see cref="FieldsOf(Entry)"/>, but null when they cannot be read.</summary>
+    private FieldValues? ReadFieldsOf(Entry entry) => Read<FieldValues?>(
         () => entry.Track is { } track && Wait(_library.ReadFieldsAsync([track], StartFields)).TryGetValue(track, out var found) ? found : FileFieldsOf(entry),
-        FieldValues.Empty);
+        null);
 
     /// <summary>What <paramref name="read"/> gives, or <paramref name="otherwise"/> when it throws, which is logged.</summary>
     private T Read<T>(Func<T> read, T otherwise)
