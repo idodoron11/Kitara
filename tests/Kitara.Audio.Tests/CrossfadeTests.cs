@@ -1,0 +1,452 @@
+using System.Buffers.Binary;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Kitara.Audio.Tests;
+
+/// <summary>A prepared file that starts before the open one ends, measured frame by frame on what the capture output plays.</summary>
+public sealed class CrossfadeTests : IDisposable
+{
+    private const int Rate = 48000;
+
+    private readonly string _folder = TestMedia.TempFolder();
+    private readonly CaptureAudioOutput _capture = new();
+    private readonly List<float> _heard = [];
+    private AudioEngine _engine;
+    private int _joins, _ends;
+
+    public CrossfadeTests() => _engine = StartEngine(_capture);
+
+    public void Dispose()
+    {
+        _engine.Dispose();
+        _capture.Dispose();
+        Directory.Delete(_folder, recursive: true);
+    }
+
+    private AudioEngine StartEngine(IAudioOutput output)
+    {
+        var engine = new AudioEngine(output, NullLogger<AudioEngine>.Instance);
+        engine.Joined += (_, _) => Interlocked.Increment(ref _joins);
+        engine.Ended += (_, _) => Interlocked.Increment(ref _ends);
+        return engine;
+    }
+
+    // ------------------------------------------------------------------ files and listening
+
+    private const float Level = 0.5f; // of every file, on the channels where it is not silent
+
+    /// <summary>A file with a constant level on the left, the right or both, so the gain of two that sound together can be told.</summary>
+    private string Write(string name, double seconds, bool left, bool right, int rate = Rate)
+    {
+        var frames = (int)Math.Round(seconds * rate);
+        var path = TestMedia.WriteToneWav(_folder, name, rate, frames, amplitude: 0);
+        var bytes = File.ReadAllBytes(path);
+        for (var i = 0; i < frames; i++)
+        {
+            BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(44 + (i * 4)), (short)(left ? 16384 : 0));
+            BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(46 + (i * 4)), (short)(right ? 16384 : 0));
+        }
+
+        File.WriteAllBytes(path, bytes);
+        return path;
+    }
+
+    /// <summary>Of a file on the left only and of another on the right only.</summary>
+    private string Left(double seconds, int rate = Rate, string name = "left.wav") => Write(name, seconds, left: true, right: false, rate);
+
+    private string Right(double seconds, int rate = Rate, string name = "right.wav") => Write(name, seconds, left: false, right: true, rate);
+
+    private static Crossfade Of(double period, double fadeIn = 0.5) => new(TimeSpan.FromSeconds(period), TimeSpan.FromSeconds(fadeIn));
+
+    private void Start(string path)
+    {
+        Assert.Equal(AudioError.None, _engine.Open(path).Error);
+        Assert.Equal(AudioError.None, _engine.Play());
+    }
+
+    private async Task FollowWithAsync(string path, Crossfade? crossfade)
+    {
+        Assert.Equal(AudioError.None, (await _engine.PrepareNextAsync(path)).Error);
+        _engine.JoinPrepared(crossfade);
+    }
+
+    private void Take(int frames) => _heard.AddRange(AudioEngineTests.Take(_capture, frames));
+
+    private void TakeUntil(Func<bool> condition, string what)
+    {
+        var buffer = new float[480 * 2];
+        var deadline = DateTime.UtcNow.AddSeconds(20);
+        while (!condition())
+        {
+            Assert.True(DateTime.UtcNow < deadline, $"timed out waiting until {what}");
+            var got = _capture.Drain(buffer);
+            _heard.AddRange(buffer.AsSpan(0, got * 2));
+            if (got == 0) Thread.Sleep(1);
+        }
+    }
+
+    private void TakeToEnd(int ends = 1) => TakeUntil(() => Volatile.Read(ref _ends) == ends, "it has ended");
+
+    /// <summary>What the rule says about frame <paramref name="i"/> of an overlap: the gains of the old and the new file.</summary>
+    private static (double Old, double New) Gains(double i, double period, double fadeIn)
+    {
+        var (old, rising) = (Math.Max(0, 1 - (i / period)), Math.Min(1, i / fadeIn));
+        var sum = Math.Max(1, old + rising);
+        return (old / sum, rising / sum);
+    }
+
+    /// <summary>
+    /// What was heard is a file on the left, which from frame <paramref name="start"/> on fades out over
+    /// <paramref name="period"/> frames, and one on the right that fades in over <paramref name="fadeIn"/>.
+    /// </summary>
+    private void AssertCrossfaded(int start, int period, int fadeIn, int length, double tolerance = 1e-5)
+    {
+        Assert.Equal(length, _heard.Count / 2);
+        for (var i = 0; i < length; i++)
+        {
+            var (old, rising) = i < start ? (1, 0) : Gains(i - start, period, fadeIn);
+            Assert.True(
+                Math.Abs(_heard[i * 2] - (old * Level)) < tolerance && Math.Abs(_heard[(i * 2) + 1] - (rising * Level)) < tolerance,
+                $"frame {i} is ({_heard[i * 2]}, {_heard[(i * 2) + 1]}), not ({old * Level}, {rising * Level})");
+        }
+    }
+
+    // ------------------------------------------------------------------ what is heard
+
+    /// <summary>The capture output as a device that runs at <paramref name="rate"/>.</summary>
+    private sealed class AtRate(CaptureAudioOutput capture, int rate) : ForwardingOutput(capture)
+    {
+        public override AudioOutputResult Open(AudioFormat format) => base.Open(format with { SampleRate = rate });
+    }
+
+    [Fact]
+    public async Task With_a_period_of_5_s_a_file_of_3_minutes_gives_way_from_2_55_to_3_00()
+    {
+        const int Slow = 8000;
+        _engine.Dispose();
+        _engine = StartEngine(new AtRate(_capture, Slow));
+        Start(Left(180, Slow));
+        await FollowWithAsync(Right(10, Slow), Of(5));
+
+        Take((175 * Slow) - 1);
+        Assert.False(_engine.HasJoined);
+        Take(2);
+        Assert.True(_engine.HasJoined);
+        Assert.Equal(TimeSpan.FromSeconds(10), _engine.FollowJoin()!.Duration);
+        Assert.InRange(_engine.Position, TimeSpan.Zero, TimeSpan.FromSeconds(1.0 / Slow)); // that of the new one from now on
+        TakeToEnd();
+
+        AssertCrossfaded(175 * Slow, 5 * Slow, Slow / 2, 185 * Slow);
+    }
+
+    [Theory]
+    [InlineData(1, 0, 0.005)] // never at once
+    [InlineData(1, 1, 1)]
+    [InlineData(1, 1.5, 1.5)] // longer than the period
+    public async Task The_new_file_fades_in_as_long_as_asked(double period, double fadeIn, double expected)
+    {
+        Start(Left(2));
+        await FollowWithAsync(Right(3), Of(period, fadeIn));
+
+        TakeUntil(() => _engine.HasJoined, "it has joined");
+        _engine.FollowJoin();
+        TakeToEnd();
+
+        AssertCrossfaded(Rate, (int)(period * Rate), (int)(expected * Rate), 4 * Rate);
+    }
+
+    [Theory]
+    [InlineData(44100, 48000)]
+    [InlineData(48000, 22050)]
+    [InlineData(96000, 44100)]
+    public async Task Files_at_different_rates_crossfade(int first, int second)
+    {
+        Start(Left(2, first));
+        await FollowWithAsync(Right(2, second), Of(1));
+
+        TakeUntil(() => _engine.HasJoined, "it has joined");
+        _engine.FollowJoin();
+        TakeToEnd();
+
+        AssertCrossfaded(Rate, Rate, Rate / 2, 3 * Rate, tolerance: 1e-3);
+    }
+
+    [Fact]
+    public async Task A_mono_file_crossfades_into_a_stereo_one()
+    {
+        // As many samples as a stereo file of half the length, declared as one channel.
+        var mono = Write("mono.wav", 1, left: true, right: true);
+        var bytes = File.ReadAllBytes(mono);
+        BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(22), 1);
+        BinaryPrimitives.WriteInt32LittleEndian(bytes.AsSpan(28), Rate * 2);
+        BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(32), 2);
+        File.WriteAllBytes(mono, bytes);
+        Start(mono);
+        await FollowWithAsync(Right(2), Of(1));
+
+        TakeUntil(() => _engine.HasJoined, "it has joined");
+        _engine.FollowJoin();
+        TakeToEnd();
+
+        // The mono one is the same on both sides, so their difference is the other alone.
+        Assert.Equal(3 * Rate, _heard.Count / 2);
+        for (var i = 0; i < 3 * Rate; i++)
+        {
+            var expected = i < Rate ? 0 : Gains(i - Rate, Rate, Rate / 2).New * Level;
+            Assert.Equal(expected, _heard[(i * 2) + 1] - _heard[i * 2], 1e-4);
+        }
+
+        Assert.All(_heard.Skip(2 * 2 * Rate), (sample, i) => Assert.Equal(i % 2 == 0 ? 0 : Level, sample)); // the mono one is silent
+    }
+
+    // ------------------------------------------------------------------ when the moment is not as expected
+
+    [Fact]
+    public async Task A_file_that_is_ready_late_starts_at_once_and_the_old_one_is_silent_at_its_end()
+    {
+        Start(Left(3));
+        Take(2 * Rate);
+
+        await FollowWithAsync(Right(3), Of(2));
+        TakeUntil(() => _engine.HasJoined, "it has joined");
+        _engine.FollowJoin();
+        TakeToEnd();
+
+        AssertCrossfaded(2 * Rate, Rate, Rate / 2, 5 * Rate);
+    }
+
+    [Fact]
+    public async Task A_file_that_is_ready_after_the_end_starts_then_in_full()
+    {
+        Start(Left(1));
+        TakeToEnd();
+
+        await FollowWithAsync(Right(1), Of(0.5));
+        TakeUntil(() => _engine.HasJoined, "it has joined");
+        _engine.FollowJoin();
+        TakeToEnd(ends: 2);
+
+        Assert.Equal(2 * Rate, _heard.Count / 2);
+        Assert.All(_heard.Skip(2 * Rate), (sample, i) => Assert.Equal(i % 2 == 0 ? 0 : Level, sample));
+    }
+
+    /// <summary>A tone whose header says that it has another length.</summary>
+    private string WithStatedLength(double seconds, double stated)
+    {
+        var path = EncodedMedia.Write(Path.Combine(_folder, "stated.flac"), "flac", "flac", Rate, (int)(seconds * Rate));
+        using var file = new FileStream(path, FileMode.Open) { Position = 22 }; // the low 32 bits of STREAMINFO's count of samples
+        Span<byte> samples = stackalloc byte[4];
+        BinaryPrimitives.WriteInt32BigEndian(samples, (int)(stated * Rate));
+        file.Write(samples);
+        return path;
+    }
+
+    /// <summary>What is heard of the tone, on its peaks, as gains with the frames they were heard at.</summary>
+    private (int Frame, double Gain)[] GainsOfTone()
+    {
+        var tone = new float[_heard.Count];
+        EncodedMedia.Tone(tone, 0, tone.Length / 2, Rate);
+        return [.. Enumerable.Range(0, tone.Length / 2).Where(i => Math.Abs(tone[i * 2]) > 0.15).Select(i => (i, (double)(_heard[i * 2] / tone[i * 2])))];
+    }
+
+    [Theory]
+    [InlineData(3, 4)]
+    [InlineData(5, 4)]
+    public async Task A_file_that_is_shorter_or_longer_than_it_says_is_faded_out_when_it_ends(double seconds, double stated)
+    {
+        Start(WithStatedLength(seconds, stated));
+        await FollowWithAsync(Right(4), Of(2.5)); // from 1.5 s on
+
+        TakeUntil(() => _engine.HasJoined, "it has joined");
+        Assert.Equal(TimeSpan.FromSeconds(4), _engine.FollowJoin()!.Duration);
+        TakeToEnd();
+
+        Assert.Equal((int)(5.5 * Rate), _heard.Count / 2);
+        var gains = GainsOfTone();
+        var end = (int)(Math.Min(seconds, stated) * Rate);
+        Assert.All(gains.Where(heard => heard.Frame < 1.5 * Rate), heard => Assert.Equal(1, heard.Gain, 1e-3));
+        Assert.All(gains.Where(heard => heard.Frame > end - 480 && heard.Frame < end), heard => Assert.InRange(heard.Gain, 0, 0.02));
+        Assert.All(gains.Where(heard => heard.Frame >= end), heard => Assert.Equal(0, heard.Gain, 1e-6));
+        // And it only falls, without a step.
+        Assert.All(gains.Zip(gains.Skip(1)), pair => Assert.InRange(pair.Second.Gain - pair.First.Gain, -0.01, 0.001));
+    }
+
+    // ------------------------------------------------------------------ what comes after it, and controls meanwhile
+
+    [Fact]
+    public async Task The_old_file_closes_once_it_is_silent_and_only_then_another_is_ready_to_follow()
+    {
+        var first = Left(2);
+        Start(first);
+        await FollowWithAsync(Right(4), Of(1));
+        Take(Rate + 4800);
+        _engine.FollowJoin();
+
+        var third = _engine.PrepareNextAsync(Left(2, name: "third.wav"));
+        Take(Rate - 4800 - 1);
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        Assert.False(third.IsCompleted); // a third would be heard
+        Take(1);
+        Assert.Equal(AudioError.None, (await third.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken)).Error);
+        new FileStream(first, FileMode.Open, FileAccess.ReadWrite, FileShare.None).Dispose();
+
+        _engine.JoinPrepared(Of(1));
+        TakeUntil(() => _engine.HasJoined, "it has joined");
+        Assert.Equal("third.wav", Path.GetFileName(_engine.FollowJoin()!.Path));
+        TakeToEnd();
+        Assert.Equal(6 * Rate, _heard.Count / 2); // 1 s, 1 s of both, 2 s, 1 s of both, 1 s
+        Assert.Equal(0, _heard.Zip(_heard.Skip(1)).Where((_, i) => i % 2 == 0).Count(frame => frame.First + frame.Second > Level + 1e-5));
+    }
+
+    [Fact]
+    public async Task A_new_file_shorter_than_the_overlap_ends_only_when_the_old_one_is_silent()
+    {
+        Start(Left(3));
+        await FollowWithAsync(Right(0.5), Of(2));
+
+        TakeUntil(() => _engine.HasJoined, "it has joined");
+        _engine.FollowJoin();
+        TakeToEnd();
+
+        Assert.Equal(3 * Rate, _heard.Count / 2);
+        Assert.True(_heard[((3 * Rate) - 480) * 2] > 0);
+    }
+
+    [Fact]
+    public async Task A_held_file_does_not_start_and_can_join_in_another_way()
+    {
+        Start(Left(2));
+        await FollowWithAsync(Right(1), Of(1));
+        Take(Rate / 2);
+        Assert.True(_engine.HoldJoin());
+        _engine.JoinPrepared();
+        Take(Rate);
+        Assert.False(_engine.HasJoined);
+        _engine.JoinPrepared(Of(0.25)); // without being held first
+
+        TakeUntil(() => _engine.HasJoined, "it has joined");
+        _engine.FollowJoin();
+        TakeToEnd();
+
+        AssertCrossfaded(Rate * 7 / 4, Rate / 4, Rate / 2, Rate * 11 / 4);
+    }
+
+    [Theory]
+    [InlineData(0.5)] // to before the overlap, which then comes as if nothing had been
+    [InlineData(1.5)] // into it: the rest of it
+    public async Task After_a_seek_the_crossfade_is_where_the_new_place_leads_to(double seconds)
+    {
+        Start(Left(2));
+        Take(Rate / 4);
+        _engine.Seek(TimeSpan.FromSeconds(seconds));
+        _heard.Clear();
+
+        await FollowWithAsync(Right(2), Of(1));
+        TakeUntil(() => _engine.HasJoined, "it has joined");
+        _engine.FollowJoin();
+        TakeToEnd();
+
+        var before = Math.Max(0, (int)((1 - seconds) * Rate));
+        var period = (int)(Math.Min(1, 2 - seconds) * Rate);
+        AssertCrossfaded(before, period, Rate / 2, before + (2 * Rate));
+    }
+
+    /// <summary>Plays into an overlap of 1 s, a quarter of it.</summary>
+    private async Task PlayIntoAnOverlapAsync()
+    {
+        Start(Left(2));
+        await FollowWithAsync(Right(5), Of(1));
+        Take(Rate * 5 / 4);
+        _engine.FollowJoin();
+        _heard.Clear();
+    }
+
+    private void FadeToSilence()
+    {
+        _engine.FadeOut(TimeSpan.Zero);
+        Take(Rate / 200);
+        Assert.True(_engine.IsFadedOut);
+        Assert.Equal(0, _capture.Drain(new float[2]));
+        _heard.Clear();
+    }
+
+    [Fact]
+    public async Task A_pause_holds_both_files_where_they_are()
+    {
+        await PlayIntoAnOverlapAsync();
+        FadeToSilence();
+        Assert.Equal(AudioError.None, _engine.Pause());
+
+        _engine.Play();
+        Take(Rate);
+
+        for (var i = 0; i < Rate; i++)
+        {
+            var (old, rising) = Gains((Rate / 4) + (Rate / 200) + i, Rate, Rate / 2);
+            Assert.Equal(old * Level, _heard[i * 2], 1e-5);
+            Assert.Equal(rising * Level, _heard[(i * 2) + 1], 1e-5);
+        }
+    }
+
+    [Fact]
+    public async Task After_a_seek_in_the_new_file_the_old_one_is_gone()
+    {
+        await PlayIntoAnOverlapAsync();
+        _engine.PrepareSeek(TimeSpan.FromSeconds(4));
+        FadeToSilence();
+
+        _engine.SwitchToPrepared();
+        _engine.Play();
+        TakeToEnd();
+
+        Assert.Equal(Rate, _heard.Count / 2);
+        Assert.All(_heard, (sample, i) => Assert.Equal(i % 2 == 0 ? 0 : Level, sample));
+    }
+
+    [Fact]
+    public async Task Another_file_opened_during_an_overlap_takes_over_alone()
+    {
+        await PlayIntoAnOverlapAsync();
+        Assert.Equal(AudioError.None, _engine.Prepare(Left(9, name: "dropped.wav")).Error);
+        Assert.Equal(AudioError.None, _engine.Prepare(Left(2, name: "third.wav")).Error);
+        FadeToSilence();
+
+        _engine.SwitchToPrepared();
+        _engine.Play();
+        TakeToEnd();
+
+        Assert.Equal(2 * Rate, _heard.Count / 2);
+        Assert.All(_heard, (sample, i) => Assert.Equal(i % 2 == 0 ? Level : 0, sample));
+        foreach (var path in Directory.GetFiles(_folder)) if (!path.EndsWith("third.wav", StringComparison.Ordinal)) File.Delete(path); // all closed
+    }
+
+    [Fact]
+    public async Task Closing_during_an_overlap_closes_all_files()
+    {
+        await PlayIntoAnOverlapAsync();
+        _ = _engine.PrepareNextAsync(Left(2, name: "third.wav")); // waits for the first to be silent
+
+        _engine.Close();
+
+        foreach (var path in Directory.GetFiles(_folder)) File.Delete(path);
+    }
+
+    [Fact]
+    public async Task Files_crossfade_on_a_device_that_runs_in_real_time_without_an_underrun()
+    {
+        using var output = new NullAudioOutput();
+        _engine.Dispose();
+        _engine = StartEngine(output);
+        Start(Left(0.6, 44100));
+        for (var i = 1; i < 5; i++)
+        {
+            var path = Left(0.6, i % 2 == 0 ? 44100 : 48000, $"{i}.wav");
+            await FollowWithAsync(path, Of(0.25, 0.1));
+            Assert.True(SpinWait.SpinUntil(() => _engine.HasJoined, TimeSpan.FromSeconds(10)));
+            Assert.Equal(path, _engine.FollowJoin()!.Path);
+        }
+
+        Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref _ends) == 1, TimeSpan.FromSeconds(10)));
+        Assert.Equal(0, output.UnderrunFrames);
+    }
+}

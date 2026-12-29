@@ -88,7 +88,7 @@ public sealed partial class AudioEngine
 
         private void Run()
         {
-            while (!_stopRequested.IsSet)
+            while (!_stopRequested.IsSet && !(file.IsLeft && !engine._output.IsOverlapping))
             {
                 try
                 {
@@ -104,6 +104,10 @@ public sealed partial class AudioEngine
                 if (engine._isCut && IsOpenFile && engine._fadesOut != engine._fadesReported) Thread.Yield();
                 else _stopRequested.Wait(5);
             }
+
+            if (!file.IsLeft) return;
+            engine.CloseFile(file);
+            file.SetClosed();
         }
 
         /// <summary>Raises what the output has reached since the last time: the start of a file that joined, or of the open one its failure, its end, and then that of a fade out.</summary>
@@ -144,7 +148,7 @@ public sealed partial class AudioEngine
         {
             lock (engine._endLock)
             {
-                if (_isOver || !_isEndMarked || engine._joins) return false;
+                if (_isOver || !_isEndMarked || engine._joins || engine._output.IsOverlapping) return false;
                 if (engine._output.ReadPosition(file.Deck) < engine._written[file.Deck]) return false;
                 return _isOver = _ended = true;
             }

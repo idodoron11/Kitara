@@ -35,7 +35,8 @@ public interface IAudioEngine : IDisposable
     /// <summary>
     /// Opens <paramref name="path"/> and decodes its first frames on a thread of its own, so that a slow
     /// disk holds up nothing. Once that has succeeded, <see cref="JoinPrepared"/> lets it follow the open
-    /// file. Replaces a file prepared before. Whatever it does, the open file isn't touched.
+    /// file. Replaces a file prepared before. Whatever it does, the open file isn't touched. While the one before
+    /// that is still heard in a crossfade, it is ready only once that is silent, so never more than two are heard.
     /// </summary>
     /// <returns>Completes on that thread, also when another file is prepared or the open one closes first; the result is of no interest then.</returns>
     /// <exception cref="InvalidOperationException">No file is open.</exception>
@@ -44,10 +45,13 @@ public interface IAudioEngine : IDisposable
     /// <summary>
     /// From now on the file of <see cref="PrepareNextAsync"/> starts by itself where the open one ends, or at
     /// once if that has ended already: <see cref="Joined"/> follows, and no <see cref="Ended"/>. A file that
-    /// breaks off or fails has no end to join at.
+    /// breaks off or fails has no end to join at. With a crossfade it starts before that end, by the length that the open
+    /// file is known to have, or at once if it is late for that: <see cref="Joined"/> follows then, while the open one fades out.
+    /// Without a length, or when the file is over before, it follows at the end. Asked for again, the last way counts.
     /// </summary>
+    /// <param name="crossfade">How the two overlap; null for not at all.</param>
     /// <exception cref="InvalidOperationException">Nothing is prepared.</exception>
-    void JoinPrepared();
+    void JoinPrepared(Crossfade? crossfade = null);
 
     /// <summary>
     /// Keeps the prepared file from starting by itself, until <see cref="JoinPrepared"/>. True as well when
@@ -59,7 +63,8 @@ public interface IAudioEngine : IDisposable
     bool HasJoined { get; }
 
     /// <summary>
-    /// Makes a file that has joined the open one, which everything is about from then on, and closes the one before.
+    /// Makes a file that has joined the open one, which everything is about from then on, and closes the one before,
+    /// in a crossfade once that is silent.
     /// </summary>
     /// <returns>That file, with its exact length if that was counted meanwhile; null when none has joined.</returns>
     AudioFileInfo? FollowJoin();
@@ -76,7 +81,7 @@ public interface IAudioEngine : IDisposable
     void PrepareSeek(TimeSpan position);
 
     /// <summary>
-    /// Goes to the prepared position; or without one puts the prepared file, at its start, in the place of
+    /// Ends a crossfade under way, without the rest of the file before. Goes to the prepared position; or without one puts the prepared file, at its start, in the place of
     /// the open one, which it closes, whatever is left of that. The output goes on as it was: playing, faded
     /// out, or stopped.
     /// </summary>
@@ -133,7 +138,7 @@ public interface IAudioEngine : IDisposable
     /// </summary>
     bool HasEnded { get; }
 
-    /// <summary>Every frame of the open file has been consumed by the output, and none is to follow by itself.</summary>
+    /// <summary>Every frame of the open file has been consumed by the output, none is to follow by itself, and nothing else is heard beside it any more.</summary>
     event EventHandler? Ended;
 
     /// <summary>The prepared file has started by itself; <see cref="FollowJoin"/> makes it the open one.</summary>
