@@ -1,0 +1,362 @@
+using System.Globalization;
+using System.Text;
+using Kitara.Audio;
+using Kitara.Audio.Tests;
+
+namespace Kitara.Playback.Tests;
+
+/// <summary>The user's own <b>Equaliser presets</b>, in real files in a temporary folder.</summary>
+public sealed class EqualiserPresetStoreTests : IDisposable
+{
+    private static readonly EqualiserCurve Ten = new(-2.5, 1, 2, 3.1, -4.2, 0, 0.1, -0.1, 15, -15, 7.7);
+    private static readonly EqualiserCurve Fifteen = new(3, 6, -3, 4, 0, -5, 2, 7, -1, 3, -6, 5, 1, -4, 8, -2.9);
+
+    private readonly string _root = TestMedia.TempFolder();
+    private readonly ListLogger<EqualiserPresetStore> _log = new();
+    private EqualiserPresetStore _store;
+
+    public EqualiserPresetStoreTests() => _store = Open();
+
+    public void Dispose() => Directory.Delete(_root, recursive: true);
+
+    private string Folder => Path.Combine(_root, "Equaliser");
+
+    private EqualiserPresetStore Open()
+    {
+        var store = new EqualiserPresetStore(Folder, _log);
+        store.Reload();
+        return store;
+    }
+
+    private string[] Files => Directory.Exists(Folder) ? [.. Directory.GetFileSystemEntries(Folder).Select(f => Path.GetFileName(f)!).Order(StringComparer.Ordinal)] : [];
+
+    private string Put(string file, string text, Encoding? encoding = null)
+    {
+        Directory.CreateDirectory(Folder);
+        var path = Path.Combine(Folder, file);
+        File.WriteAllText(path, text, encoding ?? new UTF8Encoding(false));
+        return path;
+    }
+
+    /// <summary>A file with these gains and nothing else to read.</summary>
+    private static string Text(params string[] gains) => "[Equalizer]\r\n" + string.Concat(gains.Select((gain, i) => $"Left{i + 1}={gain}\r\n"));
+
+    private static string TextOf(int bands) => Text([.. Enumerable.Repeat("1", bands)]);
+
+    // ------------------------------------------------------------------ saving
+
+    [Fact]
+    public void Without_a_folder_there_are_only_the_built_in_presets_and_none_is_made()
+    {
+        Assert.Equal(EqualiserPresets.BuiltIn.Select(p => p.Name), _store.All.Select(p => p.Name));
+        Assert.False(Directory.Exists(Folder));
+        Assert.Empty(_log.Entries);
+    }
+
+    [Fact]
+    public void A_saved_preset_reloads_with_the_same_bands_and_values()
+    {
+        Assert.Equal((true, "Mine"), _store.Save("Mine", Ten));
+        Assert.Equal((true, "Mine too"), _store.Save(" Mine too ", Fifteen));
+
+        foreach (var store in new[] { _store, Open() })
+        {
+            Assert.Equal(Ten, store.Find("Mine")!.Curve);
+            Assert.Equal(Fifteen, store.Find("Mine too")!.Curve);
+            Assert.True(store.IsOwn("Mine"));
+        }
+
+        Assert.Equal(["Mine too.sde", "Mine.sde"], Files); // and nothing left from writing them
+    }
+
+    [Fact]
+    public void Gains_finer_than_a_tenth_come_back_too()
+    {
+        var fine = new EqualiserCurve(0.05, 1.25, 2.125, 0, 0, 0, 0, 0, 0, 0, -3.333);
+        _store.Save("Fine", fine);
+        Assert.Equal(fine, Open().Find("Fine")!.Curve);
+    }
+
+    [Fact]
+    public void It_is_written_as_other_programs_read_it_in_any_culture()
+    {
+        var culture = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
+            _store.Save("Mine", Ten);
+            Assert.Equal(Ten, Open().Find("Mine")!.Curve);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = culture;
+        }
+
+        Assert.Equal(
+            "[Equalizer]\r\nLeftPreamp=-2.5\r\nRightPreamp=-2.5\r\nLeft1=1.0\r\nRight1=1.0\r\nLeft2=2.0\r\nRight2=2.0\r\nLeft3=3.1\r\nRight3=3.1\r\n"
+            + "Left4=-4.2\r\nRight4=-4.2\r\nLeft5=0.0\r\nRight5=0.0\r\nLeft6=0.1\r\nRight6=0.1\r\nLeft7=-0.1\r\nRight7=-0.1\r\nLeft8=15.0\r\nRight8=15.0\r\n"
+            + "Left9=-15.0\r\nRight9=-15.0\r\nLeft10=7.7\r\nRight10=7.7\r\nBands=10\r\n",
+            Encoding.Latin1.GetString(File.ReadAllBytes(Path.Combine(Folder, "Mine.sde"))));
+    }
+
+    [Theory]
+    [InlineData("Mine")]
+    [InlineData("MINE")] // the same file on Windows and macOS, so treated as such everywhere
+    public void A_preset_of_the_users_is_replaced_only_when_asked_to(string name)
+    {
+        _store.Save("Mine", Ten);
+
+        Assert.Equal((false, "Mine"), _store.Save(name, Fifteen));
+        Assert.Equal(Ten, Open().Find("Mine")!.Curve);
+
+        Assert.Equal((true, "Mine"), _store.Save(name, Fifteen, replace: true));
+        Assert.Equal(Fifteen, Open().Find("Mine")!.Curve);
+        Assert.Equal(["Mine.sde"], Files);
+    }
+
+    [Fact]
+    public void A_file_that_holds_no_preset_is_not_replaced_unasked_either()
+    {
+        var path = Put("Mine.sde", "something else");
+
+        Assert.Equal((false, "Mine"), _store.Save("Mine", Ten));
+
+        Assert.Equal("something else", File.ReadAllText(path));
+    }
+
+    [Fact]
+    public void A_file_copied_in_since_the_last_look_is_not_replaced_unasked()
+    {
+        Put("Mine.sde", TextOf(15));
+        Assert.Null(_store.Find("Mine"));
+
+        Assert.Equal((false, "Mine"), _store.Save("Mine", Ten));
+    }
+
+    [Fact]
+    public void When_a_preset_cannot_be_replaced_the_old_one_is_still_there()
+    {
+        _store.Save("Mine", Ten);
+        // A folder in the file's place can't be written over on any system.
+        Directory.CreateDirectory(Path.Combine(Folder, "Other.sde"));
+
+        Assert.ThrowsAny<SystemException>(() => _store.Save("Other", Fifteen, replace: true));
+
+        Assert.Equal(["Mine.sde", "Other.sde"], Files); // no temporary file left either
+        Assert.Equal(Ten, Open().Find("Mine")!.Curve);
+        Assert.Null(_store.Find("Other"));
+    }
+
+    [Fact]
+    public void Where_no_folder_can_be_made_saving_fails_and_the_built_in_presets_stay()
+    {
+        File.WriteAllText(Folder, "a file with the folder's name");
+
+        Assert.ThrowsAny<IOException>(() => _store.Save("Mine", Ten));
+
+        _store.Reload();
+        Assert.Equal(EqualiserPresets.BuiltIn.Count, _store.All.Count);
+    }
+
+    // ------------------------------------------------------------------ names
+
+    [Theory]
+    [InlineData("", PresetNameProblem.Empty)]
+    [InlineData(" \t ", PresetNameProblem.Empty)]
+    [InlineData("a/b", PresetNameProblem.Character)]
+    [InlineData("..\\b", PresetNameProblem.Character)]
+    [InlineData("a:b", PresetNameProblem.Character)]
+    [InlineData("What?", PresetNameProblem.Character)]
+    [InlineData("a\nb", PresetNameProblem.Character)]
+    [InlineData("..", PresetNameProblem.Dot)]
+    [InlineData(".hidden", PresetNameProblem.Dot)]
+    [InlineData("Loud.", PresetNameProblem.Dot)]
+    [InlineData("con", PresetNameProblem.Reserved)]
+    [InlineData("NUL.loud", PresetNameProblem.Reserved)]
+    [InlineData("Lpt1", PresetNameProblem.Reserved)]
+    [InlineData("manual", PresetNameProblem.Reserved)]
+    [InlineData("Auto-Select by Genre", PresetNameProblem.Reserved)]
+    public void A_name_that_no_file_can_have_on_every_system_is_refused(string name, PresetNameProblem problem)
+    {
+        Assert.Equal(problem, EqualiserPresetName.Check(EqualiserPresetName.Tidy(name)));
+        Assert.Throws<ArgumentException>(() => _store.Save(name, Ten));
+        Assert.Empty(Files);
+    }
+
+    [Fact]
+    public void A_name_too_long_or_with_half_a_character_is_refused()
+    {
+        Assert.Equal(PresetNameProblem.None, EqualiserPresetName.Check(new string('a', 120)));
+        Assert.Equal(PresetNameProblem.TooLong, EqualiserPresetName.Check(new string('a', 121)));
+        Assert.Equal(PresetNameProblem.TooLong, EqualiserPresetName.Check(new string('ש', 61))); // two bytes each
+        Assert.Equal(PresetNameProblem.Character, EqualiserPresetName.Check(EqualiserPresetName.Tidy("a\ud83c")));
+    }
+
+    [Theory]
+    [InlineData("Rock & Roll (live) №1!")]
+    [InlineData("Loud 1.5")]
+    [InlineData("רוק")]
+    [InlineData("🎸")]
+    [InlineData("Console")]
+    [InlineData("Com10")]
+    public void Any_other_name_works(string name)
+    {
+        Assert.Equal((true, name), _store.Save(name, Ten));
+        Assert.Equal(Ten, Open().Find(name)!.Curve);
+    }
+
+    [Fact]
+    public void A_letter_that_Unicode_writes_in_two_ways_makes_one_name()
+    {
+        // As a file copied from an older Mac has it: e and a combining accent.
+        Put("Cafe\u0301.sde", TextOf(10));
+        _store.Reload();
+        Assert.True(_store.IsOwn("Caf\u00e9"));
+
+        Assert.False(_store.Save("Cafe\u0301", Ten).IsSaved);
+        Assert.Equal((true, "Caf\u00e9"), _store.Save("Caf\u00e9", Ten, replace: true));
+        Assert.Single(Files);
+        Assert.Equal(Ten, _store.Find("Caf\u00e9")!.Curve);
+        _store.Delete("Caf\u00e9");
+        Assert.Empty(Files);
+    }
+
+    // ------------------------------------------------------------------ beside the built-in ones, and deleting
+
+    [Fact]
+    public void An_own_preset_takes_the_place_of_a_built_in_one_until_it_is_deleted()
+    {
+        var builtIn = _store.Find("Rock")!.Curve;
+        Assert.False(_store.IsOwn("Rock"));
+
+        Assert.True(_store.Save("Rock", Fifteen).IsSaved); // no question: nothing of the user's is replaced
+
+        Assert.Equal(Fifteen, _store.Find("Rock")!.Curve);
+        Assert.Equal(EqualiserPresets.BuiltIn.Select(p => p.Name), _store.All.Select(p => p.Name));
+        _store.Delete("Rock");
+        Assert.Equal(builtIn, _store.Find("Rock")!.Curve);
+        Assert.False(_store.IsOwn("Rock"));
+    }
+
+    [Fact]
+    public void Own_presets_stand_among_the_others_by_name()
+    {
+        _store.Save("Bebop", Ten);
+        _store.Save("zydeco", Ten);
+
+        var names = _store.All.Select(p => p.Name).ToList();
+        Assert.Equal(["Bass Reducer", "Bebop", "Classical"], names[2..5]);
+        Assert.Equal("zydeco", names[^1]);
+    }
+
+    [Fact]
+    public void Deleting_removes_one_file_only_and_never_a_built_in_preset()
+    {
+        _store.Save("Mine", Ten);
+        _store.Save("Mine too", Ten);
+        Put("Mine.sde.bak", "a copy");
+        Put("Damaged.sde", "something else");
+
+        _store.Delete("Mine");
+        _store.Delete("Rock");
+        _store.Delete("mine too");
+        _store.Delete("Damaged");
+        _store.Delete(Path.Combine("..", "Equaliser", "Mine too"));
+
+        Assert.Equal(["Damaged.sde", "Mine too.sde", "Mine.sde.bak"], Files);
+        Assert.Equal((null, true), (_store.Find("Mine"), _store.Find("Rock") is not null));
+    }
+
+    [Fact]
+    public void Deleting_a_preset_whose_file_or_folder_is_gone_is_fine()
+    {
+        _store.Save("Mine", Ten);
+        Directory.Delete(Folder, recursive: true);
+
+        _store.Delete("Mine");
+
+        Assert.Null(_store.Find("Mine"));
+    }
+
+    // ------------------------------------------------------------------ files from elsewhere
+
+    [Fact]
+    public void A_file_copied_in_appears_with_the_next_look_and_is_left_as_it_is()
+    {
+        // As shipped with another program: a misspelt key, the last band after Bands=, and whole numbers.
+        const string text = "[Equalizer]\r\nLeftPreamp=0\r\nRightreamp=0\r\nLeft1=5.9\r\nRight1=5.9\r\nLeft2=4.8\r\nRight2=4.8\r\nLeft3=1.5\r\nRight3=1.5\r\n"
+            + "Left4=-1.8\r\nRight4=-1.8\r\nLeft5=-4.6\r\nRight5=-4.6\r\nLeft6=-1.1\r\nRight6=-1.1\r\nLeft7=2.6\r\nRight7=2.6\r\nLeft8=5.5\r\nRight8=5.5\r\n"
+            + "Left9=6.6\r\nRight9=6.6\r\nBands=10\r\nLeft10=7\r\nRight10=7\r\n";
+        var path = Put("Copied.SDE", text);
+        var changes = 0;
+        _store.Changed += (_, _) => changes++;
+
+        _store.Reload();
+        var all = _store.All;
+        _store.Reload();
+
+        Assert.Equal(new EqualiserCurve(0, 5.9, 4.8, 1.5, -1.8, -4.6, -1.1, 2.6, 5.5, 6.6, 7), _store.Find("Copied")!.Curve);
+        Assert.Same(all, _store.All);
+        Assert.Equal(1, changes);
+        Assert.Equal(text, File.ReadAllText(path));
+    }
+
+    [Theory]
+    [InlineData("1,5", 1.5)]
+    [InlineData("1.5", 1.5)]
+    [InlineData(" - 1.5\t", -1.5)]
+    [InlineData("\u22121,5", -1.5)]
+    [InlineData("+3", 3)]
+    [InlineData("20", 15)]
+    [InlineData("-1000", -15)]
+    [InlineData("loud", 0)]
+    [InlineData("", 0)]
+    [InlineData("NaN", 0)]
+    [InlineData("1=2", 0)]
+    public void A_gain_is_read_however_it_was_written(string written, double gain)
+    {
+        Put("Mine.sde", $"[EQUALIZER]\nleftpreamp={written}\nBands=15\nleft1 = {written}\nLeft10=2");
+
+        _store.Reload();
+
+        // Bands= is wrong here, and the lines between are missing.
+        Assert.Equal(new EqualiserCurve(gain, gain, 0, 0, 0, 0, 0, 0, 0, 0, 2), _store.Find("Mine")!.Curve);
+    }
+
+    [Fact]
+    public void Byte_order_marks_are_understood()
+    {
+        Put("8.sde", TextOf(10), new UTF8Encoding(true));
+        Put("16.sde", TextOf(15), Encoding.Unicode);
+
+        _store.Reload();
+
+        Assert.Equal((10, 15), (_store.Find("8")!.Curve.Gains.Count, _store.Find("16")!.Curve.Gains.Count));
+    }
+
+    [Fact]
+    public void Damaged_files_do_not_stop_the_others_and_are_logged_once()
+    {
+        Put("Empty.sde", "");
+        Put("No header.sde", TextOf(10)[13..]);
+        Put("Cut off.sde", TextOf(4));
+        Put("Many.sde", TextOf(31));
+        Put("Binary.sde", new string('\0', 5000));
+        Put("Huge.sde", TextOf(10) + new string('x', 70_000));
+        Put("Manual.sde", TextOf(10));
+        Put("._Good.sde", "macOS keeps attributes here");
+        Put("Good.sde", TextOf(10));
+        using (new FileStream(Put("Locked.sde", TextOf(10)), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+        {
+            _store.Reload();
+            Assert.Equal((true, false), (_store.IsOwn("Good"), _store.IsOwn("Locked")));
+            Assert.Equal(EqualiserPresets.BuiltIn.Count + 1, _store.All.Count);
+            Assert.Equal(8, _log.Entries.Count);
+            _store.Reload();
+            Assert.Equal(8, _log.Entries.Count);
+        }
+
+        _store.Reload();
+        Assert.True(_store.IsOwn("Locked"));
+    }
+}

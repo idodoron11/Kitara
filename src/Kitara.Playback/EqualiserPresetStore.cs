@@ -1,0 +1,196 @@
+using System.Text;
+using Kitara.Audio;
+using Microsoft.Extensions.Logging;
+
+namespace Kitara.Playback;
+
+/// <summary>
+/// The <b>Equaliser presets</b> to choose from: those that come with Kitara, and the user's own, each an <c>.sde</c>
+/// file in one folder. An own one takes the place of a built-in one with the same name. The folder is not
+/// watched: <see cref="Reload"/> takes in what was copied there or deleted. Every member may be used from any
+/// thread; <see cref="Reload"/>, <see cref="Save"/> and <see cref="Delete"/> wait for the disk.
+/// </summary>
+public sealed partial class EqualiserPresetStore
+{
+    private readonly string _folder;
+    private readonly ILogger<EqualiserPresetStore> _logger;
+    private readonly Lock _disk = new(); // one of Reload, Save and Delete at a time
+    private volatile Presets _presets = new([]);
+    private HashSet<string> _reported = []; // what is wrong in the folder and in the log already
+
+    /// <param name="folder">The folder of the user's own; it need not exist, and none is read before the first <see cref="Reload"/>.</param>
+    public EqualiserPresetStore(string folder, ILogger<EqualiserPresetStore> logger)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(folder);
+        ArgumentNullException.ThrowIfNull(logger);
+        _folder = folder;
+        _logger = logger;
+    }
+
+    /// <summary>Raised when <see cref="All"/> has changed, on the thread that changed it.</summary>
+    public event EventHandler? Changed;
+
+    /// <summary>Every preset, by name. The same list until something changes.</summary>
+    public IReadOnlyList<EqualiserPreset> All => _presets.All;
+
+    /// <summary>The preset with exactly this name, or null.</summary>
+    public EqualiserPreset? Find(string name) => All.FirstOrDefault(p => p.Name == name);
+
+    /// <summary>Whether the preset with this name is one of the user's own, which can be deleted.</summary>
+    public bool IsOwn(string name) => _presets.Own.Any(p => p.Name == name);
+
+    /// <summary>
+    /// Reads the user's own presets again. A file that holds none is logged and left out, and so are all of them when
+    /// the folder can't be read. No file is ever changed.
+    /// </summary>
+    public void Reload()
+    {
+        lock (_disk)
+        {
+            var own = new Dictionary<string, EqualiserPreset>(StringComparer.Ordinal);
+            var problems = new HashSet<string>();
+            foreach (var path in Files(problems))
+            {
+                try
+                {
+                    var name = NameOf(path);
+                    if (EqualiserPresetName.IsListEntry(name)) throw new InvalidDataException("The preset list has an entry of its own with this name.");
+                    if (!own.TryAdd(name, new EqualiserPreset(name, EqualiserPresetFile.Read(path)))) throw new InvalidDataException("Another file has the same name.");
+                }
+                catch (Exception ex) when (IsDiskProblem(ex))
+                {
+                    Report(problems, path, ex);
+                }
+            }
+
+            _reported = problems;
+            var presets = new Presets([.. own.Values]);
+            if (presets.Own.SequenceEqual(_presets.Own)) return;
+            _presets = presets;
+        }
+
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    /// <summary>
+    /// Saves <paramref name="curve"/> as one of the user's own presets. A file is there with the old preset or the new
+    /// one, whole, whatever happens meanwhile.
+    /// </summary>
+    /// <param name="name">A name that <see cref="EqualiserPresetName"/> allows.</param>
+    /// <param name="replace">
+    /// Whether to replace the user's preset with this name. One whose name differs only in capitals counts, as on
+    /// Windows and macOS it is the same file, and keeps its name; so does a file that holds no preset.
+    /// </param>
+    /// <returns>Whether it was saved, and the name it has, or that of the one that was not replaced.</returns>
+    /// <exception cref="IOException">It could not be written; nothing has changed.</exception>
+    /// <exception cref="UnauthorizedAccessException">Likewise.</exception>
+    public (bool IsSaved, string Name) Save(string name, EqualiserCurve curve, bool replace = false)
+    {
+        ArgumentNullException.ThrowIfNull(curve);
+        name = EqualiserPresetName.Tidy(name);
+        if (EqualiserPresetName.Check(name) is not PresetNameProblem.None and var problem) throw new ArgumentException($"A preset can't have this name: {problem}.", nameof(name));
+        lock (_disk)
+        {
+            Directory.CreateDirectory(_folder);
+            var old = OwnFile(name);
+            if (old is not null && !replace) return (false, NameOf(old));
+            Write(EqualiserPresetFile.Write(curve), old ?? Path.Combine(_folder, name + EqualiserPresetFile.Extension), replace: old is not null);
+            if (old is not null) name = NameOf(old);
+        }
+
+        Reload();
+        return (true, name);
+    }
+
+    /// <summary>Deletes the file of the user's own preset with exactly this name, if there is one.</summary>
+    /// <exception cref="IOException">It could not be deleted.</exception>
+    /// <exception cref="UnauthorizedAccessException">Likewise.</exception>
+    public void Delete(string name)
+    {
+        lock (_disk)
+        {
+            if (IsOwn(name) && OwnFile(name) is { } path && NameOf(path) == name) File.Delete(path);
+        }
+
+        Reload();
+    }
+
+    /// <summary>Writes a new file and then moves it into place, so that no file is ever half written.</summary>
+    private void Write(string text, string path, bool replace)
+    {
+        var temporary = Path.Combine(_folder, $".{Guid.NewGuid():N}.tmp");
+        try
+        {
+            using (var stream = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                stream.Write(Encoding.UTF8.GetBytes(text));
+                stream.Flush(flushToDisk: true);
+            }
+
+            File.Move(temporary, path, overwrite: replace); // without it, fails when a file has come there meanwhile
+        }
+        catch
+        {
+            TryDelete(temporary);
+            throw;
+        }
+    }
+
+    private static void TryDelete(string path)
+    {
+        try
+        {
+            File.Delete(path);
+        }
+        catch (Exception ex) when (IsDiskProblem(ex))
+        {
+            // What went wrong before is what the user is told.
+        }
+    }
+
+    /// <summary>The file that has this name, or else one whose name differs only in capitals.</summary>
+    private string? OwnFile(string name)
+    {
+        var files = Files(problems: null).Where(path => NameOf(path).Equals(name, StringComparison.OrdinalIgnoreCase)).ToList();
+        return files.Find(path => NameOf(path) == name) ?? files.FirstOrDefault();
+    }
+
+    /// <summary>The preset files, always in the same order. Those that begin with a dot are the system's, such as macOS's companions of copied files.</summary>
+    /// <param name="problems">Where to report a folder that can't be read, which then has no files; null to throw instead.</param>
+    private List<string> Files(HashSet<string>? problems)
+    {
+        try
+        {
+            if (!Directory.Exists(_folder)) return [];
+            var options = new EnumerationOptions { MatchCasing = MatchCasing.CaseInsensitive, AttributesToSkip = 0, IgnoreInaccessible = false };
+            return [.. Directory.EnumerateFiles(_folder, "*" + EqualiserPresetFile.Extension, options).Where(path => Path.GetFileName(path)[0] != '.').Order(StringComparer.Ordinal)];
+        }
+        catch (Exception ex) when (problems is not null && IsDiskProblem(ex))
+        {
+            Report(problems, _folder, ex);
+            return [];
+        }
+    }
+
+    private static string NameOf(string path) => EqualiserPresetName.Tidy(Path.GetFileNameWithoutExtension(path));
+
+    private void Report(HashSet<string> problems, string path, Exception problem)
+    {
+        var key = $"{path}\n{problem.Message}";
+        if (problems.Add(key) && !_reported.Contains(key)) LogNotRead(_logger, path, problem.Message);
+    }
+
+    private static bool IsDiskProblem(Exception ex) => ex is IOException or UnauthorizedAccessException or InvalidDataException;
+
+    /// <summary>One state of the store, replaced as a whole.</summary>
+    private sealed class Presets(IReadOnlyList<EqualiserPreset> own)
+    {
+        public IReadOnlyList<EqualiserPreset> Own { get; } = own;
+
+        public IReadOnlyList<EqualiserPreset> All { get; } =
+            [.. EqualiserPresets.BuiltIn.Where(p => own.All(o => o.Name != p.Name)).Concat(own).OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase)];
+    }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "No equaliser preset was read from {Path}: {Reason}")]
+    private static partial void LogNotRead(ILogger logger, string path, string reason);
+}

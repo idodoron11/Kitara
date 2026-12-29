@@ -23,6 +23,12 @@ public sealed record KitaraFolders(string Settings, string Logs, string Library)
     /// <summary>Whether these are portable mode's folders.</summary>
     public bool IsPortable { get; init; }
 
+    /// <summary>
+    /// The folder of the user's own <b>Equaliser presets</b>: <c>Equaliser</c> in the settings folder, or in portable
+    /// mode in the <c>Data</c> folder. It is there once Kitara has saved a preset, or the user has made it.
+    /// </summary>
+    public string Equaliser => Path.Combine(IsPortable ? Path.GetDirectoryName(Settings)! : Settings, "Equaliser");
+
     /// <summary>The folders of the running Kitara: portable beside its executable, else installed.</summary>
     public static KitaraFolders ForCurrentOs() =>
         Resolve(Host.Os, AppContext.BaseDirectory, new KitaraFolders(SettingsFolder.ForCurrentOs(), LogFolder.ForCurrentOs(), LibraryFolder.ForCurrentOs()));
