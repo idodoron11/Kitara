@@ -34,11 +34,17 @@ public sealed class SkipCrossfadeTests : OverlapTestBase
         ListenUntilStarted(starts);
     }
 
-    private void ListenUntilStarted(int startsBefore)
+    private void ListenUntilStarted(int startsBefore) => ListenThroughCut(() => _counting.Starts > startsBefore, "the file can start");
+
+    /// <summary>
+    /// Listens for as long as a cut takes, unless the condition is met sooner, and then only waits. What follows a cut is up to the player: listening
+    /// on meanwhile would hear the file to its end, should that be held up.
+    /// </summary>
+    private void ListenThroughCut(Func<bool> condition, string what)
     {
         var cut = _heard.Count + Cut;
-        while (_counting.Starts == startsBefore && _heard.Count < cut) Listen(48);
-        WaitUntil(() => _counting.Starts > startsBefore, "the file can start");
+        while (!condition() && _heard.Count < cut) Listen(48);
+        WaitUntil(condition, what);
     }
 
     /// <summary>Plays the first file and skips to the second, up to a point of their overlap.</summary>
@@ -312,6 +318,7 @@ public sealed class SkipCrossfadeTests : OverlapTestBase
     {
         await PlayAsync();
         _player.Pause();
+        WaitUntil(() => _player.Current.State == PlayerState.Paused, "it fades out");
         ListenUntil(() => _capture.IsFadedOut, "it is silent");
         var from = _heard.Count;
 
@@ -590,7 +597,7 @@ public sealed class SkipCrossfadeTests : OverlapTestBase
         };
 
         Assert.Equal(_third, (await _player.OpenAsync(_third, Overlap)).Path);
-        ListenUntil(() => thrown.IsSet, "it was tried");
+        ListenThroughCut(() => thrown.IsSet, "it was tried");
         await _player.HoldNextAsync();
         ListenUntil(() => _heard[^1].Left < 0, "it is heard");
         ListenTo(_heard.Count + Rate);
