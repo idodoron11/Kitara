@@ -94,7 +94,7 @@ public sealed partial class Player : IPlayer
 
     public Player(IAudioEngine engine, ILogger<Player> logger, TimeProvider? time = null)
     {
-        _fadeTimer = (time ?? TimeProvider.System).CreateTimer(_ => TryPost(GiveUpFade), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        _fadeTimer = (time ?? TimeProvider.System).CreateTimer(_ => OnFadeTakesTooLong(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         _engine = engine;
         _logger = logger;
         _engine.Ended += OnEnded;
@@ -228,7 +228,7 @@ public sealed partial class Player : IPlayer
 
     private void BeginFade(Fade fade)
     {
-        if (_fade is null) _fadeTimer.Change(FadeLimit, Timeout.InfiniteTimeSpan);
+        if (_fade is null || fade.Crossfade is not null) _fadeTimer.Change(FadeLimit, Timeout.InfiniteTimeSpan);
         _fade = fade;
     }
 
@@ -432,12 +432,12 @@ public sealed partial class Player : IPlayer
         Publish(new PlayerSnapshot(PlayerState.Playing, path, file.Duration, TimeSpan.Zero, null));
     }
 
-    /// <summary>What is heard plays at its level, or another file is about to start beside it, or it only just began to make way for one that could not open.</summary>
+    /// <summary>What is heard plays at its level, or another file is about to start beside it, or it makes way for one that could not open.</summary>
     private bool CanCrossfade => _fade switch
     {
         null => _current.State == PlayerState.Playing,
         { Crossfade: not null } => true,
-        { WaitsForAnother: true } => !_engine.IsFadedOut,
+        { WaitsForAnother: true } => true,
         _ => false,
     };
 
@@ -447,12 +447,6 @@ public sealed partial class Player : IPlayer
     /// </summary>
     private void CrossfadeAndPlay(string path, Crossfade crossfade)
     {
-        if (_fade is { WaitsForAnother: true })
-        {
-            EndFade();
-            _engine.Play(_fades.Resume); // turns it around
-        }
-
         var hasRoom = _engine.EndCrossfadeAsync(); // while the file opens
         Interlocked.Increment(ref _openId);
         var opened = _engine.Prepare(path);
@@ -464,10 +458,18 @@ public sealed partial class Player : IPlayer
         }
 
         _brokenOnPause = null;
-        var fade = new Fade(AfterFade.Switch) { Crossfade = crossfade };
+        var isSilent = _fade is { WaitsForAnother: true } && _engine.IsFadedOut; // for one that could not open: there is nothing left to overlap
+        if (_fade is { WaitsForAnother: true } && !isSilent)
+        {
+            EndFade();
+            _engine.Play(_fades.Resume); // turns it around
+        }
+
+        var fade = new Fade(AfterFade.Switch) { Crossfade = isSilent ? null : crossfade };
         BeginFade(fade);
         LogPlaying(_logger, path);
         Publish(new PlayerSnapshot(PlayerState.Playing, path, file.Duration, TimeSpan.Zero, null));
+        if (isSilent) return; // it starts as after any fade
         if (hasRoom.IsCompleted) StartCrossfade(fade);
         else hasRoom.ContinueWith(_ => TryPost(() => StartCrossfade(fade)), TaskScheduler.Default);
     }
@@ -690,6 +692,17 @@ public sealed partial class Player : IPlayer
 
         _engine.Pause();
         Publish(_current with { Position = _engine.Position });
+    }
+
+    // On the timer's thread. The player may be busy, as with a file that is slow to open, so by the time it hears of this another fade may be under way.
+    private void OnFadeTakesTooLong()
+    {
+        var late = Volatile.Read(ref _fade);
+        TryPost(() =>
+        {
+            if (ReferenceEquals(late, _fade)) GiveUpFade();
+            else if (_fade is not null) _fadeTimer.Change(FadeLimit, Timeout.InfiniteTimeSpan);
+        });
     }
 
     private void GiveUpFade()

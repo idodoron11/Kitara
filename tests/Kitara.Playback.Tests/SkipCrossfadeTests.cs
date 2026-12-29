@@ -1,4 +1,5 @@
 using Kitara.Audio;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Kitara.Playback.Tests;
 
@@ -363,6 +364,59 @@ public sealed class SkipCrossfadeTests : OverlapTestBase
         AssertOnly(_third);
     }
 
+    [Fact]
+    public async Task A_file_that_takes_long_to_open_is_not_taken_for_a_stuck_output()
+    {
+        await PlayAsync();
+        await _player.OpenAsync(_other, Overlap); // it waits for the output's next read
+        using var opening = new ManualResetEventSlim();
+        using var mayOpen = new ManualResetEventSlim();
+        _counting.Opening = () =>
+        {
+            opening.Set();
+            Assert.True(mayOpen.Wait(TimeSpan.FromSeconds(20)));
+        };
+
+        var opened = _player.OpenAsync(_new, Overlap);
+        Assert.True(opening.Wait(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken));
+        _time.Advance(TimeSpan.FromSeconds(3));
+        mayOpen.Set();
+        await opened;
+        await _player.HoldNextAsync();
+        var start = _heard.Count;
+        ListenTo(start + (Rate * 2));
+
+        AssertOverlap(start, Rate, from: 1, heard => (heard.Left / Level, heard.Right / Level));
+        AssertOnly(_new);
+    }
+
+    [Theory]
+    [InlineData(100)]
+    [InlineData(Rate)] // it is silent by then
+    public async Task After_a_file_that_cannot_open_the_next_one_may_come_later(int frames)
+    {
+        await PlayAsync();
+        Assert.NotNull((await _player.OpenAsync(_new + ".gone", Overlap)).LastError);
+        using var opening = new ManualResetEventSlim();
+        using var mayOpen = new ManualResetEventSlim();
+        _counting.Opening = () =>
+        {
+            opening.Set();
+            Assert.True(mayOpen.Wait(TimeSpan.FromSeconds(20)));
+        };
+
+        var opened = _player.OpenAsync(_new, Overlap);
+        Assert.True(opening.Wait(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken));
+        var until = _heard.Count + frames;
+        while (_heard.Count < until && !_capture.IsFadedOut) Listen(48);
+        mayOpen.Set();
+        await opened;
+        ListenTo(_heard.Count + (Rate * 2));
+
+        Assert.Equal(frames < Rate / 2 ? 1 : 0, _counting.Starts);
+        AssertOnly(_new);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -396,6 +450,25 @@ public sealed class SkipCrossfadeTests : OverlapTestBase
         ListenTo(_heard.Count + (Rate * 2));
 
         AssertOnly(_new);
+    }
+
+    [Fact]
+    public async Task Skips_within_overlaps_go_on_by_themselves_on_a_device_that_runs_in_real_time()
+    {
+        using var output = new NullAudioOutput();
+        using var engine = new AudioEngine(output, NullLogger<AudioEngine>.Instance);
+        using var player = new Player(engine, NullLogger<Player>.Instance);
+        await player.OpenAsync(_long);
+
+        for (var i = 0; i < 6; i++)
+        {
+            var file = i % 2 == 0 ? _new : _third;
+            await player.OpenAsync(file, Overlap);
+            var isHeard = SpinWait.SpinUntil(() => player.Current.Path == file && player.Current.Position > TimeSpan.Zero, TimeSpan.FromSeconds(20));
+            Assert.True(isHeard, $"skip {i} is not heard: {player.Current}");
+        }
+
+        Assert.Equal(PlayerState.Playing, player.Current.State);
     }
 
     [Theory]
