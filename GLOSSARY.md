@@ -126,6 +126,10 @@ _Avoid_: history, recently played
 The overlap of two **Tracks** where the next one starts by itself: it begins a set time before the playing one ends, which falls silent while the new one rises. The new **Track** is the playing one from the start of the overlap. Without it, one follows the other without a gap. A **Track** that the user starts while another plays can overlap that one in the same way, if a **Preference** says so.
 _Avoid_: transition, blend, mix
 
+**Equaliser preset**:
+A named curve of the equaliser: a pre-amplifier and the gain of each of 10 or 15 bands. Kitara comes with a set of them, which cannot be changed. A curve that is no preset is the manual one.
+_Avoid_: equaliser profile, sound mode, equaliser setting
+
 ## Layout
 
 **Region**:
