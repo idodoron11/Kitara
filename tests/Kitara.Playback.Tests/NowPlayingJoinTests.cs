@@ -103,9 +103,9 @@ public sealed partial class NowPlayingJoinTests : LibraryTestBase
             return base.PrepareNextAsync(path);
         }
 
-        public override void JoinPrepared()
+        public override void JoinPrepared(Crossfade? crossfade)
         {
-            base.JoinPrepared();
+            base.JoinPrepared(crossfade);
             if (_joins) return;
             _joins = true;
             Ready++;
@@ -113,7 +113,7 @@ public sealed partial class NowPlayingJoinTests : LibraryTestBase
     }
 
     /// <summary>Adds Tracks to the Library that hold one tone, one after the other.</summary>
-    /// <param name="albums">The album of each, one letter for it; null for none.</param>
+    /// <param name="albums">The album of each, one letter for it; null for none. They are numbered from 1 in the order of <paramref name="titles"/>.</param>
     private async Task<TrackId[]> AddToneAsync(string titles, double seconds, string? albums = null)
     {
         var frames = (int)(seconds * Rate);
@@ -125,6 +125,7 @@ public sealed partial class NowPlayingJoinTests : LibraryTestBase
                 file.Tag.Title = titles[i].ToString();
                 file.Tag.Performers = ["Artist"];
                 file.Tag.Album = albums?[i].ToString();
+                file.Tag.Track = (uint)i + 1;
             });
         }
 

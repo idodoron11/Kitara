@@ -11,7 +11,7 @@ internal abstract class ForwardingEngine(IAudioEngine inner) : IAudioEngine
 
     public virtual Task<AudioOpenResult> PrepareNextAsync(string path) => inner.PrepareNextAsync(path);
 
-    public virtual void JoinPrepared() => inner.JoinPrepared();
+    public virtual void JoinPrepared(Crossfade? crossfade) => inner.JoinPrepared(crossfade);
 
     public virtual bool HoldJoin() => inner.HoldJoin();
 

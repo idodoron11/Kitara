@@ -43,6 +43,7 @@ public sealed partial class NowPlaying : INowPlaying
     private bool _isResumedPaused; // opened paused at start-up and not played since
     private int _keepPlayed; // 0: all
     private bool _playGoesOn; // stopped by stop after: Play starts the Entry that follows
+    private CrossfadeSettings? _crossfade; // null while it is off
     private bool _stopRequested; // since the last open: the player may end the file before it hears of the stop
 
     /// <param name="random">What random picks come from; used on Now Playing's thread only.</param>
@@ -64,6 +65,7 @@ public sealed partial class NowPlaying : INowPlaying
         _saved = StateNow(); // empty, as a new Library
         _saver.StartFrom(_saved);
         _player.Changed += OnPlayerChanged;
+        _library.Changed += OnLibraryChanged;
         _queue.Add(Restore); // before any command
         _thread = new Thread(Run) { IsBackground = true, Name = ThreadName };
         _thread.Start();
@@ -81,7 +83,7 @@ public sealed partial class NowPlaying : INowPlaying
     /// <summary>How often the position is saved while an <b>Entry</b> plays or is paused.</summary>
     public static TimeSpan PositionSaveInterval { get; } = TimeSpan.FromSeconds(5);
 
-    /// <summary>How long before the playing <b>Entry</b> ends the next one is prepared, so that it follows without a gap.</summary>
+    /// <summary>How long before the playing <b>Entry</b> ends, or before its crossfade begins, the next one is prepared, so that it is there in time.</summary>
     public static TimeSpan JoinLead { get; } = TimeSpan.FromSeconds(3.5);
 
     /// <summary>The <see cref="RestartThreshold"/> with <see cref="RepeatMode.One"/>.</summary>
@@ -309,10 +311,26 @@ public sealed partial class NowPlaying : INowPlaying
 
     public void SetSmoothFades(bool on) => _player.SetSmoothFades(on);
 
+    public void SetCrossfade(CrossfadeSettings? settings)
+    {
+        if (settings is not null)
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(settings.Period, TimeSpan.Zero);
+            ArgumentOutOfRangeException.ThrowIfLessThan(settings.FadeIn, TimeSpan.Zero);
+        }
+
+        TryPost(() =>
+        {
+            _crossfade = settings;
+            _overlap = null;
+        });
+    }
+
     public void Dispose()
     {
         if (_queue.IsAddingCompleted) return;
         _player.Changed -= OnPlayerChanged;
+        _library.Changed -= OnLibraryChanged;
         _positionSaveTimer.Dispose();
         _queue.CompleteAdding();
         if (Thread.CurrentThread != _thread) _thread.Join();
@@ -748,6 +766,9 @@ public sealed partial class NowPlaying : INowPlaying
 
     // Raised on Playback's thread.
     private void OnPlayerChanged(object? sender, PlayerSnapshot snapshot) => TryEnqueue(() => FollowPlayer(snapshot));
+
+    // Raised on the Library's thread. What the next Entry's Fields say about a crossfade may have changed.
+    private void OnLibraryChanged(object? sender, LibraryChange change) => TryEnqueue(() => _overlap = null);
 
     /// <summary>Queues <paramref name="command"/>; the task completes once it has run (or failed, which is logged), or at once after Dispose.</summary>
     private Task RunAsync(Action command)

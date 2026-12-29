@@ -7,16 +7,6 @@ namespace Kitara.Playback.Tests;
 /// <summary>What shuffle prefers: higher rated or recently added Tracks, or the same or a different artist.</summary>
 public sealed partial class ShuffleTests
 {
-    /// <summary>Runs <paramref name="sql"/> on the Library's database, for what Kitara cannot edit yet and for big Libraries.</summary>
-    private void Execute(string sql)
-    {
-        using var connection = new SqliteConnection($"Data Source={Path.Combine(_folder, "library", SqliteLibrary.DatabaseFileName)};Pooling=False");
-        connection.Open();
-        using var command = connection.CreateCommand();
-        command.CommandText = sql;
-        Assert.True(command.ExecuteNonQuery() > 0);
-    }
-
     /// <summary>
     /// Fills the Library with <paramref name="count"/> Tracks that all play the same file, and gives
     /// them in order. <paramref name="assignments"/> are SQL that sets their columns from "n", 0 and up.

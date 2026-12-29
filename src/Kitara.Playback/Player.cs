@@ -52,9 +52,11 @@ public sealed partial class Player : IPlayer
     }
 
     /// <summary>The file that is to start by itself when the open one ends.</summary>
-    private sealed class NextFile(string path)
+    private sealed class NextFile(string path, Crossfade? crossfade)
     {
         public string Path { get; } = path;
+
+        public Crossfade? Crossfade { get; set; } = crossfade;
 
         /// <summary>Whether the engine can start it.</summary>
         public bool IsReady { get; set; }
@@ -132,9 +134,9 @@ public sealed partial class Player : IPlayer
 
     public void Seek(TimeSpan position) => TryPost(() => DoSeek(position));
 
-    public Task<PlayerError?> PrepareNextAsync(string path)
+    public Task<PlayerError?> PrepareNextAsync(string path, Crossfade? crossfade = null)
     {
-        var next = new NextFile(path);
+        var next = new NextFile(path, crossfade);
         if (!TryPost(() => PrepareNext(next))) next.Done.TrySetResult(null);
         return next.Done.Task;
     }
@@ -152,9 +154,10 @@ public sealed partial class Player : IPlayer
         return done.Task;
     }
 
-    public void LetNextStart() => TryPost(() =>
+    public void LetNextStart(Crossfade? crossfade = null) => TryPost(() =>
     {
         if (_next is not { } next) return;
+        next.Crossfade = crossfade;
         next.IsHeld = false;
         JoinWhenReady();
     });
@@ -280,10 +283,10 @@ public sealed partial class Player : IPlayer
         next.Done.TrySetResult(null);
     }
 
-    /// <summary>Lets the next file start where the open one ends, or at once if it waited for this. Not while a fade leads somewhere else first.</summary>
+    /// <summary>Lets the next file start where the open one ends or their crossfade begins, or at once if it waited for this. Not while a fade leads somewhere else first.</summary>
     private void JoinWhenReady()
     {
-        if (_next is { IsReady: true, IsHeld: false } && _fade is null or { Then: AfterFade.Hold, SeekTo: null }) _engine.JoinPrepared();
+        if (_next is { IsReady: true, IsHeld: false } && _fade is null or { Then: AfterFade.Hold, SeekTo: null }) _engine.JoinPrepared(_next.Crossfade);
     }
 
     /// <summary>From here on the open file stays the open one, until <see cref="JoinWhenReady"/>.</summary>
@@ -661,6 +664,7 @@ public sealed partial class Player : IPlayer
         {
             if (openId != _openId || !_current.HasPlayableFile) return;
             Publish(_current with { Duration = duration });
+            JoinWhenReady(); // a crossfade begins at another place now
         });
     }
 

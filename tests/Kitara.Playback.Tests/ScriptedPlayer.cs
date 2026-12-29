@@ -13,6 +13,7 @@ public sealed class ScriptedPlayer : IPlayer
 
     private int _opens, _joins;
     private string? _next;
+    private Crossfade? _crossfade; // how it follows
     private volatile bool _isNextHeld;
     private bool _waitsAtEnd; // the file has ended, but the next one was held
 
@@ -20,8 +21,13 @@ public sealed class ScriptedPlayer : IPlayer
 
     public event EventHandler<PlayerSnapshot>? Changed;
 
-    /// <summary>The next file starts by itself: its path, before anything is raised about it.</summary>
-    public event Action<string>? Joining;
+    /// <summary>The next file starts by itself: its path and how it overlaps, before anything is raised about it.</summary>
+    public event Action<string, Crossfade?>? Joining;
+
+    /// <summary>How the next file overlaps the open one; null for not at all, or when there is none.</summary>
+    public Crossfade? NextOverlaps => _next is null ? null : _crossfade;
+
+    public string? Next => _next;
 
     /// <summary>There is a next file, and it is kept from starting.</summary>
     public bool IsNextHeld => _isNextHeld;
@@ -79,9 +85,9 @@ public sealed class ScriptedPlayer : IPlayer
         Raise(Current with { Position = position });
     }
 
-    public Task<PlayerError?> PrepareNextAsync(string path)
+    public Task<PlayerError?> PrepareNextAsync(string path, Crossfade? crossfade)
     {
-        (_next, _isNextHeld) = (Current.IsPlayingOrPaused ? path : null, false);
+        (_next, _crossfade, _isNextHeld) = (Current.IsPlayingOrPaused ? path : null, crossfade, false);
         GoOnAtEnd();
         return Task.FromResult<PlayerError?>(null);
     }
@@ -96,8 +102,9 @@ public sealed class ScriptedPlayer : IPlayer
         return Task.FromResult(Current);
     }
 
-    public void LetNextStart()
+    public void LetNextStart(Crossfade? crossfade)
     {
+        _crossfade = crossfade;
         _isNextHeld = false;
         GoOnAtEnd();
     }
@@ -133,7 +140,7 @@ public sealed class ScriptedPlayer : IPlayer
         }
         else
         {
-            Joining?.Invoke(next);
+            Joining?.Invoke(next, _crossfade);
             _joins++;
             Open(new PlayerSnapshot(PlayerState.Playing, next, Length, TimeSpan.Zero, null));
         }
