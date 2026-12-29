@@ -16,6 +16,9 @@ public sealed partial class EqualiserViewModel : ObservableObject, IDisposable
     public sealed record Choice(string? Name)
     {
         public string Label => Name ?? Strings.EqualiserManual;
+
+        /// <summary>What a screen reader reads out as the list's value.</summary>
+        public override string ToString() => Label;
     }
 
     /// <summary>One slider.</summary>
@@ -85,7 +88,7 @@ public sealed partial class EqualiserViewModel : ObservableObject, IDisposable
         var isKilo = centre >= 1000;
         var number = isKilo ? centre / 1000 : centre;
         // Short under the slider, where fifteen stand side by side, and exact when read out.
-        var brief = isKilo ? number.ToString("0.#") + "k" : number.ToString("0");
+        var brief = isKilo ? Message.Format(Strings.EqualiserKilohertzShort, ("frequency", number.ToString("0.#"))) : number.ToString("0");
         return new Band(
             brief,
             Message.Format(isKilo ? Strings.EqualiserKilohertz : Strings.EqualiserHertz, ("frequency", number.ToString("0.####"))),

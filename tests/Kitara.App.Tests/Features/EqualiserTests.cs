@@ -125,6 +125,60 @@ public sealed class EqualiserTests : MainWindowTestBase
         window.Close();
     }
 
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task With_the_preset_list_focused_hotkeys_with_modifiers_run_and_the_list_keeps_its_own_keys(bool isOpen)
+    {
+        _settings.Set(EqualiserSettings.Preset, "Rock");
+        var window = ShowWindow(HostOs.Windows);
+        var equaliser = await ShowEqualiserAsync(window);
+        var picker = Picker(equaliser);
+        picker.Focus();
+        picker.IsDropDownOpen = isOpen;
+        Dispatcher.UIThread.RunJobs();
+        var ran = new List<string>();
+        window.Commands.Ran += (_, name) => ran.Add(name);
+
+        Press(equaliser, Key.Up, RawInputModifiers.Control | RawInputModifiers.Alt);
+        Press(equaliser, Key.Down, RawInputModifiers.Control | RawInputModifiers.Alt);
+        Press(equaliser, Key.Enter, RawInputModifiers.Control);
+
+        Assert.Equal(["PlaybackVolumeUp", "PlaybackVolumeDown", "PlaybackPlayLast"], ran);
+        Assert.Equal((isOpen, "Rock"), (picker.IsDropDownOpen, _settings.Get(EqualiserSettings.Preset)));
+
+        // Keys without them are the list's, also when a hotkey has them.
+        ran.Clear();
+        _settings.Set(HotkeySettings.Keys, [new StoredHotkey("PlaybackStop", "Down", false)]);
+        Press(equaliser, Key.Down);
+        if (isOpen) Press(equaliser, Key.Enter);
+        Assert.Equal("Ska", _settings.Get(EqualiserSettings.Preset));
+        picker.IsDropDownOpen = true;
+        Dispatcher.UIThread.RunJobs();
+        Press(equaliser, Key.Escape);
+        Assert.False(picker.IsDropDownOpen);
+        Assert.True(equaliser.IsVisible);
+        Assert.Empty(ran);
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task Typing_in_the_open_preset_list_finds_a_preset()
+    {
+        var window = ShowWindow();
+        var equaliser = await ShowEqualiserAsync(window);
+        var picker = Picker(equaliser);
+        picker.Focus();
+        picker.IsDropDownOpen = true;
+        Dispatcher.UIThread.RunJobs();
+
+        equaliser.KeyTextInput("J");
+        Press(equaliser, Key.Enter);
+
+        Assert.Equal("Jazz", _settings.Get(EqualiserSettings.Preset));
+        window.Close();
+    }
+
     // ------------------------------------------------------------------ on and off
 
     [AvaloniaFact]
@@ -223,6 +277,7 @@ public sealed class EqualiserTests : MainWindowTestBase
         Assert.True(Picker(equaliser).IsFocused);
         Press(Key.Down);
         Assert.Equal("Acoustic", _settings.Get(EqualiserSettings.Preset));
+        Assert.Equal("Acoustic", ControlAutomationPeer.CreatePeerForElement(Picker(equaliser)).GetProvider<IValueProvider>()!.Value);
         window.Close();
     }
 

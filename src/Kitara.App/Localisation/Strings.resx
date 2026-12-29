@@ -466,6 +466,10 @@
     <value>{gain} dB</value>
     <comment>Equaliser window: a mark on the scale beside the sliders. {gain} is a number such as +15.</comment>
   </data>
+  <data name="EqualiserKilohertzShort" xml:space="preserve">
+    <value>{frequency}k</value>
+    <comment>Equaliser window: text under a slider, by the frequency it acts on in kilohertz, such as 16k. Keep it very short.</comment>
+  </data>
   <data name="EqualiserHertz" xml:space="preserve">
     <value>{frequency} Hz</value>
     <comment>Equaliser window: what screen readers call a slider, by the frequency it acts on. {frequency} is a number such as 62.5.</comment>

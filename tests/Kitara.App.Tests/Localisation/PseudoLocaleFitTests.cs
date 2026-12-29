@@ -266,8 +266,8 @@ public sealed class PseudoLocaleFitTests : MainWindowTestBase
 
         Assert.Contains(texts, t => t.Block.Name == "PreAmpLabel");
         AssertFit(texts);
-        // The frequency of a band, such as 500 or 1k, has nothing to translate.
-        AssertTranslated([.. texts.Where(t => !t.Text.TrimEnd('k').All(char.IsDigit))]);
+        // The number of a band has nothing to translate.
+        AssertTranslated([.. texts.Where(t => !t.Text.All(char.IsDigit))]);
         window.Close();
     }
 

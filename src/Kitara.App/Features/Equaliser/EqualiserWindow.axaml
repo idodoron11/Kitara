@@ -61,7 +61,7 @@
             <DataTemplate x:DataType="local:EqualiserViewModel+Band">
               <Grid RowDefinitions="*,Auto" RowSpacing="6">
                 <Slider Classes="gain" Value="{Binding Gain, Mode=OneWay}" AutomationProperties.Name="{Binding Name}" />
-                <TextBlock Grid.Row="1" Text="{Binding Label}" HorizontalAlignment="Center" />
+                <TextBlock Grid.Row="1" Text="{Binding Label}" HorizontalAlignment="Center" TextWrapping="Wrap" />
               </Grid>
             </DataTemplate>
           </ItemsControl.ItemTemplate>
