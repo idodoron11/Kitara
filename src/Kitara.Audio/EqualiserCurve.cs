@@ -10,6 +10,7 @@ public sealed class EqualiserCurve
     /// <summary>The highest gain, and with a minus sign the lowest.</summary>
     public const double HighestGain = 15;
 
+    // The filters have the same centres in native/src/ka_equaliser.c.
     private static readonly double[] TenCentres = [31.25, 62.5, 125, 250, 500, 1000, 2000, 4000, 8000, 16000];
 
     private static readonly double[] FifteenCentres =

@@ -493,8 +493,6 @@ static void test_a_fade_takes_its_request_without_a_lock_and_ends_in_the_middle_
     CHECK(ka_fade_begin(&fade, 5) == 0);
 }
 
-enum { CONVERT_SAMPLES = 1 << 16 };
-
 /* Three curves that share no value, set in turn as fast as possible. */
 #define EQ_CURVES 3
 #define EQ_TAKES 20000
@@ -596,6 +594,8 @@ static void test_an_equaliser_refuses_what_is_no_curve(void)
     CHECK(ka_output_set_equaliser(output, 0, 0, gains, 10) == KA_ERROR_INVALID_ARGUMENT);
     ka_output_destroy(output);
 }
+
+enum { CONVERT_SAMPLES = 1 << 16 };
 
 static void test_f32_to_s32_keeps_every_24_bit_sample_through_an_s24_device_format(void)
 {

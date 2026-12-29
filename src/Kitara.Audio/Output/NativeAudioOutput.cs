@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text;
 
 namespace Kitara.Audio;
@@ -84,7 +85,9 @@ public abstract class NativeAudioOutput : IAudioOutput
     {
         if (Handle == 0) return;
         var gains = curve is null ? [] : curve.GainSpan;
-        fixed (double* first = gains) NativeMethods.ka_output_set_equaliser(Handle, deck, curve?.PreAmp ?? 0, first, (uint)gains.Length);
+        int result;
+        fixed (double* first = gains) result = NativeMethods.ka_output_set_equaliser(Handle, deck, curve?.PreAmp ?? 0, first, (uint)gains.Length);
+        Debug.Assert(result == NativeMethods.Ok, "A curve is checked when it is made.");
     }
 
     public void FadeOut(TimeSpan length)

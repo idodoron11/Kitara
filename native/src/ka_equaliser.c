@@ -9,7 +9,7 @@
 #define PI 3.14159265358979323846
 #define LN2 0.69314718055994530942
 
-/* The centres of the bands in Hz, and their width in octaves. */
+/* The centres of the bands in Hz, and their width in octaves. EqualiserCurve.cs has the same centres. */
 static const double CENTRES[KA_EQUALISER_BANKS][KA_EQUALISER_BANDS] = {
     { 31.25, 62.5, 125, 250, 500, 1000, 2000, 4000, 8000, 16000 },
     { 31.25, 49.2, 77.5, 122, 192.3, 302.9, 477, 751.3, 1183.3, 1863.7, 2935.3, 4623.1, 7281.4, 11468.3, 18062.5 },

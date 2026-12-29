@@ -1,6 +1,6 @@
 using System.Collections.Concurrent;
-using Kitara.Fields;
 using Kitara.Audio;
+using Kitara.Fields;
 using Kitara.Library;
 using Microsoft.Extensions.Logging;
 
