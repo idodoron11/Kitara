@@ -35,6 +35,8 @@ uint64_t ka_deck_left(ka_deck* deck);
 uint32_t ka_deck_ready(ka_deck* deck, uint32_t frameCount);
 /* Consumer: reads frameCount frames, with silence for those there are not. */
 void ka_deck_read_ready(ka_deck* deck, float* dst, uint32_t frameCount);
+/* The same, but goes on at the level of the last frame, which it keeps in `last`: for a stream that breaks off while its gain falls. */
+void ka_deck_read_held(ka_deck* deck, float* dst, uint32_t frameCount, float* last);
 /* Any thread. */
 int ka_deck_expects_data(ka_deck* deck);
 

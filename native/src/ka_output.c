@@ -42,6 +42,7 @@ struct ka_output {
     uint32_t riseFrames;
     ka_crossfade crossfade;          /* the consumer's, like the buffer for it */
     float old[MIX_FRAMES * MAX_CHANNELS];
+    float last[MAX_CHANNELS];        /* the consumer's: the last frame of the deck that is or becomes the old one; silence once nothing sounds */
     ka_gain volume;                  /* on the finished mix; outlives close and open */
     ka_fade fade;                    /* on the finished mix, whatever the volume is */
     uint32_t channels;
@@ -118,6 +119,7 @@ static uint32_t read_one(ka_output* o, uint32_t route, float* dst, uint32_t fram
         else if (o->overlapStart - next < most) most = (uint32_t)(o->overlapStart - next);
     }
     uint32_t got = most ? ka_ring_read(&deck->ring, dst, most) : 0;
+    if (got) memcpy(o->last, dst + (size_t)(got - 1) * o->channels, o->channels * sizeof(float));
     if (route & RISES) {
         ka_crossfade_rise(&o->crossfade, dst, got, o->channels);
         if (ka_crossfade_has_risen(&o->crossfade)) {
@@ -137,7 +139,8 @@ static uint32_t read_one(ka_output* o, uint32_t route, float* dst, uint32_t fram
 }
 
 /* The next frames of both decks, mixed, until the old one is silent. They keep in step: when the
- * frames of one are late, both wait. *goesOn: the playing one is alone now. */
+ * frames of one are late, both wait; but a cut doesn't wait for the old one, which may never go on.
+ * *goesOn: the playing one is alone now. */
 static uint32_t read_both(ka_output* o, uint32_t route, float* dst, uint32_t frameCount, int* goesOn)
 {
     ka_deck* deck = &o->decks[route & 1];
@@ -150,10 +153,11 @@ static uint32_t read_both(ka_output* o, uint32_t route, float* dst, uint32_t fra
         if (n > MIX_FRAMES) n = MIX_FRAMES;
         if (n > frameCount - got) n = frameCount - got;
         n = ka_deck_ready(deck, n);
-        n = ka_deck_ready(old, n);
+        uint32_t ready = ka_deck_ready(old, n);
+        if (ready > 0 || !(route & CUTS)) n = ready;
         if (n == 0) return got;
         ka_deck_read_ready(deck, dst, n);
-        ka_deck_read_ready(old, o->old, n);
+        ka_deck_read_held(old, o->old, n, o->last);
         ka_crossfade_mix(&o->crossfade, dst, o->old, n, o->channels);
         got += n;
         dst += (size_t)n * o->channels;
@@ -199,6 +203,7 @@ static uint32_t render(ka_output* o, float* dst, uint32_t frameCount, uint32_t* 
     ka_gain_apply(&o->volume, dst, got, o->channels);
     ka_fade_apply(&o->fade, dst, got, o->channels);
     atomic_fetch_add_explicit(&o->framesConsumed, got, memory_order_relaxed);
+    if (*wanted < frameCount) memset(o->last, 0, sizeof o->last); /* it is silent from here on */
     return got;
 }
 
@@ -214,6 +219,7 @@ static void on_data(ma_device* device, void* output, const void* input, ma_uint3
     float* missing = dst + (size_t)got * o->channels;
     memset(missing, 0, (size_t)(frameCount - got) * o->channels * sizeof(float));
     if (got == wanted) return;
+    memset(o->last, 0, sizeof o->last); /* nothing is left that could end in a click */
     ka_fade_apply(&o->fade, missing, wanted - got, o->channels); /* the fade goes on, and so ends, without frames */
     if (expects_data(o))
         atomic_fetch_add_explicit(&o->underrunFrames, wanted - got, memory_order_relaxed);
@@ -331,6 +337,7 @@ KA_API int ka_output_start(ka_output* o)
     if (consumer_may_run(o)) return KA_OK;
     /* Nothing sounds yet, so the volume need not glide: a change made while stopped holds from the first frame. */
     ka_gain_settle(&o->volume, o->sampleRate / RAMPS_PER_SECOND);
+    memset(o->last, 0, sizeof o->last);
     if (o->backend == KA_BACKEND_CAPTURE) {
         atomic_store(&o->captureRunning, 1);
         return KA_OK;

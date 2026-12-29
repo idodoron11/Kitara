@@ -179,11 +179,12 @@ public sealed class SkipCrossfadeTests : OverlapTestBase
     {
         _player.SetSmoothFades(smooth);
         var path = await SkipToAsync(moment);
+        var asked = _heard.Count;
 
         _player.Pause();
         await _player.HoldNextAsync(); // it has reached the player
         ListenUntil(() => _heard[^1] == (0, 0) && _capture.IsFadedOut, "it is silent");
-        ListenTo(_heard.Count);
+        Assert.InRange(_heard.Count - asked, (smooth ? Rate / 2 : Cut) - 2, (smooth ? Rate / 2 : Cut) + 48); // as any pause
         Assert.Equal((PlayerState.Paused, path), (_player.Current.State, _player.Current.Path));
         if (moment != Moment.InTheOverlap) Assert.Equal(TimeSpan.Zero, _player.Current.Position);
 
@@ -364,6 +365,161 @@ public sealed class SkipCrossfadeTests : OverlapTestBase
         ListenTo(Rate);
 
         AssertOnly(_third);
+    }
+
+    // ------------------------------------------------------------------ a disk that stalls
+
+    /// <summary>Longer than what a deck holds, so that the old file can run dry in it.</summary>
+    private static readonly Crossfade LongOverlap = Overlap with { Period = TimeSpan.FromSeconds(3) };
+
+    /// <summary>Two are heard, of which the first gives nothing more after what is in its deck. Returns where the overlap began.</summary>
+    private async Task<int> StallInOverlapAsync(bool byItself, bool isStuck)
+    {
+        if (byItself)
+        {
+            await _player.OpenAsync(_long);
+            Assert.Null(await _player.PrepareNextAsync(_new, LongOverlap));
+            ListenTo(5 * Rate);
+        }
+        else
+        {
+            await PlayAsync();
+            await _player.OpenAsync(_new, LongOverlap);
+        }
+
+        var start = _heard.Count;
+        ListenTo(start + 480);
+        WaitUntil(() => _player.Current.Path == _new, "the new one is the open one");
+        _output.Stall(0, isStuck);
+        return start;
+    }
+
+    /// <summary>Listens until the disk of the file in <paramref name="deck"/> has given all it will, but for so many frames.</summary>
+    private void ListenUntilDry(int deck, int but = 0) => ListenUntil(() => _output.LeftIn(deck) <= but, "the deck is dry");
+
+    /// <summary>Lets time pass until the crossfade no longer waits. Returns how much that took.</summary>
+    private async Task<TimeSpan> PassHeldUpAsync()
+    {
+        ListenUntil(() => _engine.IsCrossfadeHeldUp, "the crossfade waits");
+        var silent = _heard.Count;
+        var step = TimeSpan.FromMilliseconds(20);
+        var passed = TimeSpan.Zero;
+        while (_engine.IsCrossfadeHeldUp)
+        {
+            Assert.True(passed < TimeSpan.FromSeconds(1), $"it still waits: {_player.Current}");
+            Listen(48);
+            if (_heard.Count > silent) break;
+            // Twice: the player looks after each command, so once the second runs it has looked at this time.
+            await _player.HoldNextAsync();
+            await _player.HoldNextAsync();
+            _time.Advance(step);
+            passed += step;
+        }
+
+        return passed;
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_skip_away_from_a_file_whose_disk_has_stalled_plays_the_new_one(bool isStuck)
+    {
+        await PlayAsync();
+        _output.Stall(0, isStuck);
+        ListenUntilDry(0);
+        await SkipAsync(_new);
+        var from = _heard.Count;
+
+        var passed = await PassHeldUpAsync();
+        ListenTo(from + (Rate * 2));
+
+        Assert.InRange(passed, TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(260));
+        Assert.All(_heard.Skip(from + Cut), heard => Assert.Equal(0, heard.Left));
+        AssertOnly(_new);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task A_disk_that_stalls_during_an_overlap_holds_the_new_file_up_only_for_a_moment(bool byItself, bool isStuck)
+    {
+        await StallInOverlapAsync(byItself, isStuck);
+        ListenUntilDry(0);
+        var from = _heard.Count;
+        var passed = await PassHeldUpAsync();
+        ListenTo(from + (Rate * 2));
+
+        Assert.InRange(passed, TimeSpan.FromMilliseconds(200), TimeSpan.FromMilliseconds(260));
+        Assert.All(_heard.Skip(from + Cut), heard => Assert.Equal(0, heard.Left));
+        AssertOnly(_new);
+    }
+
+    [Fact]
+    public async Task A_disk_that_is_slow_for_a_moment_does_not_end_the_overlap()
+    {
+        var start = await StallInOverlapAsync(byItself: false, isStuck: false);
+        ListenUntilDry(0);
+        ListenUntil(() => _engine.IsCrossfadeHeldUp, "the crossfade waits");
+        await _player.HoldNextAsync();
+        await _player.HoldNextAsync();
+        _time.Advance(TimeSpan.FromMilliseconds(180));
+        await _player.HoldNextAsync();
+        await _player.HoldNextAsync();
+
+        _output.LetGo();
+        ListenTo(start + (Rate * 4));
+
+        AssertOverlap(start, 3 * Rate, from: 1, heard => (heard.Left / Level, heard.Right / Level));
+        AssertOnly(_new);
+    }
+
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(0, true)]
+    [InlineData(150, false)] // it runs dry in the middle of the cut
+    [InlineData(150, true)]
+    public async Task A_skip_during_an_overlap_does_not_wait_for_a_disk_that_has_stalled(int left, bool isStuck)
+    {
+        await StallInOverlapAsync(byItself: false, isStuck);
+        ListenUntilDry(0, left);
+
+        await SkipAsync(_third); // no time passes
+        ListenTo(_heard.Count + (Rate * 2));
+
+        AssertOnly(_third);
+    }
+
+    [Fact]
+    public async Task On_a_device_that_runs_in_real_time_a_skip_away_from_a_stalled_disk_is_heard_too()
+    {
+        using var device = new NullAudioOutput();
+        var output = new WatchedOutput(device);
+        using var engine = new AudioEngine(output, NullLogger<AudioEngine>.Instance);
+        using var player = new Player(engine, NullLogger<Player>.Instance, _time);
+        try
+        {
+            await player.OpenAsync(_long);
+            output.Stall(0, isStuck: true);
+            WaitUntil(() => output.LeftIn(0) == 0, "the deck is dry");
+
+            await player.OpenAsync(_new, Overlap);
+            var isHeard = SpinWait.SpinUntil(
+                () =>
+                {
+                    _time.Advance(TimeSpan.FromMilliseconds(10));
+                    Thread.Sleep(10);
+                    return player.Current is { Path: var path, Position.Ticks: > 0 } && path == _new;
+                },
+                TimeSpan.FromSeconds(20));
+
+            Assert.True(isHeard, $"it is not heard: {player.Current}");
+        }
+        finally
+        {
+            output.LetGo(); // else the engine waits for that disk
+        }
     }
 
     [Fact]

@@ -13,6 +13,8 @@ public sealed partial class AudioEngine
         private bool _isOver;          // no end is to come: it has ended, failed, or never decodes
         private bool _isJoinReported;
         private Exception? _failure;   // not reported yet
+        private readonly Lock _deckLock = new(); // one step into the deck, or leaving it
+        private bool _hasLeftDeck;
         private readonly ManualResetEventSlim _stopRequested = new(false, spinCount: 0);
 
         public Thread? Thread { get; private set; }
@@ -80,6 +82,13 @@ public sealed partial class AudioEngine
 
         public void RequestStop() => _stopRequested.Set();
 
+        /// <summary>Nothing of it goes to the deck from here on. It stops as soon as the disk lets it.</summary>
+        public void LeaveDeck()
+        {
+            RequestStop();
+            lock (_deckLock) _hasLeftDeck = true;
+        }
+
         public void StopAndJoin()
         {
             RequestStop();
@@ -93,6 +102,7 @@ public sealed partial class AudioEngine
                 try
                 {
                     Report();
+                    if (IsOpenFile) engine.FreeSilentDeck();
                     if (Pump()) continue;
                 }
                 catch (Exception ex)
@@ -107,7 +117,7 @@ public sealed partial class AudioEngine
 
             if (!file.IsLeft) return;
             engine.CloseFile(file);
-            file.SetClosed();
+            file.LeaveDeck();
         }
 
         /// <summary>Raises what the output has reached since the last time: the start of a file that joined, or of the open one its failure, its end, and then that of a fade out.</summary>
@@ -158,10 +168,14 @@ public sealed partial class AudioEngine
         private bool Pump()
         {
             Decode();
-            if (_frames > 0) return Wrote(engine._output.Write(Pending, file.Deck)) > 0;
-            if (!_isEndMarked) engine._output.MarkEndOfStream(file.Deck);
-            _isEndMarked = true;
-            return false;
+            lock (_deckLock)
+            {
+                if (_hasLeftDeck) return false;
+                if (_frames > 0) return Wrote(engine._output.Write(Pending, file.Deck)) > 0;
+                if (!_isEndMarked) engine._output.MarkEndOfStream(file.Deck);
+                _isEndMarked = true;
+                return false;
+            }
         }
 
         private ReadOnlySpan<float> Pending => _buffer.AsSpan(_offset * Channels, _frames * Channels);
@@ -170,7 +184,7 @@ public sealed partial class AudioEngine
         {
             _offset += frames;
             _frames -= frames;
-            engine._written[file.Deck] += frames;
+            Volatile.Write(ref engine._written[file.Deck], engine._written[file.Deck] + frames);
             return frames;
         }
 
@@ -189,7 +203,12 @@ public sealed partial class AudioEngine
             if (_stopRequested.IsSet) return;
             _endOfFile = _isEndMarked = _isOver = true;
             _frames = 0;
-            engine._output.MarkEndOfStream(file.Deck, isComplete: false);
+            lock (_deckLock)
+            {
+                if (_hasLeftDeck) return;
+                engine._output.MarkEndOfStream(file.Deck, isComplete: false);
+            }
+
             if (ex is AudioDecodeException) LogDecodeFailed(engine._logger, file.Path, ex.Message);
             else LogProducerCrashed(engine._logger, ex, file.Path);
             _failure = ex;

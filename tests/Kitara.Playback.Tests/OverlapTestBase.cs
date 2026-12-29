@@ -45,6 +45,7 @@ public abstract class OverlapTestBase : IDisposable
 
     public void Dispose()
     {
+        _output.LetGo();
         _recorder.Dispose();
         _player.Dispose();
         _engine.Dispose();
@@ -52,7 +53,7 @@ public abstract class OverlapTestBase : IDisposable
         Directory.Delete(_folder, recursive: true);
     }
 
-    /// <summary>Knows how much is in the decks.</summary>
+    /// <summary>Knows how much is in the decks, and can let the disk of one file stall.</summary>
     private protected sealed class WatchedOutput(IAudioOutput inner) : ForwardingOutput(inner)
     {
         /// <summary>What a producer gives at a time; on a device a deck that is heard has less only when the disk is slow.</summary>
@@ -60,11 +61,45 @@ public abstract class OverlapTestBase : IDisposable
 
         private readonly long[] _written = new long[2];
         private readonly bool[] _ended = new bool[2];
+        private readonly ManualResetEventSlim _disk = new(true);
+        private volatile int _stalled = -1; // the deck that gets nothing more
+        private volatile Thread? _producer; // of that one
+        private volatile bool _isStuck;
 
         /// <summary>Whether what is heard can go on for a while, or has all that is to come. So it is when closed, too.</summary>
         public bool HasPlenty => Format == default || (HasPlentyIn(PlayingDeck) && (!IsOverlapping || HasPlentyIn(1 - PlayingDeck)));
 
-        private bool HasPlentyIn(int deck) => Volatile.Read(ref _ended[deck]) || Volatile.Read(ref _written[deck]) - ReadPosition(deck) >= Plenty;
+        /// <summary>
+        /// From here on the producer of <paramref name="deck"/> gives nothing more. With <paramref name="isStuck"/> its thread also hangs, as in a
+        /// read of the disk that does not return, from when another file is heard beside its own; until <see cref="LetGo"/>.
+        /// </summary>
+        public void Stall(int deck, bool isStuck = false)
+        {
+            _disk.Reset();
+            (_producer, _isStuck, _stalled) = (null, isStuck, deck);
+            Assert.True(SpinWait.SpinUntil(() => _producer is not null, TimeSpan.FromSeconds(20)), "its producer has come by");
+        }
+
+        public void LetGo()
+        {
+            (_stalled, _isStuck, _producer) = (-1, false, null);
+            _disk.Set();
+        }
+
+        /// <summary>How many frames wait in the deck.</summary>
+        public long LeftIn(int deck) => Volatile.Read(ref _written[deck]) - ReadPosition(deck);
+
+        // The first that a producer asks between two steps of its own, holding nothing.
+        public override bool IsOverlapping
+        {
+            get
+            {
+                if (_isStuck && Thread.CurrentThread == _producer) _disk.Wait(TimeSpan.FromSeconds(60));
+                return base.IsOverlapping;
+            }
+        }
+
+        private bool HasPlentyIn(int deck) => deck == _stalled || Volatile.Read(ref _ended[deck]) || Volatile.Read(ref _written[deck]) - ReadPosition(deck) >= Plenty;
 
         public override AudioOutputResult Open(AudioFormat format)
         {
@@ -77,9 +112,17 @@ public abstract class OverlapTestBase : IDisposable
             return base.Open(format);
         }
 
-        public override int Write(ReadOnlySpan<float> interleavedFrames, int deck) => Wrote(base.Write(interleavedFrames, deck), deck);
+        public override int Write(ReadOnlySpan<float> interleavedFrames, int deck)
+        {
+            if (deck == _stalled && Thread.CurrentThread.Name == "kitara-producer") _producer ??= Thread.CurrentThread;
+            return Thread.CurrentThread == _producer ? 0 : Wrote(base.Write(interleavedFrames, deck), deck);
+        }
 
-        public override int Flush(ReadOnlySpan<float> replacement, int deck) => Wrote(base.Flush(replacement, deck), deck);
+        public override int Flush(ReadOnlySpan<float> replacement, int deck)
+        {
+            if (deck == _stalled) _stalled = -1; // it is another file's now
+            return Wrote(base.Flush(replacement, deck), deck);
+        }
 
         private int Wrote(int frames, int deck)
         {

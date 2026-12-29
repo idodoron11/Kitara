@@ -90,11 +90,18 @@ public interface IAudioEngine : IDisposable
     void SwitchToPrepared();
 
     /// <summary>
-    /// Cuts a crossfade under way short: the file before the open one falls silent within 5 ms, without a click, and closes. The open one goes on.
+    /// Cuts a crossfade under way short: the file before the open one falls silent within 5 ms, without a click, also when the disk
+    /// is slow to give more of it, and closes. The open one goes on.
     /// Only while the output plays: else nothing falls silent, and it does not complete before <see cref="SwitchToPrepared"/> or <see cref="Close"/>.
     /// </summary>
-    /// <returns>Completes, on any thread, once that file is closed; at once when nothing is heard beside the open one.</returns>
+    /// <returns>Completes, on any thread, once another file can take its place; at once when nothing is heard beside the open one.</returns>
     Task EndCrossfadeAsync();
+
+    /// <summary>
+    /// Whether a crossfade stands still, because the file before the open one has nothing left to play and its next frames are late. The two keep in step,
+    /// so the open one waits too, however good its own disk is, until <see cref="EndCrossfadeAsync"/>.
+    /// </summary>
+    bool IsCrossfadeHeldUp { get; }
 
     /// <summary>
     /// Starts the file of <see cref="Prepare"/> beside the open one, wherever that is, which fades out over the period, or over
