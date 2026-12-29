@@ -15,8 +15,17 @@ int ka_devices_find_id(ma_backend backend, const char* text, ma_device_id* id);
 /* The default device now. Returns 0, or nonzero when there is none. */
 int ka_devices_get_default(ma_context* context, ma_device_info* info);
 
+/* Whether what was opened on the default device does not play as that wants any more. openedId and openedRate are
+ * the default device's by the time of the opening, internalRate is what the stream has now, and info is the
+ * default device now, or NULL when there is none. */
+int ka_devices_has_default_moved(ma_backend backend, const ma_device_id* openedId, uint32_t openedRate, uint32_t internalRate, const ma_device_info* info);
+
+/* How many frames that a device has taken are not heard any more when it is closed. */
+uint32_t ka_devices_lost_on_close(ma_backend backend, uint32_t periodFrames, uint32_t periods);
+
 /* Tells when the default device changes, where miniaudio does not do so itself: on Windows. `changed` is called on
- * a thread of the system's, where a device must not be stopped or closed. NULL elsewhere, or when it can't. */
+ * a thread of the system's, where a device must not be stopped or closed. NULL elsewhere, or without memory. When
+ * Windows refuses, it never calls. */
 typedef struct ka_default_watch ka_default_watch;
 ka_default_watch* ka_default_watch_start(ma_backend backend, void (*changed)(void* user), void* user);
 /* When it returns, `changed` is not called any more. NULL is fine. */

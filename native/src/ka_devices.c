@@ -78,6 +78,28 @@ int ka_devices_get_default(ma_context* context, ma_device_info* info)
     return ma_context_get_device_info(context, ma_device_type_playback, NULL, info) != MA_SUCCESS;
 }
 
+int ka_devices_has_default_moved(ma_backend backend, const ma_device_id* openedId, uint32_t openedRate, uint32_t internalRate, const ma_device_info* info)
+{
+    if (internalRate != openedRate) return 1; /* the stream itself was moved, on Core Audio */
+    switch (backend) {
+    case ma_backend_wasapi: /* without a default device it is to be reopened too, and then fails as it should */
+        return !info || !ma_device_id_equal(&info->id, openedId);
+    case ma_backend_pulseaudio: /* the server has moved the stream, and resamples it if the rates differ */
+        return info && info->nativeDataFormatCount > 0 && info->nativeDataFormats[0].sampleRate != openedRate;
+    default:
+        return 0;
+    }
+}
+
+uint32_t ka_devices_lost_on_close(ma_backend backend, uint32_t periodFrames, uint32_t periods)
+{
+    switch (backend) {
+    case ma_backend_pulseaudio: return periodFrames; /* miniaudio has the server hold one, whatever the number is */
+    case ma_backend_alsa:       return periodFrames * periods;
+    default:                    return 0; /* the others play it out */
+    }
+}
+
 /* ---------------------------------------------------------------- the default device on Windows */
 
 #if defined(_WIN32)
@@ -141,13 +163,12 @@ ka_default_watch* ka_default_watch_start(ma_backend backend, void (*changed)(voi
     watch->user = user;
     /* COM is there on every thread of the process while miniaudio's context is, which keeps a multithreaded apartment. */
     if (FAILED(CoCreateInstance(&enumeratorClass, NULL, CLSCTX_ALL, &enumeratorInterface, (void**)&watch->enumerator))) {
-        free(watch);
-        return NULL;
+        watch->enumerator = NULL;
+        return watch;
     }
     if (FAILED(IMMDeviceEnumerator_RegisterEndpointNotificationCallback(watch->enumerator, &watch->client))) {
         IMMDeviceEnumerator_Release(watch->enumerator);
-        free(watch);
-        return NULL;
+        watch->enumerator = NULL;
     }
     return watch;
 }
@@ -155,8 +176,10 @@ ka_default_watch* ka_default_watch_start(ma_backend backend, void (*changed)(voi
 void ka_default_watch_stop(ka_default_watch* watch)
 {
     if (!watch) return;
-    IMMDeviceEnumerator_UnregisterEndpointNotificationCallback(watch->enumerator, &watch->client);
-    IMMDeviceEnumerator_Release(watch->enumerator);
+    if (watch->enumerator) {
+        IMMDeviceEnumerator_UnregisterEndpointNotificationCallback(watch->enumerator, &watch->client);
+        IMMDeviceEnumerator_Release(watch->enumerator);
+    }
     free(watch);
 }
 

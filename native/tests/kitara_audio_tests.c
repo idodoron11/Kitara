@@ -4,6 +4,7 @@
 #include "ka_equaliser.h"
 #include "ka_fade.h"
 #include "ka_gain.h"
+#include "ka_output.h"
 #include "ka_ring.h"
 #include "kitara_audio.h"
 #include "miniaudio.h"
@@ -15,7 +16,9 @@
 #include <string.h>
 
 #if defined(_WIN32)
+#define COBJMACROS
 #include <windows.h>
+#include <mmdeviceapi.h>
 #include <process.h>
 typedef HANDLE test_thread;
 typedef struct { void (*fn)(void*); void* arg; } thread_start;
@@ -1551,6 +1554,166 @@ static void test_null_backend_lists_its_device_and_opens_it_by_its_id(void)
     ka_output_destroy(out);
 }
 
+static void test_the_default_device_has_moved_when_another_one_or_another_rate_is_to_be_played(void)
+{
+    ma_device_id opened, other;
+    ma_device_info now;
+    memset(&opened, 0, sizeof opened);
+    memset(&other, 0, sizeof other);
+    memset(&now, 0, sizeof now);
+    memcpy(&other, "2", 1);
+    now.id = opened;
+    now.nativeDataFormatCount = 1;
+    now.nativeDataFormats[0].sampleRate = 48000;
+
+    ma_backend backends[] = { ma_backend_wasapi, ma_backend_coreaudio, ma_backend_pulseaudio, ma_backend_alsa };
+    for (int i = 0; i < 4; i++) {
+        CHECK(!ka_devices_has_default_moved(backends[i], &opened, 48000, 48000, &now));
+        CHECK(ka_devices_has_default_moved(backends[i], &opened, 48000, 44100, &now)); /* the stream runs at another rate */
+    }
+
+    now.id = other;
+    CHECK(ka_devices_has_default_moved(ma_backend_wasapi, &opened, 48000, 48000, &now));
+    CHECK(!ka_devices_has_default_moved(ma_backend_coreaudio, &opened, 48000, 48000, &now)); /* the stream is there already */
+    CHECK(!ka_devices_has_default_moved(ma_backend_pulseaudio, &opened, 48000, 48000, &now));
+    now.nativeDataFormats[0].sampleRate = 44100;
+    CHECK(ka_devices_has_default_moved(ma_backend_pulseaudio, &opened, 48000, 48000, &now)); /* it is there, but resampled */
+    now.nativeDataFormatCount = 0;
+    CHECK(!ka_devices_has_default_moved(ma_backend_pulseaudio, &opened, 48000, 48000, &now)); /* nobody knows */
+
+    CHECK(ka_devices_has_default_moved(ma_backend_wasapi, &opened, 48000, 48000, NULL)); /* to say that there is none */
+    CHECK(!ka_devices_has_default_moved(ma_backend_pulseaudio, &opened, 48000, 48000, NULL));
+}
+
+static void test_a_stream_that_the_system_moves_says_so_and_is_silent_at_another_rate(void)
+{
+    ka_output* out = NULL;
+    uint32_t rate = 0;
+    static float frames[2 * 480], heard[2 * 480], silence[2 * 480];
+    fill_sequence(frames, 1, 480, 2);
+    CHECK(ka_output_create(KA_BACKEND_NULL, &out) == KA_OK);
+    CHECK(ka_output_open(out, 2, 0, NULL, &rate) == KA_OK);
+    CHECK(ka_output_write(out, 0, frames, 480) == 480);
+    ma_device* device = ka_output_device(out); /* it is not started: the test is its thread */
+    CHECK(!ka_output_has_default_moved(out));
+
+    ma_device_notification moved;
+    memset(&moved, 0, sizeof moved);
+    moved.pDevice = device;
+    moved.type = ma_device_notification_type_rerouted;
+    device->playback.internalSampleRate = rate / 2;
+    device->onNotification(&moved);
+    ka_output_wake(out);
+    CHECK(ka_output_wait_events(out) == (KA_EVENT_WAKE | KA_EVENT_DEFAULT_CHANGED));
+    CHECK(ka_output_has_default_moved(out));
+    memcpy(heard, frames, sizeof heard);
+    device->onData(device, heard, NULL, 480);
+    CHECK(memcmp(heard, silence, sizeof heard) == 0);
+    CHECK(ka_output_frames_consumed(out) == 0);
+    CHECK(ka_output_read_position(out, 0) == 0);
+
+    device->playback.internalSampleRate = rate;
+    device->onData(device, heard, NULL, 480);
+    CHECK(memcmp(heard, frames, sizeof heard) == 0); /* none was lost meanwhile */
+    ka_output_destroy(out);
+}
+
+static void test_a_device_is_opened_at_its_own_rate_and_never_moved_behind_the_host(void)
+{
+    ka_output* out = NULL;
+    CHECK(ka_output_create(KA_BACKEND_NULL, &out) == KA_OK);
+    ma_device_config config = ka_output_device_config(out, 2, NULL);
+    CHECK(config.sampleRate == 0);
+    CHECK(config.playback.shareMode == ma_share_mode_shared);
+    CHECK(config.wasapi.noAutoConvertSRC);
+    CHECK(config.wasapi.noAutoStreamRouting);
+    ka_output_destroy(out);
+}
+
+/* On PulseAudio and ALSA closing a device drops what it has taken but not yet played. */
+static void test_an_output_is_silenced_once_the_device_has_played_what_it_took(void)
+{
+    CHECK(ka_devices_lost_on_close(ma_backend_wasapi, 480, 3) == 0);
+    CHECK(ka_devices_lost_on_close(ma_backend_coreaudio, 480, 3) == 0);
+    CHECK(ka_devices_lost_on_close(ma_backend_pulseaudio, 480, 3) == 480);
+    CHECK(ka_devices_lost_on_close(ma_backend_alsa, 480, 3) == 1440);
+
+    ka_output* out = NULL;
+    uint32_t rate = 0;
+    static float frames[2 * 48000], block[2 * 480];
+    CHECK(ka_output_create(KA_BACKEND_NULL, &out) == KA_OK);
+    CHECK(ka_output_open(out, 2, 0, NULL, &rate) == KA_OK);
+    ma_device* device = ka_output_device(out);
+    ma_context* context = ka_output_context(out);
+    ma_uint32 period = device->playback.internalPeriodSizeInFrames;
+    device->playback.internalPeriodSizeInFrames = 480;
+    device->playback.internalPeriods = 3;
+    CHECK(ka_output_write(out, 0, frames, 24000) == 24000);
+    /* As if it ran, but the test is its thread. */
+    ma_device_state state = device->state.value;
+    device->state.value = ma_device_state_started;
+
+    context->backend = ma_backend_alsa;
+    ka_output_fade_out(out, 0);
+    for (int i = 0; i < 9; i++) device->onData(device, block, NULL, 480);
+    ka_output_fade_in(out, 0); /* that hold is over, and doesn't count for the next */
+    device->onData(device, block, NULL, 480);
+    ka_output_silence(out);
+    CHECK(!ka_output_is_silenced(out));
+    device->onData(device, block, NULL, 480); /* the fall ends in here */
+    for (int i = 0; i < 3; i++) {
+        CHECK(!ka_output_is_silenced(out));
+        device->onData(device, block, NULL, 480);
+    }
+    CHECK(ka_output_is_silenced(out));
+
+    context->backend = ma_backend_null;
+    device->state.value = state;
+    device->playback.internalPeriodSizeInFrames = period;
+    ka_output_destroy(out);
+}
+
+static ma_result list_nothing(ma_context* context, ma_enum_devices_callback_proc callback, void* user)
+{
+    (void)context; (void)callback; (void)user;
+    return MA_ERROR;
+}
+
+static void test_a_list_over_a_dead_connection_is_read_over_a_new_one(void)
+{
+    ka_output* out = NULL;
+    ka_device device;
+    CHECK(ka_output_create(KA_BACKEND_NULL, &out) == KA_OK);
+    ka_output_context(out)->callbacks.onContextEnumerateDevices = list_nothing;
+    CHECK(ka_devices_list(ka_output_context(out), &device, 1) == KA_ERROR_DEVICE_FAILED);
+    CHECK(ka_output_list_devices(out, &device, 1) == 1);
+    CHECK(device.name[0] != 0);
+    ka_output_destroy(out);
+}
+
+#if defined(_WIN32)
+/* What Windows calls when the default device changes, which no test may do. Nothing is opened. */
+static void test_windows_says_once_that_the_default_device_has_changed(void)
+{
+    ka_output* out = NULL;
+    CHECK(ka_output_create(KA_BACKEND_DEVICE, &out) == KA_OK);
+    if (!out) return;
+    IMMNotificationClient* client = (IMMNotificationClient*)ka_output_default_watch(out);
+    CHECK(client != NULL);
+    if (client) {
+        EDataFlow flows[] = { eRender, eCapture, eAll };
+        ERole roles[] = { eConsole, eMultimedia, eCommunications };
+        for (int f = 0; f < 3; f++)
+            for (int r = 0; r < 3; r++) {
+                CHECK(IMMNotificationClient_OnDefaultDeviceChanged(client, flows[f], roles[r], L"{another}") == S_OK);
+                ka_output_wake(out);
+                CHECK(ka_output_wait_events(out) == (f + r == 0 ? KA_EVENT_WAKE | KA_EVENT_DEFAULT_CHANGED : KA_EVENT_WAKE));
+            }
+    }
+    ka_output_destroy(out);
+}
+#endif
+
 static void test_events_reach_the_waiting_thread_with_their_message(void)
 {
     ka_output* out = NULL;
@@ -1627,6 +1790,14 @@ int main(void)
     test_an_overlap_that_is_being_cut_is_over_on_another_device();
     test_a_fade_goes_on_at_another_rate_and_a_hold_stays();
     test_null_backend_lists_its_device_and_opens_it_by_its_id();
+    test_the_default_device_has_moved_when_another_one_or_another_rate_is_to_be_played();
+    test_a_stream_that_the_system_moves_says_so_and_is_silent_at_another_rate();
+    test_a_device_is_opened_at_its_own_rate_and_never_moved_behind_the_host();
+    test_an_output_is_silenced_once_the_device_has_played_what_it_took();
+    test_a_list_over_a_dead_connection_is_read_over_a_new_one();
+#if defined(_WIN32)
+    test_windows_says_once_that_the_default_device_has_changed();
+#endif
     test_events_reach_the_waiting_thread_with_their_message();
     if (g_failures) fprintf(stderr, "%d check(s) failed\n", g_failures);
     else printf("all native tests passed\n");

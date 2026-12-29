@@ -88,7 +88,7 @@ KA_API int ka_output_create(int backend, ka_output** output);
 /* Closes the output if open and frees it. No thread may be inside ka_output_wait_events. */
 KA_API void ka_output_destroy(ka_output* output);
 
-/* As ka_list_devices, over the output's own connection. A control call. A capture output has none. */
+/* As ka_list_devices, over the output's own connection as long as that works. A control call. A capture output has none. */
 KA_API int ka_output_list_devices(ka_output* output, ka_device* devices, int capacity);
 
 /* Opens the output for interleaved f32 frames, on the device with this id (as listed), or on the system's
@@ -97,7 +97,8 @@ KA_API int ka_output_list_devices(ka_output* output, ka_device* devices, int cap
  * A capture output with sampleRate 0 runs at 48000. *actualSampleRate receives the rate. */
 KA_API int ka_output_open(ka_output* output, uint32_t channels, uint32_t sampleRate, const char* deviceId, uint32_t* actualSampleRate);
 /* Has everything the output plays fall silent within 5 ms, without a click, whatever fades are under way,
- * and hold there: no more frames are taken until ka_output_reopen. ka_output_is_silenced says when it does; a
+ * and hold there: no more frames are taken until ka_output_reopen. ka_output_is_silenced says when it does, and when
+ * closing the device takes nothing away that is still to be heard (up to 30 ms later on PulseAudio and ALSA); a
  * device that has stopped by itself never gets there. An output that is not started holds already. */
 KA_API void ka_output_silence(ka_output* output);
 KA_API int ka_output_is_silenced(ka_output* output);
@@ -108,8 +109,9 @@ KA_API int ka_output_is_silenced(ka_output* output);
  * this fails the output is closed. */
 KA_API int ka_output_reopen(ka_output* output, uint32_t sampleRate, const char* deviceId, uint32_t* actualSampleRate);
 /* Whether the output was opened on the default device and does not play as that wants any more: another
- * device is the default one now, or the stream was moved to one with another rate. Then it is to be reopened;
- * until then it never plays through miniaudio's resampler, but is silent and takes no frames. A stream that the
+ * device is the default one now, or the stream was moved to one with another rate. Then it is to be reopened.
+ * Until then Windows plays on on the old device, and PulseAudio's server on the new one, resampling by itself;
+ * on Core Audio it is silent and takes no frames, since miniaudio's resampler would come in. A stream that the
  * system has moved to a device with the same rate just plays on. A control call; it asks the system. */
 KA_API int ka_output_has_default_moved(ka_output* output);
 /* Whether the open device has reported that it was lost or failed. Any thread. */

@@ -1,7 +1,6 @@
-#include "kitara_audio.h"
+#include "ka_output.h"
 #include "ka_crossfade.h"
 #include "ka_deck.h"
-#include "ka_devices.h"
 #include "ka_equaliser.h"
 #include "ka_fade.h"
 #include "ka_gain.h"
@@ -55,6 +54,7 @@ struct ka_output {
     ka_fade fade;                    /* on the finished mix, whatever the volume is */
     ka_fade cut;                     /* on top of that, for a change of device: the fade before it knows nothing of it */
     int isSilenced;                  /* the control thread's: the cut was asked for */
+    _Atomic uint32_t heldFrames;     /* silent ones the device has taken since a hold began */
     uint32_t channels;
     uint32_t sampleRate;
     _Atomic uint64_t framesConsumed;
@@ -284,8 +284,10 @@ static void on_data(ma_device* device, void* output, const void* input, ma_uint3
         memset(dst, 0, (size_t)frameCount * o->channels * sizeof(float));
         return;
     }
+    uint32_t held = atomic_exchange(&o->heldFrames, 0);
     uint32_t wanted;
     uint32_t got = render(o, dst, frameCount, &wanted);
+    if (wanted == 0) atomic_store(&o->heldFrames, held > UINT32_MAX - frameCount ? held : held + frameCount);
     if (got == frameCount) return;
     float* missing = dst + (size_t)got * o->channels;
     memset(missing, 0, (size_t)(frameCount - got) * o->channels * sizeof(float));
@@ -308,9 +310,8 @@ static int open_context(int backend, ma_context* context)
     return r == MA_SUCCESS ? KA_OK : KA_ERROR_NO_DEVICE;
 }
 
-KA_API int ka_list_devices(int backend, ka_device* devices, int capacity)
+static int list_devices(int backend, ka_device* devices, int capacity)
 {
-    if ((backend != KA_BACKEND_DEVICE && backend != KA_BACKEND_NULL) || capacity < 0 || (capacity && !devices)) return KA_ERROR_INVALID_ARGUMENT;
     ma_context* context = (ma_context*)malloc(sizeof *context);
     if (!context) return KA_ERROR_OUT_OF_MEMORY;
     int result = open_context(backend, context);
@@ -320,6 +321,12 @@ KA_API int ka_list_devices(int backend, ka_device* devices, int capacity)
     }
     free(context);
     return result;
+}
+
+KA_API int ka_list_devices(int backend, ka_device* devices, int capacity)
+{
+    if ((backend != KA_BACKEND_DEVICE && backend != KA_BACKEND_NULL) || capacity < 0 || (capacity && !devices)) return KA_ERROR_INVALID_ARGUMENT;
+    return list_devices(backend, devices, capacity);
 }
 
 KA_API int ka_output_create(int backend, ka_output** output)
@@ -338,6 +345,7 @@ KA_API int ka_output_create(int backend, ka_output** output)
     ka_crossfade_init(&o->crossfade, 1);
     for (int i = 0; i < DECKS; i++) ka_equaliser_init(&o->equalisers[i]);
     atomic_init(&o->reading, 0);
+    atomic_init(&o->heldFrames, 0);
     atomic_init(&o->captureRunning, 0);
     atomic_init(&o->draining, 0);
     atomic_init(&o->deviceRunning, 0);
@@ -384,8 +392,33 @@ KA_API void ka_output_destroy(ka_output* o)
 KA_API int ka_output_list_devices(ka_output* o, ka_device* devices, int capacity)
 {
     if (!o || capacity < 0 || (capacity && !devices)) return KA_ERROR_INVALID_ARGUMENT;
-    return o->contextReady ? ka_devices_list(&o->context, devices, capacity) : 0;
+    if (!o->contextReady) return 0;
+    int count = ka_devices_list(&o->context, devices, capacity);
+    /* PulseAudio's connection is gone for good once the server was restarted; a new one finds it. */
+    return count < 0 ? list_devices(o->backend, devices, capacity) : count;
 }
+
+ma_device_config ka_output_device_config(ka_output* o, uint32_t channels, const ma_device_id* id)
+{
+    ma_device_config cfg = ma_device_config_init(ma_device_type_playback);
+    cfg.playback.pDeviceID = id;                /* NULL: the default device, which Core Audio and PulseAudio follow by themselves */
+    cfg.playback.format = ma_format_f32;
+    cfg.playback.channels = channels;
+    cfg.playback.shareMode = ma_share_mode_shared;
+    cfg.sampleRate = 0;                         /* the device's own rate: Kitara resamples, not miniaudio */
+    cfg.dataCallback = on_data;
+    cfg.notificationCallback = on_notification;
+    cfg.pUserData = o;
+    cfg.noPreSilencedOutputBuffer = MA_TRUE;    /* on_data writes every sample */
+    cfg.noClip = MA_TRUE;
+    cfg.wasapi.noAutoConvertSRC = MA_TRUE;      /* the Windows mixer never resamples behind Kitara's back */
+    cfg.wasapi.noAutoStreamRouting = MA_TRUE;   /* nor does miniaudio, moving to another default device: the host reopens */
+    return cfg;
+}
+
+ma_device* ka_output_device(ka_output* o) { return &o->device; }
+ma_context* ka_output_context(ka_output* o) { return &o->context; }
+ka_default_watch* ka_output_default_watch(ka_output* o) { return o->defaultWatch; }
 
 /* Opens the consumer and empty decks for it. What happens to the sound on the way (the route, the fades) is the caller's. */
 static int open_consumer(ka_output* o, uint32_t channels, uint32_t sampleRate, const char* deviceId)
@@ -402,19 +435,7 @@ static int open_consumer(ka_output* o, uint32_t channels, uint32_t sampleRate, c
         /* Before it opens: a change in between is then only noticed twice. */
         if (o->followsDefault && o->defaultWatch && ka_devices_get_default(&o->context, &info) == 0) o->defaultId = info.id;
 
-        ma_device_config cfg = ma_device_config_init(ma_device_type_playback);
-        cfg.playback.pDeviceID = deviceId ? &id : NULL; /* NULL: the default device, which Core Audio and PulseAudio follow by themselves */
-        cfg.playback.format = ma_format_f32;
-        cfg.playback.channels = channels;
-        cfg.playback.shareMode = ma_share_mode_shared;
-        cfg.sampleRate = 0;                         /* the device's own rate: Kitara resamples, not miniaudio */
-        cfg.dataCallback = on_data;
-        cfg.notificationCallback = on_notification;
-        cfg.pUserData = o;
-        cfg.noPreSilencedOutputBuffer = MA_TRUE;    /* on_data writes every sample */
-        cfg.noClip = MA_TRUE;
-        cfg.wasapi.noAutoConvertSRC = MA_TRUE;      /* the Windows mixer never resamples behind Kitara's back */
-        cfg.wasapi.noAutoStreamRouting = MA_TRUE;   /* nor does miniaudio, moving to another default device: the host reopens */
+        ma_device_config cfg = ka_output_device_config(o, channels, deviceId ? &id : NULL);
         if (ma_device_init(&o->context, &cfg, &o->device) != MA_SUCCESS) return KA_ERROR_NO_DEVICE;
         o->deviceOpen = 1;
         rate = o->device.sampleRate;
@@ -480,17 +501,9 @@ KA_API int ka_output_reopen(ka_output* o, uint32_t sampleRate, const char* devic
 KA_API int ka_output_has_default_moved(ka_output* o)
 {
     if (!o || !o->deviceOpen || !o->followsDefault) return 0;
-    if (o->device.playback.internalSampleRate != o->sampleRate) return 1;
     ma_device_info info;
-    switch (o->context.backend) {
-    case ma_backend_wasapi: /* without a default device it is to be reopened too, and then fails as it should */
-        return o->defaultWatch && (ka_devices_get_default(&o->context, &info) || !ma_device_id_equal(&info.id, &o->defaultId));
-    case ma_backend_pulseaudio: /* the server has moved the stream, and resamples it if the rates differ */
-        return ka_devices_get_default(&o->context, &info) == 0 && info.nativeDataFormatCount > 0
-            && info.nativeDataFormats[0].sampleRate != o->sampleRate;
-    default:
-        return 0;
-    }
+    int isThere = ka_devices_get_default(&o->context, &info) == 0;
+    return ka_devices_has_default_moved(o->context.backend, &o->defaultId, o->sampleRate, o->device.playback.internalSampleRate, isThere ? &info : NULL);
 }
 
 KA_API int ka_output_has_failed(ka_output* o)
@@ -690,10 +703,19 @@ KA_API void ka_output_silence(ka_output* o)
     ka_fade_out(&o->cut, 0, consumer_may_run(o));
 }
 
+/* What the device took before the hold has been heard, as far as closing the device would keep it from that. */
+static int has_played_out(ka_output* o)
+{
+    if (!o->deviceOpen) return 1;
+    return atomic_load(&o->heldFrames) >= ka_devices_lost_on_close(o->context.backend, o->device.playback.internalPeriodSizeInFrames, o->device.playback.internalPeriods);
+}
+
 KA_API int ka_output_is_silenced(ka_output* o)
 {
+    if (!o || !o->isSilenced) return 0;
+    if (!consumer_may_run(o)) return 1;
     /* Held by a fade, no frame is taken either: the cut does not get on then, nor need it. */
-    return o && o->isSilenced && (!consumer_may_run(o) || ka_fade_is_out(&o->cut) || ka_fade_is_out(&o->fade));
+    return (ka_fade_is_out(&o->cut) || ka_fade_is_out(&o->fade)) && has_played_out(o);
 }
 
 KA_API int ka_output_is_faded_out(ka_output* o)
