@@ -1,4 +1,5 @@
 using System.Collections.ObjectModel;
+using System.Globalization;
 using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -18,6 +19,7 @@ public sealed partial class EqualiserViewModel : NowPlayingViewModel
 {
     private const double BandSnapRange = 0.1;
     private const double PreAmpSnapRange = 0.7;
+    private const int LongestShownName = 30;
 
     /// <summary>One line of the preset list: the preset with this name, or without one the manual curve or the choice by genre.</summary>
     public sealed record Choice(string? Name, bool IsByGenre = false)
@@ -93,17 +95,23 @@ public sealed partial class EqualiserViewModel : NowPlayingViewModel
     /// <summary>Whether the sliders can be moved, and their curve saved: not while each Track's preset is chosen by its genre.</summary>
     public bool CanShape => !_choice.IsByGenre;
 
-    /// <summary>Says that the playing Track has a preset of its own, and whether that is heard; null when it has none.</summary>
-    public string? TrackPresetText
+    /// <summary>Says that the playing Track has a preset of its own, and whether that is heard; null when it has none. A long name is cut, so that the rest is seen.</summary>
+    public string? TrackPresetText => TextWith(name =>
     {
-        get
-        {
-            if (_track?.Preset is not { } name) return null;
-            var text = !_choice.UsesOwnPreset(_track) ? Strings.EqualiserTrackPresetLeft
-                : _choice.Has(name) ? Strings.EqualiserTrackPreset
-                : Strings.EqualiserTrackPresetMissing;
-            return Message.Format(text, ("name", name));
-        }
+        var letters = new StringInfo(name);
+        return letters.LengthInTextElements > LongestShownName ? letters.SubstringByTextElements(0, LongestShownName).TrimEnd() + "…" : name;
+    });
+
+    /// <summary>The same with the whole name.</summary>
+    public string? TrackPresetTip => TextWith(name => name);
+
+    private string? TextWith(Func<string, string> show)
+    {
+        if (_track?.Preset is not { } name) return null;
+        var text = !_choice.UsesOwnPreset(_track) ? Strings.EqualiserTrackPresetLeft
+            : _choice.Has(name) ? Strings.EqualiserTrackPreset
+            : Strings.EqualiserTrackPresetMissing;
+        return Message.Format(text, ("name", show(EqualiserPresetName.Tidy(name)))); // a tag can hold anything, also line ends
     }
 
     /// <summary>The curve that the sliders show.</summary>
@@ -141,6 +149,12 @@ public sealed partial class EqualiserViewModel : NowPlayingViewModel
 
     /// <summary>Chooses the preset with this name.</summary>
     public void ChoosePreset(string name) => Choose(new Choice(name));
+
+    /// <summary>Chooses what is chosen already, to hear it in place of the playing Track's own preset.</summary>
+    public void ChooseAgain()
+    {
+        if (Chosen is { } chosen) Choose(chosen);
+    }
 
     /// <summary>
     /// Deletes a preset of the user's; see <see cref="EqualiserPresetStore.Delete"/>. It stays chosen, so the built-in
@@ -209,6 +223,7 @@ public sealed partial class EqualiserViewModel : NowPlayingViewModel
         OnPropertyChanged(nameof(HasFifteenBands));
         OnPropertyChanged(nameof(CanShape));
         OnPropertyChanged(nameof(TrackPresetText));
+        OnPropertyChanged(nameof(TrackPresetTip));
     }
 
     /// <summary>Changes only the lines that differ: with a new list, the picker would lose its selection.</summary>

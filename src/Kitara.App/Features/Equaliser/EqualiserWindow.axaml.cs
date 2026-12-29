@@ -25,6 +25,7 @@ public sealed partial class EqualiserWindow : Window
         Activated += (_, _) => _ = ViewModel?.ReloadPresetsAsync();
         Deactivated += (_, _) => CloseGainTip();
         PresetPicker.SelectionChanged += (_, _) => Dispatcher.UIThread.Post(KeepChoice);
+        PresetPicker.PickedAgain += (_, _) => ViewModel?.ChooseAgain();
         AddHandler(RangeBase.ValueChangedEvent, OnSliderMoved);
         AddHandler(LostFocusEvent, (_, _) => CloseGainTip());
     }

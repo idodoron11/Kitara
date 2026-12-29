@@ -1,6 +1,10 @@
+using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Threading;
 using Kitara.App.Features.Equaliser;
 using Kitara.Audio;
@@ -73,6 +77,7 @@ public sealed partial class EqualiserTests
         Choose(equaliser, "Auto-Select by Genre");
         Assert.False(CanMove() || save.IsEnabled || Part<Button>(equaliser, "DeletePresetButton").IsEnabled);
         Assert.All(Gains(equaliser), gain => Assert.Equal(0, gain)); // nothing plays
+        Assert.All(Bands(equaliser), slider => Assert.True(ToolTip.GetShowOnDisabled(slider))); // with the gain
         PlayTrack(tracks, "Jazz", "Plain");
         UiWaitUntil(() => Gains(equaliser).SequenceEqual(JazzGains), "it shows Jazz");
         Assert.Null(Said(equaliser));
@@ -98,13 +103,24 @@ public sealed partial class EqualiserTests
         var equaliser = await ShowEqualiserAsync(ShowWindow());
         PlayTrack(tracks, "Own", "Plain", "Own");
         UiWaitUntil(() => PreAmp(equaliser).Value == -6, "it shows the Track's");
+        Assert.Equal(AutomationLiveSetting.Polite, AutomationProperties.GetLiveSetting(Part<TextBlock>(equaliser, "TrackPreset"))); // read out when it comes
         Assert.Equal(("This track has its own preset, “Mine”.", "Rock", 15), (Said(equaliser), Shown(equaliser), Bands(equaliser).Count));
         AssertHeard(Plain * Cut);
+        _nowPlaying.Pause();
+        UiWaitUntil(() => _nowPlaying.Current.State == PlayerState.Paused, "it is paused");
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(("This track has its own preset, “Mine”.", -6.0), (Said(equaliser), PreAmp(equaliser).Value));
 
         // From the curve that is shown, not from Rock.
         PreAmp(equaliser).SetCurrentValue(RangeBase.ValueProperty, -3);
-        Assert.Equal(("This track has its own preset, “Mine”. Yours is used until it ends.", "Manual", 15), (Said(equaliser), Shown(equaliser), Bands(equaliser).Count));
+        AssertUsersCurve();
+        _nowPlaying.Play();
+        UiWaitUntil(() => _nowPlaying.Current.State == PlayerState.Playing, "it goes on");
+        Dispatcher.UIThread.RunJobs();
+        AssertUsersCurve();
         AssertHeard(Plain * Math.Pow(10, -3 / 20.0));
+
+        void AssertUsersCurve() => Assert.Equal(("This track has its own preset, “Mine”. Yours is used until it ends.", "Manual", 15), (Said(equaliser), Shown(equaliser), Bands(equaliser).Count));
         Assert.Equal(new EqualiserCurve(-3, new double[15]), EqualiserSettings.ChosenIn(_settings, _presets).Curve);
 
         // The rest of the change is all from there, too.
@@ -121,6 +137,59 @@ public sealed partial class EqualiserTests
         _nowPlaying.Stop();
         UiWaitUntil(() => Said(equaliser) is null, "nothing plays");
         Assert.Equal(-3, PreAmp(equaliser).Value);
+    }
+
+    [AvaloniaTheory]
+    [InlineData("click", true)]
+    [InlineData("Enter", true)]
+    [InlineData("Space", true)]
+    [InlineData("Escape", false)]
+    [InlineData("close", false)]
+    [InlineData("move and Escape", false)]
+    [InlineData("deselect", false)]
+    public async Task Picking_the_preset_that_is_selected_already_counts_but_not_opening_and_closing_the_list(string how, bool counts)
+    {
+        var tracks = await AddTracksAsync();
+        _settings.Set(EqualiserSettings.Preset, "Rock");
+        var equaliser = await ShowEqualiserAsync(ShowWindow());
+        PlayTrack(tracks, "Own");
+        UiWaitUntil(() => PreAmp(equaliser).Value == -6, "it shows the Track's");
+        var picker = Picker(equaliser);
+        Click(equaliser, picker);
+        Assert.True(picker.IsDropDownOpen);
+        var line = picker.ContainerFromIndex(picker.SelectedIndex)!;
+        UiWaitUntil(() => line.IsKeyboardFocusWithin && line.Bounds.Width > 0, "the list is open");
+        Assert.False(_nowPlaying.PlayingEqualiser!.IsPresetLeft);
+
+        switch (how)
+        {
+            case "click":
+                var list = TopLevel.GetTopLevel(line)!;
+                var place = line.TranslatePoint(new Point(line.Bounds.Width / 2, line.Bounds.Height / 2), list)!.Value;
+                list.MouseDown(place, MouseButton.Left);
+                list.MouseUp(place, MouseButton.Left);
+                break;
+            case "Enter": Press(equaliser, Key.Enter); break;
+            case "Space": Press(equaliser, Key.Space); break;
+            case "close": picker.IsDropDownOpen = false; break;
+            case "deselect":
+                Press(equaliser, Key.Space, RawInputModifiers.Control);
+                Press(equaliser, Key.Escape);
+                break;
+            default:
+                if (how.StartsWith("move", StringComparison.Ordinal))
+                {
+                    Press(equaliser, Key.Down);
+                    Press(equaliser, Key.Up);
+                }
+
+                Press(equaliser, Key.Escape);
+                break;
+        }
+
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal((false, "Rock"), (picker.IsDropDownOpen, Shown(equaliser)));
+        Assert.Equal((counts, counts ? 0 : -6), (_nowPlaying.PlayingEqualiser!.IsPresetLeft, PreAmp(equaliser).Value));
     }
 
     [AvaloniaTheory]
@@ -213,7 +282,7 @@ public sealed partial class EqualiserTests
         SaveAs(dialog, "Copy");
 
         UiWaitUntil(() => Shown(equaliser) == "Copy", "it is chosen");
-        Assert.Equal(EqualiserPresets.BuiltIn.Single(p => p.Name == "Rock").Curve, _presets.Find("Copy")!.Curve);
+        Assert.Equal(EqualiserPresets.BuiltIn.Single(p => p.Name == "Rock").Curve, _presets.All.Find("Copy")!.Curve);
     }
 
     [AvaloniaFact]

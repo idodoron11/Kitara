@@ -283,16 +283,18 @@ public sealed class PseudoLocaleFitTests : MainWindowTestBase
         AssertFit(texts);
 
         // A Track's own preset: in use, gone, and left for the user's curve, which says the most.
+        const string LongName = "The preset for the small speakers in the kitchen, with less treble because of the tiles";
+        var wideName = new string('W', 120);
         _presets.Save("Small Speakers of Mine", EqualiserCurve.Flat);
         TaggedMedia.Flac(_music, "own.flac", new TestTags(Title: "Own"));
         await AddMusicAsync(1);
-        foreach (var (preset, leaves) in new[] { ("Small Speakers of Mine", false), ("Smaller Speakers of Mine", false), ("Small Speakers of Mine", true) })
+        foreach (var (preset, leaves) in new[] { ("Small Speakers of Mine", false), ("Smaller Speakers of Mine", false), ("Small Speakers of Mine", true), (wideName, true), (LongName, true), (LongName, false) })
         {
             SetEqualiserName("Own", preset);
             var list = await _library.ReadTrackListAsync(new TrackListQuery([FieldCode.Title]), TestContext.Current.CancellationToken);
             await _nowPlaying.PlayNowAsync([list.TrackAt(0)], 0);
             var said = Part<TextBlock>(equaliser, "TrackPreset");
-            UiWaitUntil(() => said.Text?.Contains($"“{preset}”", StringComparison.Ordinal) == true, "it says so");
+            UiWaitUntil(() => said.Text?.Contains($"“{preset[..Math.Min(preset.Length, 30)]}", StringComparison.Ordinal) == true, "it says so");
             if (leaves) _viewModel.Equaliser.ResetCommand.Execute(null);
             Dispatcher.UIThread.RunJobs();
             texts = ShownTexts(equaliser);
@@ -318,6 +320,15 @@ public sealed class PseudoLocaleFitTests : MainWindowTestBase
         Assert.Contains(texts, t => t.Block.Name == "Problem");
         AssertFit(texts);
         AssertTranslated([.. texts.Where(t => t.Text != "a/b")]);
+
+        // The list's own entries are no names, in the user's language either.
+        foreach (var entry in new[] { Strings.EqualiserManual, Strings.EqualiserByGenre })
+        {
+            Part<TextBox>(save, "NameBox").Text = entry;
+            Click(Part<Button>(save, "SaveButton"));
+            Assert.Equal((Strings.EqualiserNameReserved, true), (Part<TextBlock>(save, "Problem").Text, save.IsVisible));
+        }
+
         window.Close();
     }
 

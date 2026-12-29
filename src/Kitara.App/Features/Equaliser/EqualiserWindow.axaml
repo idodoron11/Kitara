@@ -35,7 +35,7 @@
           <CheckBox x:Name="EqualiserOn" Content="{x:Static l:Strings.EqualiserOn}" IsChecked="{Binding IsOn}" />
           <StackPanel Orientation="Horizontal" Spacing="12">
             <TextBlock x:Name="PresetLabel" Text="{x:Static l:Strings.EqualiserPreset}" VerticalAlignment="Center" />
-            <ComboBox x:Name="PresetPicker" MinWidth="220" ItemsSource="{Binding Choices}" SelectedItem="{Binding Chosen}"
+            <local:PresetPicker x:Name="PresetPicker" MinWidth="220" ItemsSource="{Binding Choices}" SelectedItem="{Binding Chosen}"
                       DisplayMemberBinding="{Binding Label, DataType={x:Type local:EqualiserViewModel+Choice}}"
                       PlaceholderText="{Binding MissingText}" AutomationProperties.LabeledBy="{Binding #PresetLabel}" />
             <Button x:Name="SavePresetButton" Content="{x:Static l:Strings.EqualiserSavePreset}" IsEnabled="{Binding CanShape}" Click="OnSavePresetClick" />
@@ -50,9 +50,10 @@
             <RadioButton x:Name="TenBands" GroupName="Bands" Content="{x:Static l:Strings.EqualiserTenBands}" IsChecked="{Binding !HasFifteenBands}" />
             <RadioButton x:Name="FifteenBands" GroupName="Bands" Content="{x:Static l:Strings.EqualiserFifteenBands}" IsChecked="{Binding HasFifteenBands}" />
           </StackPanel>
-          <TextBlock x:Name="TrackPreset" Text="{Binding TrackPresetText}" ToolTip.Tip="{Binding TrackPresetText}" ToolTip.Placement="Top" ToolTip.VerticalOffset="0"
-                     Margin="16,0" VerticalAlignment="Center" TextAlignment="Center"
-                     TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite" />
+          <!-- The padding also holds the space at the end of a full line, which can be wider than the line's place. -->
+          <TextBlock x:Name="TrackPreset" Text="{Binding TrackPresetText}" ToolTip.Tip="{Binding TrackPresetTip}" ToolTip.Placement="Top" ToolTip.VerticalOffset="0"
+                     Margin="8,0" Padding="8,0" VerticalAlignment="Center" TextAlignment="Center"
+                     TextWrapping="Wrap" MaxLines="3" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite" />
         </DockPanel>
       </Border>
       <Grid Margin="16,16,16,12" IsEnabled="{Binding CanShape}" ColumnDefinitions="Auto,Auto,Auto,*" RowDefinitions="*,Auto" RowSpacing="6">
