@@ -105,6 +105,11 @@ public abstract class NativeAudioOutput : IAudioOutput
 
     public int SetJoin(bool joins) => Handle == 0 ? 0 : NativeMethods.ka_output_set_join(Handle, joins ? 1 : 0);
 
+    public int SetOverlappingJoin(long start, int frames, int fadeInFrames) =>
+        Handle == 0 ? 0 : NativeMethods.ka_output_set_overlapping_join(Handle, (ulong)start, (uint)frames, (uint)fadeInFrames);
+
+    public bool IsOverlapping => Handle != 0 && NativeMethods.ka_output_is_overlapping(Handle) != 0;
+
     public void PlayDeck(int deck)
     {
         if (Handle != 0) NativeMethods.ka_output_play_deck(Handle, deck);

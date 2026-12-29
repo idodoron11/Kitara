@@ -47,5 +47,19 @@ public abstract class LibraryTestBase : IDisposable
         return list.Tracks;
     }
 
+    /// <summary>Runs <paramref name="sql"/> on the Library's database, for what Kitara cannot edit yet and for big Libraries.</summary>
+    protected void Execute(string sql)
+    {
+        using var connection = new SqliteConnection($"Data Source={Path.Combine(_folder, "library", SqliteLibrary.DatabaseFileName)};Pooling=False");
+        connection.Open();
+        using var command = connection.CreateCommand();
+        command.CommandText = sql;
+        Assert.True(command.ExecuteNonQuery() > 0);
+    }
+
+    /// <summary>Sets a <b>Field</b> of the Tracks with these titles in the Library, as nothing in Kitara does yet; the Library does not say so.</summary>
+    protected void SetField(FieldCode field, object? value, params IEnumerable<string> titles) =>
+        Execute($"UPDATE track SET f{(int)field} = {value ?? "NULL"} WHERE id IN ({string.Join(",", titles.Select(title => _tracks[title].Value))})");
+
     protected string Mp3(string title) => Path.Combine(_music, title + ".mp3");
 }

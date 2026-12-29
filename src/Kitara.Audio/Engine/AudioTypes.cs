@@ -27,6 +27,15 @@ public enum AudioError
     OutputFailed,
 }
 
+/// <summary>
+/// How a file that follows overlaps the end of the one before: the gain of that falls to 0 in a straight line over
+/// <paramref name="Period"/>, up to its end, while that of the new one rises from 0 to 1 in a straight line
+/// over <paramref name="FadeIn"/>. Whenever the two add up to more than 1, both are divided by their sum.
+/// </summary>
+/// <param name="Period">How long both are heard; shorter where the end of the first is nearer than that.</param>
+/// <param name="FadeIn">Zero is a ramp of 5 ms.</param>
+public sealed record Crossfade(TimeSpan Period, TimeSpan FadeIn);
+
 /// <summary>What Audio found in an opened file.</summary>
 /// <param name="Path">The file's path, as given.</param>
 /// <param name="Codec">FFmpeg's codec name, for example "flac" or "pcm_s16le".</param>

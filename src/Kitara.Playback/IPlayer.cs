@@ -1,3 +1,5 @@
+using Kitara.Audio;
+
 namespace Kitara.Playback;
 
 /// <summary>
@@ -57,10 +59,13 @@ public interface IPlayer : IDisposable
     /// it and a higher <see cref="PlayerSnapshot.JoinCount"/> is raised, and none says that the one before ended. When that
     /// ends before this one is ready, this one starts late. Replaces a next file asked for before, also one that
     /// is held: this one is not, and starts as soon as it is ready when the open file has ended meanwhile.
-    /// Opening another file, a stop and a failure discard it; a pause and a seek keep it.
+    /// Opening another file, a stop and a failure discard it; a pause and a seek keep it. With a <paramref name="crossfade"/> it
+    /// starts that much before the open file ends, by the length that this is known to have, or at once if it is late
+    /// for that; the open file then fades out while the snapshot is of the next one already.
     /// </summary>
+    /// <param name="crossfade">How the two overlap; null for not at all.</param>
     /// <returns>Why it cannot open; null once it can follow, or when it is of no interest any more.</returns>
-    Task<PlayerError?> PrepareNextAsync(string path);
+    Task<PlayerError?> PrepareNextAsync(string path, Crossfade? crossfade = null);
 
     /// <summary>
     /// Keeps the next file from starting while the caller finds out whether it is still the one to follow.
@@ -71,7 +76,8 @@ public interface IPlayer : IDisposable
     Task<PlayerSnapshot> HoldNextAsync();
 
     /// <summary>The next file is still the one to follow, after <see cref="HoldNextAsync"/>.</summary>
-    void LetNextStart();
+    /// <param name="crossfade">How it follows, which may be another way than it was prepared for.</param>
+    void LetNextStart(Crossfade? crossfade = null);
 
     /// <summary>Discards the next file: the player stops where the open one ends. Does nothing when it has started already.</summary>
     void DiscardNext();

@@ -3,7 +3,8 @@ namespace Kitara.Audio;
 /// <summary>
 /// The audio output seam: where Audio's producer threads write interleaved f32 frames. It has two
 /// decks, 0 and 1, each with the frames of one file: one plays while the next file waits in the other,
-/// and where the stream of the first ends, the second can follow without a gap (<see cref="SetJoin"/>).
+/// and where the stream of the first ends, the second can follow without a gap (<see cref="SetJoin"/>), or
+/// begin before that so that both are heard together (<see cref="SetOverlappingJoin"/>).
 /// Implementations: <see cref="DeviceAudioOutput"/> (the OS default device, shared mode),
 /// <see cref="CaptureAudioOutput"/> (tests drain it on demand) and <see cref="NullAudioOutput"/>
 /// (miniaudio's null backend, for lifecycle tests).
@@ -11,7 +12,7 @@ namespace Kitara.Audio;
 /// <remarks>
 /// One producer thread for each deck calls <see cref="Write"/>, <see cref="Flush"/> and <see cref="MarkEndOfStream"/>.
 /// The control calls (open, start, stop, join, play a deck, fade, close, dispose) must not overlap each other nor,
-/// for open, start, stop, close and dispose, a producer. <see cref="IsFadedOut"/>, <see cref="PlayingDeck"/>,
+/// for open, start, stop, close and dispose, a producer. <see cref="IsFadedOut"/>, <see cref="PlayingDeck"/>, <see cref="IsOverlapping"/>,
 /// <see cref="ReadPosition"/>, <see cref="FramesConsumed"/> and <see cref="UnderrunFrames"/> may be read from any thread. <see cref="DeviceLost"/> and
 /// <see cref="Error"/> are raised on the output's own notification thread.
 /// </remarks>
@@ -96,14 +97,31 @@ public interface IAudioOutput : IDisposable
     /// <returns>The deck that plays: another than before means that it has joined, so taking that back came too late.</returns>
     int SetJoin(bool joins);
 
-    /// <summary>Plays <paramref name="deck"/> from the next read on, whatever is left in the other, and with no join. Opened, an output plays deck 0.</summary>
+    /// <summary>
+    /// As <see cref="SetJoin"/> with true, but the other deck starts when the playing one is at <paramref name="start"/>
+    /// (as of <see cref="ReadPosition"/>), or with the next read if it is past that. From then on that is the
+    /// playing deck, and the old one is heard beside it while its gain falls to 0 in a straight line over what is left of
+    /// the <paramref name="frames"/> after the start, or of its stream if that ends sooner. The new one's gain
+    /// rises to 1 in a straight line. Whenever the two add up to more than 1, both are divided by their sum. Neither line
+    /// takes less than 5 ms. A stream that is over before the start is joined at its end, without any fade.
+    /// Not while a join is set already: take that back first.
+    /// </summary>
+    int SetOverlappingJoin(long start, int frames, int fadeInFrames);
+
+    /// <summary>Two decks are heard together; until that is over, the one that does not play is not free.</summary>
+    bool IsOverlapping { get; }
+
+    /// <summary>
+    /// Plays <paramref name="deck"/> from the next read on, whatever is left in the other, with no join, and neither an overlap
+    /// nor a fade in that was under way. Opened, an output plays deck 0.
+    /// </summary>
     void PlayDeck(int deck);
 
     /// <summary>The deck that plays.</summary>
     int PlayingDeck { get; }
 
     /// <summary>
-    /// Silent frames the device played, other than in a hold, because the playing deck ran dry while frames were expected, since
+    /// Silent frames the device played, other than in a hold, because a deck that is heard ran dry while frames were expected, since
     /// the output was opened. A capture output never underruns: its consumer waits for the producer.
     /// </summary>
     long UnderrunFrames { get; }

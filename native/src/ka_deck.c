@@ -1,5 +1,7 @@
 #include "ka_deck.h"
 
+#include <string.h>
+
 #define NO_END UINT64_MAX
 
 int ka_deck_init(ka_deck* deck, uint32_t channels, uint32_t capacityFrames, uint32_t spareFrames)
@@ -51,6 +53,29 @@ void ka_deck_end(ka_deck* deck, int complete)
 int ka_deck_is_over(ka_deck* deck)
 {
     return ka_ring_read_position(&deck->ring) == atomic_load(&deck->end);
+}
+
+uint64_t ka_deck_left(ka_deck* deck)
+{
+    uint64_t end = atomic_load(&deck->end);
+    if (end == NO_END) return ka_deck_expects_data(deck) ? UINT64_MAX : ka_ring_readable(&deck->ring);
+    uint64_t next = ka_ring_next_position(&deck->ring);
+    return end > next ? end - next : 0;
+}
+
+uint32_t ka_deck_ready(ka_deck* deck, uint32_t frameCount)
+{
+    int expects = ka_deck_expects_data(deck); /* first: when it doesn't, every frame there is can be read */
+    uint32_t readable = ka_ring_readable(&deck->ring);
+    if (readable == 0 && !expects) return frameCount;
+    return readable < frameCount ? readable : frameCount;
+}
+
+void ka_deck_read_ready(ka_deck* deck, float* dst, uint32_t frameCount)
+{
+    uint32_t got = ka_ring_read(&deck->ring, dst, frameCount);
+    uint32_t channels = deck->ring.channels;
+    memset(dst + (size_t)got * channels, 0, (size_t)(frameCount - got) * channels * sizeof(float));
 }
 
 int ka_deck_expects_data(ka_deck* deck)

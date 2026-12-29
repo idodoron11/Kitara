@@ -7,6 +7,7 @@ using Kitara.Audio.Tests;
 using Kitara.Library;
 using Kitara.Playback;
 using Kitara.Settings;
+using Kitara.Tags;
 using Kitara.Tags.Tests;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -50,10 +51,17 @@ public sealed class KitaraModulesTests : IDisposable
         settings.Set(FontSettings.Size, 17);
         modules.Dispose();
 
+        // Only the Library: Now Playing would start stopped, and save that.
+        using (var library = SqliteLibrary.Open(Path.Combine(_folder, "library"), new TagReader(), NullLogger<SqliteLibrary>.Instance))
+        {
+            var saved = await library.ReadNowPlayingAsync(TestContext.Current.CancellationToken);
+            Assert.Equal([new SavedEntry(null, path)], saved.Entries);
+            Assert.Equal(new SavedPlayback(0, path, TimeSpan.FromSeconds(2), SavedPlaybackState.Paused), saved.Playback);
+        }
+
         (modules, settings) = Open();
-        var saved = await modules.Library.ReadNowPlayingAsync(TestContext.Current.CancellationToken);
-        Assert.Equal([new SavedEntry(null, path)], saved.Entries);
-        Assert.Equal(new SavedPlayback(0, path, TimeSpan.FromSeconds(2), SavedPlaybackState.Paused), saved.Playback);
+        await modules.NowPlaying.QueueLastAsync([]); // it has started
+        Assert.Equal(path, modules.NowPlaying.Current.Playing?.Entry.Path);
         Assert.Equal(17, settings.Get(FontSettings.Size));
     }
 

@@ -33,6 +33,10 @@ public sealed class NoDeviceOutput : IAudioOutput
 
     public int SetJoin(bool joins) => 0;
 
+    public int SetOverlappingJoin(long start, int frames, int fadeInFrames) => 0;
+
+    public bool IsOverlapping => false;
+
     public void PlayDeck(int deck) { }
 
     public int PlayingDeck => 0;

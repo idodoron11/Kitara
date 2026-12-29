@@ -43,6 +43,7 @@ public sealed partial class NowPlaying : INowPlaying
     private bool _isResumedPaused; // opened paused at start-up and not played since
     private int _keepPlayed; // 0: all
     private bool _playGoesOn; // stopped by stop after: Play starts the Entry that follows
+    private CrossfadeSettings? _crossfade; // null while it is off
     private bool _stopRequested; // since the last open: the player may end the file before it hears of the stop
 
     /// <param name="random">What random picks come from; used on Now Playing's thread only.</param>
@@ -55,7 +56,11 @@ public sealed partial class NowPlaying : INowPlaying
         _startUp = startUp;
         _positionSaveTimer = (time ?? TimeProvider.System).CreateTimer(_ => TryEnqueue(Save), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         _random = random ?? Random.Shared;
-        _shuffle = new ShuffleOrder(_random, FieldsOf, () => Wait(library.FindTracksKeptInSequenceAsync()));
+        _shuffle = new ShuffleOrder(
+            _random,
+            // Playback goes on in an order that a failed read made plainer, rather than not at all.
+            (entries, fields) => Read(() => FieldsOf(entries, fields), [.. entries.Select(_ => FieldValues.Empty)]),
+            () => Read(() => Wait(library.FindTracksKeptInSequenceAsync()), []));
         _list = new EntryList(_shuffle);
         _player = player;
         _library = library;
@@ -64,6 +69,7 @@ public sealed partial class NowPlaying : INowPlaying
         _saved = StateNow(); // empty, as a new Library
         _saver.StartFrom(_saved);
         _player.Changed += OnPlayerChanged;
+        _library.Changed += OnLibraryChanged;
         _queue.Add(Restore); // before any command
         _thread = new Thread(Run) { IsBackground = true, Name = ThreadName };
         _thread.Start();
@@ -81,7 +87,7 @@ public sealed partial class NowPlaying : INowPlaying
     /// <summary>How often the position is saved while an <b>Entry</b> plays or is paused.</summary>
     public static TimeSpan PositionSaveInterval { get; } = TimeSpan.FromSeconds(5);
 
-    /// <summary>How long before the playing <b>Entry</b> ends the next one is prepared, so that it follows without a gap.</summary>
+    /// <summary>How long before the playing <b>Entry</b> ends, or before its crossfade begins, the next one is prepared, so that it is there in time.</summary>
     public static TimeSpan JoinLead { get; } = TimeSpan.FromSeconds(3.5);
 
     /// <summary>The <see cref="RestartThreshold"/> with <see cref="RepeatMode.One"/>.</summary>
@@ -309,10 +315,26 @@ public sealed partial class NowPlaying : INowPlaying
 
     public void SetSmoothFades(bool on) => _player.SetSmoothFades(on);
 
+    public void SetCrossfade(CrossfadeSettings? settings)
+    {
+        if (settings is not null)
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(settings.Period, TimeSpan.Zero);
+            ArgumentOutOfRangeException.ThrowIfLessThan(settings.FadeIn, TimeSpan.Zero);
+        }
+
+        TryPost(() =>
+        {
+            _crossfade = settings;
+            _mayOverlap = null;
+        });
+    }
+
     public void Dispose()
     {
         if (_queue.IsAddingCompleted) return;
         _player.Changed -= OnPlayerChanged;
+        _library.Changed -= OnLibraryChanged;
         _positionSaveTimer.Dispose();
         _queue.CompleteAdding();
         if (Thread.CurrentThread != _thread) _thread.Join();
@@ -331,22 +353,27 @@ public sealed partial class NowPlaying : INowPlaying
     {
         foreach (var action in _queue.GetConsumingEnumerable())
         {
-            try
-            {
-                action();
-            }
-            catch (Exception ex)
-            {
-                LogCommandFailed(_logger, ex);
-            }
-
+            Try(action);
             PrepareNext();
         }
 
         // Disposed: what was asked before has run.
-        DiscardNext();
-        Save();
-        _saver.WaitUntilSaved();
+        Try(DiscardNext);
+        Try(Save);
+        Try(_saver.WaitUntilSaved);
+    }
+
+    /// <summary>Runs one step. What it throws is logged and holds up nothing that comes after it.</summary>
+    private void Try(Action step)
+    {
+        try
+        {
+            step();
+        }
+        catch (Exception ex)
+        {
+            LogCommandFailed(_logger, ex);
+        }
     }
 
     /// <summary>Brings back the list saved in the Library, or deletes it, as the start-up mode says.</summary>
@@ -582,6 +609,7 @@ public sealed partial class NowPlaying : INowPlaying
         _stopRequested = _isResumedPaused = false;
         _playGoesOn = false;
         _cannotFollow.Clear();
+        _mayOverlap = null; // the same two can follow each other again
         Publish();
     }
 
@@ -616,10 +644,17 @@ public sealed partial class NowPlaying : INowPlaying
         _list.SetStopAfter(null);
     }
 
-    private FieldValues FieldsOf(Entry entry)
+    /// <summary>What <paramref name="entry"/> is shown with; empty when that cannot be read, which keeps no Entry from playing.</summary>
+    private FieldValues FieldsOf(Entry entry) => Read(
+        () => entry.Track is { } track && Wait(_library.ReadFieldsAsync([track], DisplayFields)).TryGetValue(track, out var found) ? found : FileFieldsOf(entry),
+        FieldValues.Empty);
+
+    /// <summary>What <paramref name="read"/> gives, or <paramref name="otherwise"/> when it throws, which is logged.</summary>
+    private T Read<T>(Func<T> read, T otherwise)
     {
-        if (entry.Track is { } track && Wait(_library.ReadFieldsAsync([track], DisplayFields)).TryGetValue(track, out var found)) return found;
-        return FileFieldsOf(entry);
+        var result = otherwise;
+        Try(() => result = read());
+        return result;
     }
 
     /// <summary>The Fields from the file's tags, for one that the Library does not know: a file outside it, or a Track that left it.</summary>
@@ -659,9 +694,18 @@ public sealed partial class NowPlaying : INowPlaying
             Publish();
         }
         else if (_stopRequested || _isResumedPaused) Publish();
-        else if (snapshot.HasEnded) GoOnAfterEnd();
-        else if (snapshot.LastError is { IsOfOutput: false } error) GoOnAfterBreak(_playing.Entry, error);
+        else if (snapshot.HasEnded) GoOn(GoOnAfterEnd);
+        else if (snapshot.LastError is { IsOfOutput: false } error) GoOn(() => GoOnAfterBreak(_playing.Entry, error));
         else Publish();
+    }
+
+    /// <summary>Has <paramref name="start"/> start what follows. If it throws before anything plays, playback has stopped, and says so.</summary>
+    private void GoOn(Action start)
+    {
+        Try(start);
+        if (!IsStopped || !_current.IsPlayingOrPaused) return;
+        StopAtPlaying();
+        Publish();
     }
 
     private void GoOnAfterEnd()
@@ -749,6 +793,9 @@ public sealed partial class NowPlaying : INowPlaying
     // Raised on Playback's thread.
     private void OnPlayerChanged(object? sender, PlayerSnapshot snapshot) => TryEnqueue(() => FollowPlayer(snapshot));
 
+    // Raised on the Library's thread. What the next Entry's Fields say about a crossfade may have changed.
+    private void OnLibraryChanged(object? sender, LibraryChange change) => TryEnqueue(() => _mayOverlap = null);
+
     /// <summary>Queues <paramref name="command"/>; the task completes once it has run (or failed, which is logged), or at once after Dispose.</summary>
     private Task RunAsync(Action command)
     {
@@ -769,7 +816,7 @@ public sealed partial class NowPlaying : INowPlaying
     /// </summary>
     private bool TryPost(Action command) => TryEnqueue(() =>
     {
-        HoldNext();
+        Try(HoldNext); // the command runs whatever that does
         command();
     });
 

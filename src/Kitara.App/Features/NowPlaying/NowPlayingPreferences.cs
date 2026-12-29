@@ -25,6 +25,7 @@ public sealed class NowPlayingPreferences : IDisposable
         _follower.Follow(NowPlayingSettings.AllShuffleSettings, () => _nowPlaying.SetShuffleSettings(ShuffleSettings));
         _follower.Follow(NowPlayingSettings.Shuffle, _nowPlaying.SetShuffle);
         _follower.Follow(NowPlayingSettings.SmoothFades, _nowPlaying.SetSmoothFades);
+        _follower.Follow(NowPlayingSettings.AllCrossfadeSettings, () => _nowPlaying.SetCrossfade(CrossfadeSettings));
         _follower.Follow(NowPlayingSettings.KeepPlayed, count => _nowPlaying.SetKeepPlayed(Math.Max(0, count))); // the settings file can be edited by hand
         _follower.Follow(NowPlayingSettings.FollowCursor, follows =>
         {
@@ -49,6 +50,17 @@ public sealed class NowPlayingPreferences : IDisposable
         _settings.Get(NowPlayingSettings.ShuffleAlbumTracks),
         _settings.Get(NowPlayingSettings.ShuffleMode),
         _settings.Get(NowPlayingSettings.ShuffleSameArtistBias));
+
+    /// <summary>How <b>Tracks</b> that start by themselves overlap; null while they don't. The settings file can be edited by hand, so what is out of range is brought into it.</summary>
+    public CrossfadeSettings? CrossfadeSettings => _settings.Get(NowPlayingSettings.Crossfade)
+        ? new(
+            TimeSpan.FromSeconds(Math.Clamp(_settings.Get(NowPlayingSettings.CrossfadePeriod), NowPlayingSettings.LeastCrossfadePeriod, NowPlayingSettings.MostCrossfadePeriod)),
+            TimeSpan.FromSeconds(Math.Clamp(_settings.Get(NowPlayingSettings.CrossfadeFadeIn), 0, NowPlayingSettings.MostCrossfadeFadeIn)),
+            _settings.Get(NowPlayingSettings.CrossfadeExceptAlbums))
+        : null;
+
+    /// <summary>Turns crossfade on when it is off, and off when it is on.</summary>
+    public void ToggleCrossfade() => _settings.Set(NowPlayingSettings.Crossfade, !_settings.Get(NowPlayingSettings.Crossfade));
 
     /// <summary>Changes how shuffle orders the list, as one change of the <b>Preferences</b>.</summary>
     public void SetShuffleSettings(ShuffleSettings value)

@@ -329,7 +329,7 @@ public sealed class JoinTests : IDisposable
 
         Assert.Equal(AudioError.UnreadableFile, (await playing.Engine.PrepareNextAsync(Path.Combine(_folder, "missing.wav"))).Error);
 
-        Assert.Throws<InvalidOperationException>(playing.Engine.JoinPrepared);
+        Assert.Throws<InvalidOperationException>(() => playing.Engine.JoinPrepared());
         await playing.DrainUntilAsync(() => playing.Ends == 1);
         AssertHeard(playing.Heard, 24_000, 0);
     }

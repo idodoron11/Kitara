@@ -331,7 +331,7 @@ public sealed class PlayerTests : IDisposable
         await player.OpenAsync(path);
         recorder.WaitFor(s => s.State == PlayerState.Playing && s.Duration == TimeSpan.Zero);
 
-        engine.RaiseDurationChanged(TimeSpan.FromSeconds(3));
+        engine.RaiseDurationChanged(path, TimeSpan.FromSeconds(3));
 
         var known = recorder.WaitFor(s => s.Duration != TimeSpan.Zero);
         Assert.Equal(TimeSpan.FromSeconds(3), known.Duration);
@@ -363,7 +363,7 @@ public sealed class PlayerTests : IDisposable
         player.Pause();
         Assert.True(held.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
         var open = player.OpenAsync(second);
-        engine.RaiseDurationChanged(TimeSpan.FromSeconds(7));
+        engine.RaiseDurationChanged(first, TimeSpan.FromSeconds(7));
         release.Set();
         await open;
         player.Changed -= hold;
@@ -386,10 +386,10 @@ public sealed class PlayerTests : IDisposable
         private static AudioOpenResult WithoutLength(AudioOpenResult result) =>
             result.File is null ? result : result with { File = result.File with { Duration = TimeSpan.Zero } };
 
-        public override event EventHandler<TimeSpan>? DurationChanged;
+        public override event EventHandler<AudioFileInfo>? DurationChanged;
 
         /// <summary>Reports the open file's length, as the engine does once it has counted it.</summary>
-        public void RaiseDurationChanged(TimeSpan duration) => DurationChanged?.Invoke(this, duration);
+        public void RaiseDurationChanged(string path, TimeSpan duration) => DurationChanged?.Invoke(this, new AudioFileInfo(path, "", 48000, 2, duration));
     }
 
     [Fact]

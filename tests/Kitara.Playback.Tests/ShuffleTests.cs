@@ -204,10 +204,7 @@ public sealed partial class ShuffleTests : NowPlayingTestBase
     }
 
     /// <summary>Tags Tracks to be kept in sequence, as nothing in Kitara does yet.</summary>
-    private void KeepInSequence(params string[] titles)
-    {
-        Execute($"UPDATE track SET f{(int)FieldCode.KeepTracksInSequence} = 1 WHERE id IN ({string.Join(",", Tracks(titles).Select(track => track.Value))})");
-    }
+    private void KeepInSequence(params string[] titles) => SetField(FieldCode.KeepTracksInSequence, 1, titles);
 
     /// <summary>The titles as runs of the same album: "A1 A2", "C1"...</summary>
     private static List<string> Runs(IEnumerable<string> titles)

@@ -1,20 +1,33 @@
+using Kitara.Audio;
+
 namespace Kitara.Playback;
 
 // The Entry that starts by itself when the playing one ends: the player has it ready before that.
 public sealed partial class NowPlaying
 {
     /// <summary>An Entry that the player was asked to have follow the playing one.</summary>
-    private sealed class NextEntry(Entry entry)
+    private sealed class NextEntry(Follower follows)
     {
-        /// <summary>The Entry; after a change of the list maybe another one of the same file.</summary>
-        public Entry Entry { get; set; } = entry;
+        /// <summary>The Entry, after a change of the list maybe another one of the same file, and how it follows.</summary>
+        public Follower Follows { get; set; } = follows;
+
+        public Entry Entry => Follows.Entry;
 
         /// <summary>Kept from starting, until it is known to be still the one that follows.</summary>
         public bool IsHeld { get; set; }
     }
 
+    /// <summary>The Entry that is to follow the playing one by itself.</summary>
+    /// <param name="Crossfade">How it overlaps the playing one; null for not at all.</param>
+    private sealed record Follower(Entry Entry, Crossfade? Crossfade)
+    {
+        /// <summary>For the player there is nothing between them.</summary>
+        public bool IsSameAs(Follower? other) => other is not null && other.Entry.Path == Entry.Path && other.Crossfade == Crossfade;
+    }
+
     // Used on Now Playing's thread only.
     private NextEntry? _next;
+    private (EntryId Playing, EntryId Next, bool IsAllowed)? _mayOverlap; // what the Fields of the two say, so they are read once; null once they or the settings may have changed
     private readonly Dictionary<EntryId, PlayerError> _cannotFollow = []; // those found out about since the playing Entry last came near its end or was resumed
     private PlayingEntry? _endedAtJoin; // what played before the last Entry that started by itself in the player
 
@@ -27,7 +40,7 @@ public sealed partial class NowPlaying
         try
         {
             var follows = FindNext();
-            if (_next is { IsHeld: false } && follows?.Path != _next.Entry.Path)
+            if (_next is { IsHeld: false } && !_next.Follows.IsSameAs(follows))
             {
                 HoldNext();
                 follows = FindNext(); // it may have started before that
@@ -37,28 +50,29 @@ public sealed partial class NowPlaying
             {
                 DiscardNext();
             }
-            else if (_next is not { } next || next.Entry.Path != follows.Path)
+            else if (_next is not { } next || next.Entry.Path != follows.Entry.Path)
             {
                 // It takes the other's place in the player, which goes on with it also when the playing one has ended by now.
                 _ = AskPlayerAsync(_next = new NextEntry(follows));
             }
             else
             {
-                next.Entry = follows;
+                next.Follows = follows;
                 if (!next.IsHeld || _queue.Count > 0) return; // what is asked already counts too: it comes to this again
                 next.IsHeld = false;
-                _player.LetNextStart();
+                _player.LetNextStart(follows.Crossfade);
             }
         }
         catch (Exception ex)
         {
             LogCommandFailed(_logger, ex);
+            Try(DiscardNext); // rather a gap than one that stays held, or is not the right one
         }
     }
 
     private async Task AskPlayerAsync(NextEntry next)
     {
-        if (await _player.PrepareNextAsync(next.Entry.Path).ConfigureAwait(false) is not { } error) return;
+        if (await _player.PrepareNextAsync(next.Entry.Path, next.Follows.Crossfade).ConfigureAwait(false) is not { } error) return;
         TryEnqueue(() =>
         {
             if (next != _next) return;
@@ -68,11 +82,13 @@ public sealed partial class NowPlaying
     }
 
     /// <summary>The Entry that is to follow the playing one by itself, as far as it is time to know it; null when none is.</summary>
-    private Entry? FindNext()
+    private Follower? FindNext()
     {
         if (_stopRequested || _isResumedPaused || !_playerState.IsPlayingOrPaused) return null;
         // Without a length the end can come at any time.
-        if (_playerState.Duration > TimeSpan.Zero && _playerState.Duration - _playerState.Position > JoinLead)
+        var left = _playerState.Duration > TimeSpan.Zero ? _playerState.Duration - _playerState.Position : TimeSpan.Zero;
+        var crossfade = _crossfade is { } on && CrossfadeRules.IsLongEnough(_playerState.Duration, on) ? on : null;
+        if (left > JoinLead + (crossfade?.Period ?? TimeSpan.Zero))
         {
             _cannotFollow.Clear(); // they may be there by the time it is
             return null;
@@ -82,11 +98,30 @@ public sealed partial class NowPlaying
         foreach (var entry in _list.AfterEnd)
         {
             if (_cannotFollow.ContainsKey(entry.Id)) continue;
-            if (entry.Path == _next?.Entry.Path || files.FindError(entry.Path) is not { } error) return entry;
+            if (entry.Path == _next?.Entry.Path || (_mayOverlap is { } known && known.Next == entry.Id) || files.FindError(entry.Path) is not { } error)
+            {
+                var overlaps = crossfade is not null && MayOverlap(entry, crossfade);
+                if (left > JoinLead && !overlaps) return null; // it is too early
+                return new Follower(entry, overlaps ? new Crossfade(crossfade!.Period, crossfade.FadeIn) : null);
+            }
+
             _cannotFollow[entry.Id] = error;
         }
 
         return null; // when the playing one ends they are all tried again
+    }
+
+    /// <summary>Whether <paramref name="next"/> may overlap the playing Entry when it follows that by itself; not when their Fields cannot be read.</summary>
+    private bool MayOverlap(Entry next, CrossfadeSettings settings)
+    {
+        if (_playing?.Entry is not { } playing) return false;
+        if (_mayOverlap is not { } known || known.Playing != playing.Id || known.Next != next.Id)
+        {
+            var isAllowed = Read(() => FieldsOf([playing, next], CrossfadeRules.Fields) is [var from, var to] && CrossfadeRules.Allow(settings, from, to), false);
+            _mayOverlap = known = (playing.Id, next.Id, isAllowed);
+        }
+
+        return known.IsAllowed;
     }
 
     /// <summary>Keeps the next Entry from starting until <see cref="PrepareNext"/> finds that nothing else waits in the queue. If it has started already, it is the playing one after this.</summary>

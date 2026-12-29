@@ -133,7 +133,7 @@ internal sealed partial class ShuffleOrder(
                 var waiting = queued.Select(entry => entry.Id).ToHashSet();
                 return Arrange([.. entries.Where(entry => !waiting.Contains(entry.Id))], playing, finishesUnit: queued.Count == 0);
             },
-            LazyThreadSafetyMode.PublicationOnly); // a read that failed is tried again
+            LazyThreadSafetyMode.PublicationOnly); // one that could not be made is tried again
         _place = playing is null ? -1 : 0;
         _nextRound = null;
     }

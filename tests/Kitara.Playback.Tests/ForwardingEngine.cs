@@ -11,7 +11,7 @@ internal abstract class ForwardingEngine(IAudioEngine inner) : IAudioEngine
 
     public virtual Task<AudioOpenResult> PrepareNextAsync(string path) => inner.PrepareNextAsync(path);
 
-    public virtual void JoinPrepared() => inner.JoinPrepared();
+    public virtual void JoinPrepared(Crossfade? crossfade) => inner.JoinPrepared(crossfade);
 
     public virtual bool HoldJoin() => inner.HoldJoin();
 
@@ -37,7 +37,7 @@ internal abstract class ForwardingEngine(IAudioEngine inner) : IAudioEngine
 
     public void SetVolume(double gain) => inner.SetVolume(gain);
 
-    public void Close() => inner.Close();
+    public virtual void Close() => inner.Close();
 
     public TimeSpan Position => inner.Position;
 
@@ -51,7 +51,7 @@ internal abstract class ForwardingEngine(IAudioEngine inner) : IAudioEngine
 
     public virtual event EventHandler<AudioFailedEventArgs>? Failed { add => inner.Failed += value; remove => inner.Failed -= value; }
 
-    public virtual event EventHandler<TimeSpan>? DurationChanged { add => inner.DurationChanged += value; remove => inner.DurationChanged -= value; }
+    public virtual event EventHandler<AudioFileInfo>? DurationChanged { add => inner.DurationChanged += value; remove => inner.DurationChanged -= value; }
 
     public void Dispose() { }
 }

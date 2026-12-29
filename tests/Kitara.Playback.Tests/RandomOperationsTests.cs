@@ -1,3 +1,5 @@
+using Kitara.Audio;
+using Kitara.Fields;
 using Kitara.Library;
 using Kitara.Tags.Tests;
 using Microsoft.Extensions.Logging;
@@ -20,6 +22,10 @@ public sealed class RandomOperationsTests : LibraryTestBase
     private readonly HashSet<char> _lost = [];
     private readonly ErrorLog _log = new();
     private readonly System.Collections.Concurrent.ConcurrentQueue<string> _wrongStarts = [];
+    private const string Marked = "CH"; // not to crossfade
+    private static readonly TimeSpan PlayLength = TimeSpan.FromSeconds(100); // of every file in the scripted player
+
+    private volatile CrossfadeSettings?[] _crossfades = [null]; // what may be in force: two while that changes
     private ScriptedPlayer _player = new();
     private NowPlaying _nowPlaying;
 
@@ -31,6 +37,8 @@ public sealed class RandomOperationsTests : LibraryTestBase
         }
 
         ScanAsync().GetAwaiter().GetResult();
+        SetField(FieldCode.FileDuration, PlayLength.Ticks, _tracks.Keys);
+        SetField(FieldCode.DisableCrossfade, 1, Marked.Select(title => title.ToString()));
         _nowPlaying = Start(0);
     }
 
@@ -47,11 +55,23 @@ public sealed class RandomOperationsTests : LibraryTestBase
     {
         _player = new ScriptedPlayer();
         _player.Joining += CheckIsTheNamed;
+        _player.Joining += CheckOverlap;
+        _crossfades = [null];
         return new NowPlaying(_player, _library, _log, new Random(seed));
     }
 
+    /// <summary>What starts by itself overlaps as the settings say, unless one of the two is marked not to.</summary>
+    private void CheckOverlap(string path, Crossfade? crossfade)
+    {
+        var isMarked = new[] { _player.Current.Path, path }.Any(either => Marked.Contains(Path.GetFileNameWithoutExtension(either)!, StringComparison.Ordinal));
+        if (_crossfades.All(settings => crossfade != (settings is null || isMarked ? null : new Crossfade(settings.Period, settings.FadeIn))))
+        {
+            _wrongStarts.Enqueue($"{path} started with {crossfade?.ToString() ?? "no crossfade"}, marked: {isMarked}; ");
+        }
+    }
+
     /// <summary>What is heard by itself is what the last snapshot named, unless that one cannot play.</summary>
-    private void CheckIsTheNamed(string path)
+    private void CheckIsTheNamed(string path, Crossfade? crossfade)
     {
         var named = Now.Next?.Path;
         if (named is null || (named != path && File.Exists(named))) _wrongStarts.Enqueue($"{path} started, but {named ?? "nothing"} was named; ");
@@ -99,6 +119,7 @@ public sealed class RandomOperationsTests : LibraryTestBase
     private async Task RunAsync(int seed, bool endsDuringCommands, bool stops = false)
     {
         var random = new Random(seed);
+        var crossfadeRandom = new Random(~seed); // its own, so the other operations of a seed stay the same
         _nowPlaying.Dispose();
         _nowPlaying = Start(seed);
         await _nowPlaying.PlayNowAsync(Tracks(stops ? "ABC" : Titles), 0); // few: an order soon follows another
@@ -125,10 +146,22 @@ public sealed class RandomOperationsTests : LibraryTestBase
                 _player.EndAtHold(after: ends == 2);
             }
 
-            done.Add(name + ends switch { 1 => " just after the end", 2 => " at the end", _ => "" });
+            var crossfade = "";
+            if (crossfadeRandom.Next(5) == 0)
+            {
+                // Together with the operation, and before or after it, so also as the playing Entry ends.
+                var (settings, change) = PickCrossfade(crossfadeRandom);
+                var (first, second) = crossfadeRandom.Next(2) == 0 ? (change, action) : (action, change);
+                action = () => { first(); second(); };
+                _crossfades = [.. _crossfades, settings];
+                crossfade = settings is null ? " with crossfade off" : $" with crossfade {settings.Period.TotalSeconds} s";
+            }
+
+            done.Add(name + crossfade + ends switch { 1 => " just after the end", 2 => " at the end", _ => "" });
             var what = $"seed {seed}, step {step}: {string.Join(", ", done.TakeLast(6))}; before it {Picture(before)}, after it ";
 
             await DoAsync(action);
+            _crossfades = [_crossfades[^1]];
 
             var now = Now;
             what += $"{Picture(now)}, player {_player.Current}; ";
@@ -156,6 +189,12 @@ public sealed class RandomOperationsTests : LibraryTestBase
     {
         if (before.State != PlayerState.Stopped || !before.Queued.All(entry => File.Exists(entry.Path))) return;
         Assert.True(before.Queued.Where(entry => entry.Id != now.Playing?.Entry.Id).SequenceEqual(now.Queued), what);
+    }
+
+    private (CrossfadeSettings? Settings, Action Change) PickCrossfade(Random random)
+    {
+        var settings = random.Next(4) == 0 ? null : new CrossfadeSettings(TimeSpan.FromSeconds(random.Next(1, 31)), TimeSpan.FromSeconds(random.Next(11)), random.Next(2) == 0);
+        return (settings, () => _nowPlaying.SetCrossfade(settings));
     }
 
     private (string Name, Action Action) PickStop(Random random, NowPlayingSnapshot now) => random.Next(3) switch

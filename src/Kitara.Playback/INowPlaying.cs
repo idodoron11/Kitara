@@ -254,4 +254,11 @@ public interface INowPlaying : IDisposable
     /// resume nearly so, still without a click. Holds from the next command on. Any thread may call it.
     /// </summary>
     void SetSmoothFades(bool on);
+
+    /// <summary>
+    /// Sets how an <b>Entry</b> that follows by itself overlaps the end of the one before; null, as at first, for not at
+    /// all. It then is the playing Entry from the start of the overlap. A change counts for the playing Entry too, unless the
+    /// next has started already.
+    /// </summary>
+    void SetCrossfade(CrossfadeSettings? settings);
 }

@@ -47,6 +47,28 @@ public static class NowPlayingSettings
     public static readonly Setting<bool> SmoothFades =
         Setting.Preference("player.smoothFades", true, NowPlayingJson.Default.Boolean, PreferencesTab.Player);
 
+    /// <summary>Whether a <b>Track</b> that starts by itself overlaps the end of the one before. <b>Default</b>: no.</summary>
+    public static readonly Setting<bool> Crossfade =
+        Setting.Preference("player.crossfade", false, NowPlayingJson.Default.Boolean, PreferencesTab.Player);
+
+    /// <summary>How long they overlap, in seconds. <b>Default</b>: 5.</summary>
+    public static readonly Setting<double> CrossfadePeriod =
+        Setting.Preference("player.crossfadePeriod", 5.0, NowPlayingJson.Default.Double, PreferencesTab.Player);
+
+    /// <summary>How long the new Track takes to full volume then, in seconds. <b>Default</b>: 0.5.</summary>
+    public static readonly Setting<double> CrossfadeFadeIn =
+        Setting.Preference("player.crossfadeFadeIn", 0.5, NowPlayingJson.Default.Double, PreferencesTab.Player);
+
+    /// <summary>Whether consecutive Tracks of an album follow each other without a gap instead. <b>Default</b>: yes.</summary>
+    public static readonly Setting<bool> CrossfadeExceptAlbums =
+        Setting.Preference("player.crossfadeExceptAlbums", true, NowPlayingJson.Default.Boolean, PreferencesTab.Player);
+
+    /// <summary>What <see cref="CrossfadePeriod"/> and <see cref="CrossfadeFadeIn"/> can be, in seconds.</summary>
+    public const double LeastCrossfadePeriod = 1, MostCrossfadePeriod = 30, MostCrossfadeFadeIn = 10;
+
+    /// <summary>The settings that together say how Tracks overlap; see <see cref="NowPlayingPreferences.CrossfadeSettings"/>.</summary>
+    public static readonly IReadOnlyList<Setting> AllCrossfadeSettings = [Crossfade, CrossfadePeriod, CrossfadeFadeIn, CrossfadeExceptAlbums];
+
     /// <summary>How the Playing Tracks <b>Panel</b> sets off the playing <b>Entry</b>. <b>Default</b>: not at all.</summary>
     public static readonly Setting<PlayingHighlight> HighlightInPlayingTracks =
         Setting.Preference("nowPlaying.highlight.playingTracks", PlayingHighlight.None, NowPlayingJson.Default.PlayingHighlight, PreferencesTab.NowPlaying);

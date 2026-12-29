@@ -6,6 +6,7 @@
 #include "ka_ring.h"
 #include "kitara_audio.h"
 #include "miniaudio.h"
+#include "ring_with_steps.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -248,9 +249,49 @@ static void test_a_read_at_any_moment_of_a_flush_with_a_replacement_is_full(void
     ka_ring_uninit(&ring);
 }
 
-enum { FLUSH_FRAMES = 2000000, FLUSH_SKIP = 1000, FLUSH_CAPACITY = 4801 };
+/* ka_ring_flush lets the new frames be read before it drops the old ones, so that no read finds the
+ * ring empty. Here a read comes exactly in between. */
+typedef struct { ka_ring* ring; uint32_t want; uint32_t got; float frames[2 * 15]; } between_read;
 
-typedef struct { ka_ring* ring; _Atomic int done; uint64_t lastFrame; } flush_args;
+static void read_between(void* p)
+{
+    between_read* read = (between_read*)p;
+    read->got = stepped_read(read->ring, read->frames, read->want);
+}
+
+static void test_a_read_during_a_flush_gives_the_old_frames_to_the_last_and_goes_on_with_the_new(void)
+{
+    /* One that goes past the last old frame, and one that ends before it. */
+    for (uint32_t want = 15; want > 0; want = want == 15 ? 4 : 0) {
+        ka_ring ring;
+        float in[2 * 20], out[2 * 20];
+        between_read during = { &ring, want, 0, { 0 } };
+        CHECK(stepped_init(&ring, 2, 100, SPARE) == 0);
+        fill_sequence(in, 0, 10, 2);
+        CHECK(stepped_write(&ring, in, 10) == 10);
+
+        fill_sequence(in, 1000, 20, 2);
+        CHECK(stepped_flush_with(&ring, in, 20, read_between, &during) == 20);
+
+        uint32_t old = want < 10 ? want : 10, brought = want - old;
+        CHECK(during.got == want);
+        CHECK(is_sequence(during.frames, 0, old, 2));
+        CHECK(is_sequence(during.frames + 2 * old, 1000, brought, 2));
+        /* From then on only what is left of the new ones. */
+        CHECK(stepped_read(&ring, out, 20) == 20 - brought);
+        CHECK(is_sequence(out, 1000 + brought, 20 - brought, 2));
+        stepped_uninit(&ring);
+    }
+}
+
+enum { FLUSH_FRAMES = 2000000, FLUSH_SKIP = 1000, FLUSH_CAPACITY = 4801, FLUSH_MOST = FLUSH_FRAMES / 3000 + 1 };
+
+/* Where the stream leaves out frames: the last one before that, and the first one after it. */
+typedef struct { uint64_t last, first; } stream_jump;
+
+typedef struct { stream_jump at; int brought; } flush_record; /* brought: the flush came with frames */
+
+typedef struct { ka_ring* ring; _Atomic int done; uint64_t lastFrame; flush_record flushes[FLUSH_MOST]; int flushCount; } flush_args;
 
 /* Writes a counting stream and, every few thousand frames, flushes and jumps ahead, like a seek. */
 static void flush_producer(void* p)
@@ -272,11 +313,15 @@ static void flush_producer(void* p)
         a->lastFrame = next - 1;
         sinceFlush += want;
         if (sinceFlush > 3000 + next_random(&rng) % 5000 && next + FLUSH_SKIP + 1000 < FLUSH_FRAMES) {
+            flush_record* flush = &a->flushes[a->flushCount++];
+            flush->at.last = next - 1;
             next += FLUSH_SKIP;
+            flush->at.first = next;
             /* Every other flush brings the frames that follow the jump with it. */
             uint32_t replaced = next_random(&rng) % 2 ? 1 + next_random(&rng) % 1000 : 0;
             fill_sequence(chunk, next, replaced, SPSC_CHANNELS);
             replaced = ka_ring_flush(a->ring, chunk, replaced);
+            flush->brought = replaced > 0;
             next += replaced;
             if (replaced) a->lastFrame = next - 1;
             sinceFlush = 0;
@@ -285,16 +330,44 @@ static void flush_producer(void* p)
     atomic_store(&a->done, 1);
 }
 
+/* How many frames from the start of src follow each other, each of them whole; 0 if the first is torn. */
+static uint32_t run_length(const float* src, uint32_t frames, uint32_t channels)
+{
+    uint64_t first = (uint64_t)src[0] / channels;
+    uint32_t n = 0;
+    while (n < frames && is_sequence(src + (size_t)n * channels, first + n, 1, channels)) n++;
+    return n;
+}
+
+/* Within a read the stream may jump only over what a flush that brought frames dropped. */
+static int is_met_within_a_read(const flush_args* a, stream_jump jump)
+{
+    for (int i = 0; i < a->flushCount; i++)
+        if (a->flushes[i].brought && a->flushes[i].at.last == jump.last && a->flushes[i].at.first == jump.first) return 1;
+    return 0;
+}
+
+/* From one read to the next a flush, with or without frames, also drops what was not read yet. */
+static int is_met_between_reads(const flush_args* a, stream_jump jump)
+{
+    for (int i = 0; i < a->flushCount; i++)
+        if (a->flushes[i].at.first == jump.first && a->flushes[i].at.last >= jump.last) return 1;
+    return 0;
+}
+
 static void test_flushes_never_hand_the_consumer_torn_or_stale_frames(void)
 {
     ka_ring ring;
     static float chunk[SPSC_CHANNELS * 777];
+    static flush_args args;
+    static stream_jump within[FLUSH_MOST], between[FLUSH_MOST];
+    int withinCount = 0, betweenCount = 0;
     uint32_t rng = 11;
-    int consecutive = 1, monotonic = 1;
+    int whole = 1, atMostOne = 1, forward = 1, few = 1;
     int64_t last = -1;
     CHECK(ka_ring_init(&ring, SPSC_CHANNELS, FLUSH_CAPACITY, SPARE) == 0);
 
-    flush_args args = { &ring, 0, 0 };
+    args.ring = &ring;
     thread_start start = { flush_producer, &args };
     test_thread producer = thread_run(&start);
     for (;;) {
@@ -305,15 +378,36 @@ static void test_flushes_never_hand_the_consumer_torn_or_stale_frames(void)
             yield_now();
             continue;
         }
-        uint64_t first = (uint64_t)chunk[0] / SPSC_CHANNELS;
-        if (!is_sequence(chunk, first, n, SPSC_CHANNELS)) consecutive = 0;
-        if ((int64_t)first <= last) monotonic = 0;
-        last = (int64_t)(first + n - 1);
+        int runs = 0;
+        for (uint32_t at = 0; at < n; runs++) {
+            const float* run = chunk + (size_t)at * SPSC_CHANNELS;
+            uint32_t length = run_length(run, n - at, SPSC_CHANNELS);
+            if (length == 0) { whole = 0; break; }
+            int64_t first = (int64_t)run[0] / SPSC_CHANNELS;
+            if (first <= last) forward = 0;
+            else if (first != last + 1) {
+                stream_jump jump = { last < 0 ? 0 : (uint64_t)last, (uint64_t)first };
+                if ((at ? withinCount : betweenCount) == FLUSH_MOST) few = 0;
+                else if (at) within[withinCount++] = jump;
+                else between[betweenCount++] = jump;
+            }
+            last = first + length - 1;
+            at += length;
+        }
+        if (runs > 2) atMostOne = 0;
     }
     thread_join(producer);
 
-    CHECK(consecutive);
-    CHECK(monotonic);
+    CHECK(whole);
+    CHECK(atMostOne);
+    CHECK(forward);
+    CHECK(few);
+    int met = 1;
+    for (int i = 0; i < withinCount; i++) met &= is_met_within_a_read(&args, within[i]);
+    CHECK(met);
+    met = 1;
+    for (int i = 0; i < betweenCount; i++) met &= is_met_between_reads(&args, between[i]);
+    CHECK(met);
     CHECK(last == (int64_t)args.lastFrame);
     ka_ring_uninit(&ring);
 }
@@ -825,6 +919,343 @@ static void test_joins_lose_no_frame_while_the_output_runs(void)
     ka_output_destroy(out);
 }
 
+/* ------------------------------------------------ two decks heard together */
+
+enum { FALL = 2000, START = 100, RAMP = 240 }; /* 5 ms at 48 kHz */
+
+/* Deck 0 sounds only on the left and deck 1 only on the right, both at full scale, so each frame
+ * that is heard is the gains of the two decks. */
+static void write_level(ka_output* out, int deck, uint32_t frames)
+{
+    static float in[2 * 10000];
+    for (uint32_t i = 0; i < frames; i++) {
+        in[2 * i] = deck == 0 ? 1.0f : 0.0f;
+        in[2 * i + 1] = deck == 1 ? 1.0f : 0.0f;
+    }
+    CHECK(ka_output_write(out, deck, in, frames) == frames);
+}
+
+static ka_output* two_levels(uint32_t first, uint32_t second)
+{
+    ka_output* out = NULL;
+    uint32_t rate = 0;
+    CHECK(ka_output_create(KA_BACKEND_CAPTURE, &out) == KA_OK);
+    CHECK(ka_output_open(out, 2, 48000, &rate) == KA_OK);
+    write_level(out, 0, first);
+    write_level(out, 1, second);
+    CHECK(ka_output_start(out) == KA_OK);
+    return out;
+}
+
+static int is_near(double a, double b) { return fabs(a - b) < 1e-5; }
+
+/* Whether frame i of an overlap is as the rule says: a straight line down over `fall`, one up over
+ * `rise`, and both divided by their sum when that is more than 1. */
+static int is_overlap_frame(const float* frame, double i, double fall, double rise)
+{
+    double down = i < fall ? 1.0 - i / fall : 0.0, up = i < rise ? i / rise : 1.0, sum = down + up;
+    if (sum > 1.0) { down /= sum; up /= sum; }
+    return is_near(frame[0], down) && is_near(frame[1], up);
+}
+
+static int is_level(const float* frames, uint32_t count, float left, float right)
+{
+    for (uint32_t i = 0; i < count; i++)
+        if (frames[2 * i] != left || frames[2 * i + 1] != right) return 0;
+    return 1;
+}
+
+static void check_overlap(uint32_t fadeIn, uint32_t rise)
+{
+    static float back[2 * 10000];
+    uint32_t rng = 3, got = 0;
+    ka_output* out = two_levels(START + FALL, 7000);
+    ka_output_end_of_stream(out, 0, 1);
+    CHECK(ka_output_set_overlapping_join(out, START, FALL, fadeIn) == 0);
+    while (got < 7000) { /* reads that end anywhere in it */
+        uint32_t want = 1 + next_random(&rng) % 700;
+        if (want > 7000 - got) want = 7000 - got;
+        CHECK(ka_output_capture_drain(out, back + 2 * got, want) == want);
+        got += want;
+        CHECK(ka_output_playing_deck(out) == (got > START));
+        CHECK(ka_output_is_overlapping(out) == (got > START && got < START + FALL));
+    }
+    CHECK(is_level(back, START, 1.0f, 0.0f));
+    int wrong = 0;
+    uint32_t most = FALL > rise ? FALL : rise;
+    for (uint32_t i = 0; i < most; i++)
+        if (!is_overlap_frame(back + 2 * (START + i), i, FALL, rise)) wrong++;
+    CHECK(wrong == 0);
+    CHECK(is_level(back + 2 * (START + most), 7000 - START - most, 0.0f, 1.0f)); /* unchanged, not nearly */
+    CHECK(ka_output_read_position(out, 0) == START + FALL);
+    CHECK(ka_output_read_position(out, 1) == 7000 - START);
+    CHECK(ka_output_frames_consumed(out) == 7000);
+    ka_output_destroy(out);
+}
+
+static void test_an_overlap_fades_one_deck_out_and_the_other_in_and_never_adds_up_to_more_than_one(void)
+{
+    check_overlap(400, 400);
+    check_overlap(0, RAMP);     /* never at once */
+    check_overlap(FALL, FALL);  /* they add up to 1 all along */
+    check_overlap(5000, 5000);  /* it still fades in when the old one is silent */
+}
+
+/* The level of each deck glides: no step is steeper than a ramp of 5 ms. */
+static int has_no_click(const float* frames, uint32_t count)
+{
+    for (uint32_t i = 2; i < 2 * count; i++)
+        if (fabsf(frames[i] - frames[i - 2]) > 1.01f / RAMP) return 0;
+    return 1;
+}
+
+static void check_old_deck_that_ends_sooner(int complete)
+{
+    static float back[2 * 10000];
+    for (uint32_t frames = START + 1; frames < START + FALL; frames += 211) {
+        ka_output* out = two_levels(frames, 6000);
+        ka_output_set_overlapping_join(out, START, FALL, 400);
+        uint32_t before = frames / 2; /* the end is known while it plays */
+        CHECK(ka_output_capture_drain(out, back, before) == before);
+        ka_output_end_of_stream(out, 0, complete);
+        CHECK(ka_output_capture_drain(out, back + 2 * before, 4000) == 4000);
+        CHECK(has_no_click(back, frames));
+        if (frames >= before + RAMP) CHECK(has_no_click(back, before + 4000)); /* else it is over before any fade can be */
+        CHECK(!ka_output_is_overlapping(out));
+        CHECK(is_level(back + 2 * (START + FALL), 1000, 0.0f, 1.0f));
+        ka_output_destroy(out);
+    }
+}
+
+static void test_an_old_deck_that_ends_sooner_than_expected_is_silent_by_then(void)
+{
+    check_old_deck_that_ends_sooner(1);
+}
+
+static void test_an_old_deck_that_breaks_off_fades_out_with_the_frames_it_has(void)
+{
+    check_old_deck_that_ends_sooner(0);
+}
+
+static void test_an_old_deck_that_goes_on_longer_than_expected_is_silent_when_the_overlap_ends(void)
+{
+    static float back[2 * 4000];
+    ka_output* out = two_levels(5000, 6000);
+    ka_output_set_overlapping_join(out, START, FALL, 400);
+    CHECK(ka_output_capture_drain(out, back, 4000) == 4000);
+    CHECK(has_no_click(back, 4000));
+    CHECK(is_level(back + 2 * (START + FALL), 4000 - START - FALL, 0.0f, 1.0f));
+    CHECK(ka_output_read_position(out, 0) == START + FALL);
+    ka_output_destroy(out);
+}
+
+static void test_an_overlap_asked_for_late_starts_at_once_and_ends_when_it_would_have(void)
+{
+    static float back[2 * 4000];
+    ka_output* out = two_levels(START + FALL, 6000);
+    ka_output_end_of_stream(out, 0, 1);
+    CHECK(ka_output_capture_drain(out, back, 600) == 600);
+    ka_output_set_overlapping_join(out, START, FALL, 400);
+    CHECK(ka_output_capture_drain(out, back, 4000) == 4000);
+    int wrong = 0;
+    uint32_t left = START + FALL - 600;
+    for (uint32_t i = 0; i < left; i++) if (!is_overlap_frame(back + 2 * i, i, left, 400)) wrong++;
+    CHECK(wrong == 0);
+    CHECK(is_level(back + 2 * left, 4000 - left, 0.0f, 1.0f));
+    ka_output_destroy(out);
+}
+
+static void test_a_deck_that_is_over_before_the_overlap_is_due_is_joined_at_its_end(void)
+{
+    static float back[2 * 400];
+    ka_output* out = two_levels(START, 6000);
+    ka_output_end_of_stream(out, 0, 1);
+    ka_output_set_overlapping_join(out, 1000, FALL, 400);
+    CHECK(ka_output_capture_drain(out, back, 400) == 400);
+    CHECK(is_level(back, START, 1.0f, 0.0f));
+    CHECK(is_level(back + 2 * START, 400 - START, 0.0f, 1.0f));
+    CHECK(!ka_output_is_overlapping(out));
+    ka_output_destroy(out);
+}
+
+static void test_an_overlap_taken_back_in_time_does_not_happen(void)
+{
+    static float back[2 * 400];
+    ka_output* out = two_levels(3000, 6000);
+    ka_output_set_overlapping_join(out, START, FALL, 400);
+    CHECK(ka_output_capture_drain(out, back, START) == START); /* the next frame would begin it */
+    CHECK(ka_output_set_join(out, 0) == 0);
+    CHECK(ka_output_capture_drain(out, back, 400) == 400);
+    CHECK(is_level(back, 400, 1.0f, 0.0f));
+    /* And at another place instead. */
+    ka_output_set_overlapping_join(out, 1000, FALL, 400);
+    CHECK(ka_output_capture_drain(out, back, 400) == 400);
+    CHECK(is_level(back, 400, 1.0f, 0.0f));
+    CHECK(ka_output_capture_drain(out, back, 400) == 400);
+    CHECK(ka_output_set_join(out, 0) == 1); /* too late now */
+    ka_output_destroy(out);
+}
+
+/* Were one to go on alone, the other would be heard late and at the wrong gain. */
+static void test_decks_that_are_heard_together_wait_for_each_other(void)
+{
+    static float back[2 * 10000];
+    for (int late = 0; late < 2; late++) {
+        ka_output* out = two_levels(late == 0 ? 700 : 3000, late == 1 ? 600 : 6000);
+        ka_output_set_overlapping_join(out, START, FALL, 400);
+        CHECK(ka_output_capture_drain(out, back, 3000) == 700);
+        CHECK(ka_output_capture_drain(out, back + 2 * 700, 3000) == 0);
+        write_level(out, late, 3000);
+        CHECK(ka_output_capture_drain(out, back + 2 * 700, 2000) == 2000);
+        int wrong = 0;
+        for (uint32_t i = 0; i < FALL; i++) if (!is_overlap_frame(back + 2 * (START + i), i, FALL, 400)) wrong++;
+        CHECK(wrong == 0);
+        ka_output_destroy(out);
+    }
+}
+
+static void test_a_new_deck_that_is_over_leaves_the_old_one_to_fade_out(void)
+{
+    static float back[2 * 3000];
+    ka_output* out = two_levels(START + FALL, 500);
+    ka_output_end_of_stream(out, 0, 1);
+    ka_output_end_of_stream(out, 1, 1);
+    ka_output_set_overlapping_join(out, START, FALL, RAMP);
+    CHECK(ka_output_capture_drain(out, back, 3000) == START + FALL);
+    int wrong = 0;
+    for (uint32_t i = 500; i < FALL; i++) {
+        double down = 1.0 - (double)i / FALL;
+        if (!is_near(back[2 * (START + i)], down / (1.0 + down)) || back[2 * (START + i) + 1] != 0.0f) wrong++;
+    }
+    CHECK(wrong == 0);
+    ka_output_destroy(out);
+}
+
+static void test_the_volume_and_a_pause_act_on_both_decks_of_an_overlap(void)
+{
+    static float back[2 * 4000];
+    ka_output* out = two_levels(START + FALL, 7000);
+    ka_output_set_volume(out, 0.5f);
+    CHECK(ka_output_stop(out) == KA_OK && ka_output_start(out) == KA_OK); /* without the glide */
+    ka_output_set_overlapping_join(out, START, FALL, 400);
+    uint32_t place = START + 300; /* while the new one still fades in */
+    CHECK(ka_output_capture_drain(out, back, place) == place);
+    ka_output_fade_out(out, 5);
+    CHECK(ka_output_capture_drain(out, back, 1000) == RAMP);
+    CHECK(ka_output_capture_drain(out, back + 2 * RAMP, 1000) == 0); /* held: neither deck moves */
+    CHECK(ka_output_is_overlapping(out));
+    int wrong = 0;
+    for (uint32_t i = 0; i < RAMP; i++) {
+        double level = 0.5 * (1.0 - (i + 1.0) / RAMP);
+        float gains[2] = { level > 0 ? (float)(back[2 * i] / level) : 0, level > 0 ? (float)(back[2 * i + 1] / level) : 0 };
+        if (level > 0.01 && !is_overlap_frame(gains, 300 + i, FALL, 400)) wrong++;
+    }
+    CHECK(wrong == 0);
+    ka_output_fade_in(out, 0);
+    CHECK(ka_output_capture_drain(out, back, 3000) == 3000);
+    for (uint32_t i = 0; i < 3000; i++) {
+        float gains[2] = { 2.0f * back[2 * i], 2.0f * back[2 * i + 1] };
+        if (!is_overlap_frame(gains, 300 + RAMP + i, FALL, 400)) wrong++;
+    }
+    CHECK(wrong == 0);
+    ka_output_destroy(out);
+}
+
+static void test_playing_a_deck_ends_the_overlap(void)
+{
+    static float back[2 * 500];
+    ka_output* out = two_levels(START + FALL, 6000);
+    ka_output_set_overlapping_join(out, START, FALL, 5000);
+    CHECK(ka_output_capture_drain(out, back, 500) == 500);
+    ka_output_play_deck(out, 1);
+    CHECK(!ka_output_is_overlapping(out));
+    CHECK(ka_output_capture_drain(out, back, 500) == 500);
+    CHECK(is_level(back, 500, 0.0f, 1.0f)); /* nor does it still fade in */
+    CHECK(ka_output_read_position(out, 0) == 500);
+    ka_output_destroy(out);
+}
+
+/* The next overlap can begin while the fade in of the one before still runs. */
+static void test_a_deck_that_still_fades_in_fades_out_from_the_level_it_has_reached(void)
+{
+    static float back[2 * 9000];
+    ka_output* out = two_levels(START + FALL, 6000);
+    ka_output_end_of_stream(out, 0, 1);
+    ka_output_set_overlapping_join(out, START, FALL, 5000);
+    CHECK(ka_output_capture_drain(out, back, 2500) == 2500); /* deck 1 is at 2400 of 5000 */
+    ka_output_flush(out, 0, NULL, 0);
+    write_level(out, 0, 6000);
+    ka_output_set_overlapping_join(out, 3000, FALL, 400);
+    CHECK(ka_output_capture_drain(out, back + 2 * 2500, 4000) == 4000);
+    CHECK(has_no_click(back, 6500));
+    CHECK(is_near(back[2 * (START + 3000) + 1], 0.6));
+    CHECK(is_near(back[2 * (START + 3000 + FALL / 2)] + back[2 * (START + 3000 + FALL / 2) + 1], 1.0));
+    ka_output_destroy(out);
+}
+
+enum { OVERLAP_ROUNDS = 1500, OVERLAP_STREAM = 1500, DECKS_HEARD = 2 };
+
+typedef struct { ka_output* out; _Atomic int done; int clicks; int loud; } overlap_args;
+
+static void overlap_consumer(void* p)
+{
+    overlap_args* a = (overlap_args*)p;
+    static float chunk[2 * 778]; /* with the last frame of the one before in front */
+    uint32_t rng = 5;
+    chunk[0] = 1.0f;
+    for (;;) {
+        int finished = atomic_load(&a->done);
+        uint32_t n = ka_output_capture_drain(a->out, chunk + 2, 1 + next_random(&rng) % 777);
+        if (n == 0 && finished) return;
+        if (n == 0) { yield_now(); continue; }
+        if (!has_no_click(chunk, n + 1)) a->clicks++;
+        for (uint32_t i = 1; i <= n; i++) if (chunk[2 * i] + chunk[2 * i + 1] > 1.00001f) a->loud++;
+        chunk[0] = chunk[2 * n];
+        chunk[1] = chunk[2 * n + 1];
+    }
+}
+
+/* As much more of the level of a deck as fits. */
+static void feed(ka_output* out, int deck)
+{
+    static float level[DECKS_HEARD][2 * OVERLAP_STREAM];
+    for (uint32_t i = 0; i < OVERLAP_STREAM; i++) level[deck][2 * i + deck] = 1.0f;
+    if (ka_output_writable(out, deck) >= OVERLAP_STREAM) ka_output_write(out, deck, level[deck], OVERLAP_STREAM);
+}
+
+/* Overlaps that follow each other while another thread plays, some asked for late and some taken
+ * back: whatever the moment, no level jumps. */
+static void test_overlaps_never_click_while_the_output_runs(void)
+{
+    ka_output* out = two_levels(OVERLAP_STREAM, 0);
+    overlap_args args = { out, 0, 0, 0 };
+    thread_start start = { overlap_consumer, &args };
+    test_thread consumer = thread_run(&start);
+    int playing = 0;
+    uint32_t rng = 11;
+    for (int round = 1; round < OVERLAP_ROUNDS; round++) {
+        int other = !playing;
+        while (ka_output_is_overlapping(out)) { feed(out, 0); feed(out, 1); }
+        ka_output_flush(out, other, NULL, 0);
+        feed(out, other);
+        uint64_t at = ka_output_read_position(out, playing) + next_random(&rng) % 1200;
+        ka_output_set_overlapping_join(out, at, 300, next_random(&rng) % 500);
+        if (round % 3 == 0 && ka_output_set_join(out, 0) == playing) {
+            feed(out, playing);
+            CHECK(ka_output_playing_deck(out) == playing); /* it was in time, so it stays */
+            ka_output_set_overlapping_join(out, at, 300, 0);
+        }
+        while (ka_output_playing_deck(out) == playing) feed(out, playing);
+        playing = other;
+    }
+    while (ka_output_is_overlapping(out)) { feed(out, 0); feed(out, 1); }
+    atomic_store(&args.done, 1);
+    thread_join(consumer);
+    CHECK(args.clicks == 0);
+    CHECK(args.loud == 0);
+    ka_output_destroy(out);
+}
+
 static void test_a_flush_brings_100_ms_to_a_full_deck_at_any_rate(void)
 {
     static float in[2 * 192000];
@@ -864,6 +1295,7 @@ int main(void)
     test_flushed_frames_free_their_space_for_the_frames_after_the_flush();
     test_a_flush_hands_over_its_replacement_even_when_the_ring_is_full();
     test_a_read_at_any_moment_of_a_flush_with_a_replacement_is_full();
+    test_a_read_during_a_flush_gives_the_old_frames_to_the_last_and_goes_on_with_the_new();
     test_flushes_never_hand_the_consumer_torn_or_stale_frames();
     test_discard_empties_the_ring_while_no_consumer_runs();
     test_a_gain_takes_its_target_without_a_lock_and_ramps_across_reads();
@@ -884,6 +1316,19 @@ int main(void)
     test_a_held_output_does_not_join();
     test_a_switch_leaves_the_rest_of_the_other_deck_unplayed();
     test_joins_lose_no_frame_while_the_output_runs();
+    test_an_overlap_fades_one_deck_out_and_the_other_in_and_never_adds_up_to_more_than_one();
+    test_an_old_deck_that_ends_sooner_than_expected_is_silent_by_then();
+    test_an_old_deck_that_breaks_off_fades_out_with_the_frames_it_has();
+    test_an_old_deck_that_goes_on_longer_than_expected_is_silent_when_the_overlap_ends();
+    test_an_overlap_asked_for_late_starts_at_once_and_ends_when_it_would_have();
+    test_a_deck_that_is_over_before_the_overlap_is_due_is_joined_at_its_end();
+    test_an_overlap_taken_back_in_time_does_not_happen();
+    test_decks_that_are_heard_together_wait_for_each_other();
+    test_a_new_deck_that_is_over_leaves_the_old_one_to_fade_out();
+    test_the_volume_and_a_pause_act_on_both_decks_of_an_overlap();
+    test_playing_a_deck_ends_the_overlap();
+    test_a_deck_that_still_fades_in_fades_out_from_the_level_it_has_reached();
+    test_overlaps_never_click_while_the_output_runs();
     test_a_flush_brings_100_ms_to_a_full_deck_at_any_rate();
     test_events_reach_the_waiting_thread_with_their_message();
     if (g_failures) fprintf(stderr, "%d check(s) failed\n", g_failures);

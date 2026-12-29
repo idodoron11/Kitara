@@ -53,6 +53,7 @@ public sealed partial class NowPlayingJoinTests : LibraryTestBase
     {
         private readonly List<string> _asked = [];
         private bool _joins;
+        private volatile bool _isHeld;
 
         public string[] Asked
         {
@@ -63,7 +64,7 @@ public sealed partial class NowPlayingJoinTests : LibraryTestBase
         public int Ready { get; private set; }
 
         /// <summary>The file that can start by itself, unless it is held at the moment.</summary>
-        public string? CanJoin => _joins ? Asked[^1] : null;
+        public string? CanJoin => _joins && !_isHeld ? Asked[^1] : null;
 
         public override void DropPrepared()
         {
@@ -91,7 +92,7 @@ public sealed partial class NowPlayingJoinTests : LibraryTestBase
             var (before, after) = AtHold;
             AtHold = default;
             before?.Invoke();
-            var held = base.HoldJoin();
+            var held = _isHeld = base.HoldJoin();
             after?.Invoke();
             return held;
         }
@@ -103,9 +104,10 @@ public sealed partial class NowPlayingJoinTests : LibraryTestBase
             return base.PrepareNextAsync(path);
         }
 
-        public override void JoinPrepared()
+        public override void JoinPrepared(Crossfade? crossfade)
         {
-            base.JoinPrepared();
+            base.JoinPrepared(crossfade);
+            _isHeld = false;
             if (_joins) return;
             _joins = true;
             Ready++;
@@ -113,7 +115,7 @@ public sealed partial class NowPlayingJoinTests : LibraryTestBase
     }
 
     /// <summary>Adds Tracks to the Library that hold one tone, one after the other.</summary>
-    /// <param name="albums">The album of each, one letter for it; null for none.</param>
+    /// <param name="albums">The album of each, one letter for it; null for none. They are numbered from 1 in the order of <paramref name="titles"/>.</param>
     private async Task<TrackId[]> AddToneAsync(string titles, double seconds, string? albums = null)
     {
         var frames = (int)(seconds * Rate);
@@ -125,6 +127,7 @@ public sealed partial class NowPlayingJoinTests : LibraryTestBase
                 file.Tag.Title = titles[i].ToString();
                 file.Tag.Performers = ["Artist"];
                 file.Tag.Album = albums?[i].ToString();
+                file.Tag.Track = (uint)i + 1;
             });
         }
 

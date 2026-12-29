@@ -141,3 +141,9 @@ public sealed record NowPlayingSnapshot(
     /// <summary>Playing or paused.</summary>
     public bool IsPlayingOrPaused => State is PlayerState.Playing or PlayerState.Paused;
 }
+
+/// <summary>How an <b>Entry</b> that follows by itself overlaps the end of the one before.</summary>
+/// <param name="Period">How long the old one takes to fall silent, at its end.</param>
+/// <param name="FadeIn">How long the new one takes to full level.</param>
+/// <param name="ExceptAlbums">Consecutive <b>Tracks</b> of an album join without a gap instead.</param>
+public sealed record CrossfadeSettings(TimeSpan Period, TimeSpan FadeIn, bool ExceptAlbums);

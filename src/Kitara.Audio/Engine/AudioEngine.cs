@@ -5,7 +5,7 @@ namespace Kitara.Audio;
 /// <summary>
 /// The product <see cref="IAudioEngine"/>: each file has a deck of the output, and a producer thread
 /// ("kitara-producer") that decodes it with Kitara's FFmpeg and keeps that deck full. Two files can be
-/// open: the one that plays, and the one prepared to follow it. Shared mode: the output opens at
+/// open: the one that plays, and beside it the one prepared to follow it or the one that still fades out. Shared mode: the output opens at
 /// the device's own rate and Kitara resamples to it.
 /// </summary>
 public sealed partial class AudioEngine : IAudioEngine
@@ -22,6 +22,7 @@ public sealed partial class AudioEngine : IAudioEngine
     private readonly ILogger<AudioEngine> _logger;
     private volatile OpenedFile? _file; // the open one; changes under _positionLock, and while a producer runs under _endLock too
     private OpenedFile? _next; // in the other deck
+    private OpenedFile? _fading; // or this: the one before the open one, still heard beside it or closed by now
     private Loading? _loading; // what is still being opened for that, or waits to be put there
     private PreparedPlace? _place; // of the open file; what plays once SwitchToPrepared is called
     private readonly long[] _written = new long[2]; // frames written to each deck since the output opened; its producer's while that runs
@@ -33,6 +34,7 @@ public sealed partial class AudioEngine : IAudioEngine
     // Whether the end of the open file is where the next one joins or an end to report is one decision.
     private readonly Lock _endLock = new();
     private bool _joins; // until FollowJoin, also when it has joined
+    private Overlap? _overlap; // how it joins, while it does; null for directly after the end
 
     private readonly Lock _lengthLock = new();
     private readonly List<Thread> _fileThreads = []; // that open a file or count its length, also for earlier files; the controlling thread's
@@ -53,7 +55,7 @@ public sealed partial class AudioEngine : IAudioEngine
 
     public event EventHandler<AudioFailedEventArgs>? Failed;
 
-    public event EventHandler<TimeSpan>? DurationChanged;
+    public event EventHandler<AudioFileInfo>? DurationChanged;
 
     public event EventHandler? FadedOut;
 
@@ -170,15 +172,26 @@ public sealed partial class AudioEngine : IAudioEngine
         var open = OpenFileToFollow();
         _place = null;
         CancelLengthCount(open); // from here on a length is of the prepared file
-        var opened = Load(path, 1 - open.Deck, _sampleRate, new CancellationTokenSource(), out var file);
-        if (file is not null) PutInDeck(file);
+        var loading = new Loading();
+        var opened = Load(path, 1 - open.Deck, _sampleRate, loading.Reading, out var file);
+        if (file is null) return opened;
+        if (_fading is { IsClosed: false })
+        {
+            loading.Finish(file); // its deck is still heard, until the switch
+            _loading = loading;
+        }
+        else
+        {
+            PutInDeck(file);
+        }
+
         return opened;
     }
 
     public Task<AudioOpenResult> PrepareNextAsync(string path)
     {
         var open = OpenFileToFollow();
-        var (deck, rate) = (1 - open.Deck, _sampleRate);
+        var (deck, rate, fading) = (1 - open.Deck, _sampleRate, _fading);
         var loading = _loading = new Loading();
         var done = new TaskCompletionSource<AudioOpenResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         StartFileThread("kitara-prepare", () =>
@@ -188,6 +201,11 @@ public sealed partial class AudioEngine : IAudioEngine
             try
             {
                 opened = Load(path, deck, rate, loading.Reading, out file);
+                if (file is not null) fading?.WaitUntilClosed(loading.Reading.Token); // the deck is free then
+            }
+            catch (OperationCanceledException)
+            {
+                opened = AudioOpenResult.Failed(AudioError.UnreadableFile, "It is not wanted any more.");
             }
             catch (Exception ex)
             {
@@ -209,7 +227,7 @@ public sealed partial class AudioEngine : IAudioEngine
         return _file;
     }
 
-    public void JoinPrepared()
+    public void JoinPrepared(Crossfade? crossfade = null)
     {
         if (_file is not { } open) throw new InvalidOperationException("Nothing is prepared.");
         if (_next is null)
@@ -220,14 +238,32 @@ public sealed partial class AudioEngine : IAudioEngine
             PutInDeck(file);
         }
 
+        var overlap = crossfade is null ? null : OverlapOf(open, crossfade);
         lock (_endLock)
         {
-            if (_joins) return;
+            if (_joins && _overlap == overlap) return;
+            if (!HoldJoin()) return; // it has started the other way: FollowJoin is next
             open.Producer.TakeBackEnd(); // when that has come already, the next file goes on at once
-            _joins = true;
-            _output.SetJoin(true);
+            (_joins, _overlap) = (true, overlap);
+            if (overlap is null) _output.SetJoin(true);
+            else _output.SetOverlappingJoin(overlap.Start, overlap.Frames, overlap.FadeInFrames);
         }
     }
+
+    /// <summary>Where a crossfade out of the open file begins; null when its length is not known.</summary>
+    private Overlap? OverlapOf(OpenedFile open, Crossfade crossfade)
+    {
+        TimeSpan length;
+        lock (_lengthLock) length = open.Info.Duration;
+        if (length <= TimeSpan.Zero) return null;
+        var frames = FramesIn(crossfade.Period);
+        var start = open.StartWritten + FramesIn(length) - frames - open.StartFrame;
+        // After a seek the start can lie before all that the deck was ever given.
+        var missed = Math.Max(0, -start);
+        return new Overlap(start + missed, (int)Math.Max(0, frames - missed), (int)FramesIn(crossfade.FadeIn));
+    }
+
+    private long FramesIn(TimeSpan time) => (long)((Int128)time.Ticks * _sampleRate / TimeSpan.TicksPerSecond);
 
     public bool HoldJoin()
     {
@@ -252,9 +288,19 @@ public sealed partial class AudioEngine : IAudioEngine
     {
         if (!HasJoined) return null;
         var (old, next) = (_file!, _next!);
-        old.StopProducer();
-        MakeNextTheOpenFile(playNow: false);
-        CloseFile(old);
+        if (_output.IsOverlapping)
+        {
+            CancelLengthCount(old); // a length is of the next file from here on
+            MakeNextTheOpenFile(playNow: false);
+            (old.IsLeft, _fading) = (true, old);
+        }
+        else
+        {
+            old.StopProducer();
+            MakeNextTheOpenFile(playNow: false);
+            CloseFile(old);
+        }
+
         lock (_lengthLock)
         {
             next.WaitsToJoin = false;
@@ -273,8 +319,7 @@ public sealed partial class AudioEngine : IAudioEngine
         file.Producer = file.Producer.WithoutDecoding();
         file.Producer.Start();
         LogSeek(_logger, position);
-        var frame = (long)((Int128)position.Ticks * _sampleRate / TimeSpan.TicksPerSecond);
-        _place = new PreparedPlace(new Producer(this, file, _sampleRate), frame);
+        _place = new PreparedPlace(new Producer(this, file, _sampleRate), FramesIn(position));
         _place.Producer.SeekAndDecode(position);
         _output.MarkEndOfStream(file.Deck, isComplete: false); // of the old place
     }
@@ -284,6 +329,7 @@ public sealed partial class AudioEngine : IAudioEngine
         if (_place is { } place)
         {
             var file = _file!;
+            DropFading();
             file.Producer.StopAndJoin();
             file.Producer = place.Producer;
             _place = null;
@@ -295,10 +341,26 @@ public sealed partial class AudioEngine : IAudioEngine
             return;
         }
 
+        if (_next is null && _loading?.Take() is { } waiting)
+        {
+            _loading = null;
+            DropFading();
+            PutInDeck(waiting);
+        }
+
         if (_file is not { } old || _next is null) throw new InvalidOperationException("Nothing is prepared.");
         old.StopProducer();
         MakeNextTheOpenFile(playNow: true);
         CloseFile(old);
+    }
+
+    /// <summary>Takes the file that is still heard beside the open one away, at once: no click only when nothing sounds.</summary>
+    private void DropFading()
+    {
+        if (_fading is not { } fading) return;
+        _fading = null;
+        if (!fading.IsClosed) _output.PlayDeck(_file!.Deck);
+        fading.StopProducer();
     }
 
     private void MakeNextTheOpenFile(bool playNow)
@@ -307,7 +369,7 @@ public sealed partial class AudioEngine : IAudioEngine
         lock (_positionLock)
         {
             if (playNow) _output.PlayDeck(_next!.Deck);
-            (_file, _next, _joins) = (_next, null, false);
+            (_file, _next, _joins, _overlap) = (_next, null, false, null);
         }
     }
 
@@ -352,7 +414,7 @@ public sealed partial class AudioEngine : IAudioEngine
             if (file.LengthCount.IsCancellationRequested) return;
             LogLengthCounted(_logger, file.Path, exact.Value);
             file.Info = file.Info with { Duration = exact.Value, DurationEstimated = false };
-            if (!file.WaitsToJoin) DurationChanged?.Invoke(this, exact.Value); // else FollowJoin gives it
+            if (!file.WaitsToJoin) DurationChanged?.Invoke(this, file.Info); // else FollowJoin gives it
         }
     });
 
@@ -409,7 +471,7 @@ public sealed partial class AudioEngine : IAudioEngine
     public void Close()
     {
         var thread = Thread.CurrentThread;
-        if (thread == _file?.Producer.Thread || thread == _next?.Producer.Thread || _fileThreads.Contains(thread))
+        if (thread == _file?.Producer.Thread || thread == _next?.Producer.Thread || thread == _fading?.Producer.Thread || _fileThreads.Contains(thread))
             throw new InvalidOperationException("Close the engine from the controlling thread, not from an Audio event handler.");
         _isCut = false;
         KeepFromJoining();
@@ -417,6 +479,8 @@ public sealed partial class AudioEngine : IAudioEngine
         _place = null;
         if (_file is { } file)
         {
+            _fading?.StopProducer();
+            _fading = null;
             file.StopProducer();
             CancelLengthCount(file);
             _output.Stop();
@@ -460,10 +524,15 @@ public sealed partial class AudioEngine : IAudioEngine
     /// <param name="Frame">Where in the file its first frame is.</param>
     private sealed record PreparedPlace(Producer Producer, long Frame);
 
+    /// <summary>How a crossfade is asked of the output: from which frame of the deck on, and for how many.</summary>
+    private sealed record Overlap(long Start, int Frames, int FadeInFrames);
+
     /// <summary>A file with its decoder, in or on its way to a deck of the output.</summary>
     private sealed class OpenedFile
     {
         private readonly CancellationTokenSource _reading;
+        private readonly ManualResetEventSlim _closed = new(false, spinCount: 0);
+        private volatile bool _isLeft;
 
         /// <param name="reading">Cancelled once nobody needs the file any more, so that a slow disk holds nobody up.</param>
         public OpenedFile(AudioEngine engine, string path, AudioFileInfo info, FFmpegDecoder decoder, int deck, int outputRate, CancellationTokenSource reading)
@@ -496,6 +565,20 @@ public sealed partial class AudioEngine : IAudioEngine
 
         /// <summary>Cancelled when its exact length is of no interest any more.</summary>
         public CancellationTokenSource LengthCount { get; } = new();
+
+        /// <summary>Another file is the open one now, and this only fades out: its own producer closes it once the output is done with it.</summary>
+        public bool IsLeft
+        {
+            get => _isLeft;
+            set => _isLeft = value;
+        }
+
+        /// <summary>For a file that was left: nothing uses it or its deck any more.</summary>
+        public bool IsClosed => _closed.IsSet;
+
+        public void WaitUntilClosed(CancellationToken cancellation) => _closed.Wait(cancellation);
+
+        public void SetClosed() => _closed.Set();
 
         /// <summary>Stops the producer for good, also when it waits for the disk.</summary>
         public void StopProducer()
