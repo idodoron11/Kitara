@@ -32,7 +32,7 @@ public interface IAudioOutput : IDisposable
 
     /// <summary>Copies as many whole frames as fit into the deck (about 1 s); never blocks.</summary>
     /// <returns>Frames accepted.</returns>
-    int Write(ReadOnlySpan<float> interleavedFrames, int deck = 0);
+    int Write(ReadOnlySpan<float> interleavedFrames, int deck);
 
     /// <summary>
     /// Drops every frame written to the deck so far and puts <paramref name="replacement"/> in their place, in one
@@ -41,7 +41,7 @@ public interface IAudioOutput : IDisposable
     /// </summary>
     /// <param name="replacement">Interleaved frames; 100 ms of them fit even when the deck is full.</param>
     /// <returns>Frames of <paramref name="replacement"/> accepted.</returns>
-    int Flush(ReadOnlySpan<float> replacement = default, int deck = 0);
+    int Flush(ReadOnlySpan<float> replacement, int deck);
 
     /// <summary>
     /// Sets the gain on everything the output plays, 0 (silent) to 1 (unchanged, as at first). It acts
@@ -86,7 +86,7 @@ public interface IAudioOutput : IDisposable
     /// </summary>
     /// <param name="deck">The deck whose stream it is.</param>
     /// <param name="isComplete">It is the end of the file, where the other deck may join; false when the stream only breaks off here.</param>
-    void MarkEndOfStream(int deck = 0, bool isComplete = true);
+    void MarkEndOfStream(int deck, bool isComplete = true);
 
     /// <summary>
     /// Whether the other deck follows the playing one, from its first frame, directly after the last frame

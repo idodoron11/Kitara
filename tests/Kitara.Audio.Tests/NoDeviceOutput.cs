@@ -13,9 +13,9 @@ public sealed class NoDeviceOutput : IAudioOutput
 
     public void Close() { }
 
-    public int Write(ReadOnlySpan<float> interleavedFrames, int deck = 0) => 0;
+    public int Write(ReadOnlySpan<float> interleavedFrames, int deck) => 0;
 
-    public int Flush(ReadOnlySpan<float> replacement = default, int deck = 0) => 0;
+    public int Flush(ReadOnlySpan<float> replacement, int deck) => 0;
 
     public void SetVolume(double gain) { }
 
@@ -29,7 +29,7 @@ public sealed class NoDeviceOutput : IAudioOutput
 
     public long ReadPosition(int deck) => 0;
 
-    public void MarkEndOfStream(int deck = 0, bool isComplete = true) { }
+    public void MarkEndOfStream(int deck, bool isComplete = true) { }
 
     public int SetJoin(bool joins) => 0;
 

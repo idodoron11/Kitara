@@ -118,7 +118,7 @@ KA_API void ka_output_set_volume(ka_output* output, float gain);
  * frame is taken from the decks until the next fade in, though the device runs on. The gain is
  * 1 - ln(p) / ln(100), p being the per cent of the time gone by, from 1 to 100; as short as 5 ms, the
  * least it takes, it is a straight line. A fade out under way is never made longer. It acts behind the
- * ring and beside the volume, as that does. A stopped output holds at once. A fade out also comes to
+ * decks and beside the volume, as that does. A stopped output holds at once. A fade out also comes to
  * its end when the stream does. */
 KA_API void ka_output_fade_out(ka_output* output, uint32_t milliseconds);
 /* Ends a hold or turns a fade out around: up to full level in a straight line that takes this long

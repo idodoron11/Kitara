@@ -28,7 +28,7 @@ public sealed class FadeTests : IDisposable
     {
         var ones = new float[Rate * 2];
         Array.Fill(ones, 1f);
-        _capture.Write(ones);
+        _capture.Write(ones, deck: 0);
     }
 
     /// <summary>The gain on each of the next frames, at most <paramref name="frames"/>, read a device's 10 ms at a time; it ends where the output holds.</summary>
@@ -114,7 +114,7 @@ public sealed class FadeTests : IDisposable
         Assert.Equal(0, _capture.Drain(new float[480 * 2]));
         Assert.False(_capture.IsFadedOut);
 
-        _capture.MarkEndOfStream();
+        _capture.MarkEndOfStream(deck: 0);
         Assert.Equal(0, _capture.Drain(new float[480 * 2]));
         Assert.True(_capture.IsFadedOut);
     }
@@ -232,7 +232,7 @@ public sealed class FadeTests : IDisposable
         _capture.FadeOut(TimeSpan.Zero);
         Gains(Rate);
 
-        _capture.Flush([.. Enumerable.Repeat(0.25f, 100 * 2)]);
+        _capture.Flush([.. Enumerable.Repeat(0.25f, 100 * 2)], deck: 0);
 
         Assert.Empty(Gains(100));
         _capture.FadeIn(TimeSpan.Zero);
@@ -273,7 +273,7 @@ public sealed class FadeTests : IDisposable
         using var output = new NullAudioOutput(); // consumes in real time, as a device does
         Assert.True(output.Open(new AudioFormat(0, 2)).Succeeded);
         var rate = output.Format.SampleRate;
-        output.Write(new float[rate * 2]);
+        output.Write(new float[rate * 2], deck: 0);
         output.Start();
 
         output.FadeOut(TimeSpan.FromMilliseconds(50));
@@ -290,8 +290,8 @@ public sealed class FadeTests : IDisposable
     {
         using var output = new NullAudioOutput();
         Assert.True(output.Open(new AudioFormat(0, 2)).Succeeded);
-        output.Write(new float[480 * 2]);
-        output.MarkEndOfStream();
+        output.Write(new float[480 * 2], deck: 0);
+        output.MarkEndOfStream(deck: 0);
         output.Start();
 
         output.FadeOut(Smooth);

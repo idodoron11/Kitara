@@ -54,7 +54,7 @@ public abstract class NativeAudioOutput : IAudioOutput
         if (Handle != 0) NativeMethods.ka_output_close(Handle);
     }
 
-    public unsafe int Write(ReadOnlySpan<float> interleavedFrames, int deck = 0)
+    public unsafe int Write(ReadOnlySpan<float> interleavedFrames, int deck)
     {
         var channels = Format.Channels;
         if (Handle == 0 || channels == 0) return 0;
@@ -62,7 +62,7 @@ public abstract class NativeAudioOutput : IAudioOutput
         fixed (float* frames = interleavedFrames) return (int)NativeMethods.ka_output_write(Handle, deck, frames, count);
     }
 
-    public unsafe int Flush(ReadOnlySpan<float> replacement = default, int deck = 0)
+    public unsafe int Flush(ReadOnlySpan<float> replacement, int deck)
     {
         var channels = Format.Channels;
         if (Handle == 0 || channels == 0) return 0;
@@ -96,7 +96,7 @@ public abstract class NativeAudioOutput : IAudioOutput
 
     public long ReadPosition(int deck) => Handle == 0 ? 0 : (long)NativeMethods.ka_output_read_position(Handle, deck);
 
-    public void MarkEndOfStream(int deck = 0, bool isComplete = true)
+    public void MarkEndOfStream(int deck, bool isComplete = true)
     {
         if (Handle != 0) NativeMethods.ka_output_end_of_stream(Handle, deck, isComplete ? 1 : 0);
     }

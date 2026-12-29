@@ -12,7 +12,7 @@ internal sealed class AudioDecodeException(AudioError error, string message) : E
 
 /// <summary>
 /// Decodes one file's best audio stream with Kitara's FFmpeg and converts it to interleaved f32 at
-/// the output's rate and channel count (<see cref="Audio.Resampler"/>: soxr when FFmpeg has it, else swr). Encoder delay and
+/// the output's rate and channel count (<see cref="Resampler"/>: soxr when FFmpeg has it, else swr). Encoder delay and
 /// padding are trimmed by FFmpeg's defaults. Not thread-safe: one thread uses it at a time.
 /// </summary>
 internal sealed unsafe class FFmpegDecoder : IDisposable
@@ -47,7 +47,7 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
     public AudioFileInfo Info { get; private set; } = null!;
 
     /// <summary>"soxr", "swr", or "none" while the rates match.</summary>
-    public string Resampler { get; private set; } = "none";
+    public string ResamplerName { get; private set; } = "none";
 
     /// <summary>Opens the file and its decoder. The result says why when it cannot.</summary>
     /// <param name="cancel">Ends the opening, and any later read, with an error at the next read of the file: nobody needs it any more.</param>
@@ -344,14 +344,14 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
                                            &inLayout, _codec->sample_fmt, _codec->sample_rate, 0, null);
         if (r >= 0) r = ffmpeg.swr_init(swr);
         var resampler = sampleRate == _codec->sample_rate ? "none" : KitaraFFmpeg.Describe().HasSoxr ? "soxr" : "swr";
-        if (r >= 0 && resampler != "none") _resampler = Audio.Resampler.Create(_codec->sample_rate, sampleRate, channels, resampler == "soxr", out r);
+        if (r >= 0 && resampler != "none") _resampler = Resampler.Create(_codec->sample_rate, sampleRate, channels, resampler == "soxr", out r);
         if (r < 0)
         {
             ffmpeg.swr_free(&swr);
             return AudioOpenResult.Failed(AudioError.UnsupportedFormat, ErrorText(r));
         }
         _swr = swr;
-        Resampler = resampler;
+        ResamplerName = resampler;
         return new AudioOpenResult(AudioError.None, Info, null);
     }
 

@@ -25,7 +25,7 @@ public sealed class VolumeTests : IDisposable
         Assert.True(_capture.Open(new AudioFormat(Rate, 2)).Succeeded);
         var ones = new float[frames * 2];
         Array.Fill(ones, 1f);
-        Assert.Equal(frames, _capture.Write(ones));
+        Assert.Equal(frames, _capture.Write(ones, deck: 0));
     }
 
     /// <summary>The gain on each of the next frames; both channels always have the same.</summary>

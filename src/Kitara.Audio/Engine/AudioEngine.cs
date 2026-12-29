@@ -20,7 +20,7 @@ public sealed partial class AudioEngine : IAudioEngine
 
     private readonly IAudioOutput _output;
     private readonly ILogger<AudioEngine> _logger;
-    private volatile OpenedFile? _file; // the open one; changes under _endLock and _positionLock
+    private volatile OpenedFile? _file; // the open one; changes under _positionLock, and while a producer runs under _endLock too
     private OpenedFile? _next; // in the other deck
     private Loading? _loading; // what is still being opened for that, or waits to be put there
     private PreparedPlace? _place; // of the open file; what plays once SwitchToPrepared is called
@@ -132,7 +132,7 @@ public sealed partial class AudioEngine : IAudioEngine
         }
 
         var info = decoder.Info;
-        LogFileOpened(_logger, path, info.Codec, info.SampleRate, info.Channels, info.Duration, outputRate, decoder.Resampler);
+        LogFileOpened(_logger, path, info.Codec, info.SampleRate, info.Channels, info.Duration, outputRate, decoder.ResamplerName);
         return configured;
     }
 
@@ -204,7 +204,7 @@ public sealed partial class AudioEngine : IAudioEngine
     private OpenedFile OpenFileToFollow()
     {
         if (_file is null) throw new InvalidOperationException("Only while a file is open can another be prepared.");
-        if (!HoldJoin()) FollowJoin();
+        KeepFromJoining();
         DropPrepared();
         return _file;
     }
@@ -240,6 +240,12 @@ public sealed partial class AudioEngine : IAudioEngine
         }
     }
 
+    /// <summary>From here on the open file stays the open one, until <see cref="JoinPrepared"/>: if the next has started already, that is it.</summary>
+    private void KeepFromJoining()
+    {
+        if (!HoldJoin()) FollowJoin();
+    }
+
     public bool HasJoined => _next is { } next && _output.PlayingDeck == next.Deck;
 
     public AudioFileInfo? FollowJoin()
@@ -259,7 +265,7 @@ public sealed partial class AudioEngine : IAudioEngine
     public void PrepareSeek(TimeSpan position)
     {
         if (_file is null) return;
-        if (!HoldJoin()) FollowJoin();
+        KeepFromJoining();
         var file = _file;
         if (position < TimeSpan.Zero) position = TimeSpan.Zero;
         // The decoder goes to the new place; what the deck holds of the old one plays meanwhile.
@@ -406,7 +412,7 @@ public sealed partial class AudioEngine : IAudioEngine
         if (thread == _file?.Producer.Thread || thread == _next?.Producer.Thread || _fileThreads.Contains(thread))
             throw new InvalidOperationException("Close the engine from the controlling thread, not from an Audio event handler.");
         _isCut = false;
-        if (_file is not null && !HoldJoin()) FollowJoin();
+        KeepFromJoining();
         DropPrepared();
         _place = null;
         if (_file is { } file)

@@ -13,9 +13,9 @@ internal abstract class ForwardingOutput(IAudioOutput inner) : IAudioOutput
 
     public void Close() => inner.Close();
 
-    public virtual int Write(ReadOnlySpan<float> interleavedFrames, int deck = 0) => inner.Write(interleavedFrames, deck);
+    public virtual int Write(ReadOnlySpan<float> interleavedFrames, int deck) => inner.Write(interleavedFrames, deck);
 
-    public virtual int Flush(ReadOnlySpan<float> replacement = default, int deck = 0) => inner.Flush(replacement, deck);
+    public virtual int Flush(ReadOnlySpan<float> replacement, int deck) => inner.Flush(replacement, deck);
 
     public void SetVolume(double gain) => inner.SetVolume(gain);
 
@@ -29,7 +29,7 @@ internal abstract class ForwardingOutput(IAudioOutput inner) : IAudioOutput
 
     public long ReadPosition(int deck) => inner.ReadPosition(deck);
 
-    public void MarkEndOfStream(int deck = 0, bool isComplete = true) => inner.MarkEndOfStream(deck, isComplete);
+    public void MarkEndOfStream(int deck, bool isComplete = true) => inner.MarkEndOfStream(deck, isComplete);
 
     public int SetJoin(bool joins) => inner.SetJoin(joins);
 

@@ -151,14 +151,22 @@ public sealed class JoinTests : IDisposable
 
     // ------------------------------------------------------------------ when and whether it joins
 
+    /// <summary>The file after the first breaks once its first frames are in the deck.</summary>
+    private sealed class BreaksInTheNext(IAudioOutput inner) : ForwardingOutput(inner)
+    {
+        public override int Write(ReadOnlySpan<float> interleavedFrames, int deck) =>
+            deck == 1 ? throw new InvalidOperationException("damaged from here on") : base.Write(interleavedFrames, deck);
+    }
+
     private sealed class Playing : IDisposable
     {
         private readonly List<float> _heard = [];
         private int _joins, _ends;
 
-        public Playing(string path)
+        public Playing(string path, Func<IAudioOutput, IAudioOutput>? wrap = null)
         {
-            Engine = new AudioEngine(Output = new CaptureAudioOutput(), NullLogger<AudioEngine>.Instance);
+            Output = new CaptureAudioOutput();
+            Engine = new AudioEngine(wrap is null ? Output : wrap(Output), NullLogger<AudioEngine>.Instance);
             Engine.Joined += (_, _) => Interlocked.Increment(ref _joins);
             Engine.Ended += (_, _) => Interlocked.Increment(ref _ends);
             Assert.Equal(AudioError.None, Engine.Open(path).Error);
@@ -324,6 +332,24 @@ public sealed class JoinTests : IDisposable
         Assert.Throws<InvalidOperationException>(playing.Engine.JoinPrepared);
         await playing.DrainUntilAsync(() => playing.Ends == 1);
         AssertHeard(playing.Heard, 24_000, 0);
+    }
+
+    [Fact]
+    public async Task A_file_that_breaks_while_it_is_prepared_fails_once_it_is_the_open_one()
+    {
+        using var playing = new Playing(Level("a.wav", 24_000, LevelA), capture => new BreaksInTheNext(capture));
+        using var failed = new ManualResetEventSlim();
+        playing.Engine.Failed += (_, _) => failed.Set();
+        await playing.PrepareAsync(Level("b.wav", 24_000, LevelB));
+        playing.Take(23_000);
+        Assert.False(failed.Wait(200, TestContext.Current.CancellationToken)); // it has broken by now, but it is not what plays
+        playing.Take(2_000);
+        Assert.False(failed.IsSet);
+
+        playing.Engine.FollowJoin();
+
+        Assert.True(failed.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        Assert.Equal(0, playing.Ends);
     }
 
     [Fact]

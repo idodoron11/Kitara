@@ -241,7 +241,7 @@ public sealed class AudioEngineTests : IDisposable
     {
         public List<int> FramesRead { get; } = [];
 
-        public override int Flush(ReadOnlySpan<float> replacement = default, int deck = 0)
+        public override int Flush(ReadOnlySpan<float> replacement, int deck)
         {
             var accepted = base.Flush(replacement, deck);
             FramesRead.Add(capture.Drain(new float[480 * 2]));
@@ -291,13 +291,13 @@ public sealed class AudioEngineTests : IDisposable
         /// <summary>What <see cref="OnWrite"/> becomes, for that deck, once other frames take the place of what a deck held.</summary>
         public Action? OnWriteAfterFlush { private get; set; }
 
-        public override int Flush(ReadOnlySpan<float> replacement = default, int deck = 0)
+        public override int Flush(ReadOnlySpan<float> replacement, int deck)
         {
             if (OnWriteAfterFlush is { } onWrite) (_heldDeck, OnWrite) = (deck, onWrite);
             return base.Flush(replacement, deck);
         }
 
-        public override int Write(ReadOnlySpan<float> interleavedFrames, int deck = 0)
+        public override int Write(ReadOnlySpan<float> interleavedFrames, int deck)
         {
             Interlocked.Increment(ref _writes);
             if (_heldDeck < 0 || _heldDeck == deck) _onWrite?.Invoke();
