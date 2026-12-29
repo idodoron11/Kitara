@@ -86,8 +86,17 @@ jobs:
       - name: Fetch Kitara's FFmpeg (pinned)
         run: build/fetch-ffmpeg.sh "$RID"
 
+      # Takes about 90 seconds. A test that hangs ends the step at the limit, and the next step names it.
       - name: Test (JIT)
-        run: dotnet test --solution Kitara.slnx -c Release
+        timeout-minutes: 15
+        run: >
+          dotnet test --solution Kitara.slnx -c Release
+          --long-running 120 --xunit-diagnostics on
+          --diagnostic --diagnostic-verbosity Information --diagnostic-output-directory "$RUNNER_TEMP/test-logs"
+
+      - name: Name the tests that ran for over two minutes
+        if: failure()
+        run: grep -rhoE "\[Long Running Test\].*" "$RUNNER_TEMP/test-logs" | sort -u || echo "None did."
 
       # A failing UI snapshot test writes the image it rendered; upload it so the change can be seen
       # (and, if right, committed as the new baseline in tests/Kitara.App.Tests/Snapshots/).
