@@ -42,7 +42,7 @@ public sealed partial class App : Application
 
     /// <summary>
     /// The composition root: hand-written, no container. It opens the settings
-    /// and shows Kitara in the language they hold. It opens the <see cref="KitaraModules"/> (shared output on the default device,
+    /// and shows Kitara in the language they hold. It opens the <see cref="KitaraModules"/> (shared output on the chosen device,
     /// the <b>Library</b> in the default folder) and builds the view models over them. At exit, once every window has
     /// closed and stored its UI state, it disposes what uses the modules, then the modules in their exit order, the settings last. When the Library cannot be
     /// opened (another Kitara holds it, or it is unreadable) it shows only the reason and exits.
