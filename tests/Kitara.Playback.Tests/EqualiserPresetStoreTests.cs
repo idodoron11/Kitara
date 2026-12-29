@@ -62,8 +62,8 @@ public sealed partial class EqualiserPresetStoreTests : IDisposable
 
         foreach (var store in new[] { _store, Open() })
         {
-            Assert.Equal(Ten, store.Find("Mine")!.Curve);
-            Assert.Equal(Fifteen, store.Find("Mine too")!.Curve);
+            Assert.Equal(Ten, store.All.Find("Mine")!.Curve);
+            Assert.Equal(Fifteen, store.All.Find("Mine too")!.Curve);
             Assert.True(store.IsOwn("Mine"));
         }
 
@@ -75,7 +75,7 @@ public sealed partial class EqualiserPresetStoreTests : IDisposable
     {
         var fine = new EqualiserCurve(0.05, 1.25, 2.125, 0, 0, 0, 0, 0, 0, 0, -3.333);
         _store.Save("Fine", fine);
-        Assert.Equal(fine, Open().Find("Fine")!.Curve);
+        Assert.Equal(fine, Open().All.Find("Fine")!.Curve);
     }
 
     [Fact]
@@ -86,7 +86,7 @@ public sealed partial class EqualiserPresetStoreTests : IDisposable
         {
             CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
             _store.Save("Mine", Ten);
-            Assert.Equal(Ten, Open().Find("Mine")!.Curve);
+            Assert.Equal(Ten, Open().All.Find("Mine")!.Curve);
         }
         finally
         {
@@ -108,10 +108,10 @@ public sealed partial class EqualiserPresetStoreTests : IDisposable
         _store.Save("Mine", Ten);
 
         Assert.Equal((false, "Mine"), _store.Save(name, Fifteen));
-        Assert.Equal(Ten, Open().Find("Mine")!.Curve);
+        Assert.Equal(Ten, Open().All.Find("Mine")!.Curve);
 
         Assert.Equal((true, "Mine"), _store.Save(name, Fifteen, replace: true));
-        Assert.Equal(Fifteen, Open().Find("Mine")!.Curve);
+        Assert.Equal(Fifteen, Open().All.Find("Mine")!.Curve);
         Assert.Equal(["Mine.sde"], Files);
     }
 
@@ -129,7 +129,7 @@ public sealed partial class EqualiserPresetStoreTests : IDisposable
     public void A_file_copied_in_since_the_last_look_is_not_replaced_unasked()
     {
         Put("Mine.sde", TextOf(15));
-        Assert.Null(_store.Find("Mine"));
+        Assert.Null(_store.All.Find("Mine"));
 
         Assert.Equal((false, "Mine"), _store.Save("Mine", Ten));
     }
@@ -144,8 +144,8 @@ public sealed partial class EqualiserPresetStoreTests : IDisposable
         Assert.ThrowsAny<SystemException>(() => _store.Save("Other", Fifteen, replace: true));
 
         Assert.Equal(["Mine.sde", "Other.sde"], Files); // no temporary file left either
-        Assert.Equal(Ten, Open().Find("Mine")!.Curve);
-        Assert.Null(_store.Find("Other"));
+        Assert.Equal(Ten, Open().All.Find("Mine")!.Curve);
+        Assert.Null(_store.All.Find("Other"));
     }
 
     [Fact]
@@ -159,7 +159,7 @@ public sealed partial class EqualiserPresetStoreTests : IDisposable
         Assert.True(_store.Save("Mine", Ten, replace: true).IsSaved);
 
         Assert.Equal(TextOf(15), File.ReadAllText(second));
-        Assert.Equal(Ten, Open().Find("Mine")!.Curve);
+        Assert.Equal(Ten, Open().All.Find("Mine")!.Curve);
     }
 
     [LibraryImport("kernel32", EntryPoint = "CreateHardLinkW", StringMarshalling = StringMarshalling.Utf16)]
@@ -194,7 +194,7 @@ public sealed partial class EqualiserPresetStoreTests : IDisposable
             var saved = await Task.WhenAll(Task.Run(() => Saves(_store, Ten)), Task.Run(() => Saves(other, Fifteen)));
 
             Assert.True(saved[0] != saved[1], $"round {i}: {(saved[0] ? "both" : "neither")} saved it");
-            Assert.Equal(saved[0] ? Ten : Fifteen, Open().Find(name)!.Curve);
+            Assert.Equal(saved[0] ? Ten : Fifteen, Open().All.Find(name)!.Curve);
         }
 
         Assert.Equal(25, Files.Length);
@@ -214,7 +214,7 @@ public sealed partial class EqualiserPresetStoreTests : IDisposable
         Assert.True(store.Save("Mine", Ten).IsSaved);
 
         Assert.Equal((false, "Mine"), others);
-        Assert.Equal(Ten, Open().Find("Mine")!.Curve);
+        Assert.Equal(Ten, Open().All.Find("Mine")!.Curve);
         Assert.Equal(["Mine.sde"], Files);
     }
 
@@ -234,7 +234,7 @@ public sealed partial class EqualiserPresetStoreTests : IDisposable
 
         Assert.Equal(others is null ? ["Other.sde"] : ["Mine.sde", "Other.sde"], Files);
         if (others is not null) Assert.Equal(others, File.ReadAllText(Path.Combine(Folder, "Mine.sde")));
-        Assert.Null(store.Find("Mine"));
+        Assert.Null(store.All.Find("Mine"));
     }
 
     [Fact]
@@ -248,7 +248,7 @@ public sealed partial class EqualiserPresetStoreTests : IDisposable
         Assert.Throws<IOException>(() => store.Save("Empty", Fifteen, replace: true));
 
         Assert.Equal(["Empty.sde", "Mine.sde"], Files);
-        Assert.Equal(Ten, Open().Find("Mine")!.Curve);
+        Assert.Equal(Ten, Open().All.Find("Mine")!.Curve);
         Assert.Equal(0, new FileInfo(empty).Length);
     }
 
@@ -257,12 +257,12 @@ public sealed partial class EqualiserPresetStoreTests : IDisposable
     {
         Put("Mine.sde", "");
         _store.Reload();
-        Assert.Null(_store.Find("Mine"));
+        Assert.Null(_store.All.Find("Mine"));
 
         Assert.Equal((false, "Mine"), _store.Save("Mine", Ten)); // another program may be about to fill it
         Assert.Equal((true, "Mine"), _store.Save("Mine", Ten, replace: true));
 
-        Assert.Equal(Ten, _store.Find("Mine")!.Curve);
+        Assert.Equal(Ten, _store.All.Find("Mine")!.Curve);
         Assert.Equal(["Mine.sde"], Files);
     }
 
@@ -284,7 +284,7 @@ public sealed partial class EqualiserPresetStoreTests : IDisposable
         try
         {
             Assert.True(store.Save("Mine", Ten, replace).IsSaved);
-            Assert.Equal((Ten, true, 1), (store.Find("Mine")?.Curve, store.IsOwn("Mine"), changes));
+            Assert.Equal((Ten, true, 1), (store.All.Find("Mine")?.Curve, store.IsOwn("Mine"), changes));
         }
         finally
         {
@@ -292,7 +292,7 @@ public sealed partial class EqualiserPresetStoreTests : IDisposable
         }
 
         store.Reload();
-        Assert.Equal((Ten, 1), (store.Find("Mine")!.Curve, changes));
+        Assert.Equal((Ten, 1), (store.All.Find("Mine")!.Curve, changes));
     }
 
     [Theory]
@@ -323,11 +323,11 @@ public sealed partial class EqualiserPresetStoreTests : IDisposable
 
         store.Save("Mine", Ten, replace: true);
         Assert.Equal(1, refusals);
-        Assert.Equal((Ten, Fifteen), (store.Find("Mine")!.Curve, store.Find("Other")!.Curve));
+        Assert.Equal((Ten, Fifteen), (store.All.Find("Mine")!.Curve, store.All.Find("Other")!.Curve));
 
         store.Delete("Mine");
         Assert.Equal(2, refusals);
-        Assert.Equal((null, Fifteen), (store.Find("Mine"), store.Find("Other")!.Curve));
+        Assert.Equal((null, Fifteen), (store.All.Find("Mine"), store.All.Find("Other")!.Curve));
         Assert.Equal(["Other.sde"], Files);
     }
 
@@ -385,7 +385,7 @@ public sealed partial class EqualiserPresetStoreTests : IDisposable
     public void Any_other_name_works(string name)
     {
         Assert.Equal((true, name), _store.Save(name, Ten));
-        Assert.Equal(Ten, Open().Find(name)!.Curve);
+        Assert.Equal(Ten, Open().All.Find(name)!.Curve);
     }
 
     [Fact]
@@ -399,7 +399,7 @@ public sealed partial class EqualiserPresetStoreTests : IDisposable
         Assert.False(_store.Save("Cafe\u0301", Ten).IsSaved);
         Assert.Equal((true, "Caf\u00e9"), _store.Save("Caf\u00e9", Ten, replace: true));
         Assert.Single(Files);
-        Assert.Equal(Ten, _store.Find("Caf\u00e9")!.Curve);
+        Assert.Equal(Ten, _store.All.Find("Caf\u00e9")!.Curve);
         _store.Delete("Caf\u00e9");
         Assert.Empty(Files);
     }
@@ -416,15 +416,15 @@ public sealed partial class EqualiserPresetStoreTests : IDisposable
     [Fact]
     public void An_own_preset_takes_the_place_of_a_built_in_one_until_it_is_deleted()
     {
-        var builtIn = _store.Find("Rock")!.Curve;
+        var builtIn = _store.All.Find("Rock")!.Curve;
         Assert.False(_store.IsOwn("Rock"));
 
         Assert.True(_store.Save("Rock", Fifteen).IsSaved); // no question: nothing of the user's is replaced
 
-        Assert.Equal(Fifteen, _store.Find("Rock")!.Curve);
+        Assert.Equal(Fifteen, _store.All.Find("Rock")!.Curve);
         Assert.Equal(EqualiserPresets.BuiltIn.Select(p => p.Name), _store.All.Select(p => p.Name));
         _store.Delete("Rock");
-        Assert.Equal(builtIn, _store.Find("Rock")!.Curve);
+        Assert.Equal(builtIn, _store.All.Find("Rock")!.Curve);
         Assert.False(_store.IsOwn("Rock"));
     }
 
@@ -454,7 +454,7 @@ public sealed partial class EqualiserPresetStoreTests : IDisposable
         _store.Delete(Path.Combine("..", "Equaliser", "Mine too"));
 
         Assert.Equal(["Damaged.sde", "Mine too.sde", "Mine.sde.bak"], Files);
-        Assert.Equal((null, true), (_store.Find("Mine"), _store.Find("Rock") is not null));
+        Assert.Equal((null, true), (_store.All.Find("Mine"), _store.All.Find("Rock") is not null));
     }
 
     [Theory]
@@ -473,7 +473,7 @@ public sealed partial class EqualiserPresetStoreTests : IDisposable
 
         Assert.Equal("something else", File.ReadAllText(damaged));
         Assert.Equal(replace, File.Exists(good));
-        Assert.Equal(replace ? Ten : null, _store.Find("Caf\u00e9")?.Curve);
+        Assert.Equal(replace ? Ten : null, _store.All.Find("Caf\u00e9")?.Curve);
     }
 
     [Fact]
@@ -497,7 +497,7 @@ public sealed partial class EqualiserPresetStoreTests : IDisposable
 
         _store.Delete("Mine");
 
-        Assert.Null(_store.Find("Mine"));
+        Assert.Null(_store.All.Find("Mine"));
     }
 
     // ------------------------------------------------------------------ files from elsewhere
@@ -517,7 +517,7 @@ public sealed partial class EqualiserPresetStoreTests : IDisposable
         var all = _store.All;
         _store.Reload();
 
-        Assert.Equal(new EqualiserCurve(0, 5.9, 4.8, 1.5, -1.8, -4.6, -1.1, 2.6, 5.5, 6.6, 7), _store.Find("Copied")!.Curve);
+        Assert.Equal(new EqualiserCurve(0, 5.9, 4.8, 1.5, -1.8, -4.6, -1.1, 2.6, 5.5, 6.6, 7), _store.All.Find("Copied")!.Curve);
         Assert.Same(all, _store.All);
         Assert.Equal(1, changes);
         Assert.Equal(text, File.ReadAllText(path));
@@ -544,7 +544,7 @@ public sealed partial class EqualiserPresetStoreTests : IDisposable
         _store.Reload();
 
         // Bands= is wrong here, and the lines between are missing.
-        Assert.Equal(new EqualiserCurve(gain, gain, 0, 0, 0, 0, 0, 0, 0, 0, 2), _store.Find("Mine")!.Curve);
+        Assert.Equal(new EqualiserCurve(gain, gain, 0, 0, 0, 0, 0, 0, 0, 0, 2), _store.All.Find("Mine")!.Curve);
     }
 
     [Fact]
@@ -555,7 +555,7 @@ public sealed partial class EqualiserPresetStoreTests : IDisposable
 
         _store.Reload();
 
-        Assert.Equal((10, 15), (_store.Find("8")!.Curve.Gains.Count, _store.Find("16")!.Curve.Gains.Count));
+        Assert.Equal((10, 15), (_store.All.Find("8")!.Curve.Gains.Count, _store.All.Find("16")!.Curve.Gains.Count));
     }
 
     [Fact]
@@ -593,10 +593,10 @@ public sealed partial class EqualiserPresetStoreTests : IDisposable
 
         using (new FileStream(Path.Combine(Folder, "Mine.sde"), FileMode.Open, FileAccess.ReadWrite, FileShare.None)) _store.Reload();
 
-        Assert.Equal((Ten, 0), (_store.Find("Mine")!.Curve, changes));
+        Assert.Equal((Ten, 0), (_store.All.Find("Mine")!.Curve, changes));
         Assert.Single(_log.Entries);
         Put("Mine.sde", "something else"); // and one that can be read counts as it is
         _store.Reload();
-        Assert.Null(_store.Find("Mine"));
+        Assert.Null(_store.All.Find("Mine"));
     }
 }

@@ -32,6 +32,7 @@ public sealed partial class AudioEngine : IAudioEngine
     private volatile int _sampleRate;
 
     private readonly Lock _equaliserLock = new();
+    private readonly IFileEqualiser?[] _equalisers = new IFileEqualiser?[2]; // of the file in each deck, or the last there
 
     // Whether the end of the open file is where the next one joins or an end to report is one decision.
     private readonly Lock _endLock = new();
@@ -80,7 +81,7 @@ public sealed partial class AudioEngine : IAudioEngine
         }
     }
 
-    public AudioOpenResult Open(string path)
+    public AudioOpenResult Open(string path, IFileEqualiser? equaliser = null)
     {
         Close();
 
@@ -107,7 +108,8 @@ public sealed partial class AudioEngine : IAudioEngine
 
         _sampleRate = output.Format.SampleRate;
         Array.Clear(_written);
-        var file = new OpenedFile(this, path, opened.File!, decoder!, deck: 0, _sampleRate, reading);
+        var file = new OpenedFile(this, path, opened.File!, decoder!, deck: 0, _sampleRate, reading, equaliser);
+        GiveDeckEqualiser(file);
 
         // Fill the deck before returning, so the first frame is ready the moment Play starts the output.
         // A file that fails here (damaged from its first frames) fails the open rather than play.
@@ -141,14 +143,14 @@ public sealed partial class AudioEngine : IAudioEngine
     }
 
     /// <summary>Opens <paramref name="path"/> for an output that is open and decodes its first frames, touching nothing that plays. Any thread.</summary>
-    private AudioOpenResult Load(string path, int deck, int outputRate, CancellationTokenSource reading, out OpenedFile? file)
+    private AudioOpenResult Load(string path, IFileEqualiser? equaliser, int deck, int outputRate, CancellationTokenSource reading, out OpenedFile? file)
     {
         file = null;
         var opened = FFmpegDecoder.Open(path, reading.Token, out var decoder);
         if (!opened.Succeeded) return OpenFailed(path, opened);
         var configured = ConfigureDecoder(path, decoder!, outputRate);
         if (!configured.Succeeded) return OpenFailed(path, configured);
-        var loaded = new OpenedFile(this, path, opened.File!, decoder!, deck, outputRate, reading);
+        var loaded = new OpenedFile(this, path, opened.File!, decoder!, deck, outputRate, reading, equaliser);
         if (loaded.Producer.DecodeFirst() is { } failed)
         {
             decoder!.Dispose();
@@ -163,19 +165,20 @@ public sealed partial class AudioEngine : IAudioEngine
     private void PutInDeck(OpenedFile file)
     {
         file.StartWritten = _written[file.Deck];
+        GiveDeckEqualiser(file); // before its frames, so the first has it
         file.Producer.FlushOutput();
         file.Producer.Start();
         _next = file;
         CountLengthIfEstimated(file);
     }
 
-    public AudioOpenResult Prepare(string path)
+    public AudioOpenResult Prepare(string path, IFileEqualiser? equaliser = null)
     {
         var open = OpenFileToFollow();
         _place = null;
         CancelLengthCount(open); // from here on a length is of the prepared file
         var loading = new Loading();
-        var opened = Load(path, 1 - open.Deck, _sampleRate, loading.Reading, out var file);
+        var opened = Load(path, equaliser, 1 - open.Deck, _sampleRate, loading.Reading, out var file);
         if (file is null) return opened;
         if (_fading is { HasLeftDeck: false })
         {
@@ -190,7 +193,7 @@ public sealed partial class AudioEngine : IAudioEngine
         return opened;
     }
 
-    public Task<AudioOpenResult> PrepareNextAsync(string path)
+    public Task<AudioOpenResult> PrepareNextAsync(string path, IFileEqualiser? equaliser = null)
     {
         var open = OpenFileToFollow();
         var (deck, rate, fading) = (1 - open.Deck, _sampleRate, _fading);
@@ -202,7 +205,7 @@ public sealed partial class AudioEngine : IAudioEngine
             OpenedFile? file = null;
             try
             {
-                opened = Load(path, deck, rate, loading.Reading, out file);
+                opened = Load(path, equaliser, deck, rate, loading.Reading, out file);
                 if (file is not null) fading?.WaitUntilDeckIsLeft(loading.Reading.Token);
             }
             catch (OperationCanceledException)
@@ -511,11 +514,20 @@ public sealed partial class AudioEngine : IAudioEngine
 
     public void SetVolume(double gain) => _output.SetVolume(gain);
 
-    /// <remarks>Each deck has an equaliser of its own, so that each file could have its own curve; they all get the same one.</remarks>
-    public void SetEqualiser(EqualiserCurve? curve)
+    public void UpdateEqualiser()
     {
-        lock (_equaliserLock) // so the decks never differ, whoever sets it at the same time
-            for (var deck = 0; deck < _written.Length; deck++) _output.SetEqualiser(curve, deck);
+        lock (_equaliserLock) // the curve asked for last is the one that stays, whoever asks at the same time
+            for (var deck = 0; deck < _equalisers.Length; deck++) _output.SetEqualiser(_equalisers[deck]?.Curve, deck);
+    }
+
+    /// <summary>From here on the equaliser of the deck, in which nothing is heard now, is that of the file.</summary>
+    private void GiveDeckEqualiser(OpenedFile file)
+    {
+        lock (_equaliserLock)
+        {
+            _equalisers[file.Deck] = file.Equaliser;
+            _output.SetEqualiser(file.Equaliser?.Curve, file.Deck);
+        }
     }
 
     public void Close()
@@ -585,9 +597,9 @@ public sealed partial class AudioEngine : IAudioEngine
         private volatile bool _isLeft;
 
         /// <param name="reading">Cancelled once nobody needs the file any more, so that a slow disk holds nobody up.</param>
-        public OpenedFile(AudioEngine engine, string path, AudioFileInfo info, FFmpegDecoder decoder, int deck, int outputRate, CancellationTokenSource reading)
+        public OpenedFile(AudioEngine engine, string path, AudioFileInfo info, FFmpegDecoder decoder, int deck, int outputRate, CancellationTokenSource reading, IFileEqualiser? equaliser)
         {
-            (Path, Info, Decoder, Deck, _reading) = (path, info, decoder, deck, reading);
+            (Path, Info, Decoder, Deck, _reading, Equaliser) = (path, info, decoder, deck, reading, equaliser);
             Producer = new Producer(engine, this, outputRate);
         }
 
@@ -599,6 +611,8 @@ public sealed partial class AudioEngine : IAudioEngine
         public FFmpegDecoder Decoder { get; }
 
         public int Deck { get; }
+
+        public IFileEqualiser? Equaliser { get; }
 
         public Producer Producer { get; set; }
 

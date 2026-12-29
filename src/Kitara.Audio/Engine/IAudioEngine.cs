@@ -13,7 +13,7 @@ namespace Kitara.Audio;
 /// <see cref="EndCrossfadeAsync"/>, <see cref="CrossfadeToPrepared"/>,
 /// <see cref="Play"/>, <see cref="FadeOut"/>, <see cref="Pause"/>, <see cref="Seek"/>, <see cref="Close"/>, <see cref="IDisposable.Dispose"/>)
 /// come from one thread at a time (Playback's own thread).
-/// <see cref="Position"/> may be read, and <see cref="SetVolume"/> and <see cref="SetEqualiser"/> called, from any thread. <see cref="Ended"/>, <see cref="Joined"/>, <see cref="FadedOut"/> and <see cref="Failed"/>
+/// <see cref="Position"/> may be read, and <see cref="SetVolume"/> and <see cref="UpdateEqualiser"/> called, from any thread. <see cref="Ended"/>, <see cref="Joined"/>, <see cref="FadedOut"/> and <see cref="Failed"/>
 /// are raised on Audio's own threads (a producer or the output's notification thread).
 /// </remarks>
 public interface IAudioEngine : IDisposable
@@ -22,7 +22,8 @@ public interface IAudioEngine : IDisposable
     /// Closes any open file, then opens <paramref name="path"/> and the output at the output's own
     /// rate, and fills its deck. Does not start: call <see cref="Play"/>. Never throws for a bad file.
     /// </summary>
-    AudioOpenResult Open(string path);
+    /// <param name="equaliser">The file's own, which it has from its first frame, whatever plays beside it; null for none.</param>
+    AudioOpenResult Open(string path, IFileEqualiser? equaliser = null);
 
     /// <summary>
     /// Opens <paramref name="path"/> and decodes its first frames while the open file goes on, so that
@@ -30,8 +31,9 @@ public interface IAudioEngine : IDisposable
     /// has no effect on what plays when it fails. From here on <see cref="DurationChanged"/> is about
     /// this file; everything else stays about the open one until the switch.
     /// </summary>
+    /// <param name="equaliser">As for <see cref="Open"/>.</param>
     /// <exception cref="InvalidOperationException">No file is open.</exception>
-    AudioOpenResult Prepare(string path);
+    AudioOpenResult Prepare(string path, IFileEqualiser? equaliser = null);
 
     /// <summary>
     /// Opens <paramref name="path"/> and decodes its first frames on a thread of its own, so that a slow
@@ -39,9 +41,10 @@ public interface IAudioEngine : IDisposable
     /// file. Replaces a file prepared before. Whatever it does, the open file isn't touched. While the one before
     /// that is still heard in a crossfade, it is ready only once that is silent, so never more than two are heard.
     /// </summary>
+    /// <param name="equaliser">As for <see cref="Open"/>. Directly after the last frame of the open file it glides there from that one's curve, within 5 ms.</param>
     /// <returns>Completes on that thread, also when another file is prepared or the open one closes first; the result is of no interest then.</returns>
     /// <exception cref="InvalidOperationException">No file is open.</exception>
-    Task<AudioOpenResult> PrepareNextAsync(string path);
+    Task<AudioOpenResult> PrepareNextAsync(string path, IFileEqualiser? equaliser = null);
 
     /// <summary>
     /// From now on the file of <see cref="PrepareNextAsync"/> starts by itself where the open one ends, or at
@@ -147,10 +150,10 @@ public interface IAudioEngine : IDisposable
     void SetVolume(double gain);
 
     /// <summary>
-    /// Sets the equaliser, null for off (as at first), for what plays, for a next file that is prepared and for those after it. It
-    /// is heard at once, without a click; off or flat, the samples are unchanged. Any thread may call it, but not during Dispose.
+    /// Asks the equaliser of every file that is heard, or prepared, for its curve again. A new one is heard at once, without a
+    /// click; off or flat, the samples are unchanged. Any thread may call it, but not during Dispose.
     /// </summary>
-    void SetEqualiser(EqualiserCurve? curve);
+    void UpdateEqualiser();
 
     /// <summary>
     /// Stops the producer and closes the file and the output. When it returns, as when Dispose does,

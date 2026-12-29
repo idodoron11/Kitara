@@ -13,6 +13,7 @@ using Kitara.App.Features.Messages;
 using Kitara.Audio;
 using Kitara.Audio.Tests;
 using Kitara.Platform;
+using Kitara.Playback;
 
 namespace Kitara.App.Tests.Features;
 
@@ -182,7 +183,7 @@ public sealed partial class EqualiserTests
         Assert.All(Gains(equaliser), gain => Assert.Equal(0, gain));
     }
 
-    [Theory]
+    [AvaloniaTheory]
     [InlineData("""{ "preAmp": 0, "gains": [1, 2] }""")]
     [InlineData("""{ "preAmp": 99, "gains": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] }""")]
     [InlineData("""{ "gains": null }""")]
@@ -194,7 +195,7 @@ public sealed partial class EqualiserTests
         File.WriteAllText(Path.Combine(SettingsFolder, "preferences.json"), $$"""{ "player.equaliser.manual": {{json}} }""");
         ReopenSettings();
 
-        Assert.Equal(EqualiserCurve.Flat, EqualiserSettings.ChosenIn(_settings, _presets));
+        Assert.Equal(EqualiserCurve.Flat, EqualiserSettings.ChosenIn(_settings, _presets).CurveFor(null));
     }
 
     [AvaloniaTheory]
@@ -216,7 +217,7 @@ public sealed partial class EqualiserTests
 
         var gains = shown.Gains.ToArray();
         if (band >= 0) gains[band] = -5;
-        Assert.Equal(new EqualiserCurve(band < 0 ? -5 : 2, gains), EqualiserSettings.ChosenIn(_settings, _presets));
+        Assert.Equal(new EqualiserCurve(band < 0 ? -5 : 2, gains), EqualiserSettings.ChosenIn(_settings, _presets).CurveFor(null));
         Assert.Equal(("Manual", 15), (Shown(equaliser), Bands(equaliser).Count));
     }
 
@@ -264,7 +265,7 @@ public sealed partial class EqualiserTests
         equaliser.Activate();
         UiWaitUntil(() => Shown(equaliser) is null, "the preset is gone");
         Assert.All(Gains(equaliser), gain => Assert.Equal(0, gain));
-        Assert.Equal(EqualiserCurve.Flat, EqualiserSettings.HeardIn(_settings, _presets));
+        Assert.Equal(EqualiserCurve.Flat, EqualiserSettings.HeardIn(_settings, _presets)!.CurveFor(null));
     }
 
     // ------------------------------------------------------------------ saving
@@ -322,7 +323,7 @@ public sealed partial class EqualiserTests
     {
         _presets.Save("Mine", new EqualiserCurve(0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1));
         var equaliser = await ShowEqualiserAsync(ShowWindow());
-        UiWaitUntil(() => Picker(equaliser).ItemCount == 31, "it is listed");
+        UiWaitUntil(() => Picker(equaliser).ItemCount == 32, "it is listed");
         Choose(equaliser, "Mine");
         Click(equaliser, Part<Button>(equaliser, "ResetButton"));
 
@@ -331,12 +332,12 @@ public sealed partial class EqualiserTests
         Answer(dialog, "You already have a preset “Mine”. Replace it?", "NoButton");
         Assert.True(dialog.IsVisible);
         _presets.Reload();
-        Assert.Equal(1, _presets.Find("Mine")!.Curve.Gains[0]);
+        Assert.Equal(1, _presets.All.Find("Mine")!.Curve.Gains[0]);
 
         SaveAs(dialog, "mine");
         Answer(dialog, "You already have a preset “Mine”. Replace it?", "YesButton");
         UiWaitUntil(() => !dialog.IsVisible, "it is saved");
-        Assert.Equal((EqualiserCurve.Flat, "Mine"), (_presets.Find("Mine")!.Curve, Shown(equaliser)));
+        Assert.Equal((EqualiserCurve.Flat, "Mine"), (_presets.All.Find("Mine")!.Curve, Shown(equaliser)));
         Assert.Single(Directory.GetFiles(EqualiserFolder));
 
         Assert.Equal("Mine", Part<TextBox>(OpenSave(equaliser), "NameBox").Text); // the next time, its name is there to keep
@@ -348,6 +349,7 @@ public sealed partial class EqualiserTests
     [InlineData("Loud.", "A name can't begin or end with a dot.")]
     [InlineData("nul", "This name is reserved. Choose another one.")]
     [InlineData("manual", "This name is reserved. Choose another one.")]
+    [InlineData("auto-select by genre", "This name is reserved. Choose another one.")]
     public async Task A_name_that_cannot_be_used_is_refused_with_an_explanation(string name, string explanation)
     {
         var equaliser = await ShowEqualiserAsync(ShowWindow());
@@ -405,11 +407,14 @@ public sealed partial class EqualiserTests
         var dialog = OpenSave(equaliser);
         Part<TextBox>(dialog, "NameBox").Text = "Mine";
 
-        // Without the queued work, so the window is closed before it learns that the file is written.
-        Part<Button>(dialog, "SaveButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        dialog.Close();
+        Directory.CreateDirectory(EqualiserFolder);
+        using (HoldPresets()) // the file is not written before the window is closed
+        {
+            Part<Button>(dialog, "SaveButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            dialog.Close();
+        }
 
-        UiWaitUntil(() => Picker(equaliser).ItemCount == 31, "the file is written, as it was too late to stop that");
+        UiWaitUntil(() => Picker(equaliser).ItemCount == 32, "the file is written, as it was too late to stop that");
         Dispatcher.UIThread.RunJobs();
         Assert.Equal(("Rock", "Rock"), (Shown(equaliser), _settings.Get(EqualiserSettings.Preset)));
         Assert.Empty(equaliser.OwnedWindows);
@@ -450,8 +455,11 @@ public sealed partial class EqualiserTests
         Click(equaliser, Part<Button>(equaliser, "DeletePresetButton"));
         var question = equaliser.OwnedWindows.OfType<MessageDialog>().Single();
 
-        Part<Button>(question, "YesButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        if (closesMeanwhile) equaliser.Close();
+        using (HoldPresets()) // the file is not tried before the window is closed: with the message shown, closing it would close that too
+        {
+            Part<Button>(question, "YesButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (closesMeanwhile) equaliser.Close();
+        }
 
         var asking = closesMeanwhile ? (Window)window : equaliser;
         UiWaitUntil(() => asking.OwnedWindows.OfType<MessageDialog>().Any(d => d != question), "it says so");
@@ -468,7 +476,7 @@ public sealed partial class EqualiserTests
         _presets.Save("Mine", new EqualiserCurve(-6, new double[10]));
         _presets.Save("Rock", new EqualiserCurve(-6, new double[15]));
         var equaliser = await ShowEqualiserAsync(ShowWindow());
-        UiWaitUntil(() => Picker(equaliser).ItemCount == 31, "they are listed");
+        UiWaitUntil(() => Picker(equaliser).ItemCount == 32, "they are listed");
         var delete = Part<Button>(equaliser, "DeletePresetButton");
         Assert.False(delete.IsEnabled); // Manual
         Choose(equaliser, "Jazz");
@@ -492,7 +500,7 @@ public sealed partial class EqualiserTests
         Answer(equaliser, "Delete the preset “Mine”?", "YesButton");
         UiWaitUntil(() => !delete.IsEnabled, "it is deleted");
         Assert.Equal((null, "“Mine” not found", 0.0), (Shown(equaliser), Picker(equaliser).PlaceholderText, PreAmp(equaliser).Value));
-        Assert.Equal(EqualiserCurve.Flat, EqualiserSettings.ChosenIn(_settings, _presets));
+        Assert.Equal(EqualiserCurve.Flat, EqualiserSettings.ChosenIn(_settings, _presets).CurveFor(null));
         Assert.DoesNotContain(Picker(equaliser).Items.OfType<EqualiserViewModel.Choice>(), c => c.Label == "Mine");
     }
 }

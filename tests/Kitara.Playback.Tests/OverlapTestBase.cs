@@ -156,10 +156,10 @@ public abstract class OverlapTestBase : IDisposable
         /// <summary>Runs before the rest of an overlap is cut, and may throw.</summary>
         public Action? Ending { get; set; }
 
-        public override AudioOpenResult Prepare(string path)
+        public override AudioOpenResult Prepare(string path, IFileEqualiser? equaliser)
         {
             Opening?.Invoke();
-            return base.Prepare(path);
+            return base.Prepare(path, equaliser);
         }
 
         public override Task EndCrossfadeAsync()

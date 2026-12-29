@@ -29,6 +29,11 @@ public sealed class ScriptedPlayer : IPlayer
 
     public string? Next => _next;
 
+    /// <summary>The equaliser given with the open file, and with the next one.</summary>
+    public IFileEqualiser? Equaliser { get; private set; }
+
+    public IFileEqualiser? NextEqualiser { get; private set; }
+
     /// <summary>There is a next file, and it is kept from starting.</summary>
     public bool IsNextHeld => _isNextHeld;
 
@@ -48,14 +53,19 @@ public sealed class ScriptedPlayer : IPlayer
     /// <summary>A file is opened while another plays: its path and how it overlaps that one, before anything is raised about it.</summary>
     public event Action<string, Crossfade?>? Replacing;
 
-    public Task<PlayerSnapshot> OpenAsync(string path, Crossfade? crossfade)
+    public Task<PlayerSnapshot> OpenAsync(string path, Crossfade? crossfade, IFileEqualiser? equaliser)
     {
         if (OpenThrows is { } fault) return Task.FromException<PlayerSnapshot>(fault);
         if (Current.State == PlayerState.Playing) Replacing?.Invoke(path, crossfade);
+        Equaliser = equaliser;
         return Open(new PlayerSnapshot(PlayerState.Playing, path, Length, TimeSpan.Zero, null));
     }
 
-    public Task<PlayerSnapshot> OpenPausedAsync(string path, TimeSpan position) => Open(new PlayerSnapshot(PlayerState.Paused, path, Length, position, null));
+    public Task<PlayerSnapshot> OpenPausedAsync(string path, TimeSpan position, IFileEqualiser? equaliser)
+    {
+        Equaliser = equaliser;
+        return Open(new PlayerSnapshot(PlayerState.Paused, path, Length, position, null));
+    }
 
     private Task<PlayerSnapshot> Open(PlayerSnapshot opened)
     {
@@ -96,8 +106,9 @@ public sealed class ScriptedPlayer : IPlayer
         Raise(Current with { Position = position });
     }
 
-    public Task<PlayerError?> PrepareNextAsync(string path, Crossfade? crossfade)
+    public Task<PlayerError?> PrepareNextAsync(string path, Crossfade? crossfade, IFileEqualiser? equaliser)
     {
+        NextEqualiser = equaliser;
         (_next, _crossfade, _isNextHeld) = (Current.IsPlayingOrPaused ? path : null, crossfade, false);
         GoOnAtEnd();
         return Task.FromResult<PlayerError?>(null);
@@ -135,7 +146,7 @@ public sealed class ScriptedPlayer : IPlayer
 
     public void SetVolume(double gain) { }
 
-    public void SetEqualiser(EqualiserCurve? curve) { }
+    public void UpdateEqualiser() { } // a file has the curve that its equaliser gives when it is asked
 
     public void SetSmoothFades(bool on) { }
 
@@ -155,6 +166,7 @@ public sealed class ScriptedPlayer : IPlayer
         {
             Joining?.Invoke(next, _crossfade);
             _joins++;
+            Equaliser = NextEqualiser;
             Open(new PlayerSnapshot(PlayerState.Playing, next, Length, TimeSpan.Zero, null));
         }
     }

@@ -379,9 +379,9 @@ public sealed class PlayerTests : IDisposable
     /// </summary>
     private sealed class UnknownLengthEngine(IAudioEngine inner) : ForwardingEngine(inner)
     {
-        public override AudioOpenResult Open(string path) => WithoutLength(base.Open(path));
+        public override AudioOpenResult Open(string path, IFileEqualiser? equaliser) => WithoutLength(base.Open(path, equaliser));
 
-        public override AudioOpenResult Prepare(string path) => WithoutLength(base.Prepare(path));
+        public override AudioOpenResult Prepare(string path, IFileEqualiser? equaliser) => WithoutLength(base.Prepare(path, equaliser));
 
         private static AudioOpenResult WithoutLength(AudioOpenResult result) =>
             result.File is null ? result : result with { File = result.File with { Duration = TimeSpan.Zero } };

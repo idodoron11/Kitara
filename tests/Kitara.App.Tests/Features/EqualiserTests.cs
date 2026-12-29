@@ -234,7 +234,7 @@ public sealed partial class EqualiserTests : MainWindowTestBase
         var equaliser = await ShowEqualiserAsync(window);
         Assert.Equal(
             [
-                "Manual", "Acoustic", "Bass Booster", "Bass Reducer", "Classical", "Club", "Dance", "Deep", "Electronic", "Hip-Hop", "Jazz", "Latin", "Live", "Loudness", "Lounge",
+                "Manual", "Auto-Select by Genre", "Acoustic", "Bass Booster", "Bass Reducer", "Classical", "Club", "Dance", "Deep", "Electronic", "Hip-Hop", "Jazz", "Latin", "Live", "Loudness", "Lounge",
                 "Metal", "Piano", "Pop", "Reggae", "RnB", "Rock", "Ska", "Small Speakers", "Soft", "Soft Rock", "Spoken Word", "Techno", "Treble Booster", "Treble Reducer", "Vocal Booster",
             ],
             Picker(equaliser).Items.OfType<EqualiserViewModel.Choice>().Select(c => c.Label));
@@ -275,16 +275,18 @@ public sealed partial class EqualiserTests : MainWindowTestBase
         Press(Key.Tab);
         Assert.True(Picker(equaliser).IsFocused);
         Press(Key.Down);
+        Assert.True(_settings.Get(EqualiserSettings.ByGenre));
+        Press(Key.Down);
         Assert.Equal("Acoustic", _settings.Get(EqualiserSettings.Preset));
         Assert.Equal("Acoustic", ControlAutomationPeer.CreatePeerForElement(Picker(equaliser)).GetProvider<IValueProvider>()!.Value);
         window.Close();
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void The_curves_are_those_of_the_presets()
     {
         Assert.Equal(29, EqualiserPresets.BuiltIn.Count);
-        IReadOnlyList<double> Of(string name) => _presets.Find(name)!.Curve.Gains;
+        IReadOnlyList<double> Of(string name) => _presets.All.Find(name)!.Curve.Gains;
 
         // Two of them, and two sums over all that a wrong figure anywhere would change.
         Assert.Equal([5.9, 4.8, 1.5, -1.8, -4.6, -1.1, 2.6, 5.5, 6.6, 7], Of("Rock"));
@@ -292,7 +294,7 @@ public sealed partial class EqualiserTests : MainWindowTestBase
         var gains = EqualiserPresets.BuiltIn.SelectMany(p => p.Curve.Gains.Prepend(p.Curve.PreAmp)).ToList();
         Assert.Equal(260.7, gains.Sum(), 1e-9);
         Assert.Equal(43918.6, gains.Select((gain, i) => gain * (i + 1)).Sum(), 1e-6);
-        Assert.Null(_presets.Find("rock"));
+        Assert.Null(_presets.All.Find("rock"));
     }
 
     // ------------------------------------------------------------------ what is heard
@@ -341,7 +343,7 @@ public sealed partial class EqualiserTests : MainWindowTestBase
         return samples;
     }
 
-    [Theory]
+    [AvaloniaTheory]
     [InlineData(null)]
     [InlineData("No such preset")]
     public void Without_a_preset_or_with_one_that_does_not_exist_the_curve_is_flat(string? name)
@@ -349,7 +351,7 @@ public sealed partial class EqualiserTests : MainWindowTestBase
         _settings.Set(EqualiserSettings.IsOn, true);
         _settings.Set(EqualiserSettings.Preset, name);
 
-        var curve = EqualiserSettings.HeardIn(_settings, _presets)!;
+        var curve = EqualiserSettings.HeardIn(_settings, _presets)!.CurveFor(null);
         Assert.Equal(0, curve.PreAmp);
         Assert.All(curve.Gains, gain => Assert.Equal(0, gain));
         _settings.Set(EqualiserSettings.IsOn, false);

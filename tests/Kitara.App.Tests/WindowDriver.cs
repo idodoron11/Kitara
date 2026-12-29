@@ -71,7 +71,15 @@ public static class WindowDriver
     public static void Press(Window window, Key key, RawInputModifiers modifiers = RawInputModifiers.None)
     {
         window.KeyPress(key, modifiers, PhysicalKey.None, null);
-        if (window.IsVisible) window.KeyRelease(key, modifiers, PhysicalKey.None, null); // a key that closed it has no key-up
+        try
+        {
+            if (window.IsVisible) window.KeyRelease(key, modifiers, PhysicalKey.None, null); // a key that closed it has no key-up
+        }
+        catch (ObjectDisposedException) when (!window.IsVisible)
+        {
+            // What the key started on another thread closed it just now: the release runs the waiting jobs first.
+        }
+
         Dispatcher.UIThread.RunJobs();
     }
 }

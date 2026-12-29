@@ -18,16 +18,16 @@ internal sealed class FaultyEngine(IAudioEngine inner) : ForwardingEngine(inner)
         if (Throws == fault) throw new InvalidOperationException($"{fault} is broken.");
     }
 
-    public override AudioOpenResult Open(string path)
+    public override AudioOpenResult Open(string path, IFileEqualiser? equaliser)
     {
         Check(Fault.Open);
-        return base.Open(path);
+        return base.Open(path, equaliser);
     }
 
-    public override Task<AudioOpenResult> PrepareNextAsync(string path)
+    public override Task<AudioOpenResult> PrepareNextAsync(string path, IFileEqualiser? equaliser)
     {
         Check(Fault.Prepare);
-        return Throws == Fault.PrepareLater ? FailLaterAsync() : base.PrepareNextAsync(path);
+        return Throws == Fault.PrepareLater ? FailLaterAsync() : base.PrepareNextAsync(path, equaliser);
     }
 
     private static async Task<AudioOpenResult> FailLaterAsync()
@@ -172,7 +172,7 @@ public sealed class PlayerFaultTests : FadeTestBase
     /// <summary>Its next files never open.</summary>
     private sealed class EndlessEngine(IAudioEngine inner) : ForwardingEngine(inner)
     {
-        public override Task<AudioOpenResult> PrepareNextAsync(string path) => new TaskCompletionSource<AudioOpenResult>().Task;
+        public override Task<AudioOpenResult> PrepareNextAsync(string path, IFileEqualiser? equaliser) => new TaskCompletionSource<AudioOpenResult>().Task;
     }
 
     [Fact]

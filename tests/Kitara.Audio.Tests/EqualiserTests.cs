@@ -395,22 +395,24 @@ public sealed class EqualiserTests : IDisposable
         using (var capture = new CaptureAudioOutput())
         using (var engine = StartEngine(capture))
         {
-            engine.SetEqualiser(Mixed);
-            Assert.Equal(AudioError.None, engine.Open(WriteChord("whole.wav", 0, Whole)).Error);
+            var equaliser = new FileEqualiser { Curve = Mixed };
+            Assert.Equal(AudioError.None, engine.Open(WriteChord("whole.wav", 0, Whole), equaliser).Error);
             Assert.Equal(AudioError.None, engine.Play());
             var before = AudioEngineTests.Take(capture, Changed);
-            engine.SetEqualiser(MixedFifteen);
+            equaliser.Curve = MixedFifteen;
+            engine.UpdateEqualiser();
             unbroken = [.. before, .. AudioEngineTests.Take(capture, Whole - Changed)];
         }
 
         using var joined = StartEngine(_capture);
-        joined.SetEqualiser(Mixed);
-        Assert.Equal(AudioError.None, joined.Open(WriteChord("1.wav", 0, Cut)).Error);
-        Assert.Equal(AudioError.None, (await joined.PrepareNextAsync(WriteChord("2.wav", Cut, Whole - Cut))).Error);
+        var shared = new FileEqualiser { Curve = Mixed };
+        Assert.Equal(AudioError.None, joined.Open(WriteChord("1.wav", 0, Cut), shared).Error);
+        Assert.Equal(AudioError.None, (await joined.PrepareNextAsync(WriteChord("2.wav", Cut, Whole - Cut), shared)).Error);
         joined.JoinPrepared();
         Assert.Equal(AudioError.None, joined.Play());
         var heard = AudioEngineTests.Take(_capture, Changed);
-        joined.SetEqualiser(MixedFifteen);
+        shared.Curve = MixedFifteen;
+        joined.UpdateEqualiser();
         heard = [.. heard, .. AudioEngineTests.Take(_capture, Whole - Changed)];
 
         Assert.Equal(unbroken, heard);
@@ -424,8 +426,8 @@ public sealed class EqualiserTests : IDisposable
     public void Nothing_of_what_was_heard_rings_on_after_a_seek_or_in_another_file()
     {
         using var engine = StartEngine(_capture);
-        engine.SetEqualiser(Bass);
-        Assert.Equal(AudioError.None, engine.Open(WriteChordAndSilence("1.wav")).Error);
+        var bass = new FileEqualiser { Curve = Bass };
+        Assert.Equal(AudioError.None, engine.Open(WriteChordAndSilence("1.wav"), bass).Error);
         Assert.Equal(AudioError.None, engine.Play());
         AudioEngineTests.Take(_capture, 10_000);
 
@@ -434,9 +436,97 @@ public sealed class EqualiserTests : IDisposable
 
         engine.Seek(TimeSpan.Zero);
         AudioEngineTests.Take(_capture, 10_000);
-        Assert.Equal(AudioError.None, engine.Prepare(TestMedia.WriteWav(_folder, "silence.wav", Rate, Rate, _ => (0, 0))).Error);
+        Assert.Equal(AudioError.None, engine.Prepare(TestMedia.WriteWav(_folder, "silence.wav", Rate, Rate, _ => (0, 0)), bass).Error);
         engine.SwitchToPrepared();
         Assert.All(AudioEngineTests.Take(_capture, 4800), sample => Assert.Equal(0f, sample));
+    }
+
+    // A curve that is only a gain: a constant level then tells at every sample which one acts.
+    private static readonly EqualiserCurve Half = new(20 * Math.Log10(0.5), new double[10]);
+    private static readonly EqualiserCurve Quarter = new(20 * Math.Log10(0.25), new double[15]);
+
+    private const float Plain = 0.5f;
+
+    /// <summary>A constant level on the left, on the right, or on both sides.</summary>
+    private string WriteLevel(string name, int frames, bool left = true, bool right = true) =>
+        TestMedia.WriteWav(_folder, name, Rate, frames, _ => (left ? (short)16384 : (short)0, right ? (short)16384 : (short)0));
+
+    private static void AssertLevel(float expected, IEnumerable<float> heard) => Assert.All(heard, sample => Assert.Equal(expected, sample, 1e-5f));
+
+    [Fact]
+    public async Task At_a_join_each_file_has_its_own_curve_up_to_its_last_and_from_its_first_frame()
+    {
+        const int First = 20_011;
+        using var engine = StartEngine(_capture);
+        Assert.Equal(AudioError.None, engine.Open(WriteLevel("1.wav", First), new FileEqualiser { Curve = Half }).Error);
+        Assert.Equal(AudioError.None, (await engine.PrepareNextAsync(WriteLevel("2.wav", Rate), new FileEqualiser { Curve = null })).Error);
+        engine.JoinPrepared();
+        Assert.Equal(AudioError.None, engine.Play());
+
+        AssertLevel(Plain / 2, AudioEngineTests.Take(_capture, First));
+        var glide = AudioEngineTests.Take(_capture, RampFrames);
+        for (var i = 0; i < RampFrames; i++) Assert.Equal((Plain / 2) + (Plain / 2 * (i + 1) / RampFrames), glide[2 * i], 1e-5f);
+        AssertLevel(Plain, AudioEngineTests.Take(_capture, 4800));
+    }
+
+    [Fact]
+    public async Task In_a_crossfade_each_file_keeps_its_own_curve_also_when_one_of_them_changes()
+    {
+        using var engine = StartEngine(_capture);
+        var (old, next) = (new FileEqualiser { Curve = Half }, new FileEqualiser { Curve = Quarter });
+        Assert.Equal(AudioError.None, engine.Open(WriteLevel("1.wav", Rate, right: false), old).Error);
+        Assert.Equal(AudioError.None, (await engine.PrepareNextAsync(WriteLevel("2.wav", 2 * Rate, left: false), next)).Error);
+        engine.JoinPrepared(new Crossfade(TimeSpan.FromSeconds(0.5), TimeSpan.Zero));
+        Assert.Equal(AudioError.None, engine.Play());
+        AudioEngineTests.Take(_capture, Rate / 2);
+
+        // By the shape of a crossfade the two gains, here with a fade-in that is over, are divided by their sum.
+        void AssertGains(int from, float left, float right)
+        {
+            var heard = AudioEngineTests.Take(_capture, 2400);
+            for (var i = 0; i < 2400; i++)
+            {
+                var falling = 1 - ((from + i + 1) / (Rate / 2f));
+                Assert.Equal(Plain * left * falling / (falling + 1), heard[2 * i], 1e-4f);
+                Assert.Equal(Plain * right / (falling + 1), heard[(2 * i) + 1], 1e-4f);
+            }
+        }
+
+        AudioEngineTests.Take(_capture, RampFrames);
+        AssertGains(RampFrames, 0.5f, 0.25f);
+        engine.FollowJoin();
+        AssertGains(RampFrames + 2400, 0.5f, 0.25f);
+
+        old.Curve = null;
+        engine.UpdateEqualiser();
+        AudioEngineTests.Take(_capture, RampFrames);
+        AssertGains((2 * RampFrames) + 4800, 1, 0.25f);
+        next.Curve = Half;
+        engine.UpdateEqualiser();
+        AudioEngineTests.Take(_capture, RampFrames);
+        AssertGains((3 * RampFrames) + 7200, 1, 0.5f);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // chosen when it waits in its deck already
+    public void A_file_that_takes_over_has_its_own_curve_from_its_first_frame(bool isLate)
+    {
+        using var engine = StartEngine(_capture);
+        Assert.Equal(AudioError.None, engine.Open(WriteLevel("1.wav", Rate), new FileEqualiser { Curve = Half }).Error);
+        Assert.Equal(AudioError.None, engine.Play());
+        var next = new FileEqualiser { Curve = isLate ? null : Quarter };
+        Assert.Equal(AudioError.None, engine.Prepare(WriteLevel("2.wav", Rate), next).Error);
+        AssertLevel(Plain / 2, AudioEngineTests.Take(_capture, 4800));
+        next.Curve = Quarter;
+        if (isLate) engine.UpdateEqualiser();
+
+        engine.SwitchToPrepared();
+
+        AssertLevel(Plain / 4, AudioEngineTests.Take(_capture, 4800));
+        Assert.Equal(AudioError.None, engine.Open(WriteLevel("3.wav", Rate)).Error); // without an equaliser
+        Assert.Equal(AudioError.None, engine.Play());
+        AssertLevel(Plain, AudioEngineTests.Take(_capture, 4800));
     }
 
     [Fact]
@@ -447,8 +537,7 @@ public sealed class EqualiserTests : IDisposable
         {
             using var capture = new CaptureAudioOutput();
             using var engine = StartEngine(capture);
-            engine.SetEqualiser(Bass);
-            Assert.Equal(AudioError.None, engine.Open(path).Error);
+            Assert.Equal(AudioError.None, engine.Open(path, new FileEqualiser { Curve = Bass }).Error);
             Assert.Equal(AudioError.None, engine.Play());
             var before = AudioEngineTests.Take(capture, 10_000);
             if (pause)

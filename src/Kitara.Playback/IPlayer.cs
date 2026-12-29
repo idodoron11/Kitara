@@ -27,16 +27,18 @@ public interface IPlayer : IDisposable
     /// snapshot. Never throws for a bad file.
     /// </summary>
     /// <param name="crossfade">How the two overlap; null for not at all. It does not count when nothing plays, or what plays is fading out already.</param>
+    /// <param name="equaliser">The file's own, which it has from its first sample on, also when it starts again; null for none. What still sounds of another file keeps the one of that.</param>
     /// <returns>The snapshot the open led to.</returns>
-    Task<PlayerSnapshot> OpenAsync(string path, Crossfade? crossfade = null);
+    Task<PlayerSnapshot> OpenAsync(string path, Crossfade? crossfade = null, IFileEqualiser? equaliser = null);
 
     /// <summary>
     /// Opens <paramref name="path"/>, replacing any open file, and pauses at <paramref name="position"/>
     /// without playing any of it. Stopped instead when nothing of the file is before or after that
     /// position. Completes, and fails, as <see cref="OpenAsync"/> does.
     /// </summary>
+    /// <param name="equaliser">As for <see cref="OpenAsync"/>.</param>
     /// <returns>The snapshot the open led to.</returns>
-    Task<PlayerSnapshot> OpenPausedAsync(string path, TimeSpan position);
+    Task<PlayerSnapshot> OpenPausedAsync(string path, TimeSpan position, IFileEqualiser? equaliser = null);
 
     /// <summary>Resumes when paused; restarts from the start when stopped with a file.</summary>
     void Play();
@@ -67,8 +69,9 @@ public interface IPlayer : IDisposable
     /// for that; the open file then fades out while the snapshot is of the next one already.
     /// </summary>
     /// <param name="crossfade">How the two overlap; null for not at all.</param>
+    /// <param name="equaliser">As for <see cref="OpenAsync"/>.</param>
     /// <returns>Why it cannot open; null once it can follow, or when it is of no interest any more.</returns>
-    Task<PlayerError?> PrepareNextAsync(string path, Crossfade? crossfade = null);
+    Task<PlayerError?> PrepareNextAsync(string path, Crossfade? crossfade = null, IFileEqualiser? equaliser = null);
 
     /// <summary>
     /// Keeps the next file from starting while the caller finds out whether it is still the one to follow.
@@ -92,10 +95,10 @@ public interface IPlayer : IDisposable
     void SetVolume(double gain);
 
     /// <summary>
-    /// Sets the equaliser for everything that plays, null for off (as at first). Off or flat, the samples are unchanged. As the
-    /// volume, it is not queued: it is heard at once, without a click. Any thread may call it, but not during Dispose.
+    /// The curve of an equaliser given with a file may have changed. As the volume, this is not queued: a new curve is heard at
+    /// once, without a click. Any thread may call it, but not during Dispose.
     /// </summary>
-    void SetEqualiser(EqualiserCurve? curve);
+    void UpdateEqualiser();
 
     /// <summary>
     /// Whether pause, stop and another file opened while one plays fade out what is heard over half a

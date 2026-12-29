@@ -100,17 +100,17 @@ public sealed partial class NowPlayingJoinTests : LibraryTestBase
         /// <summary>Runs before a file that was asked for is opened while another plays, on the player's thread, and may hold that up.</summary>
         public Action<string>? Opening { get; set; }
 
-        public override AudioOpenResult Prepare(string path)
+        public override AudioOpenResult Prepare(string path, IFileEqualiser? equaliser)
         {
             Opening?.Invoke(Path.GetFileNameWithoutExtension(path));
-            return base.Prepare(path);
+            return base.Prepare(path, equaliser);
         }
 
-        public override Task<AudioOpenResult> PrepareNextAsync(string path)
+        public override Task<AudioOpenResult> PrepareNextAsync(string path, IFileEqualiser? equaliser)
         {
             lock (_asked) _asked.Add(Path.GetFileNameWithoutExtension(path));
             _joins = false;
-            return base.PrepareNextAsync(path);
+            return base.PrepareNextAsync(path, equaliser);
         }
 
         public override void JoinPrepared(Crossfade? crossfade)

@@ -1,4 +1,5 @@
 using Kitara.Audio;
+using Kitara.Fields;
 
 namespace Kitara.Playback;
 
@@ -6,12 +7,14 @@ namespace Kitara.Playback;
 public sealed partial class NowPlaying
 {
     /// <summary>An Entry that the player was asked to have follow the playing one.</summary>
-    private sealed class NextEntry(Follower follows)
+    private sealed class NextEntry(Follower follows, EntryEqualiser equaliser)
     {
         /// <summary>The Entry, after a change of the list maybe another one of the same file, and how it follows.</summary>
         public Follower Follows { get; set; } = follows;
 
         public Entry Entry => Follows.Entry;
+
+        public EntryEqualiser Equaliser { get; } = equaliser;
 
         /// <summary>Kept from starting, until it is known to be still the one that follows.</summary>
         public bool IsHeld { get; set; }
@@ -27,7 +30,7 @@ public sealed partial class NowPlaying
 
     // Used on Now Playing's thread only.
     private NextEntry? _next;
-    private (EntryId Playing, EntryId Next, bool IsAllowed)? _mayOverlap; // what the Fields of the two say, so they are read once; null once they or the settings may have changed
+    private (EntryId Playing, EntryId Next, bool IsAllowed, FieldValues? NextFields)? _mayOverlap; // what the Fields of the two say, so they are read once (no NextFields when that failed); null once they or the settings may have changed
     private readonly Dictionary<EntryId, PlayerError> _cannotFollow = []; // those found out about since the playing Entry last came near its end or was resumed
     private PlayingEntry? _endedAtJoin; // what played before the last Entry that started by itself in the player
 
@@ -53,10 +56,11 @@ public sealed partial class NowPlaying
             else if (_next is not { } next || next.Entry.Path != follows.Entry.Path)
             {
                 // It takes the other's place in the player, which goes on with it also when the playing one has ended by now.
-                _ = AskPlayerAsync(_next = new NextEntry(follows));
+                _ = AskPlayerAsync(_next = new NextEntry(follows, EqualiserOfNext(follows.Entry)));
             }
             else
             {
+                if (next.Entry.Track != follows.Entry.Track) ReadCurve(next.Equaliser, follows.Entry, LongestWaitForCurve); // only one of the two is known to the Library
                 next.Follows = follows;
                 if (!next.IsHeld || _queue.Count > 0) return; // what is asked already counts too: it comes to this again
                 next.IsHeld = false;
@@ -72,7 +76,7 @@ public sealed partial class NowPlaying
 
     private async Task AskPlayerAsync(NextEntry next)
     {
-        if (await _player.PrepareNextAsync(next.Entry.Path, next.Follows.Crossfade).ConfigureAwait(false) is not { } error) return;
+        if (await _player.PrepareNextAsync(next.Entry.Path, next.Follows.Crossfade, next.Equaliser).ConfigureAwait(false) is not { } error) return;
         TryEnqueue(() =>
         {
             if (next != _next) return;
@@ -117,8 +121,9 @@ public sealed partial class NowPlaying
         if (_playing?.Entry is not { } playing) return false;
         if (_mayOverlap is not { } known || known.Playing != playing.Id || known.Next != next.Id)
         {
-            var isAllowed = Read(() => FieldsOf([playing, next], CrossfadeRules.Fields) is [var from, var to] && CrossfadeRules.Allow(settings, from, to), false);
-            _mayOverlap = known = (playing.Id, next.Id, isAllowed);
+            // Its curve is read with that, once for all.
+            var read = Read(() => FieldsOf([playing, next], [.. CrossfadeRules.Fields, .. TrackEqualiser.Fields]), null);
+            _mayOverlap = known = (playing.Id, next.Id, read is [var from, var to] && CrossfadeRules.Allow(settings, from, to), read?[1]);
         }
 
         return known.IsAllowed;
@@ -162,6 +167,7 @@ public sealed partial class NowPlaying
         _broken.Clear();
         _followFrom = started.OpenId;
         _playerState = started;
+        _playingEqualiser = next.Equaliser;
         PlayerError? passedOver = null;
         var passed = 0;
         foreach (var entry in _list.AfterEnd)
@@ -171,6 +177,14 @@ public sealed partial class NowPlaying
             passedOver = error;
         }
 
-        FollowStarted(next.Entry, FieldsOf(next.Entry), passed, passedOver);
+        // What was asked about its curve before may have failed, or still be on its way; nothing is known when this fails too.
+        var fields = ReadFieldsOf(next.Entry);
+        if (fields is not null)
+        {
+            next.Equaliser.Reading = null;
+            if (next.Equaliser.Follow(fields)) _player.UpdateEqualiser();
+        }
+
+        FollowStarted(next.Entry, fields ?? FieldValues.Empty, passed, passedOver);
     }
 }

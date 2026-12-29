@@ -16,24 +16,30 @@ public static class EqualiserSettings
     public static readonly Setting<string?> Preset =
         Setting.Preference("player.equaliser.preset", (string?)null, EqualiserJson.Default.String, PreferencesTab.Player);
 
+    /// <summary>Whether each <b>Track</b> gets the preset named like its genre, whatever <see cref="Preset"/> says. <b>Default</b>: no.</summary>
+    public static readonly Setting<bool> ByGenre =
+        Setting.Preference("player.equaliser.byGenre", false, EqualiserJson.Default.Boolean, PreferencesTab.Player);
+
     /// <summary>The curve that is no preset, which moving a slider changes. <b>Default</b>: none, which is flat.</summary>
     public static readonly Setting<ManualCurve?> Manual =
         Setting.Preference("player.equaliser.manual", (ManualCurve?)null, EqualiserJson.Default.ManualCurve, PreferencesTab.Player);
 
     /// <summary>Every setting that <see cref="HeardIn"/> reads.</summary>
-    public static readonly IReadOnlyList<Setting> All = [IsOn, Preset, Manual];
+    public static readonly IReadOnlyList<Setting> All = [IsOn, Preset, ByGenre, Manual];
 
-    /// <summary>The chosen curve, whether the equaliser is on or not; flat when no preset has the name in the settings.</summary>
-    public static EqualiserCurve ChosenIn(ISettingsStore settings, EqualiserPresetStore presets)
+    /// <summary>What is chosen, whether the equaliser is on or not; a flat curve when no preset has the name in the settings.</summary>
+    public static EqualiserChoice ChosenIn(ISettingsStore settings, EqualiserPresetStore presets)
     {
         ArgumentNullException.ThrowIfNull(settings);
         ArgumentNullException.ThrowIfNull(presets);
-        var chosen = settings.Get(Preset) is { } name ? presets.Find(name)?.Curve : settings.Get(Manual)?.ToCurve();
-        return chosen ?? EqualiserCurve.Flat;
+        var all = presets.All;
+        if (settings.Get(ByGenre)) return new EqualiserChoice(null, all);
+        var chosen = settings.Get(Preset) is { } name ? all.Find(name)?.Curve : settings.Get(Manual)?.ToCurve();
+        return new EqualiserChoice(chosen ?? EqualiserCurve.Flat, all);
     }
 
-    /// <summary>The curve to be heard, or null while the equaliser is off.</summary>
-    public static EqualiserCurve? HeardIn(ISettingsStore settings, EqualiserPresetStore presets)
+    /// <summary>The choice to be heard, or null while the equaliser is off.</summary>
+    public static EqualiserChoice? HeardIn(ISettingsStore settings, EqualiserPresetStore presets)
     {
         ArgumentNullException.ThrowIfNull(settings);
         return settings.Get(IsOn) ? ChosenIn(settings, presets) : null;

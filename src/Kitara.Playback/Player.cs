@@ -61,11 +61,13 @@ public sealed partial class Player : IPlayer
     }
 
     /// <summary>The file that is to start by itself when the open one ends.</summary>
-    private sealed class NextFile(string path, Crossfade? crossfade)
+    private sealed class NextFile(string path, Crossfade? crossfade, IFileEqualiser? equaliser)
     {
         public string Path { get; } = path;
 
         public Crossfade? Crossfade { get; set; } = crossfade;
+
+        public IFileEqualiser? Equaliser { get; } = equaliser;
 
         /// <summary>Whether the engine can start it.</summary>
         public bool IsReady { get; set; }
@@ -95,6 +97,7 @@ public sealed partial class Player : IPlayer
     private readonly ITimer _fadeTimer; // runs out when a fade takes too long
     private Fade? _fade;
     private NextFile? _next;
+    private IFileEqualiser? _equaliser; // of the snapshot's file
     private int _joinCount;
     private PlayerError? _brokenOnPause; // the file broke while paused: Play fails with it
 
@@ -117,9 +120,9 @@ public sealed partial class Player : IPlayer
 
     public event EventHandler<PlayerSnapshot>? Changed;
 
-    public Task<PlayerSnapshot> OpenAsync(string path, Crossfade? crossfade = null) => RunAsync(() => OpenAndPlay(path, crossfade));
+    public Task<PlayerSnapshot> OpenAsync(string path, Crossfade? crossfade = null, IFileEqualiser? equaliser = null) => RunAsync(() => OpenAndPlay(path, equaliser, crossfade));
 
-    public Task<PlayerSnapshot> OpenPausedAsync(string path, TimeSpan position) => RunAsync(() => OpenAndPause(path, position));
+    public Task<PlayerSnapshot> OpenPausedAsync(string path, TimeSpan position, IFileEqualiser? equaliser = null) => RunAsync(() => OpenAndPause(path, equaliser, position));
 
     public void Play() => TryPost(DoPlay);
 
@@ -135,9 +138,9 @@ public sealed partial class Player : IPlayer
 
     public void Seek(TimeSpan position) => TryPost(() => DoSeek(position));
 
-    public Task<PlayerError?> PrepareNextAsync(string path, Crossfade? crossfade = null)
+    public Task<PlayerError?> PrepareNextAsync(string path, Crossfade? crossfade = null, IFileEqualiser? equaliser = null)
     {
-        var next = new NextFile(path, crossfade);
+        var next = new NextFile(path, crossfade, equaliser);
         if (!TryPost(() => PrepareNext(next))) next.Done.TrySetResult(null);
         return next.Done.Task; // once it is no longer _next, or can start: at the latest when the thread ends
     }
@@ -164,7 +167,7 @@ public sealed partial class Player : IPlayer
 
     public void SetVolume(double gain) => _engine.SetVolume(gain);
 
-    public void SetEqualiser(EqualiserCurve? curve) => _engine.SetEqualiser(curve);
+    public void UpdateEqualiser() => _engine.UpdateEqualiser();
 
     public void SetSmoothFades(bool on) => _fades = on ? Fades.Smooth : Fades.Short;
 
@@ -271,7 +274,7 @@ public sealed partial class Player : IPlayer
         Task<AudioOpenResult> opening;
         try
         {
-            opening = _engine.PrepareNextAsync(next.Path);
+            opening = _engine.PrepareNextAsync(next.Path, next.Equaliser);
         }
         catch (Exception ex)
         {
@@ -360,6 +363,7 @@ public sealed partial class Player : IPlayer
         Interlocked.Increment(ref _heardFile);
         var failure = TakeOver(out var file);
         _next = null;
+        _equaliser = next.Equaliser;
         next.Done.TrySetResult(null);
         _joinCount++;
         _brokenOnPause = null;
@@ -398,10 +402,11 @@ public sealed partial class Player : IPlayer
 
     // ------------------------------------------------------------------ opening and transport
 
-    private void OpenAndPlay(string path, Crossfade? crossfade = null)
+    private void OpenAndPlay(string path, IFileEqualiser? equaliser, Crossfade? crossfade = null)
     {
         DropNext();
         HoldCrossfade();
+        _equaliser = equaliser;
         if (crossfade is not null && CanCrossfade)
         {
             CrossfadeAndPlay(path, crossfade);
@@ -430,7 +435,7 @@ public sealed partial class Player : IPlayer
         FadeOut(fadesInFull ? _fades.Replace : TimeSpan.Zero, new Fade(AfterFade.Switch));
         _brokenOnPause = null;
         Interlocked.Increment(ref _openId);
-        var opened = _engine.Prepare(path);
+        var opened = _engine.Prepare(path, _equaliser);
         if (opened.File is not { } file)
         {
             _fade = new Fade(AfterFade.Close) { WaitsForAnother = true };
@@ -458,7 +463,7 @@ public sealed partial class Player : IPlayer
     {
         var hasRoom = _engine.EndCrossfadeAsync(); // while the file opens
         Interlocked.Increment(ref _openId);
-        var opened = _engine.Prepare(path);
+        var opened = _engine.Prepare(path, _equaliser);
         if (opened.File is not { } file)
         {
             FadeOut(_fades.Replace, new Fade(AfterFade.Close) { WaitsForAnother = true });
@@ -525,10 +530,11 @@ public sealed partial class Player : IPlayer
         if (_fade is { Crossfade: not null } fade) FadeOut(length, fade with { Crossfade = null });
     }
 
-    private void OpenAndPause(string path, TimeSpan position)
+    private void OpenAndPause(string path, IFileEqualiser? equaliser, TimeSpan position)
     {
         DropNext();
         EndFade(); // what is heard ends here
+        _equaliser = equaliser;
         if (OpenFile(path) is not { } file) return;
         // A seek to the end would end the file.
         if (file.Duration == TimeSpan.Zero || position < file.Duration) _engine.Seek(position);
@@ -537,7 +543,7 @@ public sealed partial class Player : IPlayer
         Publish(new PlayerSnapshot(reached == TimeSpan.Zero ? PlayerState.Stopped : PlayerState.Paused, path, file.Duration, reached, null));
     }
 
-    /// <summary>Opens the file in the engine; null when that failed, which is then published.</summary>
+    /// <summary>Opens the file in the engine, with the equaliser of the one asked for last; null when that failed, which is then published.</summary>
     private AudioFileInfo? OpenFile(string path)
     {
         // From here on, what the Audio threads report (a failure, a length) belongs to this file;
@@ -545,7 +551,7 @@ public sealed partial class Player : IPlayer
         Interlocked.Increment(ref _openId);
         _firstOnOutput = Interlocked.Increment(ref _heardFile);
         _brokenOnPause = null;
-        var opened = _engine.Open(path);
+        var opened = _engine.Open(path, _equaliser);
         if (opened.Succeeded) return opened.File;
         FailToOpen(path, opened);
         return null;
@@ -577,7 +583,7 @@ public sealed partial class Player : IPlayer
                 ResumeFromSilence(_fades.Resume);
                 break;
             case PlayerState.Stopped when _current.HasPlayableFile:
-                OpenAndPlay(_current.Path); // from the start
+                OpenAndPlay(_current.Path, _equaliser); // from the start
                 break;
         }
     }

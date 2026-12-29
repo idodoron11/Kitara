@@ -298,9 +298,9 @@ public sealed class JoinTests : FadeTestBase, IClassFixture<FadeTestBase.Files>
     {
         public TaskCompletionSource Opens { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public override async Task<AudioOpenResult> PrepareNextAsync(string path)
+        public override async Task<AudioOpenResult> PrepareNextAsync(string path, IFileEqualiser? equaliser)
         {
-            var opened = await base.PrepareNextAsync(path);
+            var opened = await base.PrepareNextAsync(path, equaliser);
             await Opens.Task;
             return opened;
         }

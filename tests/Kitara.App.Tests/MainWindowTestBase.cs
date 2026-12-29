@@ -5,11 +5,13 @@ using Kitara.App.Controls.TrackList;
 using Kitara.App.Features.Preferences;
 using Kitara.App.Frame;
 using Kitara.App.Localisation;
+using Kitara.Fields;
 using Kitara.Library;
 using Kitara.Platform;
 using Kitara.Playback;
 using Kitara.Settings;
 using Kitara.Tags;
+using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Kitara.App.Tests;
@@ -41,6 +43,8 @@ public abstract class MainWindowTestBase : PlaybackTestBase
     protected MainWindowTestBase(ITagReader? tagReader = null, Func<ILibrary, ILibrary>? wrapLibrary = null)
         : base(tagReader)
     {
+        // The view model takes the UI thread's dispatcher. On another thread it can become that one's, and another UI test then never runs.
+        Assert.True(SynchronizationContext.Current is AvaloniaSynchronizationContext, "A test of this class needs [AvaloniaFact] or [AvaloniaTheory].");
         _music = Directory.CreateDirectory(Path.Combine(_folder, "music")).FullName;
         _shownLibrary = wrapLibrary is null ? _library : wrapLibrary(_library);
         _settings = OpenSettings();
@@ -65,9 +69,56 @@ public abstract class MainWindowTestBase : PlaybackTestBase
 
     private EqualiserPresetStore OpenPresets()
     {
-        var presets = new EqualiserPresetStore(EqualiserFolder, NullLogger<EqualiserPresetStore>.Instance);
+        var asEver = new EqualiserPresetStore(EqualiserFolder, NullLogger<EqualiserPresetStore>.Instance).ListFolder;
+        var presets = new EqualiserPresetStore(EqualiserFolder, NullLogger<EqualiserPresetStore>.Instance)
+        {
+            ListFolder = folder =>
+            {
+                _heldPresets?.Hold();
+                return asEver(folder);
+            },
+        };
         presets.Reload();
         return presets;
+    }
+
+    private volatile HeldPresets? _heldPresets;
+
+    /// <summary>
+    /// Has the presets be read, and that not end before this is disposed. A preset that is saved or deleted meanwhile waits for it, so
+    /// a test can act before that is done.
+    /// </summary>
+    protected IDisposable HoldPresets()
+    {
+        Assert.True(Directory.Exists(EqualiserFolder), "without the folder nothing is read");
+        var held = _heldPresets = new HeldPresets(() => _heldPresets = null);
+        held.Read(_presets);
+        return held;
+    }
+
+    private sealed class HeldPresets(Action onReleased) : IDisposable
+    {
+        private readonly ManualResetEventSlim _isReading = new(), _isReleased = new();
+        private Task _read = Task.CompletedTask;
+
+        public void Read(EqualiserPresetStore presets)
+        {
+            _read = Task.Run(presets.Reload);
+            Assert.True(_isReading.Wait(TimeSpan.FromSeconds(10)), "timed out waiting until the presets are read");
+        }
+
+        public void Hold()
+        {
+            _isReading.Set();
+            _isReleased.Wait();
+        }
+
+        public void Dispose()
+        {
+            onReleased();
+            _isReleased.Set();
+            _read.Wait();
+        }
     }
 
     private SettingsStore OpenSettings() => SettingsStore.Open(SettingsFolder, NullLogger<SettingsStore>.Instance);
@@ -136,6 +187,16 @@ public abstract class MainWindowTestBase : PlaybackTestBase
         new LanguageSection(languages), new ThemeModeSection(), new FontSection(), new HotkeysSection(window.Commands, window.HostOs),
         new OnStartupSection(), new SoundEffectsSection(window.Commands), new NowPlayingSection(window.Commands), new ShuffleSection(), new PlaybackSection(), new ConfirmCloseSection(),
     ];
+
+    /// <summary>Gives the <b>Track</b> with this title an <b>Equaliser preset</b> of its own, as nothing in Kitara does yet; the <b>Library</b> does not say so.</summary>
+    protected void SetEqualiserName(string title, string preset)
+    {
+        using var database = new SqliteConnection($"Data Source={Path.Combine(_library.Folder, SqliteLibrary.DatabaseFileName)};Pooling=False");
+        database.Open();
+        using var command = database.CreateCommand();
+        command.CommandText = $"UPDATE track SET f{(int)FieldCode.EqualiserName} = '{preset}' WHERE f{(int)FieldCode.Title} = '{title}'";
+        Assert.Equal(1, command.ExecuteNonQuery());
+    }
 
     /// <summary>Adds the files in the music folder to the <b>Library</b> and waits until the track list shows <paramref name="count"/> <b>Tracks</b>.</summary>
     protected async Task AddMusicAsync(int count)
