@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Media;
+using Kitara.App.Features.NowPlaying;
 using Kitara.App.Features.Volume;
 using Kitara.App.Localisation;
 using Kitara.Settings;
@@ -18,6 +19,7 @@ public sealed class SoundEffectsSection() : PreferencesSection(PreferencesTab.Pl
             Children =
             {
                 new TextBlock { Text = Strings.SoundEffectsHeader, FontWeight = FontWeight.SemiBold },
+                Check(edit, NowPlayingSettings.SmoothFades, Strings.SmoothFades, "SmoothFades"),
                 Check(edit, VolumeSettings.Logarithmic, Strings.LogarithmicVolume, "LogarithmicVolume"),
             },
         };
