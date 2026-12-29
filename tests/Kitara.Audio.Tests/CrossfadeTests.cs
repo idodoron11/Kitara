@@ -241,16 +241,55 @@ public sealed class CrossfadeTests : IDisposable
         return [.. Enumerable.Range(0, tone.Length / 2).Where(i => Math.Abs(tone[i * 2]) > 0.15).Select(i => (i, (double)(_heard[i * 2] / tone[i * 2])))];
     }
 
+    /// <summary>Knows when the end of the first file is in its deck, and can keep that from the output until it is let.</summary>
+    private sealed class EndWatchingOutput(IAudioOutput inner, bool holds) : ForwardingOutput(inner)
+    {
+        private readonly ManualResetEventSlim _lets = new(!holds), _reached = new(), _marked = new();
+
+        public override void MarkEndOfStream(int deck, bool isComplete)
+        {
+            if (deck == 0) _reached.Set();
+            if (deck == 0) _lets.Wait(TimeSpan.FromSeconds(20));
+            base.MarkEndOfStream(deck, isComplete);
+            if (deck == 0) _marked.Set();
+        }
+
+        /// <summary>All frames of the file are in its deck, and with <paramref name="isMarked"/> the output knows that.</summary>
+        public void WaitForEnd(bool isMarked) => Assert.True((isMarked ? _marked : _reached).Wait(TimeSpan.FromSeconds(20)), "the end is not in the deck");
+
+        public void Let()
+        {
+            _lets.Set();
+            WaitForEnd(isMarked: true);
+        }
+    }
+
+    private EndWatchingOutput WatchEnd(bool holds)
+    {
+        var output = new EndWatchingOutput(_capture, holds);
+        _engine.Dispose();
+        _engine = StartEngine(output);
+        return output;
+    }
+
     [Theory]
     [InlineData(3, 4)]
     [InlineData(5, 4)]
     public async Task A_file_that_is_shorter_or_longer_than_it_says_is_faded_out_when_it_ends(double seconds, double stated)
     {
+        var output = WatchEnd(holds: false);
         Start(WithStatedLength(seconds, stated));
         await FollowWithAsync(Right(4), Of(2.5)); // from 1.5 s on
 
         TakeUntil(() => _engine.HasJoined, "it has joined");
         Assert.Equal(TimeSpan.FromSeconds(4), _engine.FollowJoin()!.Duration);
+        if (seconds < stated)
+        {
+            // The deck holds a second, so in real time the end is there long before it is heard.
+            TakeUntil(() => _heard.Count / 2 >= (seconds - 0.5) * Rate, "the end is near");
+            output.WaitForEnd(isMarked: true);
+        }
+
         TakeToEnd();
 
         Assert.Equal((int)(5.5 * Rate), _heard.Count / 2);
@@ -260,6 +299,26 @@ public sealed class CrossfadeTests : IDisposable
         Assert.All(gains.Where(heard => heard.Frame > end - 480 && heard.Frame < end), heard => Assert.InRange(heard.Gain, 0, 0.02));
         Assert.All(gains.Where(heard => heard.Frame >= end), heard => Assert.Equal(0, heard.Gain, 1e-6));
         // And it only falls, without a step.
+        Assert.All(gains.Zip(gains.Skip(1)), pair => Assert.InRange(pair.Second.Gain - pair.First.Gain, -0.01, 0.001));
+    }
+
+    [Fact]
+    public async Task An_end_that_is_noticed_only_just_before_it_is_heard_fades_out_in_what_is_left()
+    {
+        var output = WatchEnd(holds: true);
+        Start(WithStatedLength(3, 4));
+        await FollowWithAsync(Right(4), Of(2.5));
+        TakeUntil(() => _engine.HasJoined, "it has joined");
+        _engine.FollowJoin();
+        TakeUntil(() => _heard.Count / 2 >= 2.9 * Rate, "the end is near");
+        output.WaitForEnd(isMarked: false);
+        output.Let();
+        TakeToEnd();
+
+        Assert.Equal((int)(5.5 * Rate), _heard.Count / 2);
+        var gains = GainsOfTone();
+        Assert.All(gains.Where(heard => heard.Frame >= 3 * Rate), heard => Assert.Equal(0, heard.Gain, 1e-6));
+        Assert.InRange(gains.Last(heard => heard.Frame < 3 * Rate).Gain, 0, 0.005);
         Assert.All(gains.Zip(gains.Skip(1)), pair => Assert.InRange(pair.Second.Gain - pair.First.Gain, -0.01, 0.001));
     }
 

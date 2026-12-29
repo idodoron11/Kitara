@@ -29,7 +29,7 @@ internal abstract class ForwardingOutput(IAudioOutput inner) : IAudioOutput
 
     public long ReadPosition(int deck) => inner.ReadPosition(deck);
 
-    public void MarkEndOfStream(int deck, bool isComplete = true) => inner.MarkEndOfStream(deck, isComplete);
+    public virtual void MarkEndOfStream(int deck, bool isComplete = true) => inner.MarkEndOfStream(deck, isComplete);
 
     public int SetJoin(bool joins) => inner.SetJoin(joins);
 

@@ -23,6 +23,7 @@ public sealed class OverlapTests : IDisposable
     private readonly string _folder = TestMedia.TempFolder();
     private readonly CaptureAudioOutput _capture = new();
     private readonly AudioEngine _engine;
+    private readonly CountingEngine _counting;
     private readonly FakeTime _time = new();
     private readonly Player _player;
     private readonly SnapshotRecorder _recorder;
@@ -32,7 +33,8 @@ public sealed class OverlapTests : IDisposable
     public OverlapTests()
     {
         _engine = new AudioEngine(_capture, NullLogger<AudioEngine>.Instance);
-        _player = new Player(_engine, NullLogger<Player>.Instance, _time);
+        _counting = new CountingEngine(_engine);
+        _player = new Player(_counting, NullLogger<Player>.Instance, _time);
         _recorder = new SnapshotRecorder(_player);
         _old = Write("old.wav", 2, 1, 0);
         _new = Write("new.wav", 8, 0, 1);
@@ -48,6 +50,20 @@ public sealed class OverlapTests : IDisposable
         Directory.Delete(_folder, recursive: true);
     }
 
+    /// <summary>Counts how often a prepared file was let start by itself.</summary>
+    private sealed class CountingEngine(IAudioEngine inner) : ForwardingEngine(inner)
+    {
+        private int _lets;
+
+        public int Lets => Volatile.Read(ref _lets);
+
+        public override void JoinPrepared(Crossfade? crossfade)
+        {
+            base.JoinPrepared(crossfade);
+            Interlocked.Increment(ref _lets);
+        }
+    }
+
     /// <summary>A file at one level on the sides where it is not silent, which it rises to in its first 10 ms.</summary>
     private string Write(string name, int seconds, int left, int right) => TestMedia.WriteWav(_folder, name, Rate, seconds * Rate, i =>
     {
@@ -55,6 +71,8 @@ public sealed class OverlapTests : IDisposable
         return ((short)(left * level), (short)(right * level));
     });
 
+    // The frames come as fast as they are taken, not in real time. So what the player is asked has to reach it before
+    // the test listens on: else a thread that is held up for a moment finds the whole overlap over.
     private void Listen(int frames)
     {
         var buffer = new float[frames * 2];
@@ -127,8 +145,9 @@ public sealed class OverlapTests : IDisposable
         _player.SetSmoothFades(false); // shorter ones, that end well within the overlap
         await PlayIntoOverlapAsync(0.1);
         _player.Pause();
+        WaitUntil(() => _player.Current.State == PlayerState.Paused, "it fades out");
         ListenUntil(() => _heard[^1] == (0, 0), "it is silent");
-        WaitUntil(() => _capture.IsFadedOut && _player.Current.State == PlayerState.Paused, "it is paused");
+        WaitUntil(() => _capture.IsFadedOut, "it is paused");
         _player.Play();
         ListenUntil(() => _heard[^1] != (0, 0), "it plays again");
         ListenTo(_heard.Count + (Rate / 5));
@@ -148,8 +167,8 @@ public sealed class OverlapTests : IDisposable
         await PlayIntoOverlapAsync();
 
         _player.Stop();
+        WaitUntil(() => _player.Current.State == PlayerState.Stopped, "it fades out");
         ListenUntil(() => _heard[^1] == (0, 0), "it is silent");
-        WaitUntil(() => _player.Current.State == PlayerState.Stopped, "it has stopped");
 
         AssertNoClick();
         Assert.Equal((0, 0), _heard[^1]);
@@ -211,7 +230,8 @@ public sealed class OverlapTests : IDisposable
         var ready = _player.PrepareNextAsync(_other, Overlap);
         ListenTo(Length - 480);
         Assert.False(ready.IsCompleted);
-        ListenUntil(() => ready.IsCompleted, "it is ready");
+        ListenTo(Length);
+        WaitUntil(() => ready.IsCompleted, "it is ready");
         Assert.Null(await ready);
         ListenTo(Start + (8 * Rate));
 
@@ -230,13 +250,15 @@ public sealed class OverlapTests : IDisposable
         var next = new Crossfade(TimeSpan.FromSeconds(4), TimeSpan.Zero);
         await _player.OpenAsync(_old);
         Assert.Null(await _player.PrepareNextAsync(brief, crossfade));
-        ListenUntil(() => _player.Current.Path == brief, "it plays");
         const int Begun = Length - (Rate * 3 / 2), Due = Begun + Rate, Ends = Begun + (5 * Rate);
+        ListenTo(Begun + 480);
+        WaitUntil(() => _player.Current.Path == brief, "it plays");
 
         var ready = _player.PrepareNextAsync(Write("last.wav", 8, 1, 0), next);
         ListenTo(Length - 480);
         Assert.True(_heard.Count > Due && !ready.IsCompleted);
-        ListenUntil(() => ready.IsCompleted, "there is room for it");
+        ListenTo(Length);
+        WaitUntil(() => ready.IsCompleted, "there is room for it");
         ListenTo(Ends + Rate);
 
         AssertNoClick();
@@ -255,7 +277,9 @@ public sealed class OverlapTests : IDisposable
         ListenTo(Start + (Rate / 2));
         Assert.Equal((Level, 0f), _heard[^1]);
 
+        var lets = _counting.Lets;
         _player.LetNextStart(Overlap);
+        WaitUntil(() => _counting.Lets > lets, "it may start");
         ListenTo(Length + Rate);
 
         AssertNoClick();
