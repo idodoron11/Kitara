@@ -22,7 +22,7 @@ namespace Kitara.App.Tests.Snapshots;
 
 /// <summary>
 /// Headless snapshots of the main window at 1280x800, its open <b>Main menu</b> and <b>Quick menu</b>, the header bar with command
-/// buttons, the button editor and the Preferences dialog (bundled Inter font), in Kitara Light and,
+/// buttons, the button editor, the volume pop-up and the Preferences dialog (bundled Inter font), in Kitara Light and,
 /// for the main window, the menu, the header bar and Preferences, in Kitara Dark, against Kitara's own
 /// committed baselines, one set per OS (macOS's header bar has neither menu control). The main window
 /// (empty and playing), the menu and Preferences are also drawn at render scaling 1.5, 2.0 and 2.5
@@ -269,6 +269,30 @@ public sealed class MainWindowSnapshotTests : MainWindowTestBase
         editor.GetVisualDescendants().OfType<ListBox>().Single(l => l.Name == "ButtonList").SelectedIndex = 2;
         Check(editor, "toolbar-editor");
         editor.Close();
+        window.Close();
+        AssertAllMatched();
+    }
+
+    [AvaloniaFact]
+    public void The_volume_pop_up_and_its_button_match_their_baselines_also_while_muted()
+    {
+        var window = ShowWindow();
+        _viewModel.Volume.Set(0.7);
+        var button = Part<Button>(window, "VolumeButton");
+        Click(window, button);
+        var popup = TopLevel.GetTopLevel(VolumePopup(window))!;
+
+        CheckAtEveryScaling(popup, "volume-popup");
+
+        _viewModel.Volume.ToggleMuteCommand.Execute(null);
+        Dispatcher.UIThread.RunJobs();
+        Check(popup, "volume-popup-muted");
+        CheckInKitaraDark(popup, "volume-popup-muted-dark");
+        button.Flyout!.Hide();
+        window.MouseMove(new Point(400, 700)); // no hover
+        Dispatcher.UIThread.RunJobs();
+        Check(window, "volume-button-muted");
+        CheckInKitaraDark(window, "volume-button-muted-dark");
         window.Close();
         AssertAllMatched();
     }

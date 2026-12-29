@@ -52,6 +52,7 @@ public sealed partial class MainWindow : Window
         ApplyMetrics();
         HostOs = Host.Os;
         LocalHotkeys.Attach(this, Commands, Hotkeys, () => HostOs);
+        LocalHotkeys.AttachToPopup(PlayerControls.VolumePopup, this, Commands, Hotkeys, () => HostOs);
         ShowOpenFileDialog = ShowStorageProviderDialogAsync;
         ShowFolderDialog = ShowStorageProviderFolderDialogAsync;
         ShowAddFilesDialog = ShowStorageProviderFilesDialogAsync;

@@ -2,6 +2,7 @@ using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Kitara.App.Features.NowPlaying;
+using Kitara.App.Features.Volume;
 using Kitara.App.Localisation;
 using Kitara.Playback;
 
@@ -9,7 +10,7 @@ namespace Kitara.App.Features.PlayerBar;
 
 /// <summary>
 /// The player bar in its basic form: the playing <b>Entry</b>'s name, elapsed and total time, the progress bar
-/// and the previous, play/pause, next, stop, seek, repeat and shuffle commands. UI-thread-only (see <see cref="NowPlayingViewModel"/>).
+/// and the previous, play/pause, next, stop, seek, repeat and shuffle commands, and the volume. UI-thread-only (see <see cref="NowPlayingViewModel"/>).
 /// </summary>
 public sealed partial class PlayerBarViewModel : NowPlayingViewModel
 {
@@ -18,11 +19,15 @@ public sealed partial class PlayerBarViewModel : NowPlayingViewModel
 
     private readonly NowPlayingPreferences _preferences;
 
-    public PlayerBarViewModel(INowPlaying nowPlaying, NowPlayingPreferences preferences) : base(nowPlaying)
+    public PlayerBarViewModel(INowPlaying nowPlaying, NowPlayingPreferences preferences, VolumeViewModel volume) : base(nowPlaying)
     {
         _preferences = preferences;
+        Volume = volume;
         Apply(nowPlaying.Current);
     }
+
+    /// <summary>What the volume button and its pop-up show and change; its creator disposes it.</summary>
+    public VolumeViewModel Volume { get; }
 
     /// <summary>
     /// What plays, from the Entry's <b>Fields</b>: "Artist - Title", the Title alone without an

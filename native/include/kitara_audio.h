@@ -6,17 +6,21 @@
  *   KA_BACKEND_CAPTURE  no device: whoever calls ka_output_capture_drain is the consumer (tests);
  *   KA_BACKEND_NULL     miniaudio's null backend, a real device thread with no sound (CI lifecycle tests).
  *
- * The device callback only copies frames out of the ring (zero-filling any shortfall) and counts
- * them. Nothing calls back into the host: there is no callback registration in this API, so no
- * managed code ever runs on the audio thread. Notifications (device lost, errors) are delivered by
- * a host thread blocking in ka_output_wait_events.
+ * The device callback takes frames out of the ring, applies the volume, zero-fills any shortfall and
+ * counts them; a capture output runs the same code. It never allocates, locks or waits. Processing
+ * sits behind the ring so that a change is heard at once, not after what is buffered: settings
+ * reach the callback as whole values swapped in atomically. Nothing calls back into the host: there
+ * is no callback registration in this API, so no managed code ever runs on the audio thread.
+ * Notifications (device lost, errors) are delivered by a host thread blocking in
+ * ka_output_wait_events.
  *
  * Shared mode only. The wrapper never changes a device's sample rate, exclusive state or the
  * system's default device: it opens the default device as it is, at its own rate.
  *
  * Threads: one producer thread calls ka_output_write / ka_output_writable / ka_output_flush; the
  * control calls (open, start, stop, close, destroy) must not overlap each other or the producer.
- * ka_output_frames_consumed, ka_output_read_position and ka_output_underrun_frames may be called from any thread. */
+ * ka_output_set_volume, ka_output_frames_consumed, ka_output_read_position and
+ * ka_output_underrun_frames may be called from any thread. */
 #ifndef KITARA_AUDIO_H
 #define KITARA_AUDIO_H
 
@@ -77,11 +81,18 @@ KA_API void ka_output_close(ka_output* output);
  * consumer copy). */
 KA_API uint32_t ka_output_write(ka_output* output, const float* frames, uint32_t frameCount);
 KA_API uint32_t ka_output_writable(ka_output* output);
-/* Drops every frame written so far. While the output runs the consumer drops them at its next
- * read (so frames written after the flush are kept); while it is stopped they go at once. Either
- * way their space is writable when this returns, so a seek can refill the ring before the next read.
- * A flush does not end "frames expected": if nothing is written after it, the silence is an underrun. */
-KA_API void ka_output_flush(ka_output* output);
+/* Drops every frame written so far and puts the given frames (none: NULL and 0) in their place, in
+ * one step for the consumer: its next read finds them, so a seek leaves no gap. While the output runs
+ * the consumer drops the old frames at its next read; while it is stopped they go at once. Either
+ * way their space is writable when this returns. Returns how many of the given frames fitted: at
+ * least 4096 do. A flush does not end "frames expected": if it brings no frames and none are written
+ * after it, the silence is an underrun. */
+KA_API uint32_t ka_output_flush(ka_output* output, const float* frames, uint32_t frameCount);
+
+/* Sets the gain on everything the output plays, clamped to 0 (silent) .. 1 (samples unchanged, as at
+ * first). It acts behind the ring, on what the device takes next, and ramps there over 5 ms so it
+ * does not click; a stopped output starts at it. It outlives close and open. Any thread. */
+KA_API void ka_output_set_volume(ka_output* output, float gain);
 
 /* Frames the consumer has taken from the ring since open (flushed frames are not counted). */
 KA_API uint64_t ka_output_frames_consumed(ka_output* output);

@@ -20,7 +20,7 @@ namespace Kitara.App.Tests.Localisation;
 
 /// <summary>
 /// Kitara in the pseudo-locale, headless: every string is at least 40 % longer, and none is cut off
-/// or runs out of its place. Each window part shown here is checked: the main window, the main
+/// or runs out of its place. Each window part shown here is checked: the main window, the volume pop-up, the main
 /// menu with every submenu, the quick menu with its theme list, the track list empty and filled,
 /// the Preferences dialog with its question on closing, and the header bar's context menus and
 /// button editor. Later windows add themselves here.
@@ -81,6 +81,20 @@ public sealed class PseudoLocaleFitTests : MainWindowTestBase
 
         Assert.Equal(2, checkedMenus); // the quick menu and Theme
         menu.Hide();
+        window.Close();
+    }
+
+    [AvaloniaFact]
+    public void The_volume_pop_up_fits()
+    {
+        var window = ShowWindow();
+        Click(window, Part<Button>(window, "VolumeButton"));
+
+        var texts = ShownTexts(TopLevel.GetTopLevel(VolumePopup(window))!);
+
+        Assert.Contains(texts, t => t.Block.Name == "VolumeText");
+        AssertFit(texts);
+        AssertTranslated(texts);
         window.Close();
     }
 

@@ -401,7 +401,7 @@ public sealed class MenuAndHotkeyTests : MainWindowTestBase
             .Where(b => b.Hotkey.Mouse == MouseButton.None && window.Commands.IsVisible(b.Command))
             .ToList();
         Assert.Equal(["FileScanNewMedia", "EditSelectAll", "EditPreferences", "MultiMediaNext", "MultiMediaPlayPause", "MultiMediaPrevious", "MultiMediaStop",
-                "PlaybackPlayNow", "PlaybackNextTrack", "PlaybackPlayLast", "PlaybackPlayNext", "PlaybackPlayPause", "PlaybackPreviousTrack", "PlaybackStop"], bound.Select(b => b.Command));
+                "PlaybackPlayNow", "PlaybackNextTrack", "PlaybackVolumeMute", "PlaybackVolumeUp", "PlaybackVolumeDown", "PlaybackPlayLast", "PlaybackPlayNext", "PlaybackPlayPause", "PlaybackPreviousTrack", "PlaybackStop"], bound.Select(b => b.Command));
         // Preferences last: its dialog takes the keyboard from the main window.
         bound = [.. bound.OrderBy(b => b.Command == "EditPreferences")];
 
@@ -494,7 +494,8 @@ public sealed class MenuAndHotkeyTests : MainWindowTestBase
                 "PlaybackSkipBack", "PlaybackSkipForward", "PlaybackMediumSkipBack",
                 "PlaybackMediumSkipForward", "PlaybackLargeSkipBack", "PlaybackLargeSkipForward", "PlaybackStop", "PlaybackStopAfterCurrent",
                 "PlaybackPlayNow", "PlaybackPlayAlbumNow", "PlaybackPlayNext", "PlaybackPlayLast", "PlaybackToggleSkip", "PlaybackPlayAllShuffled", "PlaybackPlayAllInPanelShuffled", "GeneralToggleShuffle", "GeneralToggleRepeatMode",
-                "ViewApplicationMinimise", "ViewToggleShowHeaderBar", "ViewToggleShowUpcomingTracks", "ViewToolbarSeparator",
+                "PlaybackVolumeMute", "PlaybackVolumeDown", "PlaybackVolumeUp",
+                "ViewApplicationMinimise", "ViewToggleShowHeaderBar", "ViewToggleShowUpcomingTracks", "GeneralSelectVolume", "ViewToolbarSeparator",
             ],
             window.Commands.Visible.Select(c => c.Name));
         window.Close();

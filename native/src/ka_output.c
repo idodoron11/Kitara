@@ -1,4 +1,5 @@
 #include "kitara_audio.h"
+#include "ka_gain.h"
 #include "ka_ring.h"
 
 #include "miniaudio.h"
@@ -9,6 +10,7 @@
 #include <string.h>
 
 #define CAPTURE_DEFAULT_RATE 48000u
+#define RAMPS_PER_SECOND 200u /* a change of gain takes 5 ms: too short to hear, too long to click */
 
 struct ka_output {
     int backend;
@@ -18,6 +20,7 @@ struct ka_output {
     int deviceOpen;
     ka_ring ring;
     int ringReady;
+    ka_gain volume;                  /* on the finished mix; outlives close and open */
     uint32_t channels;
     uint32_t sampleRate;
     _Atomic uint64_t framesConsumed;
@@ -67,19 +70,30 @@ static void on_log(void* user, ma_uint32 level, const char* message)
 
 /* ---------------------------------------------------------------- the audio callback */
 
-/* The whole real-time path: copy from the ring, zero what is missing, count what was played. */
+/* The next frames to be heard: from the ring, then through the processing, which acts at once
+ * because it comes after the ring. Devices and the capture output all play what this makes. It runs
+ * on the audio thread: it never allocates, locks, waits or calls managed code. Returns how many
+ * frames there were. */
+static uint32_t render(ka_output* o, float* dst, uint32_t frameCount)
+{
+    uint32_t got = ka_ring_read(&o->ring, dst, frameCount);
+    ka_gain_apply(&o->volume, dst, got, o->channels);
+    atomic_fetch_add_explicit(&o->framesConsumed, got, memory_order_relaxed);
+    return got;
+}
+
+/* The device's callback: renders, and zeroes and counts what is missing. */
 static void on_data(ma_device* device, void* output, const void* input, ma_uint32 frameCount)
 {
     ka_output* o = (ka_output*)device->pUserData;
     float* dst = (float*)output;
     (void)input;
-    ma_uint32 got = ka_ring_read(&o->ring, dst, frameCount);
+    uint32_t got = render(o, dst, frameCount);
     if (got < frameCount) {
         memset(dst + (size_t)got * o->channels, 0, (size_t)(frameCount - got) * o->channels * sizeof(float));
         if (atomic_load_explicit(&o->expectData, memory_order_relaxed))
             atomic_fetch_add_explicit(&o->underrunFrames, frameCount - got, memory_order_relaxed);
     }
-    atomic_fetch_add_explicit(&o->framesConsumed, got, memory_order_relaxed);
 }
 
 /* ---------------------------------------------------------------- lifecycle */
@@ -91,6 +105,7 @@ KA_API int ka_output_create(int backend, ka_output** output)
     ka_output* o = (ka_output*)calloc(1, sizeof *o);
     if (!o) return KA_ERROR_OUT_OF_MEMORY;
     o->backend = backend;
+    ka_gain_init(&o->volume, 1.0f);
     atomic_init(&o->framesConsumed, 0);
     atomic_init(&o->underrunFrames, 0);
     atomic_init(&o->expectData, 0);
@@ -174,14 +189,22 @@ KA_API int ka_output_open(ka_output* o, uint32_t channels, uint32_t sampleRate, 
     return KA_OK;
 }
 
+static int consumer_may_run(ka_output* o)
+{
+    return o->backend == KA_BACKEND_CAPTURE ? atomic_load(&o->captureRunning)
+                                            : (o->deviceOpen && ma_device_is_started(&o->device));
+}
+
 KA_API int ka_output_start(ka_output* o)
 {
     if (!o || !o->ringReady) return KA_ERROR_NOT_OPEN;
+    if (consumer_may_run(o)) return KA_OK;
+    /* Nothing sounds yet, so the volume need not glide: a change made while stopped holds from the first frame. */
+    ka_gain_settle(&o->volume, o->sampleRate / RAMPS_PER_SECOND);
     if (o->backend == KA_BACKEND_CAPTURE) {
         atomic_store(&o->captureRunning, 1);
         return KA_OK;
     }
-    if (ma_device_is_started(&o->device)) return KA_OK;
     atomic_store(&o->stopRequested, 0);
     atomic_store(&o->deviceRunning, 1);
     if (ma_device_start(&o->device) != MA_SUCCESS) {
@@ -223,12 +246,6 @@ KA_API void ka_output_close(ka_output* o)
 
 /* ---------------------------------------------------------------- producer side */
 
-static int consumer_may_run(ka_output* o)
-{
-    return o->backend == KA_BACKEND_CAPTURE ? atomic_load(&o->captureRunning)
-                                            : (o->deviceOpen && ma_device_is_started(&o->device));
-}
-
 KA_API uint32_t ka_output_write(ka_output* o, const float* frames, uint32_t frameCount)
 {
     if (!o || !o->ringReady || !frames) return 0;
@@ -242,11 +259,24 @@ KA_API uint32_t ka_output_writable(ka_output* o)
     return o && o->ringReady ? ka_ring_writable(&o->ring) : 0;
 }
 
-KA_API void ka_output_flush(ka_output* o)
+KA_API uint32_t ka_output_flush(ka_output* o, const float* frames, uint32_t frameCount)
 {
-    if (!o || !o->ringReady) return;
-    if (consumer_may_run(o)) ka_ring_request_flush(&o->ring);
-    else ka_ring_discard(&o->ring);
+    if (!o || !o->ringReady) return 0;
+    if (!frames) frameCount = 0;
+    uint32_t written;
+    if (consumer_may_run(o)) {
+        written = ka_ring_flush(&o->ring, frames, frameCount);
+    } else {
+        ka_ring_discard(&o->ring);
+        written = ka_ring_write(&o->ring, frames, frameCount);
+    }
+    if (written) atomic_store(&o->expectData, 1);
+    return written;
+}
+
+KA_API void ka_output_set_volume(ka_output* o, float gain)
+{
+    if (o) ka_gain_set(&o->volume, gain);
 }
 
 KA_API uint64_t ka_output_frames_consumed(ka_output* o)
@@ -274,9 +304,7 @@ KA_API uint64_t ka_output_underrun_frames(ka_output* o)
 KA_API uint32_t ka_output_capture_drain(ka_output* o, float* dst, uint32_t frameCount)
 {
     if (!o || o->backend != KA_BACKEND_CAPTURE || !o->ringReady || !dst || !atomic_load(&o->captureRunning)) return 0;
-    uint32_t got = ka_ring_read(&o->ring, dst, frameCount);
-    atomic_fetch_add_explicit(&o->framesConsumed, got, memory_order_relaxed);
-    return got;
+    return render(o, dst, frameCount);
 }
 
 KA_API int ka_output_capture_raise(ka_output* o, uint32_t events, const char* message)

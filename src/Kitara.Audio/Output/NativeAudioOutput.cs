@@ -58,15 +58,26 @@ public abstract class NativeAudioOutput : IAudioOutput
     {
         var channels = Format.Channels;
         if (Handle == 0 || channels == 0) return 0;
-        if (interleavedFrames.Length % channels != 0)
-            throw new ArgumentException($"The span must hold whole frames of {channels} samples.", nameof(interleavedFrames));
-        fixed (float* frames = interleavedFrames)
-            return (int)NativeMethods.ka_output_write(Handle, frames, (uint)(interleavedFrames.Length / channels));
+        var count = WholeFrames(interleavedFrames, channels);
+        fixed (float* frames = interleavedFrames) return (int)NativeMethods.ka_output_write(Handle, frames, count);
     }
 
-    public void Flush()
+    public unsafe int Flush(ReadOnlySpan<float> replacement = default)
     {
-        if (Handle != 0) NativeMethods.ka_output_flush(Handle);
+        var channels = Format.Channels;
+        if (Handle == 0 || channels == 0) return 0;
+        var count = WholeFrames(replacement, channels);
+        fixed (float* frames = replacement) return (int)NativeMethods.ka_output_flush(Handle, frames, count);
+    }
+
+    private static uint WholeFrames(ReadOnlySpan<float> interleavedFrames, int channels) =>
+        interleavedFrames.Length % channels == 0
+            ? (uint)(interleavedFrames.Length / channels)
+            : throw new ArgumentException($"The span must hold whole frames of {channels} samples.", nameof(interleavedFrames));
+
+    public void SetVolume(double gain)
+    {
+        if (Handle != 0) NativeMethods.ka_output_set_volume(Handle, (float)gain);
     }
 
     public long FramesConsumed => Handle == 0 ? 0 : (long)NativeMethods.ka_output_frames_consumed(Handle);

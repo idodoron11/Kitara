@@ -66,6 +66,8 @@ public sealed partial class Player : IPlayer
 
     public void Seek(TimeSpan position) => TryPost(() => DoSeek(position));
 
+    public void SetVolume(double gain) => _engine.SetVolume(gain);
+
     public void Dispose()
     {
         if (_queue.IsAddingCompleted) return;

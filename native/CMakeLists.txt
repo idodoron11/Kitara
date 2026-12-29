@@ -37,6 +37,7 @@ FetchContent_MakeAvailable(miniaudio libebur128)
 # test program, so the tests exercise the same objects that ship.
 add_library(kitara_audio_objects OBJECT
   src/ka_ring.c
+  src/ka_gain.c
   src/ka_convert.c
   src/ka_output.c
   src/miniaudio_impl.c)

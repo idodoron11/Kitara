@@ -220,6 +220,64 @@ public sealed class AudioEngineTests : IDisposable
     }
 
     [Fact]
+    public void A_device_that_reads_the_moment_a_seek_flushes_finds_the_new_frames()
+    {
+        var path = TestMedia.WriteToneWav(_folder, "tone-5s.wav", 48000, 5 * 48000);
+        using var capture = new CaptureAudioOutput();
+        var output = new ReadsAsItIsFlushed(capture);
+        using var engine = new AudioEngine(output, NullLogger<AudioEngine>.Instance);
+        Assert.Equal(AudioError.None, engine.Open(path).Error);
+        Assert.Equal(AudioError.None, engine.Play());
+
+        engine.Seek(TimeSpan.FromSeconds(3));
+        engine.Seek(TimeSpan.FromSeconds(1)); // over a full ring again
+
+        Assert.Equal([480, 480], output.FramesRead);
+        Assert.Equal(TimeSpan.FromSeconds(1.01), engine.Position);
+    }
+
+    /// <summary>The capture output, with a device that reads one 10 ms period as soon as a flush returns.</summary>
+    private sealed class ReadsAsItIsFlushed(CaptureAudioOutput capture) : IAudioOutput
+    {
+        public List<int> FramesRead { get; } = [];
+
+        public int Flush(ReadOnlySpan<float> replacement = default)
+        {
+            var accepted = capture.Flush(replacement);
+            FramesRead.Add(capture.Drain(new float[480 * 2]));
+            return accepted;
+        }
+
+        public AudioOutputResult Open(AudioFormat format) => capture.Open(format);
+
+        public AudioFormat Format => capture.Format;
+
+        public AudioOutputResult Start() => capture.Start();
+
+        public AudioOutputResult Stop() => capture.Stop();
+
+        public void Close() => capture.Close();
+
+        public int Write(ReadOnlySpan<float> interleavedFrames) => capture.Write(interleavedFrames);
+
+        public void SetVolume(double gain) => capture.SetVolume(gain);
+
+        public long FramesConsumed => capture.FramesConsumed;
+
+        public long ReadPosition => capture.ReadPosition;
+
+        public void MarkEndOfStream() => capture.MarkEndOfStream();
+
+        public long UnderrunFrames => capture.UnderrunFrames;
+
+        public event EventHandler<AudioOutputErrorEventArgs>? DeviceLost { add => capture.DeviceLost += value; remove => capture.DeviceLost -= value; }
+
+        public event EventHandler<AudioOutputErrorEventArgs>? Error { add => capture.Error += value; remove => capture.Error -= value; }
+
+        public void Dispose() { }
+    }
+
+    [Fact]
     public void A_raw_streams_estimated_length_is_followed_by_its_exact_length_without_delaying_the_open()
     {
         // ADTS AAC carries no length: FFmpeg guesses from the bit rate. Counting the packets is exact

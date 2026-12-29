@@ -54,6 +54,26 @@ public sealed class CommandDispatcherTests
     }
 
     [Fact]
+    public async Task A_command_that_takes_a_value_runs_with_it_and_is_not_listed()
+    {
+        var dispatcher = new CommandDispatcher();
+        var ran = new List<string>();
+        dispatcher.Ran += (_, name) => ran.Add(name);
+        Assert.False(dispatcher.Run("PlaybackVolumeGoto", 0.5));
+        var level = 0.0;
+        dispatcher.RegisterWithValue("PlaybackVolumeGoto", value => level = value);
+
+        Assert.True(dispatcher.Run("PlaybackVolumeGoto", 0.5));
+        Assert.Equal(0.5, level);
+        Assert.Equal(["PlaybackVolumeGoto"], ran);
+
+        // Without a value there is nothing to run, and a menu has none to give.
+        Assert.False(await dispatcher.RunAsync("PlaybackVolumeGoto"));
+        Assert.Empty(dispatcher.Visible);
+        Assert.Throws<InvalidOperationException>(() => dispatcher.Register("PlaybackVolumeGoto", () => { }));
+    }
+
+    [Fact]
     public void Only_catalogue_commands_take_a_handler_and_each_takes_one()
     {
         var dispatcher = new CommandDispatcher();

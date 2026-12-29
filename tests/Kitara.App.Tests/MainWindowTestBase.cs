@@ -1,4 +1,5 @@
 using System.Globalization;
+using Avalonia.Controls;
 using Avalonia.Threading;
 using Kitara.App.Controls.TrackList;
 using Kitara.App.Features.Preferences;
@@ -110,11 +111,14 @@ public abstract class MainWindowTestBase : PlaybackTestBase
         return window;
     }
 
+    /// <summary>What the volume button's pop-up shows; only while it is open does it have a top level.</summary>
+    protected static Control VolumePopup(Window window) => (Control)((Flyout)Part<Button>(window, "VolumeButton").Flyout!).Content!;
+
     /// <summary>Every section of the real app's Preferences dialog, in its order.</summary>
     protected static IReadOnlyList<PreferencesSection> AllSections(MainWindow window, Languages languages) =>
     [
         new LanguageSection(languages), new ThemeModeSection(), new FontSection(), new HotkeysSection(window.Commands, window.HostOs),
-        new OnStartupSection(), new NowPlayingSection(window.Commands), new ShuffleSection(), new PlaybackSection(), new ConfirmCloseSection(),
+        new OnStartupSection(), new SoundEffectsSection(), new NowPlayingSection(window.Commands), new ShuffleSection(), new PlaybackSection(), new ConfirmCloseSection(),
     ];
 
     /// <summary>Adds the files in the music folder to the <b>Library</b> and waits until the track list shows <paramref name="count"/> <b>Tracks</b>.</summary>

@@ -280,6 +280,8 @@ public sealed partial class NowPlaying : INowPlaying
 
     public void Seek(TimeSpan position) => TryPost(() => _player.Seek(position));
 
+    public void SetVolume(double gain) => _player.SetVolume(gain);
+
     public void Dispose()
     {
         if (_queue.IsAddingCompleted) return;

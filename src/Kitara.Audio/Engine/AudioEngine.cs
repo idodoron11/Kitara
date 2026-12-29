@@ -10,6 +10,9 @@ namespace Kitara.Audio;
 public sealed partial class AudioEngine : IAudioEngine
 {
     private const int Channels = 2;
+
+    // At most KA_RING_SPARE_FRAMES (native/src/ka_ring.h): a seek hands its first chunk over in one
+    // step, and over a full ring no more than that fits.
     private const int ChunkFrames = 4096;
 
     private readonly IAudioOutput _output;
@@ -145,14 +148,16 @@ public sealed partial class AudioEngine : IAudioEngine
         var frame = (long)((Int128)position.Ticks * _sampleRate / TimeSpan.TicksPerSecond);
         LogSeek(_logger, position);
         _producer = new Producer(this, _decoder, written);
-        // Seek and decode the first chunk while the old frames still play, then flush and refill at
-        // once: the flush frees the whole ring, so the device's next read finds the new frames.
+        // Seek and decode the first chunk while the old frames still play, then have it take their
+        // place: the device's next read finds it, however late the rest of the refill comes.
         var sought = _producer.SeekAndDecode(position);
-        _output.Flush();
         lock (_positionLock) (_segmentFrame, _segmentWritten) = (frame, written);
+        _producer.FlushOutput();
         if (!sought || !_producer.PrefillOrFail()) return;
         _producer.Start();
     }
+
+    public void SetVolume(double gain) => _output.SetVolume(gain);
 
     public void Close()
     {
@@ -235,6 +240,9 @@ public sealed partial class AudioEngine : IAudioEngine
             }
         }
 
+        /// <summary>Flushes the output, with what is decoded and not written yet in place of what it held.</summary>
+        public void FlushOutput() => Wrote(engine._output.Flush(Pending));
+
         /// <summary>Prefills. False if that failed (already reported).</summary>
         public bool PrefillOrFail()
         {
@@ -296,11 +304,17 @@ public sealed partial class AudioEngine : IAudioEngine
         {
             Decode();
             if (_frames == 0) return false;
-            var written = engine._output.Write(_buffer.AsSpan(_offset * Channels, _frames * Channels));
-            _offset += written;
-            _frames -= written;
-            _framesWritten += written;
-            return written > 0;
+            return Wrote(engine._output.Write(Pending)) > 0;
+        }
+
+        private ReadOnlySpan<float> Pending => _buffer.AsSpan(_offset * Channels, _frames * Channels);
+
+        private int Wrote(int frames)
+        {
+            _offset += frames;
+            _frames -= frames;
+            _framesWritten += frames;
+            return frames;
         }
 
         /// <summary>Decodes the next chunk if none is pending; at the end of the file, marks the end of stream.</summary>

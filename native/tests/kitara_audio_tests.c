@@ -1,6 +1,7 @@
 /* Kitara native wrapper tests. Runs under CTest (cmake --workflow --preset default).
  * Each test is a function; CHECK records a failure and keeps going. Exit code = failures. */
 #include "ka_convert.h"
+#include "ka_gain.h"
 #include "ka_ring.h"
 #include "kitara_audio.h"
 #include "miniaudio.h"
@@ -136,7 +137,7 @@ static void test_flush_drops_exactly_the_frames_written_before_it(void)
 
     fill_sequence(in, 0, 50, 2);
     CHECK(ka_ring_write(&ring, in, 50) == 50);
-    ka_ring_request_flush(&ring);
+    ka_ring_flush(&ring, NULL, 0);
     fill_sequence(in, 1000, 30, 2);
     CHECK(ka_ring_write(&ring, in, 30) == 30);
 
@@ -157,7 +158,7 @@ static void test_flushed_frames_free_their_space_for_the_frames_after_the_flush(
     fill_sequence(in, 0, 100, 2);
     CHECK(ka_ring_write(&ring, in, 100) == 100);
     CHECK(ka_ring_writable(&ring) == 0);
-    ka_ring_request_flush(&ring);
+    ka_ring_flush(&ring, NULL, 0);
     CHECK(ka_ring_writable(&ring) == 100);
     fill_sequence(in, 5000, 100, 2);
     CHECK(ka_ring_write(&ring, in, 100) == 100);
@@ -165,6 +166,82 @@ static void test_flushed_frames_free_their_space_for_the_frames_after_the_flush(
     CHECK(ka_ring_read(&ring, out, 100) == 100);
     CHECK(is_sequence(out, 5000, 100, 2));
     CHECK(ka_ring_read_position(&ring) == 200);
+    ka_ring_uninit(&ring);
+}
+
+static void test_a_flush_hands_over_its_replacement_even_when_the_ring_is_full(void)
+{
+    ka_ring ring;
+    static float in[2 * 10000], out[2 * 10000];
+    CHECK(ka_ring_init(&ring, 2, 10000) == 0);
+    uint64_t dropped = 0;
+
+    /* Twice, so the second flush also comes before the consumer has applied the first. */
+    fill_sequence(in, 0, 10000, 2);
+    CHECK(ka_ring_write(&ring, in, 10000) == 10000);
+    CHECK(ka_ring_read(&ring, out, 1) == 1);
+    CHECK(ka_ring_write(&ring, in, 1) == 1);
+    dropped += 10001;
+    for (int round = 0; round < 2; round++) {
+        fill_sequence(in, 20000, 4096, 2);
+        CHECK(ka_ring_flush(&ring, in, 4096) == 4096);
+        CHECK(ka_ring_writable(&ring) == 10000 - 4096);
+        fill_sequence(in, 20000 + 4096, 10000 - 4096, 2);
+        CHECK(ka_ring_write(&ring, in, 10000) == 10000 - 4096);
+        if (round == 0) dropped += 10000;
+    }
+
+    CHECK(ka_ring_read(&ring, out, 10000) == 10000);
+    CHECK(is_sequence(out, 20000, 10000, 2));
+    CHECK(ka_ring_read_position(&ring) == dropped + 10000);
+    ka_ring_uninit(&ring);
+}
+
+enum { AROUND_ROUNDS = 20000, AROUND_CAPACITY = 5000, AROUND_PERIOD = 16, AROUND_READS = 200, AROUND_REPLACED = 4096 };
+
+typedef struct {
+    ka_ring* ring;
+    _Atomic int started;   /* rounds the consumer has begun to read in */
+    _Atomic int stage;     /* minus the round once its ring is full, the round once its flush has returned */
+    _Atomic int finished;  /* rounds the consumer has stopped reading in */
+    int shortReads;
+} around_args;
+
+/* In each round reads small periods from before the flush until after it: fewer frames than the
+ * ring holds on either side, so an empty ring is never the reader's own doing. */
+static void around_consumer(void* p)
+{
+    around_args* a = (around_args*)p;
+    float period[SPSC_CHANNELS * AROUND_PERIOD];
+    for (int round = 1; round <= AROUND_ROUNDS; round++) {
+        while (atomic_load(&a->stage) != -round) yield_now();
+        for (int i = 0, over = 0; i < AROUND_READS && !over; i++) {
+            over = atomic_load(&a->stage) == round; /* then one more read, after it */
+            if (ka_ring_read(a->ring, period, AROUND_PERIOD) != AROUND_PERIOD) a->shortReads++;
+            atomic_store(&a->started, round);
+        }
+        atomic_store(&a->finished, round);
+    }
+}
+
+static void test_a_read_at_any_moment_of_a_flush_with_a_replacement_is_full(void)
+{
+    ka_ring ring;
+    static float frames[SPSC_CHANNELS * AROUND_CAPACITY];
+    CHECK(ka_ring_init(&ring, SPSC_CHANNELS, AROUND_CAPACITY) == 0);
+    around_args args = { &ring, 0, 0, 0, 0 };
+    thread_start start = { around_consumer, &args };
+    test_thread consumer = thread_run(&start);
+    for (int round = 1; round <= AROUND_ROUNDS; round++) {
+        ka_ring_write(&ring, frames, AROUND_CAPACITY); /* full */
+        atomic_store(&args.stage, -round);
+        while (atomic_load(&args.started) != round) yield_now(); /* the flush comes while it reads */
+        CHECK(ka_ring_flush(&ring, frames, AROUND_REPLACED) == AROUND_REPLACED);
+        atomic_store(&args.stage, round);
+        while (atomic_load(&args.finished) != round) yield_now();
+    }
+    thread_join(consumer);
+    CHECK(args.shortReads == 0);
     ka_ring_uninit(&ring);
 }
 
@@ -191,9 +268,14 @@ static void flush_producer(void* p)
         next += want;
         a->lastFrame = next - 1;
         sinceFlush += want;
-        if (sinceFlush > 3000 + next_random(&rng) % 5000 && next + FLUSH_SKIP < FLUSH_FRAMES) {
-            ka_ring_request_flush(a->ring);
+        if (sinceFlush > 3000 + next_random(&rng) % 5000 && next + FLUSH_SKIP + 1000 < FLUSH_FRAMES) {
             next += FLUSH_SKIP;
+            /* Every other flush brings the frames that follow the jump with it. */
+            uint32_t replaced = next_random(&rng) % 2 ? 1 + next_random(&rng) % 1000 : 0;
+            fill_sequence(chunk, next, replaced, SPSC_CHANNELS);
+            replaced = ka_ring_flush(a->ring, chunk, replaced);
+            next += replaced;
+            if (replaced) a->lastFrame = next - 1;
             sinceFlush = 0;
         }
     }
@@ -257,7 +339,7 @@ static void test_read_position_counts_frames_read_and_frames_dropped_by_a_flush(
     CHECK(ka_ring_read_position(&ring) == 30);
 
     /* A flush requested while the consumer runs moves the read position only when applied. */
-    ka_ring_request_flush(&ring);
+    ka_ring_flush(&ring, NULL, 0);
     CHECK(ka_ring_read_position(&ring) == 30);
     fill_sequence(in, 500, 10, 2);
     CHECK(ka_ring_write(&ring, in, 10) == 10);
@@ -266,6 +348,26 @@ static void test_read_position_counts_frames_read_and_frames_dropped_by_a_flush(
     /* 80 frames were written before the flush: the post-flush frames start there. */
     CHECK(ka_ring_read_position(&ring) == 80 + 4);
     ka_ring_uninit(&ring);
+}
+
+static void test_a_gain_takes_its_target_without_a_lock_and_ramps_across_reads(void)
+{
+    ka_gain gain;
+    float frames[2 * 10];
+    ka_gain_init(&gain, 1.0f);
+    ka_gain_settle(&gain, 8);
+    CHECK(atomic_is_lock_free(&gain.target));
+
+    /* 1 to 0 over 8 frames, read 5 at a time: an eighth less per frame, in both channels. */
+    ka_gain_set(&gain, 0.0f);
+    for (int i = 0; i < 20; i++) frames[i] = 1.0f;
+    ka_gain_apply(&gain, frames, 5, 2);
+    ka_gain_apply(&gain, frames + 2 * 5, 5, 2);
+    for (int i = 0; i < 10; i++) {
+        float expected = i < 8 ? 1.0f - (float)(i + 1) / 8.0f : 0.0f;
+        CHECK(frames[i * 2] == expected);
+        CHECK(frames[i * 2 + 1] == expected);
+    }
 }
 
 enum { CONVERT_SAMPLES = 1 << 16 };
@@ -393,14 +495,14 @@ static void test_stopped_capture_output_hands_back_nothing_and_flush_empties_it(
     fill_sequence(in, 0, 100, 2);
     CHECK(ka_output_write(out, in, 100) == 100);
     CHECK(ka_output_capture_drain(out, back, 100) == 0); /* not started */
-    ka_output_flush(out);
+    ka_output_flush(out, NULL, 0);
     CHECK(ka_output_writable(out) == 48000);
     CHECK(ka_output_start(out) == KA_OK);
     CHECK(ka_output_capture_drain(out, back, 100) == 0);
 
     /* Flush while running: frames written after the flush survive. */
     CHECK(ka_output_write(out, in, 50) == 50);
-    ka_output_flush(out);
+    ka_output_flush(out, NULL, 0);
     fill_sequence(in, 500, 20, 2);
     CHECK(ka_output_write(out, in, 20) == 20);
     CHECK(ka_output_capture_drain(out, back, 100) == 20);
@@ -514,7 +616,7 @@ static void test_null_backend_refills_at_once_after_a_flush_and_counts_a_flush_g
     CHECK(wait_consumed(out, 480));
     uint64_t underrunBefore = ka_output_underrun_frames(out);
     double flushedAt = now_seconds();
-    ka_output_flush(out);
+    ka_output_flush(out, NULL, 0);
     CHECK(ka_output_writable(out) == rate);
     CHECK(ka_output_write(out, tone, rate) == rate);
     double refilledAt = now_seconds();
@@ -527,7 +629,7 @@ static void test_null_backend_refills_at_once_after_a_flush_and_counts_a_flush_g
     CHECK(ka_output_underrun_frames(out) - underrunBefore <= gapFrames + rate / 50);
 
     /* A flush that nothing refills leaves the device starving: that silence is an underrun. */
-    ka_output_flush(out);
+    ka_output_flush(out, NULL, 0);
     sleep_ms(100);
     CHECK(ka_output_underrun_frames(out) > 0);
     ka_output_destroy(out);
@@ -557,8 +659,11 @@ int main(void)
     test_flush_drops_exactly_the_frames_written_before_it();
     test_read_position_counts_frames_read_and_frames_dropped_by_a_flush();
     test_flushed_frames_free_their_space_for_the_frames_after_the_flush();
+    test_a_flush_hands_over_its_replacement_even_when_the_ring_is_full();
+    test_a_read_at_any_moment_of_a_flush_with_a_replacement_is_full();
     test_flushes_never_hand_the_consumer_torn_or_stale_frames();
     test_discard_empties_the_ring_while_no_consumer_runs();
+    test_a_gain_takes_its_target_without_a_lock_and_ramps_across_reads();
     test_f32_to_s32_keeps_every_24_bit_sample_through_an_s24_device_format();
     test_f32_to_s32_keeps_every_16_bit_sample_through_an_s16_device_format();
     test_f32_to_s32_clamps_full_scale_and_beyond();
