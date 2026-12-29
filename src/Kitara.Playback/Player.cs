@@ -104,21 +104,9 @@ public sealed partial class Player : IPlayer
 
     public event EventHandler<PlayerSnapshot>? Changed;
 
-    public Task<PlayerSnapshot> OpenAsync(string path) => OpenAsync(() => OpenAndPlay(path));
+    public Task<PlayerSnapshot> OpenAsync(string path) => RunAsync(() => OpenAndPlay(path));
 
-    public Task<PlayerSnapshot> OpenPausedAsync(string path, TimeSpan position) => OpenAsync(() => OpenAndPause(path, position));
-
-    private Task<PlayerSnapshot> OpenAsync(Action open)
-    {
-        var done = new TaskCompletionSource<PlayerSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
-        if (!TryPost(() =>
-            {
-                try { open(); }
-                finally { done.SetResult(_current); }
-            }))
-            done.SetResult(Current);
-        return done.Task;
-    }
+    public Task<PlayerSnapshot> OpenPausedAsync(string path, TimeSpan position) => RunAsync(() => OpenAndPause(path, position));
 
     public void Play() => TryPost(DoPlay);
 
@@ -138,28 +126,14 @@ public sealed partial class Player : IPlayer
     {
         var next = new NextFile(path, crossfade);
         if (!TryPost(() => PrepareNext(next))) next.Done.TrySetResult(null);
-        return next.Done.Task;
+        return next.Done.Task; // once it is no longer _next, or can start: at the latest when the thread ends
     }
 
-    public Task<PlayerSnapshot> HoldNextAsync()
+    public Task<PlayerSnapshot> HoldNextAsync() => RunAsync(() =>
     {
-        var done = new TaskCompletionSource<PlayerSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
-        if (!TryPost(() =>
-            {
-                // Now Playing waits for the answer, so there is one whatever fails.
-                try
-                {
-                    KeepFromJoining();
-                    if (_next is { } next) next.IsHeld = true;
-                }
-                finally
-                {
-                    done.SetResult(_current);
-                }
-            }))
-            done.SetResult(Current);
-        return done.Task;
-    }
+        Try(KeepFromJoining); // if that fails, where the player is is still the answer
+        if (_next is { } next) next.IsHeld = true;
+    });
 
     public void LetNextStart(Crossfade? crossfade = null) => TryPost(() =>
     {
@@ -200,25 +174,28 @@ public sealed partial class Player : IPlayer
         while (!_queue.IsCompleted)
         {
             var wait = _current.State == PlayerState.Playing ? PositionInterval : Timeout.InfiniteTimeSpan;
-            try
+            if (_queue.TryTake(out var action, wait))
             {
-                if (_queue.TryTake(out var action, wait))
-                {
-                    FollowJoin(); // a command is about the file that is heard
-                    action();
-                }
+                Try(FollowJoin); // a command is about the file that is heard
+                Try(action);
+            }
 
-                if (_current.State == PlayerState.Playing && Stopwatch.GetElapsedTime(_lastPositionUpdate) >= PositionInterval)
-                    UpdatePosition();
-            }
-            catch (InvalidOperationException) when (_queue.IsCompleted)
-            {
-                break;
-            }
-            catch (Exception ex)
-            {
-                LogCommandFailed(_logger, ex);
-            }
+            if (_current.State == PlayerState.Playing && Stopwatch.GetElapsedTime(_lastPositionUpdate) >= PositionInterval) Try(UpdatePosition);
+        }
+
+        _next?.Done.TrySetResult(null); // all else that was asked has run
+    }
+
+    /// <summary>Runs one step. What it throws is logged and holds up nothing that comes after it.</summary>
+    private void Try(Action step)
+    {
+        try
+        {
+            step();
+        }
+        catch (Exception ex)
+        {
+            LogCommandFailed(_logger, ex);
         }
     }
 
@@ -270,13 +247,29 @@ public sealed partial class Player : IPlayer
     {
         if (_next is not { } next || _fade is { Then: AfterFade.Switch }) return;
         next.IsReady = false;
-        var opening = next.Opening = _engine.PrepareNextAsync(next.Path);
+        Task<AudioOpenResult> opening;
+        try
+        {
+            opening = _engine.PrepareNextAsync(next.Path);
+        }
+        catch (Exception ex)
+        {
+            opening = Task.FromException<AudioOpenResult>(ex);
+        }
+
+        next.Opening = opening;
         opening.ContinueWith(opened => TryPost(() => TakeOpenedNext(next, opened)), TaskScheduler.Default);
     }
 
     private void TakeOpenedNext(NextFile next, Task<AudioOpenResult> opened)
     {
         if (next != _next || next.Opening != opened) return; // discarded, or opened again since
+        if (!opened.IsCompletedSuccessfully)
+        {
+            GiveUpNext(next, opened.Exception?.GetBaseException() ?? new TaskCanceledException(opened));
+            return;
+        }
+
         if (opened.Result is { Succeeded: false } failed)
         {
             _next = null;
@@ -287,13 +280,31 @@ public sealed partial class Player : IPlayer
 
         next.IsReady = true;
         JoinWhenReady();
-        next.Done.TrySetResult(null);
+        next.Done.TrySetResult(null); // unless it could not
+    }
+
+    /// <summary>The engine threw over the next file: the open one ends as without it.</summary>
+    private void GiveUpNext(NextFile next, Exception why)
+    {
+        LogCommandFailed(_logger, why);
+        _next = null;
+        next.Done.TrySetResult(new PlayerError(AudioError.UnreadableFile, next.Path, why.Message));
+        Try(_engine.DropPrepared);
+        TryPost(StopIfEnded); // it may have ended, and what runs now may still count on it
     }
 
     /// <summary>Lets the next file start where the open one ends or their crossfade begins, or at once if it waited for this. Not while a fade leads somewhere else first.</summary>
     private void JoinWhenReady()
     {
-        if (_next is { IsReady: true, IsHeld: false } && _fade is null or { Then: AfterFade.Hold, SeekTo: null }) _engine.JoinPrepared(_next.Crossfade);
+        if (_next is not { IsReady: true, IsHeld: false } next || _fade is not (null or { Then: AfterFade.Hold, SeekTo: null })) return;
+        try
+        {
+            _engine.JoinPrepared(next.Crossfade);
+        }
+        catch (Exception ex)
+        {
+            GiveUpNext(next, ex);
+        }
     }
 
     /// <summary>From here on the open file stays the open one, until <see cref="JoinWhenReady"/>.</summary>
@@ -304,10 +315,10 @@ public sealed partial class Player : IPlayer
 
     private void DropNext()
     {
-        KeepFromJoining();
+        Try(KeepFromJoining); // a stop or another file does not depend on it
         if (_next is not { } next) return;
         _next = null;
-        if (next.Opening is not null) _engine.DropPrepared(); // else what is prepared there is to take over from the open one
+        if (next.Opening is not null) Try(_engine.DropPrepared); // else what is prepared there is to take over from the open one
         next.Done.TrySetResult(null);
     }
 
@@ -318,12 +329,26 @@ public sealed partial class Player : IPlayer
         // Before the engine reports anything about it.
         Interlocked.Increment(ref _openId);
         Interlocked.Increment(ref _heardFile);
-        var file = _engine.FollowJoin()!;
+        AudioFileInfo? file = null;
+        Exception? failure = null;
+        try
+        {
+            file = _engine.FollowJoin();
+        }
+        catch (Exception ex)
+        {
+            LogCommandFailed(_logger, ex);
+            failure = ex;
+        }
+
         _next = null;
+        next.Done.TrySetResult(null);
         _joinCount++;
         _brokenOnPause = null;
         LogPlaying(_logger, next.Path);
-        Publish(new PlayerSnapshot(_current.State, next.Path, file.Duration, _engine.Position, null));
+        Publish(new PlayerSnapshot(_current.State, next.Path, file?.Duration ?? TimeSpan.Zero, failure is null ? _engine.Position : TimeSpan.Zero, null));
+        // It is the one that is heard, but the engine cannot go on with it.
+        if (failure is not null) DoFail(_heardFile, new AudioFailedEventArgs(AudioError.UnreadableFile, failure.Message));
     }
 
     /// <summary>Stops when the open file has ended and there is nothing left to wait for.</summary>
@@ -486,8 +511,8 @@ public sealed partial class Player : IPlayer
 
     private void DoSeek(TimeSpan position)
     {
-        if (!_current.IsPlayingOrPaused) return;
         KeepFromJoining();
+        if (!_current.IsPlayingOrPaused) return;
         if (position < TimeSpan.Zero) position = TimeSpan.Zero;
         // A zero duration means unknown: the engine then stops at the real end (a seek past it ends the track).
         if (_current.Duration > TimeSpan.Zero && position > _current.Duration) position = _current.Duration;
@@ -673,6 +698,30 @@ public sealed partial class Player : IPlayer
             Publish(_current with { Duration = file.Duration });
             JoinWhenReady(); // a crossfade begins at another place now
         });
+    }
+
+    /// <summary>
+    /// Queues a command that somebody waits for. The task always completes: with where the player is after the command, or
+    /// at once after Dispose; or with what the command threw, which is logged too.
+    /// </summary>
+    private Task<PlayerSnapshot> RunAsync(Action command)
+    {
+        var done = new TaskCompletionSource<PlayerSnapshot>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (!TryPost(() =>
+            {
+                try
+                {
+                    command();
+                    done.SetResult(_current);
+                }
+                catch (Exception ex)
+                {
+                    done.SetException(ex);
+                    throw;
+                }
+            }))
+            done.SetResult(Current);
+        return done.Task;
     }
 
     private bool TryPost(Action action)

@@ -349,22 +349,27 @@ public sealed partial class NowPlaying : INowPlaying
     {
         foreach (var action in _queue.GetConsumingEnumerable())
         {
-            try
-            {
-                action();
-            }
-            catch (Exception ex)
-            {
-                LogCommandFailed(_logger, ex);
-            }
-
+            Try(action);
             PrepareNext();
         }
 
         // Disposed: what was asked before has run.
-        DiscardNext();
-        Save();
-        _saver.WaitUntilSaved();
+        Try(DiscardNext);
+        Try(Save);
+        Try(_saver.WaitUntilSaved);
+    }
+
+    /// <summary>Runs one step. What it throws is logged and holds up nothing that comes after it.</summary>
+    private void Try(Action step)
+    {
+        try
+        {
+            step();
+        }
+        catch (Exception ex)
+        {
+            LogCommandFailed(_logger, ex);
+        }
     }
 
     /// <summary>Brings back the list saved in the Library, or deletes it, as the start-up mode says.</summary>
@@ -790,7 +795,7 @@ public sealed partial class NowPlaying : INowPlaying
     /// </summary>
     private bool TryPost(Action command) => TryEnqueue(() =>
     {
-        HoldNext();
+        Try(HoldNext); // the command runs whatever that does
         command();
     });
 

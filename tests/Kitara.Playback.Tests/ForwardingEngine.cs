@@ -37,7 +37,7 @@ internal abstract class ForwardingEngine(IAudioEngine inner) : IAudioEngine
 
     public void SetVolume(double gain) => inner.SetVolume(gain);
 
-    public void Close() => inner.Close();
+    public virtual void Close() => inner.Close();
 
     public TimeSpan Position => inner.Position;
 

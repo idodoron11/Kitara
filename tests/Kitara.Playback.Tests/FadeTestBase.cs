@@ -35,7 +35,7 @@ public abstract class FadeTestBase : IClassFixture<FadeTestBase.Files>, IDisposa
         _player = new Player(_breaking, NullLogger<Player>.Instance, _time);
     }
 
-    public void Dispose()
+    public virtual void Dispose()
     {
         _player.Dispose();
         _engine.Dispose();

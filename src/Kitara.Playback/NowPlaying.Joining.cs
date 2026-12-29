@@ -1,4 +1,5 @@
 using Kitara.Audio;
+using Kitara.Fields;
 
 namespace Kitara.Playback;
 
@@ -66,6 +67,7 @@ public sealed partial class NowPlaying
         catch (Exception ex)
         {
             LogCommandFailed(_logger, ex);
+            Try(DiscardNext); // rather a gap than one that stays held, or is not the right one
         }
     }
 
@@ -162,6 +164,9 @@ public sealed partial class NowPlaying
             passedOver = error;
         }
 
-        FollowStarted(next.Entry, FieldsOf(next.Entry), passed, passedOver);
+        // It is heard already, so it is the playing one also when its Fields cannot be read.
+        var fields = FieldValues.Empty;
+        Try(() => fields = FieldsOf(next.Entry));
+        FollowStarted(next.Entry, fields, passed, passedOver);
     }
 }
