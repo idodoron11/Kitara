@@ -1,12 +1,12 @@
 namespace Kitara.Playback;
 
 /// <summary>
-/// Playback's single-file player (milestone 01): open a file (it starts playing), play, pause,
-/// toggle, stop and seek. Every command is queued to Playback's own thread and returns at once; every change is
-/// raised as <see cref="Changed"/> on that thread, carrying an immutable snapshot. While playing,
-/// position updates are raised about 10 times a second. A pause, a stop and a replaced file are heard
-/// fading out (<see cref="SetSmoothFades"/>), but the snapshot shows what was asked for from the start
-/// of the fade, and commands during it act on that.
+/// Playback's single-file player: open a file (it starts playing), play, pause, toggle, stop and seek.
+/// Every command is queued to Playback's own thread and returns at once; every change is raised as
+/// <see cref="Changed"/> on that thread, carrying an immutable snapshot. While playing, position
+/// updates are raised about 10 times a second. A pause, a stop and a replaced file are heard fading
+/// out (<see cref="SetSmoothFades"/>), and a seek is heard as a cut of a few milliseconds, but the
+/// snapshot shows what was asked for from the start, and commands meanwhile act on that.
 /// </summary>
 public interface IPlayer : IDisposable
 {

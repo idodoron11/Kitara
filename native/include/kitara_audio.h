@@ -7,11 +7,11 @@
  *   KA_BACKEND_NULL     miniaudio's null backend, a real device thread with no sound (CI lifecycle tests).
  *
  * The device callback takes frames out of the ring, applies the volume and the fade, zero-fills any
- * shortfall and counts them; a capture output runs the same code. It never allocates, locks or waits. Processing
- * sits behind the ring so that a change is heard at once, not after what is buffered: settings
- * reach the callback as whole values swapped in atomically. Nothing calls back into the host: there
- * is no callback registration in this API, so no managed code ever runs on the audio thread.
- * Notifications (device lost, errors) are delivered by a host thread blocking in
+ * shortfall and counts them; a capture output runs the same code. It never allocates, locks or
+ * waits. Processing sits behind the ring so that a change is heard at once, not after what is
+ * buffered: settings reach the callback as whole values swapped in atomically. Nothing calls back
+ * into the host: there is no callback registration in this API, so no managed code ever runs on the
+ * audio thread. Notifications (device lost, errors) are delivered by a host thread blocking in
  * ka_output_wait_events.
  *
  * Shared mode only. The wrapper never changes a device's sample rate, exclusive state or the
@@ -99,7 +99,8 @@ KA_API void ka_output_set_volume(ka_output* output, float gain);
  * frame is taken from the ring until the next fade in, though the device runs on. The gain is
  * 1 - ln(p) / ln(100), p being the per cent of the time gone by, from 1 to 100; as short as 5 ms, the
  * least it takes, it is a straight line. A fade out under way is never made longer. It acts behind the
- * ring and beside the volume, as that does. A stopped output holds at once. */
+ * ring and beside the volume, as that does. A stopped output holds at once. A fade out also comes to
+ * its end when the stream does. */
 KA_API void ka_output_fade_out(ka_output* output, uint32_t milliseconds);
 /* Ends a hold or turns a fade out around: up to full level in a straight line that takes this long
  * from silence, and less from a level already reached. 0 is full level at once, for the start of a
@@ -119,8 +120,9 @@ KA_API uint64_t ka_output_read_position(ka_output* output);
 /* Producer call: no frames follow until the next write, so the silence the device plays after the
  * last frame is not an underrun. The next write with frames ends that state. */
 KA_API void ka_output_end_of_stream(ka_output* output);
-/* Silent frames the device callback played, other than in a hold, because the ring ran dry while frames were expected
- * (after a write and before end of stream), since open. Capture outputs never underrun. */
+/* Silent frames the device callback played, other than in a hold, because the ring ran dry while
+ * frames were expected (after a write and before end of stream), since open. Capture outputs never
+ * underrun. */
 KA_API uint64_t ka_output_underrun_frames(ka_output* output);
 
 /* Capture outputs only: takes up to frameCount frames into dst, as fast as the caller likes.

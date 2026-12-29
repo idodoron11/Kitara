@@ -334,8 +334,14 @@ KA_API uint64_t ka_output_underrun_frames(ka_output* o)
 KA_API uint32_t ka_output_capture_drain(ka_output* o, float* dst, uint32_t frameCount)
 {
     if (!o || o->backend != KA_BACKEND_CAPTURE || !o->ringReady || !dst || !atomic_load(&o->captureRunning)) return 0;
+    /* Read first: from here on every frame of the stream is in the ring. */
+    int ended = !atomic_load(&o->expectData);
     uint32_t wanted;
-    return render(o, dst, frameCount, &wanted);
+    uint32_t got = render(o, dst, frameCount, &wanted);
+    /* As in on_data, but only where no frames follow: a reader that is faster than time finds the
+     * ring dry while they are only late. */
+    if (ended) ka_fade_apply(&o->fade, dst + (size_t)got * o->channels, wanted - got, o->channels);
+    return got;
 }
 
 KA_API int ka_output_capture_raise(ka_output* o, uint32_t events, const char* message)

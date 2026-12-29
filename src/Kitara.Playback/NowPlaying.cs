@@ -262,7 +262,7 @@ public sealed partial class NowPlaying : INowPlaying
 
     public void TogglePlayPause() => TryPost(() =>
     {
-        if (IsStopped) DoPlay();
+        if (IsStopped || _isResumedPaused) DoPlay();
         else _player.TogglePlayPause();
     });
 
@@ -479,6 +479,7 @@ public sealed partial class NowPlaying : INowPlaying
     {
         if (!IsStopped)
         {
+            _isResumedPaused = false; // from here on what happens to it leads to the next, as for any other
             _player.Play();
             return;
         }

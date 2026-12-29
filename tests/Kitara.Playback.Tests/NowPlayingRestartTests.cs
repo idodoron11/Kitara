@@ -39,10 +39,13 @@ public sealed class NowPlayingRestartTests : IDisposable
         {
             Library = SqliteLibrary.Open(libraryFolder, new TagReader(), NullLogger<SqliteLibrary>.Instance);
             _engine = new AudioEngine(_capture, NullLogger<AudioEngine>.Instance);
-            _player = new Player(_engine, NullLogger<Player>.Instance);
+            Engine = new BreakingEngine(_engine);
+            _player = new Player(Engine, NullLogger<Player>.Instance);
             NowPlaying = new NowPlaying(_player, Library, NullLogger<NowPlaying>.Instance, startUp: startUp, time: time);
             Recorder = new NowPlayingRecorder(NowPlaying);
         }
+
+        public BreakingEngine Engine { get; }
 
         public SqliteLibrary Library { get; }
 
@@ -366,6 +369,23 @@ public sealed class NowPlayingRestartTests : IDisposable
 
         second.NowPlaying.TogglePlayPause();
         second.Recorder.WaitFor(s => s.State == PlayerState.Playing && s.Position == TimeSpan.FromSeconds(2));
+    }
+
+    [Fact]
+    public async Task A_file_that_breaks_while_it_waits_at_its_position_is_passed_over_by_play()
+    {
+        var first = Start();
+        await first.NowPlaying.PlayNowAsync(await AddTracksAsync("One", "Two"), 0);
+        first.SeekTo(2);
+        var second = Start(startUp: StartUpMode.ResumePosition);
+        Assert.Equal(PlayerState.Paused, second.Restored().State);
+
+        second.Engine.Break(AudioError.CorruptFile);
+        second.NowPlaying.TogglePlayPause();
+
+        var playing = second.Recorder.WaitFor(s => s.State == PlayerState.Playing);
+        Assert.Equal("Two", Title(playing));
+        Assert.Equal(Mp3("One"), playing.PassedOver?.Path);
     }
 
     [Fact]

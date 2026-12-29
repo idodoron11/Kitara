@@ -1,0 +1,234 @@
+using System.Buffers.Binary;
+using System.Diagnostics;
+using Kitara.Audio;
+using Kitara.Audio.Tests;
+using Kitara.Settings.Tests;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Kitara.Playback.Tests;
+
+/// <summary>
+/// A player whose sound is measured on what the capture output plays: the files say in every frame
+/// which one it is, which of its frames, and at what gain. All that is heard is checked for clicks.
+/// </summary>
+public abstract class FadeTestBase : IClassFixture<FadeTestBase.Files>, IDisposable
+{
+    private protected const int Rate = 48000;
+
+    /// <summary>The longest that a cut may take: 5 ms.</summary>
+    private protected const int RampFrames = Rate / 200;
+
+    private protected readonly Files _files;
+    private protected readonly CaptureAudioOutput _capture = new();
+    private protected readonly AudioEngine _engine;
+    private protected readonly BreakingEngine _breaking;
+    private protected readonly FakeTime _time = new();
+    private protected readonly Player _player;
+    private protected readonly List<Heard> _heard = [];
+    private protected Heard _last = Heard.Nothing;
+    private protected int? _endsAt; // the last frame of the brief file, while that plays: it may end at any level
+
+    protected FadeTestBase(Files files)
+    {
+        _files = files;
+        _engine = new AudioEngine(_capture, NullLogger<AudioEngine>.Instance);
+        _breaking = new BreakingEngine(_engine);
+        _player = new Player(_breaking, NullLogger<Player>.Instance, _time);
+    }
+
+    public void Dispose()
+    {
+        _player.Dispose();
+        _engine.Dispose();
+        _capture.Dispose();
+    }
+
+    /// <summary>One frame that was played.</summary>
+    /// <param name="File">The place of its file in <see cref="Files.Paths"/>; -1 when it is silent.</param>
+    /// <param name="Frame">Its place in the file, which starts again every <see cref="Files.Period"/> frames.</param>
+    protected readonly record struct Heard(int File, int Frame, float Gain)
+    {
+        public static Heard Nothing { get; } = new(-1, 0, 0);
+
+        public bool Follows(Heard before) => File == before.File && Frame == (before.Frame + 1) % Files.Period;
+    }
+
+    /// <summary>Three files of 30 s at the output's rate, whose frames can be told apart at any gain.</summary>
+    public sealed class Files : IDisposable
+    {
+        public const int Period = 32767;
+
+        public const int BriefFrames = Rate * 3 / 10;
+
+        private const short Level = 16384;
+
+        private readonly string _folder = TestMedia.TempFolder();
+
+        // The signs of the two channels say which file it is, and their ratio which frame.
+        private static readonly (int Left, int Right)[] Signs = [(1, 1), (1, -1), (-1, 1)];
+
+        public IReadOnlyList<string> Paths { get; }
+
+        /// <summary>As the first, but it lasts only 300 ms.</summary>
+        public string Brief { get; }
+
+        public Files()
+        {
+            Paths = [.. Signs.Select((signs, i) => Write($"{i}.wav", signs, 30 * Rate))];
+            Brief = Write("brief.wav", Signs[0], BriefFrames);
+        }
+
+        private string Write(string name, (int Left, int Right) signs, int frames)
+        {
+            var path = TestMedia.WriteToneWav(_folder, name, Rate, frames, amplitude: 0);
+            var bytes = File.ReadAllBytes(path);
+            for (var i = 0; i < frames; i++)
+            {
+                BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(44 + (i * 4)), (short)(signs.Left * ((i % Period) + 1)));
+                BinaryPrimitives.WriteInt16LittleEndian(bytes.AsSpan(46 + (i * 4)), (short)(signs.Right * Level));
+            }
+
+            File.WriteAllBytes(path, bytes);
+            return path;
+        }
+
+        internal static float LevelOf(float right) => Math.Abs(right) * 32768 / Level;
+
+        internal static int FileOf(float left, float right) => Array.IndexOf(Signs, (Math.Sign(left), Math.Sign(right)));
+
+        internal static int FrameOf(float left, float right) => (int)Math.Round(Math.Abs(left / right) * Level) - 1;
+
+        public void Dispose() => Directory.Delete(_folder, recursive: true);
+    }
+
+    // ------------------------------------------------------------------ listening
+
+    /// <summary>
+    /// Plays up to <paramref name="frames"/> frames, 10 ms at a time as a device does, and checks that
+    /// they hold no click: what is heard goes on frame by frame with a gain that glides, or begins from silence.
+    /// </summary>
+    private protected Heard[] Listen(int frames)
+    {
+        var from = _heard.Count;
+        var period = new float[480 * 2];
+        while (_heard.Count - from < frames)
+        {
+            var got = _capture.Drain(period.AsSpan(0, Math.Min(480, frames - (_heard.Count - from)) * 2));
+            if (got == 0) break;
+            for (var i = 0; i < got; i++) Hear(period[i * 2], period[(i * 2) + 1]);
+            if (_last.Gain == 0) break; // the end of a fade out; what comes next is for the next call
+        }
+
+        return [.. _heard.Skip(from)];
+    }
+
+    private void Hear(float left, float right)
+    {
+        var now = right == 0 ? Heard.Nothing : new Heard(Files.FileOf(left, right), Files.FrameOf(left, right), Files.LevelOf(right));
+        // The steepest: up and in a cut 5 ms for all of it; down at the start of an 80 ms fade its curve, 1 / ln(100) in a hundredth of the time.
+        const float Rise = 1.01f / RampFrames, Fall = 1.01f * 0.2171f / (Rate * 80 / 1000 / 100f);
+        if (_last.Gain == 0 || (_last.File == 0 && _last.Frame == _endsAt))
+        {
+            Assert.True(now.Gain <= Rise || now is { Frame: 0, Gain: >= 1 - Rise }, $"began with a click: {now}");
+        }
+        else
+        {
+            Assert.True(now.Gain - _last.Gain is <= Rise and >= -Fall, $"the level jumped: {_last}, {now}");
+            Assert.True(now.Gain == 0 || now.Follows(_last), $"frames are missing: {_last}, {now}");
+        }
+
+        _last = now;
+        _heard.Add(now);
+    }
+
+    /// <summary>Plays until <paramref name="condition"/> holds.</summary>
+    private protected void ListenUntil(Func<bool> condition, string what, int step = 480)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(20);
+        while (!condition())
+        {
+            Assert.True(DateTime.UtcNow < deadline, $"timed out waiting until {what}; the player: {_player.Current}");
+            if (Listen(step).Length == 0) Thread.Sleep(1);
+        }
+    }
+
+    private protected void WaitUntil(Func<bool> condition, string what) =>
+        Assert.True(SpinWait.SpinUntil(condition, TimeSpan.FromSeconds(20)), $"timed out waiting until {what}; the player: {_player.Current}");
+
+    /// <summary>Plays until the output is silent and holds, and returns what was heard until then.</summary>
+    private protected Heard[] ListenToSilence()
+    {
+        var from = _heard.Count;
+        // Not only by IsFadedOut, which is over once another file starts.
+        ListenUntil(() => _capture.IsFadedOut || (_heard.Count > from && _last.Gain == 0), "it is silent");
+        return [.. _heard.Skip(from)];
+    }
+
+    /// <summary>Plays the brief file up to <paramref name="frames"/>.</summary>
+    private protected async Task PlayBriefAsync(int frames)
+    {
+        await _player.OpenAsync(_files.Brief);
+        _endsAt = Files.BriefFrames - 1;
+        var until = _heard.Count + frames;
+        ListenUntil(() => _heard.Count >= until, "the time is over", step: 48);
+    }
+
+    /// <summary>Takes what plays on a thread of its own, as a device does whatever the player is doing, until disposed; then it has been heard.</summary>
+    private protected Device StartDevice() => new(this);
+
+    private protected sealed class Device : IDisposable
+    {
+        private readonly FadeTestBase _test;
+        private readonly List<float> _played = [];
+        private readonly Thread _thread;
+        private volatile bool _stops;
+
+        public Device(FadeTestBase test)
+        {
+            _test = test;
+            _thread = new Thread(Run) { IsBackground = true };
+            _thread.Start();
+        }
+
+        private void Run()
+        {
+            var period = new float[48 * 2];
+            while (!_stops)
+            {
+                var got = _test._capture.Drain(period);
+                _played.AddRange(period.AsSpan(0, got * 2));
+                if (got > 0) continue;
+                // Not at once again: a fade that goes on without frames would be over before the player hears of anything.
+                var dry = Stopwatch.GetTimestamp();
+                while (Stopwatch.GetElapsedTime(dry) < TimeSpan.FromMilliseconds(0.2)) Thread.SpinWait(10);
+            }
+        }
+
+        public void Dispose()
+        {
+            _stops = true;
+            _thread.Join();
+            for (var i = 0; i < _played.Count; i += 2) _test.Hear(_played[i], _played[i + 1]);
+        }
+    }
+
+    private protected async Task PlayFileAsync(int file) => await _player.OpenAsync(_files.Paths[file]);
+
+    /// <summary>Plays the first file for the given time, in full.</summary>
+    private protected async Task PlayAsync(double seconds = 1)
+    {
+        await PlayFileAsync(0);
+        ListenUntil(() => _heard.Count >= seconds * Rate, "the time is over");
+        Assert.All(_heard, heard => Assert.Equal((0, 1f), (heard.File, heard.Gain)));
+    }
+
+    private protected void Do(Action<Player> command, PlayerState state)
+    {
+        command(_player);
+        WaitUntil(() => _player.Current.State == state, state.ToString());
+    }
+
+    private protected static int FrameAt(TimeSpan position) => (int)(Math.Round(position.TotalSeconds * Rate) % Files.Period);
+
+    private protected static void AssertFallsAsTheCurve(Heard[] fade) => FadeCurve.AssertFollowed([.. fade.Select(heard => heard.Gain)]);
+}

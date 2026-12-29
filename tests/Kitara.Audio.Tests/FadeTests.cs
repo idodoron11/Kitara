@@ -83,10 +83,7 @@ public sealed class FadeTests : IDisposable
         var gains = Gains(Rate);
         var length = Rate * milliseconds / 1000;
         Assert.Equal(length, gains.Length);
-        AssertNeverRises(1, gains);
-        // 1 - ln(p) / ln(100), worked out by hand for p per cent of the time.
-        foreach (var (percent, expected) in new[] { (1, 1.0), (5, 0.6505), (10, 0.5), (25, 0.3010), (50, 0.1505), (75, 0.0625), (100, 0.0) })
-            Assert.Equal(expected, gains[(length * percent / 100) - 1], 0.001);
+        FadeCurve.AssertFollowed(gains);
         Assert.True(_capture.IsFadedOut);
         Assert.Equal(1000 + length, _capture.FramesConsumed);
     }
@@ -104,6 +101,22 @@ public sealed class FadeTests : IDisposable
         AssertNoJump(1, gains);
         AssertNeverRises(1, gains);
         Assert.Equal(0f, gains[^1]);
+    }
+
+    [Fact]
+    public void A_fade_out_ends_after_the_last_frame_of_the_stream_but_waits_for_frames_that_are_only_late()
+    {
+        StartWithFullScale();
+        Gains(Rate - 100);
+        _capture.FadeOut(TimeSpan.Zero);
+        Assert.Equal(100, Gains(Rate).Length);
+
+        Assert.Equal(0, _capture.Drain(new float[480 * 2]));
+        Assert.False(_capture.IsFadedOut);
+
+        _capture.MarkEndOfStream();
+        Assert.Equal(0, _capture.Drain(new float[480 * 2]));
+        Assert.True(_capture.IsFadedOut);
     }
 
     [Fact]

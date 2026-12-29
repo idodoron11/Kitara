@@ -6,8 +6,8 @@ namespace Kitara.Audio;
 /// interleaved f32 frames into the output's ring.
 /// </summary>
 /// <remarks>
-/// The control calls (<see cref="Open"/>, <see cref="Prepare"/>, <see cref="SwitchToPrepared"/>, <see cref="Play"/>,
-/// <see cref="FadeOut"/>, <see cref="Pause"/>, <see cref="Seek"/>, <see cref="Close"/>, <see cref="IDisposable.Dispose"/>)
+/// The control calls (<see cref="Open"/>, <see cref="Prepare"/>, <see cref="PrepareSeek"/>, <see cref="SwitchToPrepared"/>,
+/// <see cref="Play"/>, <see cref="FadeOut"/>, <see cref="Pause"/>, <see cref="Seek"/>, <see cref="Close"/>, <see cref="IDisposable.Dispose"/>)
 /// come from one thread at a time (Playback's own thread).
 /// <see cref="Position"/> may be read, and <see cref="SetVolume"/> called, from any thread. <see cref="Ended"/>, <see cref="FadedOut"/> and <see cref="Failed"/>
 /// are raised on Audio's own threads (the producer or the output's notification thread).
@@ -30,10 +30,19 @@ public interface IAudioEngine : IDisposable
     AudioOpenResult Prepare(string path);
 
     /// <summary>
-    /// Closes the open file, whatever is left of it, and puts the prepared one in its place, at its
-    /// start. The output goes on as it was: playing, faded out, or stopped.
+    /// As <see cref="Prepare"/>, for another position in the open file: finds it and decodes its first
+    /// frames while what is buffered (up to a second) still plays, so that a slow disk is not heard.
+    /// Nothing more is decoded of the old place. Replaces a file prepared before. Does nothing while no
+    /// file is open. A failure is raised as <see cref="Failed"/>.
     /// </summary>
-    /// <exception cref="InvalidOperationException">No file is prepared.</exception>
+    void PrepareSeek(TimeSpan position);
+
+    /// <summary>
+    /// Puts the prepared file, at its start, in the place of the open one, which it closes, whatever is
+    /// left of that; or goes to the prepared position. The output goes on as it was: playing, faded
+    /// out, or stopped.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Nothing is prepared.</exception>
     void SwitchToPrepared();
 
     /// <summary>
@@ -60,7 +69,8 @@ public interface IAudioEngine : IDisposable
     /// Moves playback to <paramref name="position"/>, sample-exact, and keeps the output's state
     /// (a paused output stays paused). Frames already queued are flushed from the consumer side,
     /// so none of them play after the seek. A position past the end ends the file
-    /// (<see cref="Ended"/>). Does nothing while no file is open.
+    /// (<see cref="Ended"/>). Does nothing while no file is open. While it sounds this is a hard change:
+    /// <see cref="PrepareSeek"/> leaves room for a fade.
     /// </summary>
     void Seek(TimeSpan position);
 
@@ -86,8 +96,8 @@ public interface IAudioEngine : IDisposable
     event EventHandler? Ended;
 
     /// <summary>
-    /// A <see cref="FadeOut"/> has reached silence. Raised once for it, or once more after a seek
-    /// while silent. Not raised when the file fails, or ends before it with an output that waits for frames.
+    /// A <see cref="FadeOut"/> has reached silence. Raised once for each, also when the file ended or
+    /// failed before; fewer times when several follow each other quickly.
     /// </summary>
     event EventHandler? FadedOut;
 

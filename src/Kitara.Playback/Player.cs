@@ -14,15 +14,18 @@ public sealed partial class Player : IPlayer
     private static readonly TimeSpan PositionInterval = TimeSpan.FromMilliseconds(100);
 
     /// <summary>
-    /// What becomes of the engine's file once it has faded out. The snapshot is at the state asked for
-    /// from the start, and later commands change this, so where a fade leads is always what was asked for last.
+    /// The longest that a fade out may take to be heard to its end. An output that takes no frames any
+    /// more, without saying so, would otherwise hold up everything that follows the fade.
     /// </summary>
+    private static readonly TimeSpan FadeLimit = TimeSpan.FromSeconds(3);
+
+    /// <summary>The longest that closing waits for its cut: a few periods of a device.</summary>
+    private static readonly TimeSpan ClosingLimit = TimeSpan.FromMilliseconds(50);
+
+    /// <summary>What becomes of the engine's file once it has faded out.</summary>
     private enum AfterFade
     {
-        /// <summary>No fade out.</summary>
-        Nothing,
-
-        /// <summary>It stays open: paused, or playing again from <see cref="_seekAfterFade"/>.</summary>
+        /// <summary>It stays open: paused, or playing again from another position.</summary>
         Hold,
 
         /// <summary>It closes.</summary>
@@ -30,6 +33,22 @@ public sealed partial class Player : IPlayer
 
         /// <summary>It makes way for the prepared file, which is the snapshot's.</summary>
         Switch,
+    }
+
+    /// <summary>
+    /// A fade out under way. The snapshot is at the state asked for from the start, and later commands
+    /// change this, so where a fade leads is always what was asked for last.
+    /// </summary>
+    private sealed record Fade(AfterFade Then)
+    {
+        /// <summary>Where playback goes first: in the prepared file for a <see cref="AfterFade.Switch"/>, else prepared in the engine.</summary>
+        public TimeSpan? SeekTo { get; init; }
+
+        /// <summary>It only bridges a seek while playing, so it comes back as fast as it went.</summary>
+        public bool IsCut { get; init; }
+
+        /// <summary>It makes way for another file, but the one asked for could not open.</summary>
+        public bool WaitsForAnother { get; init; }
     }
 
     private readonly IAudioEngine _engine;
@@ -41,11 +60,13 @@ public sealed partial class Player : IPlayer
     private int _openId; // counts, on Playback's thread, the files asked for
     private int _heardFile; // counts, on Playback's thread, the files the engine plays: one asked for only becomes that once the one before has faded out
     private volatile Fades _fades = Fades.Smooth;
-    private AfterFade _afterFade; // the engine fades out, and this is what follows
-    private TimeSpan? _seekAfterFade; // and goes here first
+    private readonly ITimer _fadeTimer; // runs out when a fade takes too long
+    private Fade? _fade;
+    private PlayerError? _brokenOnPause; // the file broke while paused: Play fails with it
 
-    public Player(IAudioEngine engine, ILogger<Player> logger)
+    public Player(IAudioEngine engine, ILogger<Player> logger, TimeProvider? time = null)
     {
+        _fadeTimer = (time ?? TimeProvider.System).CreateTimer(_ => TryPost(GiveUpFade), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         _engine = engine;
         _logger = logger;
         _engine.Ended += OnEnded;
@@ -101,9 +122,10 @@ public sealed partial class Player : IPlayer
         _engine.FadedOut -= OnFadedOut;
         _engine.Failed -= OnFailed;
         _engine.DurationChanged -= OnDurationChanged;
-        TryPost(_engine.Close);
+        TryPost(CloseWithoutClick);
         _queue.CompleteAdding();
         if (Thread.CurrentThread != _thread) _thread.Join();
+        _fadeTimer.Dispose();
     }
 
     // ------------------------------------------------------------------ Playback's thread
@@ -131,7 +153,32 @@ public sealed partial class Player : IPlayer
     }
 
     /// <summary>The open file is heard: it plays, or still fades out.</summary>
-    private bool IsSounding => _afterFade != AfterFade.Nothing || _current.State == PlayerState.Playing;
+    private bool IsSounding => _fade is not null || _current.State == PlayerState.Playing;
+
+    private void CloseWithoutClick()
+    {
+        if (IsSounding)
+        {
+            _engine.FadeOut(TimeSpan.Zero);
+            SpinWait.SpinUntil(() => _engine.IsFadedOut, ClosingLimit);
+        }
+
+        _engine.Close();
+    }
+
+    /// <summary>Fades out over <paramref name="length"/>, or sooner when a fade under way ends sooner, and does what <paramref name="fade"/> says then.</summary>
+    private void FadeOut(TimeSpan length, Fade fade)
+    {
+        _engine.FadeOut(length);
+        if (_fade is null) _fadeTimer.Change(FadeLimit, Timeout.InfiniteTimeSpan);
+        _fade = fade;
+    }
+
+    private void EndFade()
+    {
+        _fade = null;
+        _fadeTimer.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+    }
 
     private void OpenAndPlay(string path)
     {
@@ -153,13 +200,14 @@ public sealed partial class Player : IPlayer
     /// </summary>
     private void ReplaceAndPlay(string path)
     {
-        _engine.FadeOut(_current.State == PlayerState.Playing ? _fades.Replace : TimeSpan.Zero);
-        _seekAfterFade = null;
+        var fadesInFull = _current.State == PlayerState.Playing || _fade is { WaitsForAnother: true };
+        FadeOut(fadesInFull ? _fades.Replace : TimeSpan.Zero, new Fade(AfterFade.Switch));
+        _brokenOnPause = null;
         Interlocked.Increment(ref _openId);
         var opened = _engine.Prepare(path);
-        _afterFade = opened.Succeeded ? AfterFade.Switch : AfterFade.Close;
         if (opened.File is not { } file)
         {
+            _fade = new Fade(AfterFade.Close) { WaitsForAnother = true };
             FailToOpen(path, opened);
             return;
         }
@@ -170,8 +218,7 @@ public sealed partial class Player : IPlayer
 
     private void OpenAndPause(string path, TimeSpan position)
     {
-        _afterFade = AfterFade.Nothing; // what is heard ends here
-        _seekAfterFade = null;
+        EndFade(); // what is heard ends here
         if (OpenFile(path) is not { } file) return;
         // A seek to the end would end the file.
         if (file.Duration == TimeSpan.Zero || position < file.Duration) _engine.Seek(position);
@@ -187,6 +234,7 @@ public sealed partial class Player : IPlayer
         // a report read before (the previous file's, queued behind this open) is stale.
         Interlocked.Increment(ref _openId);
         Interlocked.Increment(ref _heardFile);
+        _brokenOnPause = null;
         var opened = _engine.Open(path);
         if (opened.Succeeded) return opened.File;
         FailToOpen(path, opened);
@@ -200,18 +248,23 @@ public sealed partial class Player : IPlayer
     {
         switch (_current.State)
         {
-            case PlayerState.Paused when _afterFade == AfterFade.Switch || _seekAfterFade is not null:
-                Publish(_current with { State = PlayerState.Playing }); // it starts after the fade
+            case PlayerState.Paused when _brokenOnPause is { } error:
+                EndFade();
+                _engine.Close();
+                Fail(error);
                 break;
-            case PlayerState.Paused when _afterFade == AfterFade.Hold:
-                _afterFade = AfterFade.Nothing;
-                Resume(_fades.Resume);
+            case PlayerState.Paused when _fade is { Then: AfterFade.Switch } or { SeekTo: not null }:
+                Publish(_current with { State = PlayerState.Playing }); // it starts after the fade
                 break;
             case PlayerState.Paused when _engine.HasEnded: // while it faded out
                 DoStop(hasEnded: true);
                 break;
+            case PlayerState.Paused when _fade is not null:
+                EndFade();
+                Resume(_fades.Resume);
+                break;
             case PlayerState.Paused:
-                Resume(FadeInHere);
+                ResumeFromSilence(_fades.Resume);
                 break;
             case PlayerState.Stopped when _current.HasPlayableFile:
                 OpenAndPlay(_current.Path); // from the start
@@ -224,8 +277,8 @@ public sealed partial class Player : IPlayer
         if (StartOutput(_current.Path!, fadeIn)) Publish(_current with { State = PlayerState.Playing, Position = _engine.Position });
     }
 
-    /// <summary>The fade in for a start from silence where the engine is: none at the start of a file, which begins as it was made.</summary>
-    private TimeSpan FadeInHere => _engine.Position == TimeSpan.Zero ? TimeSpan.Zero : _fades.Resume;
+    /// <summary>Starts where the engine is, fading in unless that is the start of the file, which begins as it was made.</summary>
+    private void ResumeFromSilence(TimeSpan fadeIn) => Resume(_engine.Position == TimeSpan.Zero ? TimeSpan.Zero : fadeIn);
 
     /// <summary>Starts the engine's output; if it will not start, closes the engine and fails.</summary>
     private bool StartOutput(string path, TimeSpan fadeIn = default)
@@ -240,10 +293,9 @@ public sealed partial class Player : IPlayer
     private void DoPause()
     {
         if (_current.State != PlayerState.Playing) return;
-        if (_afterFade == AfterFade.Nothing)
+        if (_fade is null)
         {
-            _engine.FadeOut(_fades.Pause);
-            _afterFade = AfterFade.Hold;
+            FadeOut(_fades.Pause, new Fade(AfterFade.Hold));
             Publish(_current with { State = PlayerState.Paused, Position = _engine.Position });
         }
         else
@@ -257,15 +309,15 @@ public sealed partial class Player : IPlayer
         if (!_current.IsPlayingOrPaused) return;
         if (IsSounding && !hasEnded)
         {
-            _engine.FadeOut(_fades.Stop);
-            _afterFade = AfterFade.Close;
-            _seekAfterFade = null;
+            FadeOut(_fades.Stop, new Fade(AfterFade.Close));
         }
         else
         {
+            EndFade();
             _engine.Close();
         }
 
+        _brokenOnPause = null;
         Publish(_current with { State = PlayerState.Stopped, Position = TimeSpan.Zero, HasEnded = hasEnded });
     }
 
@@ -275,15 +327,20 @@ public sealed partial class Player : IPlayer
         if (position < TimeSpan.Zero) position = TimeSpan.Zero;
         // A zero duration means unknown: the engine then stops at the real end (a seek past it ends the track).
         if (_current.Duration > TimeSpan.Zero && position > _current.Duration) position = _current.Duration;
-        if (_afterFade == AfterFade.Nothing)
+        _brokenOnPause = null; // it may be whole there
+        if (_fade is { Then: AfterFade.Switch })
         {
-            _engine.Seek(position);
+            _fade = _fade with { SeekTo = position };
+        }
+        else if (IsSounding)
+        {
+            // It is found while the old place still plays, whose rest is then cut.
+            _engine.PrepareSeek(position);
+            FadeOut(TimeSpan.Zero, (_fade ?? new Fade(AfterFade.Hold) { IsCut = true }) with { SeekTo = position });
         }
         else
         {
-            // What is heard is on its way out; the rest of it must not come from the new position.
-            if (_afterFade == AfterFade.Hold) _engine.FadeOut(TimeSpan.Zero);
-            _seekAfterFade = position;
+            _engine.Seek(position);
         }
 
         LogSeek(_logger, position);
@@ -291,33 +348,33 @@ public sealed partial class Player : IPlayer
     }
 
     /// <summary>What faded out is silent: goes on to the state asked for last.</summary>
-    private void FinishFade()
+    private void FinishFade(Fade fade)
     {
-        var next = _afterFade;
-        _afterFade = AfterFade.Nothing;
-        if (next == AfterFade.Close)
+        EndFade();
+        switch (fade.Then)
         {
-            _engine.Close();
-            return;
+            case AfterFade.Close:
+                _engine.Close();
+                return;
+            case AfterFade.Switch:
+                Interlocked.Increment(ref _heardFile); // before it can fail
+                _engine.SwitchToPrepared();
+                if (fade.SeekTo is { } position) _engine.Seek(position);
+                break;
+            case AfterFade.Hold when fade.SeekTo is not null:
+                _engine.SwitchToPrepared();
+                break;
         }
 
-        if (next == AfterFade.Switch)
-        {
-            Interlocked.Increment(ref _heardFile); // before it can fail
-            _engine.SwitchToPrepared();
-        }
-
-        GoOnFromSilence();
+        GoOnFromSilence(fade);
     }
 
-    /// <summary>Goes to the position asked for during the fade, if any, and starts there or waits, as the snapshot says.</summary>
-    private void GoOnFromSilence()
+    /// <summary>Starts where the engine is or waits there, as the snapshot says.</summary>
+    private void GoOnFromSilence(Fade fade)
     {
-        if (_seekAfterFade is { } position) _engine.Seek(position);
-        _seekAfterFade = null;
         if (_current.State == PlayerState.Playing)
         {
-            Resume(FadeInHere);
+            ResumeFromSilence(fade.IsCut ? Fades.Cut : _fades.Resume);
             return;
         }
 
@@ -325,10 +382,35 @@ public sealed partial class Player : IPlayer
         Publish(_current with { Position = _engine.Position });
     }
 
+    private void GiveUpFade()
+    {
+        if (_fade is not { } fade) return;
+        LogFadeGivenUp(_logger);
+        if (fade.Then == AfterFade.Close)
+        {
+            EndFade();
+            _engine.Close();
+        }
+        else
+        {
+            FinishOnNewOutput(fade);
+        }
+    }
+
+    /// <summary>The output is lost, so the fade is over: goes on to the state asked for last on one opened again.</summary>
+    private void FinishOnNewOutput(Fade fade)
+    {
+        EndFade();
+        var position = fade.SeekTo ?? (fade.Then == AfterFade.Hold ? _engine.Position : TimeSpan.Zero);
+        if (OpenFile(_current.Path!) is null) return;
+        if (position > TimeSpan.Zero) _engine.Seek(position);
+        GoOnFromSilence(fade);
+    }
+
     private void UpdatePosition()
     {
         // The engine's is the old file's, or from before a seek, while that fades out.
-        var position = _afterFade == AfterFade.Nothing ? _engine.Position : _current.Position;
+        var position = _fade is null ? _engine.Position : _current.Position;
         if (position == _current.Position) _lastPositionUpdate = Stopwatch.GetTimestamp();
         else Publish(_current with { Position = position });
     }
@@ -353,15 +435,22 @@ public sealed partial class Player : IPlayer
     private void OnEnded(object? sender, EventArgs e) => TryPost(() =>
     {
         if (!_engine.HasEnded) return;
+        if (_fade is not { } fade)
+        {
+            DoStop(hasEnded: true);
+            return;
+        }
+
         // While it fades out nothing follows by itself: a pause then stays one, at the end of the file.
-        if (_afterFade != AfterFade.Nothing) FinishFade();
-        else DoStop(hasEnded: true);
+        // The fade has nothing left to be heard on.
+        if (_engine.IsFadedOut) FinishFade(fade);
+        else _engine.FadeOut(TimeSpan.Zero);
     });
 
     // A command queued before this runs may have turned the fade around: IsFadedOut then says false.
     private void OnFadedOut(object? sender, EventArgs e) => TryPost(() =>
     {
-        if (_afterFade != AfterFade.Nothing && _engine.IsFadedOut) FinishFade();
+        if (_fade is { } fade && _engine.IsFadedOut) FinishFade(fade);
     });
 
     private void OnFailed(object? sender, AudioFailedEventArgs e)
@@ -373,32 +462,34 @@ public sealed partial class Player : IPlayer
     private void DoFail(int file, AudioFailedEventArgs e)
     {
         if (file != _heardFile) return;
-        if (_afterFade == AfterFade.Switch)
+        var error = new PlayerError(e.Error, _current.Path ?? "", e.Message);
+        if (_fade is { Then: not AfterFade.Hold } ending)
         {
-            FailWhileReplaced(e);
+            // That file was over: how it fails is of no interest, and what is buffered lasts for its fade.
+            if (!error.IsOfOutput) return;
+            if (ending.Then == AfterFade.Switch)
+            {
+                FinishOnNewOutput(ending);
+                return;
+            }
+
+            EndFade();
+            _engine.Close();
             return;
         }
 
-        var isStopped = _afterFade == AfterFade.Close; // the file was over: its failure is of no interest
-        if (!isStopped && !_current.IsPlayingOrPaused) return;
-        _afterFade = AfterFade.Nothing;
-        _seekAfterFade = null;
+        if (!_current.IsPlayingOrPaused) return;
+        if (_current.State == PlayerState.Paused && !error.IsOfOutput)
+        {
+            // Nothing else starts by itself while paused.
+            LogFailed(_logger, error.Path, error.Error, error.Message);
+            _brokenOnPause = error;
+            return;
+        }
+
+        EndFade();
         _engine.Close();
-        if (!isStopped) Fail(new PlayerError(e.Error, _current.Path!, e.Message));
-    }
-
-    /// <summary>The file that was fading out is gone, so the new one takes over now; when the output failed, on one opened again.</summary>
-    private void FailWhileReplaced(AudioFailedEventArgs e)
-    {
-        if (e.Error is not (AudioError.DeviceLost or AudioError.OutputFailed))
-        {
-            FinishFade();
-            return;
-        }
-
-        _afterFade = AfterFade.Nothing;
-        if (OpenFile(_current.Path!) is not null) GoOnFromSilence();
-        else _seekAfterFade = null;
+        Fail(error);
     }
 
     private void OnDurationChanged(object? sender, TimeSpan duration)
@@ -432,6 +523,9 @@ public sealed partial class Player : IPlayer
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Playback of {Path} failed: {Error} ({Detail})")]
     private static partial void LogFailed(ILogger logger, string path, AudioError error, string detail);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The output did not go silent in time; it is given up")]
+    private static partial void LogFadeGivenUp(ILogger logger);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "A playback command failed unexpectedly")]
     private static partial void LogCommandFailed(ILogger logger, Exception exception);

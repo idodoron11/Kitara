@@ -237,50 +237,16 @@ public sealed class AudioEngineTests : IDisposable
     }
 
     /// <summary>The capture output, with a device that reads one 10 ms period as soon as a flush returns.</summary>
-    private sealed class ReadsAsItIsFlushed(CaptureAudioOutput capture) : IAudioOutput
+    private sealed class ReadsAsItIsFlushed(CaptureAudioOutput capture) : ForwardingOutput(capture)
     {
         public List<int> FramesRead { get; } = [];
 
-        public int Flush(ReadOnlySpan<float> replacement = default)
+        public override int Flush(ReadOnlySpan<float> replacement = default)
         {
-            var accepted = capture.Flush(replacement);
+            var accepted = base.Flush(replacement);
             FramesRead.Add(capture.Drain(new float[480 * 2]));
             return accepted;
         }
-
-        public AudioOutputResult Open(AudioFormat format) => capture.Open(format);
-
-        public AudioFormat Format => capture.Format;
-
-        public AudioOutputResult Start() => capture.Start();
-
-        public AudioOutputResult Stop() => capture.Stop();
-
-        public void Close() => capture.Close();
-
-        public int Write(ReadOnlySpan<float> interleavedFrames) => capture.Write(interleavedFrames);
-
-        public void SetVolume(double gain) => capture.SetVolume(gain);
-
-        public void FadeOut(TimeSpan length) => capture.FadeOut(length);
-
-        public void FadeIn(TimeSpan length) => capture.FadeIn(length);
-
-        public bool IsFadedOut => capture.IsFadedOut;
-
-        public long FramesConsumed => capture.FramesConsumed;
-
-        public long ReadPosition => capture.ReadPosition;
-
-        public void MarkEndOfStream() => capture.MarkEndOfStream();
-
-        public long UnderrunFrames => capture.UnderrunFrames;
-
-        public event EventHandler<AudioOutputErrorEventArgs>? DeviceLost { add => capture.DeviceLost += value; remove => capture.DeviceLost -= value; }
-
-        public event EventHandler<AudioOutputErrorEventArgs>? Error { add => capture.Error += value; remove => capture.Error -= value; }
-
-        public void Dispose() { }
     }
 
     [Fact]
@@ -301,6 +267,7 @@ public sealed class AudioEngineTests : IDisposable
             engine.FadeOut(TimeSpan.FromMilliseconds(80));
             Assert.Equal(44100, engine.Prepare(second).File!.SampleRate);
             Assert.True(fadedOut.WaitOne(TimeSpan.FromSeconds(10)));
+            Assert.True(engine.IsFadedOut);
             engine.SwitchToPrepared();
             Assert.Equal(TimeSpan.Zero, engine.Position);
             Assert.Equal(AudioError.None, engine.Play());
@@ -308,6 +275,123 @@ public sealed class AudioEngineTests : IDisposable
         }
 
         Assert.Equal(0, output.UnderrunFrames);
+    }
+
+    /// <summary>The capture output, whose writes can be counted, held up and made to fail.</summary>
+    private sealed class WatchedOutput(CaptureAudioOutput capture) : ForwardingOutput(capture)
+    {
+        private volatile Action? _onWrite;
+        private int _writes;
+
+        public int Writes => Volatile.Read(ref _writes);
+
+        public Action? OnWrite { set => _onWrite = value; }
+
+        public override int Write(ReadOnlySpan<float> interleavedFrames)
+        {
+            Interlocked.Increment(ref _writes);
+            _onWrite?.Invoke();
+            return base.Write(interleavedFrames);
+        }
+    }
+
+    [Fact]
+    public void The_end_of_a_fade_out_is_reported_once_also_when_another_file_or_place_follows()
+    {
+        var path = TestMedia.WriteToneWav(_folder, "tone.wav", 48000, 5 * 48000);
+        using var capture = new CaptureAudioOutput();
+        var output = new WatchedOutput(capture);
+        using var engine = new AudioEngine(output, NullLogger<AudioEngine>.Instance);
+        var reports = 0;
+        engine.FadedOut += (_, _) => Interlocked.Increment(ref reports);
+        Assert.Equal(AudioError.None, engine.Open(path).Error);
+        Assert.Equal(AudioError.None, engine.Play());
+        engine.FadeOut(TimeSpan.Zero);
+        Assert.Equal(AudioError.None, engine.Prepare(path).Error);
+        capture.Drain(new float[480 * 2]);
+        Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref reports) == 1, TimeSpan.FromSeconds(10)));
+
+        foreach (var follow in new Action[] { engine.SwitchToPrepared, () => engine.Seek(TimeSpan.FromSeconds(1)) })
+        {
+            follow();
+            // The ring is full, so the producer tries to write each time it has looked for what to report.
+            var writes = output.Writes;
+            Assert.True(SpinWait.SpinUntil(() => output.Writes > writes + 2, TimeSpan.FromSeconds(10)));
+            Assert.True(engine.IsFadedOut);
+            Assert.Equal(1, Volatile.Read(ref reports));
+        }
+    }
+
+    [Fact]
+    public void A_fade_out_goes_on_and_is_reported_after_the_file_has_failed()
+    {
+        var path = TestMedia.WriteToneWav(_folder, "tone.wav", 48000, 5 * 48000);
+        using var capture = new CaptureAudioOutput();
+        var output = new WatchedOutput(capture);
+        using var engine = new AudioEngine(output, NullLogger<AudioEngine>.Instance);
+        using var failed = new ManualResetEventSlim();
+        using var fadedOut = new ManualResetEventSlim();
+        engine.Failed += (_, _) => failed.Set();
+        engine.FadedOut += (_, _) => fadedOut.Set();
+        Assert.Equal(AudioError.None, engine.Open(path).Error);
+        Assert.Equal(AudioError.None, engine.Play());
+        engine.FadeOut(TimeSpan.FromMilliseconds(500));
+
+        output.OnWrite = () => throw new InvalidOperationException("damaged from here on");
+        Assert.True(failed.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+
+        Assert.False(fadedOut.IsSet);
+        Assert.Equal(24_000, capture.Drain(new float[48_000 * 2]));
+        Assert.True(fadedOut.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
+    public void A_file_that_fails_while_the_next_takes_its_place_is_not_reported()
+    {
+        var path = TestMedia.WriteToneWav(_folder, "tone.wav", 48000, 5 * 48000);
+        using var capture = new CaptureAudioOutput();
+        var output = new WatchedOutput(capture);
+        using var engine = new AudioEngine(output, NullLogger<AudioEngine>.Instance);
+        var failures = 0;
+        engine.Failed += (_, _) => Interlocked.Increment(ref failures);
+        Assert.Equal(AudioError.None, engine.Open(path).Error);
+        Assert.Equal(AudioError.None, engine.Prepare(path).Error);
+        using var writing = new ManualResetEventSlim();
+        output.OnWrite = () =>
+        {
+            output.OnWrite = null;
+            writing.Set();
+            Thread.Sleep(200); // the switch below waits for this write
+            throw new InvalidOperationException("damaged from here on");
+        };
+        Assert.True(writing.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+
+        engine.SwitchToPrepared();
+
+        Assert.Equal(0, Volatile.Read(ref failures));
+    }
+
+    [Fact]
+    public void A_seek_prepared_while_a_file_plays_leaves_it_playing_until_the_switch()
+    {
+        var path = TestMedia.WriteToneWav(_folder, "tone.wav", 48000, 5 * 48000);
+        using var capture = new CaptureAudioOutput();
+        using var engine = new AudioEngine(capture, NullLogger<AudioEngine>.Instance);
+        using var fadedOut = new ManualResetEventSlim();
+        engine.FadedOut += (_, _) => fadedOut.Set();
+        Assert.Equal(AudioError.None, engine.Open(path).Error);
+        Assert.Equal(AudioError.None, engine.Play());
+
+        engine.PrepareSeek(TimeSpan.FromSeconds(3));
+
+        Assert.Equal(480, capture.Drain(new float[480 * 2]));
+        Assert.Equal(TimeSpan.FromSeconds(0.01), engine.Position);
+        engine.FadeOut(TimeSpan.Zero);
+        Assert.Equal(240, capture.Drain(new float[480 * 2]));
+        Assert.True(fadedOut.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        engine.SwitchToPrepared();
+        Assert.Equal(TimeSpan.FromSeconds(3), engine.Position);
+        Assert.Equal(2 * 48000 * 2, PlayToEnd(engine, capture).Length);
     }
 
     [Fact]

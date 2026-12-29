@@ -7,6 +7,9 @@ namespace Kitara.Playback;
 /// <param name="Replace">Until silence when another file is opened while one plays; that one starts then.</param>
 internal sealed record Fades(TimeSpan Pause, TimeSpan Stop, TimeSpan Resume, TimeSpan Replace)
 {
+    /// <summary>Until full level again after a seek while playing.</summary>
+    public static readonly TimeSpan Cut = TimeSpan.FromMilliseconds(5);
+
     public static Fades Smooth { get; } = new(
         Pause: TimeSpan.FromMilliseconds(500),
         Stop: TimeSpan.FromMilliseconds(500),

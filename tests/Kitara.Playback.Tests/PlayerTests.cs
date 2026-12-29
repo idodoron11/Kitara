@@ -235,8 +235,29 @@ public sealed class PlayerTests : IDisposable
 
         var seeked = _recorder.WaitFor(s => s.Position == TimeSpan.FromSeconds(1.25));
         Assert.Equal(PlayerState.Playing, seeked.State);
+        Take(240); // the cut of 5 ms at the old place
         Take(12_000);
         _recorder.WaitFor(s => s.Position == TimeSpan.FromSeconds(1.5));
+    }
+
+    [Fact]
+    public async Task Seeks_on_an_output_that_runs_in_real_time_never_leave_it_without_frames()
+    {
+        var path = TestMedia.WriteToneWav(_folder, "tone.wav", 44100, 10 * 44100);
+        using var output = new NullAudioOutput();
+        using var engine = new AudioEngine(output, NullLogger<AudioEngine>.Instance);
+        using var player = new Player(engine, NullLogger<Player>.Instance);
+        await player.OpenAsync(path);
+
+        for (var second = 1; second <= 8; second++)
+        {
+            var target = TimeSpan.FromSeconds(second);
+            player.Seek(target);
+            Assert.True(SpinWait.SpinUntil(() => engine.Position > target && engine.Position < target + TimeSpan.FromSeconds(0.5), TimeSpan.FromSeconds(10)));
+        }
+
+        Assert.Equal(PlayerState.Playing, player.Current.State);
+        Assert.Equal(0, output.UnderrunFrames);
     }
 
     [Fact]
@@ -356,52 +377,19 @@ public sealed class PlayerTests : IDisposable
     /// The real engine, except that it reports every file's length as unknown (zero), as it does
     /// for a stream whose container and packets give no length.
     /// </summary>
-    private sealed class UnknownLengthEngine(IAudioEngine inner) : IAudioEngine
+    private sealed class UnknownLengthEngine(IAudioEngine inner) : ForwardingEngine(inner)
     {
-        public AudioOpenResult Open(string path) => WithoutLength(inner.Open(path));
+        public override AudioOpenResult Open(string path) => WithoutLength(base.Open(path));
 
-        public AudioOpenResult Prepare(string path) => WithoutLength(inner.Prepare(path));
+        public override AudioOpenResult Prepare(string path) => WithoutLength(base.Prepare(path));
 
-        private static AudioOpenResult WithoutLength(AudioOpenResult result)
-        {
-            return result.File is null ? result : result with { File = result.File with { Duration = TimeSpan.Zero } };
-        }
+        private static AudioOpenResult WithoutLength(AudioOpenResult result) =>
+            result.File is null ? result : result with { File = result.File with { Duration = TimeSpan.Zero } };
 
-        public AudioError Play(TimeSpan fadeIn) => inner.Play(fadeIn);
-        public void FadeOut(TimeSpan length) => inner.FadeOut(length);
-        public bool IsFadedOut => inner.IsFadedOut;
-        public void SwitchToPrepared() => inner.SwitchToPrepared();
-        public AudioError Pause() => inner.Pause();
-        public void Seek(TimeSpan position) => inner.Seek(position);
-        public void SetVolume(double gain) => inner.SetVolume(gain);
-        public void Close() => inner.Close();
-        public TimeSpan Position => inner.Position;
-        public bool HasEnded => inner.HasEnded;
-
-        public event EventHandler? Ended
-        {
-            add => inner.Ended += value;
-            remove => inner.Ended -= value;
-        }
-
-        public event EventHandler? FadedOut
-        {
-            add => inner.FadedOut += value;
-            remove => inner.FadedOut -= value;
-        }
-
-        public event EventHandler<AudioFailedEventArgs>? Failed
-        {
-            add => inner.Failed += value;
-            remove => inner.Failed -= value;
-        }
-
-        public event EventHandler<TimeSpan>? DurationChanged;
+        public override event EventHandler<TimeSpan>? DurationChanged;
 
         /// <summary>Reports the open file's length, as the engine does once it has counted it.</summary>
         public void RaiseDurationChanged(TimeSpan duration) => DurationChanged?.Invoke(this, duration);
-
-        public void Dispose() { } // the test class owns the inner engine
     }
 
     [Fact]
