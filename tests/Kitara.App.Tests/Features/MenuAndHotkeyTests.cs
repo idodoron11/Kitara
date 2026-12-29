@@ -367,14 +367,28 @@ public sealed class MenuAndHotkeyTests : MainWindowTestBase
         window.Close();
     }
 
+    // The symbol is what Avalonia gives for the key: on Windows, with Ctrl and Alt down, the character that Windows makes of it
+    // or the accent of a dead key, else none.
     [AvaloniaTheory]
-    [InlineData(HostOs.Windows, "Ctrl+Alt+V")] // AltGr+V
-    [InlineData(HostOs.Windows, "Ctrl+Alt+Shift+Minus")]
-    [InlineData(HostOs.MacOS, "Alt+V")]
-    [InlineData(HostOs.Linux, "S")]
-    [InlineData(HostOs.Linux, "Shift+NumPadPlus")]
-    [InlineData(HostOs.Linux, "Space")]
-    public void Every_character_can_be_typed_in_a_text_box(HostOs os, string keys)
+    [InlineData(HostOs.Windows, "Ctrl+Alt+Q", "@")] // AltGr+Q on a German keyboard
+    [InlineData(HostOs.Windows, "Ctrl+Alt+Shift+Minus", "\u2014")]
+    [InlineData(HostOs.Windows, "Ctrl+Alt+2", "~")] // AltGr+2 on a French keyboard, a dead key
+    [InlineData(HostOs.MacOS, "Alt+V", "√")]
+    [InlineData(HostOs.Linux, "S", "s")]
+    [InlineData(HostOs.Linux, "Shift+NumPadPlus", "+")]
+    [InlineData(HostOs.Linux, "Space", " ")]
+    public void Every_character_can_be_typed_in_a_text_box(HostOs os, string keys, string symbol) =>
+        AssertHotkeyInATextBox(os, keys, symbol, runs: false);
+
+    [AvaloniaTheory]
+    [InlineData(HostOs.Windows, "Ctrl+Alt+V", null)] // on a US keyboard
+    [InlineData(HostOs.Windows, "Ctrl+Alt+0", null)]
+    [InlineData(HostOs.Windows, "Ctrl+Alt+Enter", "\r")]
+    [InlineData(HostOs.Linux, "Ctrl+Alt+V", "v")] // AltGr is a modifier of its own there
+    public void A_combination_that_types_nothing_runs_in_a_text_box(HostOs os, string keys, string? symbol) =>
+        AssertHotkeyInATextBox(os, keys, symbol, runs: true);
+
+    private void AssertHotkeyInATextBox(HostOs os, string keys, string? symbol, bool runs)
     {
         _settings.Set(HotkeySettings.Keys, [new StoredHotkey("PlaybackStop", keys, false)]);
         var hotkey = Hotkey.Parse(keys);
@@ -388,16 +402,17 @@ public sealed class MenuAndHotkeyTests : MainWindowTestBase
         // An unhandled key-down is what lets the character through.
         bool IsTaken()
         {
-            var down = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = hotkey.Key, KeyModifiers = hotkey.Modifiers, Source = box };
+            var down = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = hotkey.Key, KeyModifiers = hotkey.Modifiers, KeySymbol = symbol, Source = box };
             box.RaiseEvent(down);
             Dispatcher.UIThread.RunJobs();
             return down.Handled;
         }
 
         box.Focus();
-        Assert.False(IsTaken());
-        Assert.Empty(ran);
+        Assert.Equal(runs, IsTaken());
+        Assert.Equal(runs ? 1 : 0, ran.Count);
 
+        ran.Clear();
         Assert.True(Part<Button>(window, "VolumeButton").Focus());
         Assert.True(IsTaken());
         Assert.Equal(["PlaybackStop"], ran);

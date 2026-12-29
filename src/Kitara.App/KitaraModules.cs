@@ -18,6 +18,8 @@ namespace Kitara.App;
 /// </summary>
 public sealed partial class KitaraModules : IDisposable
 {
+    private static readonly TimeSpan LongestWaitForPresets = TimeSpan.FromSeconds(2);
+
     private readonly ILogger<KitaraModules> _logger;
     private readonly SettingsStore _settings;
     private readonly IAudioOutput _output;
@@ -58,10 +60,11 @@ public sealed partial class KitaraModules : IDisposable
     public static KitaraModules Open(SettingsStore settings, string libraryFolder, string equaliserFolder, Func<IAudioOutput> createOutput, ILoggerFactory loggers)
     {
         // Read while the Library opens, and waited for: what resumes at the start has its curve from the first sample.
+        // Not for long, though: a file on a dead network drive must not keep Kitara from starting. What is read later is still applied.
         var presets = new EqualiserPresetStore(equaliserFolder, loggers.CreateLogger<EqualiserPresetStore>());
         var presetsRead = Task.Run(presets.Reload);
         var library = SqliteLibrary.Open(libraryFolder, new TagReader(), loggers.CreateLogger<SqliteLibrary>(), probe: new FFmpegAudioProbe());
-        presetsRead.GetAwaiter().GetResult();
+        if (!presetsRead.Wait(LongestWaitForPresets)) LogPresetsLate(loggers.CreateLogger<KitaraModules>(), equaliserFolder);
         return new KitaraModules(settings, library, presets, createOutput(), loggers);
     }
 
@@ -87,6 +90,9 @@ public sealed partial class KitaraModules : IDisposable
             LogCloseFailed(_logger, ex, module.GetType().Name);
         }
     }
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The equaliser presets in {Folder} are not read yet; Kitara starts without them")]
+    private static partial void LogPresetsLate(ILogger logger, string folder);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "{Module} failed to close")]
     private static partial void LogCloseFailed(ILogger logger, Exception exception, string module);

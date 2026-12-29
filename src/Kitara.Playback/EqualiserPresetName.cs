@@ -37,11 +37,11 @@ public static class EqualiserPresetName
     /// <summary>In bytes. File systems allow 255, encrypted ones less, and the extension is part of it.</summary>
     private const int Longest = 120;
 
-    /// <summary>The name as it is stored: without spaces around it, and with one form for letters that Unicode can write in two ways.</summary>
+    /// <summary>The name as it is stored: without spaces around it, with a space for each control character that was pasted into it, and with one form for letters that Unicode can write in two ways.</summary>
     public static string Tidy(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
-        name = name.Trim();
+        name = string.Concat(name.Select(c => char.IsControl(c) ? ' ' : c)).Trim();
         try
         {
             return name.Normalize(NormalizationForm.FormC);

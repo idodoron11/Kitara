@@ -197,6 +197,29 @@ public sealed partial class EqualiserTests
         Assert.Equal(EqualiserCurve.Flat, EqualiserSettings.ChosenIn(_settings, _presets));
     }
 
+    [AvaloniaTheory]
+    [InlineData(14)]
+    [InlineData(2)]
+    [InlineData(-1)] // the pre-amplifier
+    public async Task A_slider_changes_the_curve_that_is_shown_also_when_its_preset_has_just_gone(int band)
+    {
+        var shown = new EqualiserCurve(2, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
+        _presets.Save("Mine", shown);
+        _settings.Set(EqualiserSettings.Preset, "Mine");
+        var equaliser = await ShowEqualiserAsync(ShowWindow());
+        Assert.Equal(15, Bands(equaliser).Count);
+        File.Delete(Path.Combine(EqualiserFolder, "Mine.sde"));
+        _presets.Reload(); // the window hears of it with the next queued work
+
+        (band < 0 ? PreAmp(equaliser) : Bands(equaliser)[band]).SetCurrentValue(RangeBase.ValueProperty, -5);
+        Dispatcher.UIThread.RunJobs();
+
+        var gains = shown.Gains.ToArray();
+        if (band >= 0) gains[band] = -5;
+        Assert.Equal(new EqualiserCurve(band < 0 ? -5 : 2, gains), EqualiserSettings.ChosenIn(_settings, _presets));
+        Assert.Equal(("Manual", 15), (Shown(equaliser), Bands(equaliser).Count));
+    }
+
     // ------------------------------------------------------------------ the list
 
     [AvaloniaTheory]
@@ -364,7 +387,7 @@ public sealed partial class EqualiserTests
         var dialog = OpenSave(await ShowEqualiserAsync(window));
         var ran = new List<string>();
         window.Commands.Ran += (_, name) => ran.Add(name);
-        var down = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.V, KeyModifiers = KeyModifiers.Control | KeyModifiers.Alt };
+        var down = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.V, KeyModifiers = KeyModifiers.Control | KeyModifiers.Alt, KeySymbol = "“" }; // as on a German keyboard
 
         Part<TextBox>(dialog, "NameBox").RaiseEvent(down);
 
@@ -374,7 +397,70 @@ public sealed partial class EqualiserTests
         Assert.Equal(["PlaybackStop"], ran); // other Hotkeys still work
     }
 
+    [AvaloniaFact]
+    public async Task A_window_closed_while_it_saves_does_not_choose_the_preset()
+    {
+        _settings.Set(EqualiserSettings.Preset, "Rock");
+        var equaliser = await ShowEqualiserAsync(ShowWindow());
+        var dialog = OpenSave(equaliser);
+        Part<TextBox>(dialog, "NameBox").Text = "Mine";
+
+        // Without the queued work, so the window is closed before it learns that the file is written.
+        Part<Button>(dialog, "SaveButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        dialog.Close();
+
+        UiWaitUntil(() => Picker(equaliser).ItemCount == 31, "the file is written, as it was too late to stop that");
+        Dispatcher.UIThread.RunJobs();
+        Assert.Equal(("Rock", "Rock"), (Shown(equaliser), _settings.Get(EqualiserSettings.Preset)));
+        Assert.Empty(equaliser.OwnedWindows);
+    }
+
     // ------------------------------------------------------------------ deleting
+
+    /// <summary>Keeps the user's preset files readable but not to be deleted, as the system does it, until it is disposed.</summary>
+    private sealed class Undeletable : IDisposable
+    {
+        private readonly string _folder;
+        private readonly List<FileStream> _open = [];
+
+        public Undeletable(string folder)
+        {
+            _folder = folder;
+            if (OperatingSystem.IsWindows()) _open.AddRange(Directory.GetFiles(folder).Select(f => new FileStream(f, FileMode.Open, FileAccess.Read, FileShare.Read)));
+            else File.SetUnixFileMode(folder, UnixFileMode.UserRead | UnixFileMode.UserExecute);
+        }
+
+        public void Dispose()
+        {
+            foreach (var file in _open) file.Dispose();
+            if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(_folder, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        }
+    }
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)] // the message is over the main window then
+    public async Task A_preset_that_cannot_be_deleted_says_so_and_stays(bool closesMeanwhile)
+    {
+        _presets.Save("Mine", new EqualiserCurve(-6, new double[10]));
+        _settings.Set(EqualiserSettings.Preset, "Mine");
+        var window = ShowWindow();
+        var equaliser = await ShowEqualiserAsync(window);
+        using var undeletable = new Undeletable(EqualiserFolder);
+        Click(equaliser, Part<Button>(equaliser, "DeletePresetButton"));
+        var question = equaliser.OwnedWindows.OfType<MessageDialog>().Single();
+
+        Part<Button>(question, "YesButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        if (closesMeanwhile) equaliser.Close();
+
+        var asking = closesMeanwhile ? (Window)window : equaliser;
+        UiWaitUntil(() => asking.OwnedWindows.OfType<MessageDialog>().Any(d => d != question), "it says so");
+        var message = asking.OwnedWindows.OfType<MessageDialog>().Single();
+        Assert.StartsWith("The preset “Mine” could not be deleted: ", message.Text);
+        Click(Part<Button>(message, "OkButton"));
+        Assert.True(_presets.IsOwn("Mine"));
+        Assert.Equal("Mine", _settings.Get(EqualiserSettings.Preset));
+    }
 
     [AvaloniaFact]
     public async Task Delete_removes_only_an_own_preset_and_asks_first()

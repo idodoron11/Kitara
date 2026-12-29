@@ -70,7 +70,7 @@ internal static class EqualiserPresetFile
     private static double GainIn(string text)
     {
         var plain = text.Replace(" ", "").Replace("\t", "").Replace(',', '.').Replace('\u2212', '-');
-        return double.TryParse(plain, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var gain) && !double.IsNaN(gain)
+        return double.TryParse(plain, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var gain) && double.IsFinite(gain)
             ? Math.Clamp(gain, -EqualiserCurve.HighestGain, EqualiserCurve.HighestGain)
             : 0;
     }

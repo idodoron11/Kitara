@@ -68,7 +68,7 @@ public static class LocalHotkeys
     {
         if (e.Handled || !window.IsActive) return;
         var pressed = new Hotkey(e.Key, e.KeyModifiers);
-        if (window.FocusManager?.GetFocusedElement() is TextBox && (IsTextEditingKey(pressed, os()) || TypesCharacter(pressed, os()))) return;
+        if (window.FocusManager?.GetFocusedElement() is TextBox && (IsTextEditingKey(pressed, os()) || TypesCharacter(e, os()))) return;
         var binding = bindings().FirstOrDefault(b => b.Hotkey == pressed && commands.IsVisible(b.Command));
         if (binding is null) return;
         e.Handled = true;
@@ -98,18 +98,18 @@ public static class LocalHotkeys
         && hotkey.Key is Key.C or Key.X or Key.V or Key.A;
 
     /// <summary>
-    /// Whether the key can type a character, on any keyboard layout. AltGr types some: Windows reports it as Ctrl and
-    /// Alt together, so there those two with such a key are the text box's as well. On macOS Option does the same.
+    /// Whether the key types a character. AltGr types some, and Windows reports it as Ctrl and Alt together: then the
+    /// symbol is what the keyboard layout makes of the key with both, also the accent of a dead key, and there is none
+    /// where they type nothing. On macOS nearly every such key types something with Option.
     /// </summary>
-    private static bool TypesCharacter(Hotkey hotkey, HostOs os)
+    private static bool TypesCharacter(KeyEventArgs e, HostOs os)
     {
-        var isCharacterKey = hotkey.Key is Key.Space
+        var modifiers = e.KeyModifiers & ~KeyModifiers.Shift;
+        if (os == HostOs.Windows && modifiers == (KeyModifiers.Control | KeyModifiers.Alt)) return e.KeySymbol is { Length: > 0 } symbol && !char.IsControl(symbol[0]);
+        var isCharacterKey = e.Key is Key.Space
             or (>= Key.D0 and <= Key.D9) or (>= Key.A and <= Key.Z)
             or (>= Key.NumPad0 and <= Key.Divide)
             or (>= Key.OemSemicolon and <= Key.OemBackslash);
-        var modifiers = hotkey.Modifiers & ~KeyModifiers.Shift;
-        return isCharacterKey && (modifiers == KeyModifiers.None
-            || (os == HostOs.Windows && modifiers == (KeyModifiers.Control | KeyModifiers.Alt))
-            || (os == HostOs.MacOS && modifiers == KeyModifiers.Alt));
+        return isCharacterKey && (modifiers == KeyModifiers.None || (os == HostOs.MacOS && modifiers == KeyModifiers.Alt));
     }
 }

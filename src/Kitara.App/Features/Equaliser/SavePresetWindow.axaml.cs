@@ -35,7 +35,7 @@ public sealed partial class SavePresetWindow : Window
 
     private async Task SaveAsync()
     {
-        if (_equaliser is null) return;
+        if (_equaliser is null || !SaveButton.IsEnabled) return;
         var name = EqualiserPresetName.Tidy(NameBox.Text ?? "");
         if (ProblemWith(name) is { } problem)
         {
@@ -46,23 +46,29 @@ public sealed partial class SavePresetWindow : Window
         SaveButton.IsEnabled = false; // once is enough
         try
         {
-            var (isSaved, existing) = await _equaliser.SavePresetAsync(name, replace: false);
-            if (!isSaved)
+            // The user may close the window at every await. Then nothing more happens, though a file being written is written.
+            var saved = await _equaliser.SavePresetAsync(name, replace: false);
+            if (!IsVisible) return;
+            if (!saved.IsSaved)
             {
-                if (await MessageDialog.AskYesNoAsync(this, Message.Format(Strings.EqualiserReplaceQuestion, ("name", existing))) != MessageAnswer.Yes)
+                var answer = await MessageDialog.AskYesNoAsync(this, Message.Format(Strings.EqualiserReplaceQuestion, ("name", saved.Name)));
+                if (!IsVisible) return;
+                if (answer != MessageAnswer.Yes)
                 {
                     FocusName();
                     return;
                 }
 
-                await _equaliser.SavePresetAsync(name, replace: true);
+                saved = await _equaliser.SavePresetAsync(name, replace: true);
+                if (!IsVisible) return;
             }
 
+            _equaliser.ChoosePreset(saved.Name);
             Close();
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            Show(Message.Format(Strings.EqualiserPresetNotSaved, ("reason", ex.Message)));
+            if (IsVisible) Show(Message.Format(Strings.EqualiserPresetNotSaved, ("reason", ex.Message)));
         }
         finally
         {

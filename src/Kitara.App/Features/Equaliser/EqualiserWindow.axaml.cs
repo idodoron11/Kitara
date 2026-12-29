@@ -82,6 +82,7 @@ public sealed partial class EqualiserWindow : Window
     private async Task DeletePresetAsync()
     {
         if (ViewModel is not { OwnPreset: { } name } viewModel) return;
+        var main = Owner as Window;
         if (await MessageDialog.AskYesNoAsync(this, Message.Format(Strings.EqualiserDeleteQuestion, ("name", name))) != MessageAnswer.Yes) return;
         try
         {
@@ -89,7 +90,9 @@ public sealed partial class EqualiserWindow : Window
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            await MessageDialog.ShowAsync(this, Message.Format(Strings.EqualiserPresetNotDeleted, ("name", name), ("reason", ex.Message)));
+            // The user may have closed this window meanwhile, and should still know that the preset is there.
+            if ((IsVisible ? this : main) is { IsVisible: true } over)
+                await MessageDialog.ShowAsync(over, Message.Format(Strings.EqualiserPresetNotDeleted, ("name", name), ("reason", ex.Message)));
         }
     }
 

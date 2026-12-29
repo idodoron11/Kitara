@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text;
 using Kitara.Audio;
 using Kitara.Audio.Tests;
@@ -6,7 +7,7 @@ using Kitara.Audio.Tests;
 namespace Kitara.Playback.Tests;
 
 /// <summary>The user's own <b>Equaliser presets</b>, in real files in a temporary folder.</summary>
-public sealed class EqualiserPresetStoreTests : IDisposable
+public sealed partial class EqualiserPresetStoreTests : IDisposable
 {
     private static readonly EqualiserCurve Ten = new(-2.5, 1, 2, 3.1, -4.2, 0, 0.1, -0.1, 15, -15, 7.7);
     private static readonly EqualiserCurve Fifteen = new(3, 6, -3, 4, 0, -5, 2, 7, -1, 3, -6, 5, 1, -4, 8, -2.9);
@@ -148,6 +149,58 @@ public sealed class EqualiserPresetStoreTests : IDisposable
     }
 
     [Fact]
+    public void Replacing_a_preset_never_writes_into_the_old_file()
+    {
+        // A crash in the middle would leave the old file as this second name for it shows it: whole.
+        var path = Put("Mine.sde", TextOf(15));
+        var second = Path.Combine(_root, "second name");
+        Assert.True(OperatingSystem.IsWindows() ? CreateHardLink(second, path, 0) : Link(path, second) == 0);
+
+        Assert.True(_store.Save("Mine", Ten, replace: true).IsSaved);
+
+        Assert.Equal(TextOf(15), File.ReadAllText(second));
+        Assert.Equal(Ten, Open().Find("Mine")!.Curve);
+    }
+
+    [LibraryImport("kernel32", EntryPoint = "CreateHardLinkW", StringMarshalling = StringMarshalling.Utf16)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool CreateHardLink(string newName, string path, nint security);
+
+    [LibraryImport("libc", EntryPoint = "link", StringMarshalling = StringMarshalling.Utf8)]
+    private static partial int Link(string path, string newName);
+
+    [Fact]
+    public async Task A_file_that_comes_while_a_preset_is_being_written_is_not_replaced_unasked()
+    {
+        // Two stores on one folder, as two programs: only one of them can be the first with a name.
+        var other = Open();
+        for (var i = 0; i < 25; i++)
+        {
+            var name = $"Mine {i}";
+            using var start = new Barrier(2);
+            bool Saves(EqualiserPresetStore store, EqualiserCurve curve)
+            {
+                start.SignalAndWait();
+                try
+                {
+                    return store.Save(name, curve).IsSaved;
+                }
+                catch (IOException)
+                {
+                    return false; // the other file came after the look at the folder
+                }
+            }
+
+            var saved = await Task.WhenAll(Task.Run(() => Saves(_store, Ten)), Task.Run(() => Saves(other, Fifteen)));
+
+            Assert.True(saved[0] != saved[1], $"round {i}: {(saved[0] ? "both" : "neither")} saved it");
+            Assert.Equal(saved[0] ? Ten : Fifteen, Open().Find(name)!.Curve);
+        }
+
+        Assert.Equal(25, Files.Length);
+    }
+
+    [Fact]
     public void Where_no_folder_can_be_made_saving_fails_and_the_built_in_presets_stay()
     {
         File.WriteAllText(Folder, "a file with the folder's name");
@@ -167,7 +220,6 @@ public sealed class EqualiserPresetStoreTests : IDisposable
     [InlineData("..\\b", PresetNameProblem.Character)]
     [InlineData("a:b", PresetNameProblem.Character)]
     [InlineData("What?", PresetNameProblem.Character)]
-    [InlineData("a\nb", PresetNameProblem.Character)]
     [InlineData("..", PresetNameProblem.Dot)]
     [InlineData(".hidden", PresetNameProblem.Dot)]
     [InlineData("Loud.", PresetNameProblem.Dot)]
@@ -221,6 +273,13 @@ public sealed class EqualiserPresetStoreTests : IDisposable
         Assert.Empty(Files);
     }
 
+    [Fact]
+    public void A_control_character_becomes_a_space()
+    {
+        Assert.Equal((true, "Late night rock"), _store.Save("Late\tnight\nrock\r", Ten));
+        Assert.Equal(["Late night rock.sde"], Files);
+    }
+
     // ------------------------------------------------------------------ beside the built-in ones, and deleting
 
     [Fact]
@@ -265,6 +324,38 @@ public sealed class EqualiserPresetStoreTests : IDisposable
 
         Assert.Equal(["Damaged.sde", "Mine too.sde", "Mine.sde.bak"], Files);
         Assert.Equal((null, true), (_store.Find("Mine"), _store.Find("Rock") is not null));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Of_two_files_with_one_name_the_one_that_was_read_is_deleted_or_replaced(bool replace)
+    {
+        var damaged = Put("Cafe\u0301.sde", "something else"); // é in two characters, and first by name
+        var good = Put("Caf\u00e9.sde", TextOf(10));
+        Assert.SkipWhen(Files.Length == 1, "the file system takes the two names for one"); // macOS
+        _store.Reload();
+        Assert.True(_store.IsOwn("Caf\u00e9"));
+
+        if (replace) _store.Save("Caf\u00e9", Ten, replace: true);
+        else _store.Delete("Caf\u00e9");
+
+        Assert.Equal("something else", File.ReadAllText(damaged));
+        Assert.Equal(replace, File.Exists(good));
+        Assert.Equal(replace ? Ten : null, _store.Find("Caf\u00e9")?.Curve);
+    }
+
+    [Fact]
+    public void Names_that_compare_as_equal_have_one_order()
+    {
+        const string shy = "RO\u00adCK"; // an invisible hyphen, which sorting passes over
+        _store.Save(shy, Ten);
+        var before = _store.All.Select(p => p.Name).ToList();
+
+        _store.Save("Rock", Ten); // now it is a file as well
+
+        Assert.Equal(before, _store.All.Select(p => p.Name));
+        Assert.Equal([shy, "Rock"], before.Where(name => name is shy or "Rock"));
     }
 
     [Fact]
@@ -312,6 +403,8 @@ public sealed class EqualiserPresetStoreTests : IDisposable
     [InlineData("loud", 0)]
     [InlineData("", 0)]
     [InlineData("NaN", 0)]
+    [InlineData("Infinity", 0)]
+    [InlineData("-∞", 0)]
     [InlineData("1=2", 0)]
     public void A_gain_is_read_however_it_was_written(string written, double gain)
     {
@@ -358,5 +451,21 @@ public sealed class EqualiserPresetStoreTests : IDisposable
 
         _store.Reload();
         Assert.True(_store.IsOwn("Locked"));
+    }
+
+    [Fact]
+    public void A_preset_whose_file_another_program_holds_for_a_moment_stays()
+    {
+        _store.Save("Mine", Ten);
+        var changes = 0;
+        _store.Changed += (_, _) => changes++;
+
+        using (new FileStream(Path.Combine(Folder, "Mine.sde"), FileMode.Open, FileAccess.ReadWrite, FileShare.None)) _store.Reload();
+
+        Assert.Equal((Ten, 0), (_store.Find("Mine")!.Curve, changes));
+        Assert.Single(_log.Entries);
+        Put("Mine.sde", "something else"); // and one that can be read counts as it is
+        _store.Reload();
+        Assert.Null(_store.Find("Mine"));
     }
 }

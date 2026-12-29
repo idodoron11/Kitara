@@ -37,29 +37,43 @@ public sealed partial class EqualiserPresetStore
     public EqualiserPreset? Find(string name) => All.FirstOrDefault(p => p.Name == name);
 
     /// <summary>Whether the preset with this name is one of the user's own, which can be deleted.</summary>
-    public bool IsOwn(string name) => _presets.Own.Any(p => p.Name == name);
+    public bool IsOwn(string name) => _presets.Own.Any(p => p.Preset.Name == name);
 
     /// <summary>
-    /// Reads the user's own presets again. A file that holds none is logged and left out, and so are all of them when
-    /// the folder can't be read. No file is ever changed.
+    /// Reads the user's own presets again. A file that holds none is logged and left out. One that can't be read now, as
+    /// while a sync program holds it, is logged and its preset stays as it was. No file is ever changed.
     /// </summary>
     public void Reload()
     {
         lock (_disk)
         {
-            var own = new Dictionary<string, EqualiserPreset>(StringComparer.Ordinal);
+            var own = new Dictionary<string, OwnPreset>(StringComparer.Ordinal);
             var problems = new HashSet<string>();
-            foreach (var path in Files(problems))
+            List<string> files;
+            try
             {
+                files = Files();
+            }
+            catch (Exception ex) when (IsDiskProblem(ex))
+            {
+                Report(problems, _folder, ex);
+                _reported = problems;
+                return;
+            }
+
+            foreach (var path in files)
+            {
+                var name = NameOf(path);
                 try
                 {
-                    var name = NameOf(path);
                     if (EqualiserPresetName.IsListEntry(name)) throw new InvalidDataException("The preset list has an entry of its own with this name.");
-                    if (!own.TryAdd(name, new EqualiserPreset(name, EqualiserPresetFile.Read(path)))) throw new InvalidDataException("Another file has the same name.");
+                    if (!own.TryAdd(name, new OwnPreset(new EqualiserPreset(name, EqualiserPresetFile.Read(path)), path))) throw new InvalidDataException("Another file has the same name.");
                 }
                 catch (Exception ex) when (IsDiskProblem(ex))
                 {
                     Report(problems, path, ex);
+                    var isGone = ex is InvalidDataException or FileNotFoundException or DirectoryNotFoundException;
+                    if (!isGone && _presets.Own.FirstOrDefault(p => p.Path == path) is { } before) own.TryAdd(name, before);
                 }
             }
 
@@ -92,7 +106,7 @@ public sealed partial class EqualiserPresetStore
         lock (_disk)
         {
             Directory.CreateDirectory(_folder);
-            var old = OwnFile(name);
+            var old = FileToReplace(name);
             if (old is not null && !replace) return (false, NameOf(old));
             Write(EqualiserPresetFile.Write(curve), old ?? Path.Combine(_folder, name + EqualiserPresetFile.Extension), replace: old is not null);
             if (old is not null) name = NameOf(old);
@@ -109,7 +123,7 @@ public sealed partial class EqualiserPresetStore
     {
         lock (_disk)
         {
-            if (IsOwn(name) && OwnFile(name) is { } path && NameOf(path) == name) File.Delete(path);
+            if (_presets.Own.FirstOrDefault(p => p.Preset.Name == name) is { } own && Directory.Exists(_folder)) File.Delete(own.Path);
         }
 
         Reload();
@@ -148,28 +162,22 @@ public sealed partial class EqualiserPresetStore
         }
     }
 
-    /// <summary>The file that has this name, or else one whose name differs only in capitals.</summary>
-    private string? OwnFile(string name)
-    {
-        var files = Files(problems: null).Where(path => NameOf(path).Equals(name, StringComparison.OrdinalIgnoreCase)).ToList();
-        return files.Find(path => NameOf(path) == name) ?? files.FirstOrDefault();
-    }
+    /// <summary>
+    /// The file that has this name, or else one whose name differs only in capitals. Of several, the one whose preset
+    /// is in the list.
+    /// </summary>
+    private string? FileToReplace(string name) => Files()
+        .Where(path => NameOf(path).Equals(name, StringComparison.OrdinalIgnoreCase))
+        .OrderByDescending(path => NameOf(path) == name)
+        .ThenByDescending(path => _presets.Own.Any(p => p.Path == path))
+        .FirstOrDefault();
 
     /// <summary>The preset files, always in the same order. Those that begin with a dot are the system's, such as macOS's companions of copied files.</summary>
-    /// <param name="problems">Where to report a folder that can't be read, which then has no files; null to throw instead.</param>
-    private List<string> Files(HashSet<string>? problems)
+    private List<string> Files()
     {
-        try
-        {
-            if (!Directory.Exists(_folder)) return [];
-            var options = new EnumerationOptions { MatchCasing = MatchCasing.CaseInsensitive, AttributesToSkip = 0, IgnoreInaccessible = false };
-            return [.. Directory.EnumerateFiles(_folder, "*" + EqualiserPresetFile.Extension, options).Where(path => Path.GetFileName(path)[0] != '.').Order(StringComparer.Ordinal)];
-        }
-        catch (Exception ex) when (problems is not null && IsDiskProblem(ex))
-        {
-            Report(problems, _folder, ex);
-            return [];
-        }
+        if (!Directory.Exists(_folder)) return [];
+        var options = new EnumerationOptions { MatchCasing = MatchCasing.CaseInsensitive, AttributesToSkip = 0, IgnoreInaccessible = false };
+        return [.. Directory.EnumerateFiles(_folder, "*" + EqualiserPresetFile.Extension, options).Where(path => Path.GetFileName(path)[0] != '.').Order(StringComparer.Ordinal)];
     }
 
     private static string NameOf(string path) => EqualiserPresetName.Tidy(Path.GetFileNameWithoutExtension(path));
@@ -182,13 +190,19 @@ public sealed partial class EqualiserPresetStore
 
     private static bool IsDiskProblem(Exception ex) => ex is IOException or UnauthorizedAccessException or InvalidDataException;
 
+    /// <summary>A preset of the user's, and the file it was read from: another file can have the same name in another form.</summary>
+    private sealed record OwnPreset(EqualiserPreset Preset, string Path);
+
     /// <summary>One state of the store, replaced as a whole.</summary>
-    private sealed class Presets(IReadOnlyList<EqualiserPreset> own)
+    private sealed class Presets(IReadOnlyList<OwnPreset> own)
     {
-        public IReadOnlyList<EqualiserPreset> Own { get; } = own;
+        public IReadOnlyList<OwnPreset> Own { get; } = own;
 
         public IReadOnlyList<EqualiserPreset> All { get; } =
-            [.. EqualiserPresets.BuiltIn.Where(p => own.All(o => o.Name != p.Name)).Concat(own).OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase)];
+        [
+            .. EqualiserPresets.BuiltIn.Where(p => own.All(o => o.Preset.Name != p.Name)).Concat(own.Select(o => o.Preset))
+                .OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase).ThenBy(p => p.Name, StringComparer.Ordinal),
+        ];
     }
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "No equaliser preset was read from {Path}: {Reason}")]
