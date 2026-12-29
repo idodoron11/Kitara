@@ -265,7 +265,8 @@ public sealed class FadeTests(FadeTestBase.Files files) : FadeTestBase(files)
             using (StartDevice())
             {
                 _player.Seek(TimeSpan.FromSeconds(0.1));
-                WaitUntil(() => _engine.Position == TimeSpan.FromSeconds(0.1), "it is at the position");
+                var there = TimeSpan.FromSeconds(0.1);
+                WaitUntil(() => _engine.Position == there && _player.Current.Position == there, "it is at the position"); // when the sound was over before the seek, the engine is there first
             }
 
             Assert.All(_heard.Skip(from), heard => Assert.InRange(heard.Frame, Files.BriefFrames - 96, Files.BriefFrames - 1));
