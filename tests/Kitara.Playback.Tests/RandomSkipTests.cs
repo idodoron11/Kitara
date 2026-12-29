@@ -17,6 +17,7 @@ public sealed class RandomSkipTests : OverlapTestBase
     /// <summary>Ramps of 5 ms that can come together: the cut of what is heard, that of an overlap, a fade in, the volume, and the start or end of a file, which takes twice as long.</summary>
     private const int Ramps = 5;
 
+    private bool _isMoved; // to the device that is not the default one
     private Crossfade? _next; // how the one that follows by itself overlaps
 
     // What each is on the left and on the right.
@@ -48,7 +49,7 @@ public sealed class RandomSkipTests : OverlapTestBase
             var path = random.Next(5) == 0 ? bad : Pick();
             var crossfade = random.Next(4) == 0 ? null : PickCrossfade();
             var how = $"{Path.GetFileNameWithoutExtension(path)} {(crossfade is null ? "alone" : $"over {crossfade.Period.TotalSeconds} s, {crossfade.FadeIn.TotalSeconds:0.###} s")}";
-            switch (random.Next(12))
+            switch (random.Next(13))
             {
                 case 0 or 1 or 2 or 3:
                     done.Add($"open {how}");
@@ -81,6 +82,11 @@ public sealed class RandomSkipTests : OverlapTestBase
                     var gain = random.Next(3) / 2.0;
                     done.Add($"volume {gain}");
                     _player.SetVolume(gain);
+                    break;
+                case 11:
+                    done.Add("another device");
+                    MoveTo(_isMoved ? null : _headphones);
+                    _isMoved = !_isMoved;
                     break;
                 default:
                     var smooth = random.Next(2) == 0;

@@ -19,6 +19,8 @@ public abstract class FadeTestBase : IClassFixture<FadeTestBase.Files>, IDisposa
 
     private protected readonly Files _files;
     private protected readonly CaptureAudioOutput _capture = new();
+    private protected readonly CaptureDevice _speakers = new(new AudioDevice("1", "Speakers"), Rate); // the default one
+    private protected readonly CaptureDevice _headphones = new(new AudioDevice("2", "Headphones"), Rate); // at the same rate, so each frame can still be told
     private protected readonly AudioEngine _engine;
     private protected readonly BreakingEngine _breaking;
     private protected readonly FakeTime _time = new();
@@ -32,6 +34,7 @@ public abstract class FadeTestBase : IClassFixture<FadeTestBase.Files>, IDisposa
         _files = files;
         _engine = new AudioEngine(_capture, NullLogger<AudioEngine>.Instance);
         _breaking = new BreakingEngine(_engine);
+        _capture.Devices = [_speakers, _headphones];
         _player = new Player(_breaking, NullLogger<Player>.Instance, _time);
     }
 
@@ -114,16 +117,20 @@ public abstract class FadeTestBase : IClassFixture<FadeTestBase.Files>, IDisposa
     {
         var now = right == 0 ? Heard.Nothing : new Heard(Files.FileOf(left, right), Files.FrameOf(left, right), Files.LevelOf(right));
         // The steepest: up and in a cut 5 ms for all of it; down at the start of an 80 ms fade its curve, 1 / ln(100) in a hundredth of the time.
-        const float Rise = 1.01f / RampFrames, Fall = 1.01f * 0.2171f / (Rate * 80 / 1000 / 100f);
+        // Another device is cut to and from on top of that, and a file may begin while it is.
+        const float Ramp = 1.01f / RampFrames, Curve = 1.01f * 0.2171f / (Rate * 80 / 1000 / 100f);
+        var isMoving = _heard.Count < _movesUntil;
+        var (rise, fall) = isMoving ? (2 * Ramp, Curve + Ramp) : (Ramp, Curve);
+        var change = now.Gain - _last.Gain;
         var ended = _last.File == 0 && _last.Frame == _endsAt;
         if (_last.Gain == 0 || ended)
         {
-            var joins = ended && now.Frame == 0 && now.Gain - _last.Gain is <= Rise and >= -Fall; // also while it fades
-            Assert.True(joins || now.Gain <= Rise || now is { Frame: 0, Gain: >= 1 - Rise }, $"began with a click: {now}");
+            var joins = ended && now.Frame == 0 && change <= rise && change >= -fall; // also while it fades
+            Assert.True(joins || now.Gain <= rise || now is { Frame: 0, Gain: >= 1 - Ramp } || (isMoving && now.Frame == 0), $"began with a click: {now}");
         }
         else
         {
-            Assert.True(now.Gain - _last.Gain is <= Rise and >= -Fall, $"the level jumped: {_last}, {now}");
+            Assert.True(change <= rise && change >= -fall, $"the level jumped: {_last}, {now}");
             Assert.True(now.Gain == 0 || now.Follows(_last), $"frames are missing: {_last}, {now}");
         }
 
@@ -141,6 +148,28 @@ public abstract class FadeTestBase : IClassFixture<FadeTestBase.Files>, IDisposa
             if (Listen(step).Length == 0) Thread.Sleep(1);
         }
     }
+
+    /// <summary>Does what makes the player go on with another device, and plays until it does.</summary>
+    private protected void ListenThroughMove(Action change)
+    {
+        var moves = _breaking.Moves;
+        _movesUntil = int.MaxValue;
+        change();
+        ListenUntil(
+            () =>
+            {
+                // Not as fast as it can: what is in the decks is to last until the player has silenced it.
+                for (var since = Stopwatch.GetTimestamp(); Stopwatch.GetElapsedTime(since) < TimeSpan.FromMilliseconds(0.5);) Thread.SpinWait(10);
+                return _breaking.Moves > moves;
+            },
+            "it has moved",
+            step: 48);
+        _movesUntil = _heard.Count + RampFrames + 1;
+    }
+
+    private int _movesUntil; // so many frames are heard
+
+    private protected void MoveTo(CaptureDevice? device) => ListenThroughMove(() => _player.SetOutputDevice(device?.Device));
 
     private protected void WaitUntil(Func<bool> condition, string what) =>
         Assert.True(SpinWait.SpinUntil(condition, TimeSpan.FromSeconds(20)), $"timed out waiting until {what}; the player: {_player.Current}");

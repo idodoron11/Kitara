@@ -322,6 +322,8 @@ public sealed partial class NowPlaying : INowPlaying
 
     public void SetSmoothFades(bool on) => _player.SetSmoothFades(on);
 
+    public void SetOutputDevice(AudioDevice? device) => _player.SetOutputDevice(device);
+
     public void SetCrossfade(CrossfadeSettings? settings)
     {
         if (settings is not null)
@@ -751,6 +753,7 @@ public sealed partial class NowPlaying : INowPlaying
             Skipped = _list.Skipped,
             Upcoming = UpcomingNow(),
             PassedOver = _passedOver,
+            MissingDevice = _playerState.MissingDevice,
             Repeat = _list.Repeat,
             IsShuffled = _list.IsShuffled,
             StopAfter = _list.StopAfter?.Id,

@@ -150,6 +150,14 @@ public sealed class ScriptedPlayer : IPlayer
 
     public void SetSmoothFades(bool on) { }
 
+    /// <summary>The device chosen last.</summary>
+    public AudioDevice? OutputDevice { get; private set; }
+
+    /// <summary>The name of the chosen device when it is missing: what plays from now on plays on the default one.</summary>
+    public string? MissingDevice { get; set; }
+
+    public void SetOutputDevice(AudioDevice? device) => OutputDevice = device;
+
     /// <summary>The playing file reaches its end: the next one starts, if there is one and it is not held.</summary>
     public void End()
     {
@@ -185,7 +193,7 @@ public sealed class ScriptedPlayer : IPlayer
             _isNextHeld = _waitsAtEnd = false;
         }
 
-        Current = snapshot with { OpenId = _opens, JoinCount = _joins };
+        Current = snapshot with { OpenId = _opens, JoinCount = _joins, MissingDevice = snapshot.IsPlayingOrPaused ? MissingDevice : null };
         Changed?.Invoke(this, Current);
     }
 }

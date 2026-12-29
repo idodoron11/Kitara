@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Kitara.Audio;
 using Kitara.Audio.Tests;
 using Kitara.Settings.Tests;
@@ -22,6 +23,8 @@ public abstract class OverlapTestBase : IDisposable
 
     private protected readonly string _folder = TestMedia.TempFolder();
     private protected readonly CaptureAudioOutput _capture = new();
+    private protected readonly CaptureDevice _speakers = new(new AudioDevice("1", "Speakers"), Rate); // the default one
+    private protected readonly CaptureDevice _headphones = new(new AudioDevice("2", "Headphones"), Rate);
     private protected readonly WatchedOutput _output;
     private protected readonly AudioEngine _engine;
     private protected readonly CountingEngine _counting;
@@ -33,6 +36,7 @@ public abstract class OverlapTestBase : IDisposable
 
     protected OverlapTestBase()
     {
+        _capture.Devices = [_speakers, _headphones];
         _output = new WatchedOutput(_capture);
         _engine = new AudioEngine(_output, NullLogger<AudioEngine>.Instance);
         _counting = new CountingEngine(_engine);
@@ -67,7 +71,10 @@ public abstract class OverlapTestBase : IDisposable
         private volatile bool _isStuck;
 
         /// <summary>Whether what is heard can go on for a while, or has all that is to come. So it is when closed, too.</summary>
-        public bool HasPlenty => Format == default || (HasPlentyIn(PlayingDeck) && (!IsOverlapping || HasPlentyIn(1 - PlayingDeck)));
+        public bool HasPlenty => HasFrames(Plenty);
+
+        /// <summary>The same with so many frames.</summary>
+        public bool HasFrames(int frames) => Format == default || (HasFramesIn(PlayingDeck, frames) && (!IsOverlapping || HasFramesIn(1 - PlayingDeck, frames)));
 
         /// <summary>
         /// From here on the producer of <paramref name="deck"/> gives nothing more. With <paramref name="isStuck"/> its thread also hangs, as in a
@@ -99,17 +106,27 @@ public abstract class OverlapTestBase : IDisposable
             }
         }
 
-        private bool HasPlentyIn(int deck) => deck == _stalled || Volatile.Read(ref _ended[deck]) || Volatile.Read(ref _written[deck]) - ReadPosition(deck) >= Plenty;
+        private bool HasFramesIn(int deck, int frames) => deck == _stalled || Volatile.Read(ref _ended[deck]) || LeftIn(deck) >= frames;
 
-        public override AudioOutputResult Open(AudioFormat format)
+        public override AudioOutputResult Open(AudioFormat format, AudioDevice? device)
+        {
+            Clear();
+            return base.Open(format, device);
+        }
+
+        public override AudioOutputResult Reopen(AudioDevice? device)
+        {
+            Clear();
+            return base.Reopen(device);
+        }
+
+        private void Clear()
         {
             for (var deck = 0; deck < 2; deck++)
             {
                 Volatile.Write(ref _written[deck], 0);
                 Volatile.Write(ref _ended[deck], false);
             }
-
-            return base.Open(format);
         }
 
         public override int Write(ReadOnlySpan<float> interleavedFrames, int deck)
@@ -194,6 +211,11 @@ public abstract class OverlapTestBase : IDisposable
     private protected void Listen(int frames)
     {
         WaitUntil(() => _output.HasPlenty, "the decks are full");
+        TakeFrames(frames);
+    }
+
+    private void TakeFrames(int frames)
+    {
         var buffer = new float[frames * 2];
         var got = _capture.Drain(buffer);
         for (var i = 0; i < got; i++) _heard.Add((buffer[i * 2], buffer[(i * 2) + 1]));
@@ -207,6 +229,22 @@ public abstract class OverlapTestBase : IDisposable
         {
             Assert.True(DateTime.UtcNow < deadline, $"timed out waiting until {what}; the player: {_player.Current}, heard {_heard.Count}");
             Listen(48);
+        }
+    }
+
+    /// <summary>Goes on with another device, and listens until it does.</summary>
+    private protected void MoveTo(CaptureDevice? device)
+    {
+        // What is in the decks is to last until the player has silenced it, as on a device. So they are fuller than usual first, and are not taken as fast as they can be.
+        WaitUntil(() => _output.HasFrames(Rate / 2), "the decks are half full");
+        var moves = _counting.Moves;
+        _player.SetOutputDevice(device?.Device);
+        var asked = Stopwatch.GetTimestamp();
+        while (_counting.Moves == moves)
+        {
+            Assert.True(Stopwatch.GetElapsedTime(asked) < TimeSpan.FromSeconds(20), $"timed out waiting until it has moved; the player: {_player.Current}");
+            TakeFrames(48);
+            for (var since = Stopwatch.GetTimestamp(); Stopwatch.GetElapsedTime(since) < TimeSpan.FromMilliseconds(0.5);) Thread.SpinWait(10);
         }
     }
 

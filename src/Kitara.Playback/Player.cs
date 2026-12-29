@@ -56,6 +56,9 @@ public sealed partial class Player : IPlayer
         /// </summary>
         public Crossfade? Crossfade { get; init; }
 
+        /// <summary>For that: what is left of an earlier one has gone.</summary>
+        public Task HasRoom { get; init; } = Task.CompletedTask;
+
         /// <summary>It makes way for another file, but the one asked for could not open.</summary>
         public bool WaitsForAnother { get; init; }
     }
@@ -99,6 +102,7 @@ public sealed partial class Player : IPlayer
     private NextFile? _next;
     private IFileEqualiser? _equaliser; // of the snapshot's file
     private int _joinCount;
+    private string? _missingDevice; // as in the snapshots
     private PlayerError? _brokenOnPause; // the file broke while paused: Play fails with it
 
     public Player(IAudioEngine engine, ILogger<Player> logger, TimeProvider? time = null)
@@ -112,6 +116,7 @@ public sealed partial class Player : IPlayer
         _engine.FadedOut += OnFadedOut;
         _engine.Failed += OnFailed;
         _engine.DurationChanged += OnDurationChanged;
+        _engine.DefaultDeviceChanged += OnDefaultDeviceChanged;
         _thread = new Thread(Run) { IsBackground = true, Name = ThreadName };
         _thread.Start();
     }
@@ -179,6 +184,7 @@ public sealed partial class Player : IPlayer
         _engine.FadedOut -= OnFadedOut;
         _engine.Failed -= OnFailed;
         _engine.DurationChanged -= OnDurationChanged;
+        _engine.DefaultDeviceChanged -= OnDefaultDeviceChanged;
         TryPost(CloseWithoutClick);
         _queue.CompleteAdding();
         if (Thread.CurrentThread != _thread) _thread.Join();
@@ -413,6 +419,13 @@ public sealed partial class Player : IPlayer
             return;
         }
 
+        if (_current.State == PlayerState.Stopped && _engine.HasMissingDeviceReturned)
+        {
+            // This start is on that device, so nothing waits for what still fades out on the other.
+            EndFade();
+            _engine.Close();
+        }
+
         if (IsSounding)
         {
             ReplaceAndPlay(path);
@@ -479,13 +492,17 @@ public sealed partial class Player : IPlayer
             _engine.Play(_fades.Resume); // turns it around
         }
 
-        var fade = new Fade(AfterFade.Switch) { Crossfade = isSilent ? null : crossfade };
+        var fade = new Fade(AfterFade.Switch) { Crossfade = isSilent ? null : crossfade, HasRoom = hasRoom };
         BeginFade(fade);
         LogPlaying(_logger, path);
         Publish(new PlayerSnapshot(PlayerState.Playing, path, file.Duration, TimeSpan.Zero, null));
-        if (isSilent) return; // it starts as after any fade
-        if (hasRoom.IsCompleted) StartCrossfade(fade);
-        else hasRoom.ContinueWith(_ => TryPost(() => StartCrossfade(fade)), TaskScheduler.Default);
+        if (!isSilent) StartCrossfadeInTime(fade); // else it starts as after any fade
+    }
+
+    private void StartCrossfadeInTime(Fade fade)
+    {
+        if (fade.HasRoom.IsCompleted) StartCrossfade(fade);
+        else fade.HasRoom.ContinueWith(_ => TryPost(() => StartCrossfade(fade)), TaskScheduler.Default);
     }
 
     /// <summary>The file before the one that is heard has gone, so the prepared one can start.</summary>
@@ -580,6 +597,7 @@ public sealed partial class Player : IPlayer
                 Resume(_fades.Resume);
                 break;
             case PlayerState.Paused:
+                if (_engine.HasMissingDeviceReturned && !MoveOutput()) break;
                 ResumeFromSilence(_fades.Resume);
                 break;
             case PlayerState.Stopped when _current.HasPlayableFile:
@@ -781,7 +799,9 @@ public sealed partial class Player : IPlayer
 
     private void Publish(PlayerSnapshot snapshot)
     {
-        snapshot = snapshot with { OpenId = _openId, JoinCount = _joinCount };
+        // Known from the moment that something plays there.
+        if (snapshot.State != PlayerState.Paused) _missingDevice = snapshot.State == PlayerState.Playing ? _engine.MissingDevice?.Name : null;
+        snapshot = snapshot with { OpenId = _openId, JoinCount = _joinCount, MissingDevice = _missingDevice };
         _lastPositionUpdate = Stopwatch.GetTimestamp();
         Volatile.Write(ref _current, snapshot);
         Changed?.Invoke(this, snapshot);
@@ -825,7 +845,7 @@ public sealed partial class Player : IPlayer
     {
         var error = new PlayerError(e.Error, _current.Path ?? "", e.Message);
         // The output goes on from one file to the next, so when it fails the one that is heard by now does.
-        if (error.IsOfOutput ? file < _firstOnOutput : file != _heardFile) return;
+        if (error.IsOfOutput ? file < _firstOnOutput || !_engine.HasOutputFailed : file != _heardFile) return;
         if (_fade is { Then: not AfterFade.Hold } ending)
         {
             // That file was over: how it fails is of no interest, and what is buffered lasts for its fade.

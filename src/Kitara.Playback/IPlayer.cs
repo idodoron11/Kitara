@@ -106,4 +106,12 @@ public interface IPlayer : IDisposable
     /// resume nearly so, still without a click. Holds from the next command on. Any thread may call it.
     /// </summary>
     void SetSmoothFades(bool on);
+
+    /// <summary>
+    /// Chooses the output device; null, as at first, for the system's default one, which is then followed when it changes. What plays goes on there
+    /// from the same position after a short gap, and what is paused stays paused. Every start of playback looks for the
+    /// device by its identifier, then by its name, and plays on the default one while it is missing
+    /// (<see cref="PlayerSnapshot.MissingDevice"/>). The choice stays. Any thread may call it, but not during Dispose.
+    /// </summary>
+    void SetOutputDevice(AudioDevice? device);
 }
