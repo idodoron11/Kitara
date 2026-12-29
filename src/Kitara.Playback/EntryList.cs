@@ -303,8 +303,7 @@ internal sealed partial class EntryList(ShuffleOrder shuffle)
         var index = IndexOf(entry);
         Entry[] goneBackOver = [];
         if (jumps && IsShuffled) shuffle.JumpTo(entry, forgetsPlayed: isChosen);
-        // A queued one can be the playing one already: when shuffled, after what played since was taken out of the list.
-        else if (index == _playing && (goesBack || (place < 0 && !(IsShuffled && shuffle.BeginsAgainWith(entry))))) return;
+        else if (index == _playing && (goesBack || !(IsShuffled && shuffle.BeginsAgainWith(entry)))) return;
         else if (IsShuffled && goesBack) goneBackOver = shuffle.GoBackTo(entry, other => _onceQueued.Contains(other.Id));
         else if (IsShuffled) shuffle.MoveOnTo(entry, isQueued: place >= 0);
         else if (goesBack) goneBackOver = [.. _entries[(index + 1)..(_playing + 1)].Where(other => _onceQueued.Contains(other.Id))];

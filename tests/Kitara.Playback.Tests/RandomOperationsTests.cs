@@ -91,18 +91,30 @@ public sealed class RandomOperationsTests : LibraryTestBase
     [MemberData(nameof(LateSeeds))]
     public Task The_same_holds_when_the_playing_entry_ends_as_a_command_runs(int seed) => RunAsync(seed, endsDuringCommands: true);
 
-    private async Task RunAsync(int seed, bool endsDuringCommands)
+    /// <summary>Those are the states in which an Entry that played can be queued again and be the last before the playing one.</summary>
+    [Theory]
+    [MemberData(nameof(LateSeeds))]
+    public Task The_same_holds_when_the_playing_entry_is_removed_while_stopped_in_random_order(int seed) => RunAsync(seed, endsDuringCommands: false, stops: true);
+
+    private async Task RunAsync(int seed, bool endsDuringCommands, bool stops = false)
     {
         var random = new Random(seed);
         _nowPlaying.Dispose();
         _nowPlaying = Start(seed);
-        await _nowPlaying.PlayNowAsync(Tracks(Titles), 0);
+        await _nowPlaying.PlayNowAsync(Tracks(stops ? "ABC" : Titles), 0); // few: an order soon follows another
+        if (stops)
+        {
+            _nowPlaying.SetShuffle(true);
+            _nowPlaying.SetRepeat(RepeatMode.All);
+            await SettleAsync();
+        }
+
         var done = new List<string>();
 
         for (var step = 0; step < Steps; step++)
         {
             var before = Now;
-            var (name, action) = Pick(random, before, seed);
+            var (name, action) = stops && random.Next(3) == 0 ? PickStop(random, before) : Pick(random, before, seed);
             // Half the commands come just as the playing Entry ends, with the next one ready: before that is held, or after.
             // Not a file that comes back: it was passed over when the next one was prepared.
             var ends = endsDuringCommands && name is not ("End" or "Lose or bring back") ? random.Next(4) : 0;
@@ -122,6 +134,7 @@ public sealed class RandomOperationsTests : LibraryTestBase
             what += $"{Picture(now)}, player {_player.Current}; ";
             Assert.True(_log.Errors.IsEmpty, what + string.Concat(_log.Errors));
             Assert.True(_wrongStarts.IsEmpty, what + string.Concat(_wrongStarts));
+            if (name == "Play") CheckQueueAfterPlay(before, now, what);
             if (name == "End" && before.State == PlayerState.Playing) CheckWhatFollowed(before, now, what);
             if (now.State == PlayerState.Playing) Assert.True(now.Playing!.Entry.Path == _player.Current.Path && _player.Current.State == PlayerState.Playing, what);
 
@@ -137,6 +150,21 @@ public sealed class RandomOperationsTests : LibraryTestBase
         if (before.Next is null) Assert.True(!now.IsPlayingOrPaused, what);
         else if (File.Exists(before.Next.Path)) Assert.True(now.State == PlayerState.Playing && now.Playing!.Entry.Id == before.Next.Id, what);
     }
+
+    /// <summary>Play uses up only what starts, unless something queued cannot play.</summary>
+    private static void CheckQueueAfterPlay(NowPlayingSnapshot before, NowPlayingSnapshot now, string what)
+    {
+        if (before.State != PlayerState.Stopped || !before.Queued.All(entry => File.Exists(entry.Path))) return;
+        Assert.True(before.Queued.Where(entry => entry.Id != now.Playing?.Entry.Id).SequenceEqual(now.Queued), what);
+    }
+
+    private (string Name, Action Action) PickStop(Random random, NowPlayingSnapshot now) => random.Next(3) switch
+    {
+        0 when now.IsPlayingOrPaused => ("Stop", _nowPlaying.Stop),
+        1 when now.Playing is { } playing => ("Remove the playing one", () => _nowPlaying.Remove([playing.Entry.Id])),
+        2 => ("Previous", _nowPlaying.Previous),
+        _ => ("Play", _nowPlaying.Play),
+    };
 
     private (string Name, Action Action) Pick(Random random, NowPlayingSnapshot now, int seed)
     {
