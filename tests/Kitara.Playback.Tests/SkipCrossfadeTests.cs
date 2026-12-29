@@ -204,13 +204,15 @@ public sealed class SkipCrossfadeTests : OverlapTestBase
     public async Task A_stop_fades_out_all_that_is_heard(Moment moment)
     {
         var path = await SkipToAsync(moment);
+        var asked = _heard.Count;
 
         _player.Stop();
-        await _player.HoldNextAsync();
+        WaitUntil(() => _player.Current.State == PlayerState.Stopped, "it has stopped"); // HoldNextAsync would keep the new one from starting
         Assert.Equal((PlayerState.Stopped, path, TimeSpan.Zero), (_player.Current.State, _player.Current.Path, _player.Current.Position));
         ListenUntil(() => _heard[^1] == (0, 0), "it is silent");
 
         AssertNoClick();
+        if (moment == Moment.BeforeTheFirstSample) Assert.All(_heard[asked..], frame => Assert.Equal(0, frame.Right)); // the new one doesn't start any more
         _player.Play();
         ListenUntil(() => _heard[^1] != (0, 0), "it starts again");
         ListenTo(_heard.Count + Rate);
