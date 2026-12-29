@@ -85,7 +85,7 @@ public sealed partial class NowPlayingTests : NowPlayingTestBase
         _nowPlaying.Changed += hold;
         _nowPlaying.Seek(TimeSpan.FromSeconds(1));
         Assert.True(held.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
-        PlayOut(() => _engine.Position > TimeSpan.FromSeconds(1), "it plays at the new place");
+        _capture.PlayOut(() => _engine.Position > TimeSpan.FromSeconds(1), "it plays at the new place");
         meanwhile();
         release.Set();
         _nowPlaying.Changed -= hold;
@@ -159,7 +159,7 @@ public sealed partial class NowPlayingTests : NowPlayingTestBase
         await _nowPlaying.PlayNowAsync(tracks, 1);
         var answer = _nowPlaying.Current.Next;
 
-        PlayOut(() => _nowPlaying.Current.State == PlayerState.Stopped, "the list has played");
+        PlayOut(_nowPlaying, () => _nowPlaying.Current.State == PlayerState.Stopped, "the list has played");
 
         Assert.Equal(["Two", "Three"], Started());
         Assert.Equal(answer, _nowPlaying.Current.Playing!.Entry);
@@ -196,7 +196,8 @@ public sealed partial class NowPlayingTests : NowPlayingTestBase
         WhileHeld(() =>
         {
             _nowPlaying.Next();
-            PlayOut(() => _player.Current.HasEnded, "the first track has ended");
+            _player.HoldNextAsync().GetAwaiter().GetResult(); // the command has reached the player
+            _capture.PlayOut(() => _player.Current.HasEnded, "the first track has ended");
         });
 
         _recorder.WaitFor(s => Plays(s, "Two"));
@@ -214,7 +215,8 @@ public sealed partial class NowPlayingTests : NowPlayingTestBase
         WhileHeld(() =>
         {
             _nowPlaying.Stop();
-            PlayOut(() => _player.Current.HasEnded, "the first track has ended");
+            _player.HoldNextAsync().GetAwaiter().GetResult(); // the command has reached the player
+            _capture.PlayOut(() => _player.Current.HasEnded, "the first track has ended");
         });
 
         _recorder.WaitFor(s => s.State == PlayerState.Stopped);
@@ -299,7 +301,7 @@ public sealed partial class NowPlayingTests : NowPlayingTestBase
         Assert.Equal("Two", Title(_nowPlaying.Current));
     }
 
-    /// <summary>Deletes a Track's file, so its <b>Entry</b> cannot play.</summary>
+    /// <summary>Deletes a Track's file, so its <b>Entry</b> cannot play. Before what comes before it plays: these Tracks are so short that the next one is opened at once.</summary>
     private void Lose(string title) => File.Delete(Path.Combine(_music, title + ".mp3"));
 
     /// <summary>Replaces a Track's file with bytes no decoder takes: it is there, but fails to open.</summary>
@@ -309,9 +311,9 @@ public sealed partial class NowPlayingTests : NowPlayingTestBase
     public async Task Next_passes_over_entries_that_are_missing_or_fail_to_open_and_says_so_until_the_next_start()
     {
         var tracks = await AddTracksAsync("One", "Two", "Three", "Four", "Five");
-        await _nowPlaying.PlayNowAsync(tracks, 0);
         Lose("Two");
         Spoil("Three");
+        await _nowPlaying.PlayNowAsync(tracks, 0);
 
         _nowPlaying.Next();
 
@@ -341,10 +343,10 @@ public sealed partial class NowPlayingTests : NowPlayingTestBase
     public async Task When_a_track_ends_entries_that_cannot_play_are_passed_over()
     {
         var tracks = await AddTracksAsync("One", "Two", "Three");
-        await _nowPlaying.PlayNowAsync(tracks, 0);
         Lose("Two");
+        await _nowPlaying.PlayNowAsync(tracks, 0);
 
-        PlayOut(() => _nowPlaying.Current.State == PlayerState.Stopped, "the list has played");
+        PlayOut(_nowPlaying, () => _nowPlaying.Current.State == PlayerState.Stopped, "the list has played");
 
         Assert.Equal(["One", "Three"], Started());
     }
@@ -368,12 +370,13 @@ public sealed partial class NowPlayingTests : NowPlayingTestBase
     public async Task Next_with_nothing_playable_left_stops_once_and_play_starts_the_same_entry_again(bool missing)
     {
         var tracks = await AddTracksAsync("One", "Two", "Three");
-        await _nowPlaying.PlayNowAsync(tracks, 0);
         foreach (var title in new[] { "Two", "Three" })
         {
             if (missing) Lose(title);
             else Spoil(title);
         }
+
+        await _nowPlaying.PlayNowAsync(tracks, 0);
 
         _nowPlaying.Next();
 
@@ -392,9 +395,9 @@ public sealed partial class NowPlayingTests : NowPlayingTestBase
     public async Task A_list_with_nothing_playable_stops_at_the_chosen_entry_with_its_error()
     {
         var tracks = await AddTracksAsync("One", "Two", "Three");
-        await _nowPlaying.PlayNowAsync(tracks, 0);
         Lose("Two");
         Spoil("Three");
+        await _nowPlaying.PlayNowAsync(tracks, 0);
 
         await _nowPlaying.PlayNowAsync(tracks, 1);
 

@@ -127,9 +127,11 @@ public abstract class FadeTestBase : IClassFixture<FadeTestBase.Files>, IDisposa
         var now = right == 0 ? Heard.Nothing : new Heard(Files.FileOf(left, right), Files.FrameOf(left, right), Files.LevelOf(right));
         // The steepest: up and in a cut 5 ms for all of it; down at the start of an 80 ms fade its curve, 1 / ln(100) in a hundredth of the time.
         const float Rise = 1.01f / RampFrames, Fall = 1.01f * 0.2171f / (Rate * 80 / 1000 / 100f);
-        if (_last.Gain == 0 || (_last.File == 0 && _last.Frame == _endsAt))
+        var ended = _last.File == 0 && _last.Frame == _endsAt;
+        if (_last.Gain == 0 || ended)
         {
-            Assert.True(now.Gain <= Rise || now is { Frame: 0, Gain: >= 1 - Rise }, $"began with a click: {now}");
+            var joins = ended && now.Frame == 0 && now.Gain - _last.Gain is <= Rise and >= -Fall; // also while it fades
+            Assert.True(joins || now.Gain <= Rise || now is { Frame: 0, Gain: >= 1 - Rise }, $"began with a click: {now}");
         }
         else
         {

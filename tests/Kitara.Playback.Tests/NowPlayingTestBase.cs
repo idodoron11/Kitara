@@ -28,8 +28,27 @@ public abstract class NowPlayingTestBase : LibraryTestBase
     /// <summary>A Now Playing over the player and the Library, whose random numbers start from <paramref name="seed"/>.</summary>
     protected NowPlaying Start(int seed) => new(_player, _library, NullLogger<NowPlaying>.Instance, new Random(seed));
 
-    /// <inheritdoc cref="CaptureAudioOutputExtensions.PlayOut"/>
-    protected void PlayOut(Func<bool> until, string what) => _capture.PlayOut(until, what);
+    /// <summary>
+    /// Takes what plays from the output until <paramref name="until"/> holds, once everything asked of
+    /// <paramref name="nowPlaying"/> so far has reached the player. This is so much faster than a device that
+    /// the next Entry could else start before a command given two seconds of music earlier.
+    /// </summary>
+    protected void PlayOut(NowPlaying nowPlaying, Func<bool> until, string what)
+    {
+        nowPlaying.Settle(_player);
+        _capture.PlayOut(until, what);
+    }
+}
+
+internal static class NowPlayingExtensions
+{
+    /// <summary>Waits until all that was asked so far has been done, by Now Playing and then by the player.</summary>
+    public static void Settle(this NowPlaying nowPlaying, IPlayer player)
+    {
+        nowPlaying.QueueLastAsync([]).GetAwaiter().GetResult();
+        player.HoldNextAsync().GetAwaiter().GetResult();
+        player.LetNextStart();
+    }
 }
 
 internal static class CaptureAudioOutputExtensions

@@ -116,8 +116,8 @@ public sealed class NowPlayingCommandTests : MainWindowTestBase
     public async Task An_entry_that_is_passed_over_shows_its_message_while_the_next_plays()
     {
         var window = await ShowAlbumsAsync();
+        File.Delete(Path.Combine(_folder, "music", "A2.mp3")); // before A1 plays: that is so short that the next is opened at once
         await PlayAsync(0, "A1");
-        File.Delete(Path.Combine(_folder, "music", "A2.mp3"));
 
         Click(window, Part<Button>(window, "NextButton"));
         UiWaitUntilPlays("B1");

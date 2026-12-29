@@ -1,0 +1,345 @@
+using Kitara.Audio;
+using Kitara.Audio.Tests;
+using Kitara.Fields;
+using Kitara.Library;
+using Kitara.Settings.Tests;
+using Kitara.Tags.Tests;
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Kitara.Playback.Tests;
+
+/// <summary>
+/// How the <b>Entry</b> that plays next follows the playing one without a gap: one long tone is cut into
+/// <b>Tracks</b>, and what is heard has to be that tone again.
+/// </summary>
+public sealed class NowPlayingJoinTests : LibraryTestBase
+{
+    private const int Rate = 48000;
+
+    private readonly CaptureAudioOutput _capture = new();
+    private readonly AudioEngine _engine;
+    private readonly WatchedEngine _watched;
+    private readonly FakeTime _time = new();
+    private readonly Player _player;
+    private readonly NowPlaying _nowPlaying;
+    private readonly NowPlayingRecorder _recorder;
+    private readonly List<float> _heard = [];
+
+    public NowPlayingJoinTests()
+    {
+        _engine = new AudioEngine(_capture, NullLogger<AudioEngine>.Instance);
+        _watched = new WatchedEngine(_engine);
+        _player = new Player(_watched, NullLogger<Player>.Instance, _time);
+        _nowPlaying = new NowPlaying(_player, _library, NullLogger<NowPlaying>.Instance);
+        _recorder = new NowPlayingRecorder(_nowPlaying);
+    }
+
+    public override void Dispose()
+    {
+        _recorder.Dispose();
+        _nowPlaying.Dispose();
+        _player.Dispose();
+        _engine.Dispose();
+        _capture.Dispose();
+        base.Dispose();
+    }
+
+    /// <summary>Says which files were prepared to follow, and which of them can start by themselves.</summary>
+    private sealed class WatchedEngine(IAudioEngine inner) : ForwardingEngine(inner)
+    {
+        private readonly List<string> _asked = [];
+        private bool _joins;
+
+        public string[] Asked
+        {
+            get { lock (_asked) return [.. _asked]; }
+        }
+
+        /// <summary>How many files have been prepared, and let start by themselves, so far.</summary>
+        public int Ready { get; private set; }
+
+        public override Task<AudioOpenResult> PrepareNextAsync(string path)
+        {
+            lock (_asked) _asked.Add(Path.GetFileNameWithoutExtension(path));
+            _joins = false;
+            return base.PrepareNextAsync(path);
+        }
+
+        public override void JoinPrepared()
+        {
+            base.JoinPrepared();
+            if (_joins) return;
+            _joins = true;
+            Ready++;
+        }
+    }
+
+    /// <summary>Adds Tracks to the Library that hold one tone, one after the other.</summary>
+    private async Task<TrackId[]> AddToneAsync(string titles, double seconds)
+    {
+        var frames = (int)(seconds * Rate);
+        for (var i = 0; i < titles.Length; i++)
+        {
+            var path = EncodedMedia.Write(Path.Combine(_music, titles[i] + ".flac"), "flac", "flac", Rate, frames, 0, first: (long)i * frames);
+            TaggedMedia.Edit(path, file => file.Tag.Title = titles[i].ToString());
+        }
+
+        await ScanAsync();
+        return [.. titles.Select(title => _tracks[title.ToString()])];
+    }
+
+    /// <summary>Takes what plays until <paramref name="seconds"/> have been heard in all.</summary>
+    private void HearUntil(double seconds)
+    {
+        var buffer = new float[480 * 2];
+        var deadline = DateTime.UtcNow.AddSeconds(20);
+        while (_heard.Count / 2 < (int)(seconds * Rate))
+        {
+            Assert.True(DateTime.UtcNow < deadline, $"timed out after {_heard.Count / 2} frames; {_player.Current}");
+            var got = _capture.Drain(buffer.AsSpan(0, Math.Min(480, (int)(seconds * Rate) - (_heard.Count / 2)) * 2));
+            _heard.AddRange(buffer.AsSpan(0, got * 2));
+            if (got == 0) Thread.Sleep(1);
+        }
+    }
+
+    private void HearUntilStopped()
+    {
+        var buffer = new float[480 * 2];
+        var deadline = DateTime.UtcNow.AddSeconds(20);
+        while (_nowPlaying.Current.State != PlayerState.Stopped)
+        {
+            Assert.True(DateTime.UtcNow < deadline, $"timed out; {_player.Current}");
+            var got = _capture.Drain(buffer);
+            _heard.AddRange(buffer.AsSpan(0, got * 2));
+            if (got == 0) Thread.Sleep(1);
+        }
+    }
+
+    private const int CutFrames = Rate / 200;
+
+    /// <summary>Seeks, and hears the cut of 5 ms that ends the old place.</summary>
+    private void Seek(double seconds)
+    {
+        _nowPlaying.Seek(TimeSpan.FromSeconds(seconds));
+        WaitUntil(() => _nowPlaying.Current.Position == TimeSpan.FromSeconds(seconds), "it is there");
+        HearUntil((_heard.Count / 2 + CutFrames) / (double)Rate);
+    }
+
+    private static void WaitUntil(Func<bool> condition, string what) =>
+        Assert.True(SpinWait.SpinUntil(condition, TimeSpan.FromSeconds(20)), $"timed out waiting until {what}");
+
+    /// <summary>What was heard is the tone from its start, or from the start of each <paramref name="round"/> of so many seconds again.</summary>
+    /// <param name="from">Which frame of the tone was heard first.</param>
+    private void AssertHeardTone(double seconds, double? round = null, int from = 0)
+    {
+        var frames = (int)(seconds * Rate);
+        Assert.Equal(frames, _heard.Count / 2);
+        var tone = new float[(int)((round ?? seconds) * Rate) * 2];
+        EncodedMedia.Tone(tone, from, tone.Length / 2, Rate);
+        for (var i = 0; i < frames * 2; i++) Assert.True(Math.Abs(_heard[i] - tone[i % tone.Length]) < 0.001f, $"differs at frame {i / 2}");
+    }
+
+    private static string? Title(NowPlayingSnapshot snapshot) => snapshot.Playing?.Fields[FieldCode.Title].Text;
+
+    private string Started() =>
+        string.Concat(_recorder.Seen.Select(seen => seen.Snapshot.Playing).OfType<PlayingEntry>()
+            .Aggregate(new List<PlayingEntry>(), (played, playing) =>
+            {
+                if (played.Count == 0 || !ReferenceEquals(played[^1], playing)) played.Add(playing);
+                return played;
+            })
+            .Select(playing => playing.Fields[FieldCode.Title].Text));
+
+    private void AssertNeverStopped() => Assert.DoesNotContain(_recorder.Seen, seen => seen.Snapshot.State != PlayerState.Playing && seen.Snapshot.Playing is not null);
+
+    [Fact]
+    public async Task The_next_entry_is_prepared_near_the_end_and_everything_switches_at_the_join()
+    {
+        await _nowPlaying.PlayNowAsync(await AddToneAsync("ABC", 5), 0);
+        HearUntil(1.4);
+        _recorder.WaitFor(snapshot => snapshot.Position == TimeSpan.FromSeconds(1.4));
+        await _nowPlaying.QueueLastAsync([]); // all that this led to has run
+        Assert.Empty(_watched.Asked);
+
+        HearUntil(1.6);
+        WaitUntil(() => _watched.Ready == 1, "B is prepared");
+        Assert.Equal("A", Title(_nowPlaying.Current));
+
+        HearUntil(5.1);
+        var joined = _recorder.WaitFor(snapshot => Title(snapshot) == "B");
+        Assert.Equal((PlayerState.Playing, TimeSpan.FromSeconds(5), "C"), (joined.State, joined.Duration, Path.GetFileNameWithoutExtension(joined.Next!.Path)));
+        Assert.InRange(joined.Position, TimeSpan.Zero, TimeSpan.FromSeconds(0.1));
+
+        HearUntil(7);
+        WaitUntil(() => _watched.Ready == 2, "C is prepared");
+        HearUntil(10.1);
+        _recorder.WaitFor(snapshot => Title(snapshot) == "C");
+        AssertNeverStopped();
+        HearUntilStopped();
+
+        AssertHeardTone(15);
+        Assert.Equal("ABC", Started());
+        Assert.Equal(["B", "C"], _watched.Asked);
+        Assert.Equal("C", Title(_nowPlaying.Current));
+    }
+
+    [Theory]
+    [InlineData(RepeatMode.One, "AAA")]
+    [InlineData(RepeatMode.All, "ABA")]
+    public async Task Repeat_joins_the_track_to_itself_and_the_last_to_the_first(RepeatMode repeat, string expected)
+    {
+        _nowPlaying.SetRepeat(repeat);
+        await _nowPlaying.PlayNowAsync(await AddToneAsync("AB", 4), 0);
+
+        for (var i = 1; i <= 2; i++)
+        {
+            HearUntil((i * 4) - 3);
+            WaitUntil(() => _watched.Ready == i, "the next is prepared");
+            HearUntil((i * 4) + 0.1);
+            WaitUntil(() => Started().Length == i + 1, "it plays");
+        }
+
+        AssertNeverStopped();
+        Assert.Equal(expected, Started());
+        AssertHeardTone(8.1, round: repeat == RepeatMode.One ? 4 : 8);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task At_a_stop_after_current_and_at_the_end_of_the_list_nothing_is_cut_or_prepared(bool stopsAfter)
+    {
+        var tracks = await AddToneAsync("AB", 4);
+        await _nowPlaying.PlayNowAsync(stopsAfter ? tracks : [tracks[0]], 0);
+        if (stopsAfter) _nowPlaying.ToggleStopAfterCurrent();
+        await _nowPlaying.QueueLastAsync([]);
+
+        HearUntilStopped();
+
+        AssertHeardTone(4);
+        Assert.Empty(_watched.Asked);
+        Assert.Equal("A", Title(_nowPlaying.Current));
+    }
+
+    [Fact]
+    public async Task Tracks_shorter_than_the_lead_play_in_full_and_in_order()
+    {
+        await _nowPlaying.PlayNowAsync(await AddToneAsync("ABCDEFGH", 1.25), 0);
+
+        HearUntilStopped();
+
+        AssertHeardTone(10);
+        Assert.Equal("ABCDEFGH", Started());
+    }
+
+    [Fact]
+    public async Task An_entry_that_cannot_open_is_passed_over_and_the_one_after_it_joins()
+    {
+        var tracks = await AddToneAsync("ADBC", 4); // B and C hold what comes after D
+        await File.WriteAllTextAsync(Path.Combine(_music, "B.flac"), "not audio", TestContext.Current.CancellationToken);
+        File.Delete(Path.Combine(_music, "C.flac"));
+        await _nowPlaying.PlayNowAsync([tracks[0], tracks[2], tracks[3], tracks[1]], 0);
+
+        HearUntil(1);
+        WaitUntil(() => _watched.Ready == 1, "D is prepared");
+        Assert.Null(_nowPlaying.Current.PassedOver);
+        HearUntil(4.1);
+
+        var joined = _recorder.WaitFor(snapshot => Title(snapshot) == "D");
+        Assert.Equal("C.flac", Path.GetFileName(joined.PassedOver!.Path));
+        Assert.Equal(["B", "D"], _watched.Asked);
+        AssertNeverStopped();
+        AssertHeardTone(4.1);
+    }
+
+    [Fact]
+    public async Task Seeking_near_the_end_and_back_starts_the_next_entry_once_and_not_early()
+    {
+        await _nowPlaying.PlayNowAsync(await AddToneAsync("AB", 8), 0);
+        for (var i = 1; i <= 2; i++)
+        {
+            Seek(7.5);
+            WaitUntil(() => _watched.Ready == i, "B is prepared");
+            Seek(1);
+            await _nowPlaying.QueueLastAsync([]);
+        }
+
+        HearUntilStopped();
+
+        // After the cuts (fewer when a seek comes before the last one is over) the rest of A and all of B.
+        Assert.InRange((_heard.Count / 2) - (15 * Rate), CutFrames, 4 * CutFrames);
+        _heard.RemoveRange(0, _heard.Count - ((15 * Rate) - CutFrames) * 2); // without the fade in, too
+        AssertHeardTone(15 - (CutFrames / (double)Rate), from: Rate + CutFrames);
+        Assert.Equal("AB", Started());
+    }
+
+    [Fact]
+    public async Task What_is_queued_after_the_next_entry_was_prepared_plays_instead_of_it()
+    {
+        var tracks = await AddToneAsync("ACB", 4);
+        await _nowPlaying.PlayNowAsync([tracks[0], tracks[2]], 0);
+        HearUntil(1);
+        WaitUntil(() => _watched.Ready == 1, "B is prepared");
+
+        await _nowPlaying.QueueNextAsync([tracks[1]]);
+        WaitUntil(() => _watched.Ready == 2, "C is prepared");
+        HearUntil(4.1);
+
+        _recorder.WaitFor(snapshot => Title(snapshot) == "C");
+        AssertHeardTone(4.1);
+        Assert.Equal("AC", Started());
+        AssertNeverStopped();
+    }
+
+    [Fact]
+    public async Task A_file_opened_again_because_the_output_is_stuck_is_not_taken_for_the_next()
+    {
+        await _nowPlaying.PlayNowAsync(await AddToneAsync("ABC", 2), 0);
+        WaitUntil(() => _watched.Ready == 1, "B is prepared");
+        HearUntil(0.1);
+        _nowPlaying.Next();
+        await _nowPlaying.QueueLastAsync([]);
+
+        _time.Advance(TimeSpan.FromSeconds(3)); // nothing takes what fades out
+
+        WaitUntil(() => _watched.Ready == 2, "C is prepared to follow B");
+        await _nowPlaying.QueueLastAsync([]);
+        Assert.Equal("B", Title(_nowPlaying.Current));
+        Assert.Equal(_player.Current.Path, _nowPlaying.Current.Playing!.Entry.Path);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_command_for_the_entry_that_has_just_ended_is_not_done_to_the_next(bool seeks)
+    {
+        await _nowPlaying.PlayNowAsync(await AddToneAsync("ABC", 4), 0);
+        HearUntil(1);
+        WaitUntil(() => _watched.Ready == 1, "B is prepared");
+        using var held = new ManualResetEventSlim();
+        using var release = new ManualResetEventSlim();
+        void Hold(object? sender, NowPlayingSnapshot snapshot)
+        {
+            _nowPlaying.Changed -= Hold;
+            held.Set();
+            release.Wait(TimeSpan.FromSeconds(20));
+        }
+
+        _nowPlaying.Changed += Hold;
+        HearUntil(1.1); // for a new position: during a command the next Entry would be held
+        Assert.True(held.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        Assert.Equal("A", Title(_nowPlaying.Current));
+        HearUntil(4.1); // B has joined, but Now Playing has not heard of it
+
+        if (seeks) _nowPlaying.Seek(TimeSpan.FromSeconds(3));
+        else _nowPlaying.Next();
+        release.Set();
+        await _nowPlaying.QueueLastAsync([]);
+        await _nowPlaying.QueueLastAsync([]);
+
+        Assert.Equal("B", Title(_nowPlaying.Current));
+        Assert.True(_nowPlaying.Current.Position < TimeSpan.FromSeconds(1));
+        HearUntil(4.5);
+        AssertHeardTone(4.5);
+    }
+}

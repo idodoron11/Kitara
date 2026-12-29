@@ -79,7 +79,7 @@ public sealed partial class NowPlayingTests
         await _nowPlaying.PlayNowAsync(await AddTracksAsync("A", "B", "C", "D"), 0);
         await ToggleSkipAsync(1, 3);
 
-        PlayOut(() => _nowPlaying.Current.State == PlayerState.Stopped, "the list has played");
+        PlayOut(_nowPlaying, () => _nowPlaying.Current.State == PlayerState.Stopped, "the list has played");
 
         Assert.Equal(["A", "C"], Started());
     }
@@ -98,7 +98,7 @@ public sealed partial class NowPlayingTests
         Assert.Empty(await StartsAsync(_nowPlaying.Next));
         Assert.Equal(PlayerState.Playing, _nowPlaying.Current.State);
 
-        PlayOut(() => _nowPlaying.Current.State == PlayerState.Stopped, "the playing track has ended");
+        PlayOut(_nowPlaying, () => _nowPlaying.Current.State == PlayerState.Stopped, "the playing track has ended");
         Assert.Equal(["B"], Started());
         Assert.Equal("A B C", SkippedTitles);
 
@@ -198,9 +198,10 @@ public sealed partial class NowPlayingTests
     [Fact]
     public async Task A_skipped_entry_the_user_starts_that_cannot_play_stays_skipped_and_the_next_not_skipped_plays()
     {
-        await _nowPlaying.PlayNowAsync(await AddTracksAsync("A", "B", "C", "D"), 0);
-        await ToggleSkipAsync(1, 2);
+        var tracks = await AddTracksAsync("A", "B", "C", "D");
         File.Delete(Path.Combine(_music, "B.mp3"));
+        await _nowPlaying.PlayNowAsync(tracks, 0);
+        await ToggleSkipAsync(1, 2);
 
         Assert.Equal(["D"], await StartsAsync(() => _nowPlaying.PlayEntry(IdOf(1))));
 
@@ -214,7 +215,7 @@ public sealed partial class NowPlayingTests
         _nowPlaying.SetStopAfter(IdOf(1));
         await ToggleSkipAsync(1);
 
-        PlayOut(() => _nowPlaying.Current.State == PlayerState.Stopped, "playback has stopped");
+        PlayOut(_nowPlaying, () => _nowPlaying.Current.State == PlayerState.Stopped, "playback has stopped");
 
         Assert.Equal(["A"], Started());
         Assert.Null(_nowPlaying.Current.StopAfter);

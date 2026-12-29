@@ -1,0 +1,123 @@
+namespace Kitara.Playback;
+
+// The Entry that starts by itself when the playing one ends: the player has it ready before that.
+public sealed partial class NowPlaying
+{
+    /// <summary>An Entry that the player was asked to have follow the playing one.</summary>
+    private sealed class NextEntry(Entry entry)
+    {
+        /// <summary>The Entry; after a change of the list maybe another one of the same file.</summary>
+        public Entry Entry { get; set; } = entry;
+
+        /// <summary>Kept from starting, until it is known to be still the one that follows.</summary>
+        public bool IsHeld { get; set; }
+    }
+
+    // Used on Now Playing's thread only.
+    private NextEntry? _next;
+    private readonly Dictionary<EntryId, PlayerError> _cannotFollow = []; // those found out about while the playing Entry plays
+    private PlayingEntry? _endedAtJoin; // what played before the last Entry that started by itself in the player
+
+    /// <summary>
+    /// Has the player prepare the Entry that follows once the playing one is near its end, and makes sure,
+    /// after whatever happened, that it is still the right one. Entries that cannot play are passed over.
+    /// </summary>
+    private void PrepareNext()
+    {
+        try
+        {
+            var follows = FindNext();
+            if (_next is not null && follows?.Path != _next.Entry.Path)
+            {
+                DiscardNext();
+                follows = FindNext(); // it may have started before that
+            }
+
+            if (_next is { } next)
+            {
+                next.Entry = follows!;
+                if (!next.IsHeld) return;
+                next.IsHeld = false;
+                _player.LetNextStart();
+            }
+            else if (follows is not null)
+            {
+                _ = AskPlayerAsync(_next = new NextEntry(follows));
+            }
+        }
+        catch (Exception ex)
+        {
+            LogCommandFailed(_logger, ex);
+        }
+    }
+
+    private async Task AskPlayerAsync(NextEntry next)
+    {
+        if (await _player.PrepareNextAsync(next.Entry.Path).ConfigureAwait(false) is not { } error) return;
+        TryEnqueue(() =>
+        {
+            if (next != _next) return;
+            _next = null;
+            _cannotFollow[next.Entry.Id] = error;
+        });
+    }
+
+    /// <summary>The Entry that is to follow the playing one by itself, as far as it is time to know it; null when none is.</summary>
+    private Entry? FindNext()
+    {
+        if (_stopRequested || _isResumedPaused || !_playerState.IsPlayingOrPaused) return null;
+        // Without a length the end can come at any time.
+        if (_playerState.Duration > TimeSpan.Zero && _playerState.Duration - _playerState.Position > JoinLead) return null;
+        var files = new FileCheck();
+        foreach (var entry in _list.AfterEnd)
+        {
+            if (_cannotFollow.ContainsKey(entry.Id)) continue;
+            if (entry.Path == _next?.Entry.Path || files.FindError(entry.Path) is not { } error) return entry;
+            _cannotFollow[entry.Id] = error;
+        }
+
+        return null; // when the playing one ends they are all tried again
+    }
+
+    /// <summary>Keeps the next Entry from starting until <see cref="PrepareNext"/>. If it has started already, it is the playing one after this.</summary>
+    private void HoldNext()
+    {
+        if (_next is not { } next) return;
+        next.IsHeld = true;
+        var player = Wait(_player.HoldNextAsync());
+        if (player.JoinCount <= _playerState.JoinCount) return;
+        // What else happened to it is still to come, as the player raised it.
+        FollowJoin(next, player.IsPlayingOrPaused ? player with { } : player with { State = PlayerState.Playing, HasEnded = false, LastError = null });
+    }
+
+    /// <summary>Whether what a caller saw play has made way for the next Entry by itself, before the caller's command ran.</summary>
+    private bool HasEndedAtJoin(PlayingEntry? asked) => asked is not null && ReferenceEquals(asked, _endedAtJoin);
+
+    private void DiscardNext()
+    {
+        if (_next is { IsHeld: false }) HoldNext();
+        if (_next is null) return;
+        _next = null;
+        _player.DiscardNext();
+    }
+
+    /// <summary>The player went on to the <paramref name="next"/> Entry by itself.</summary>
+    private void FollowJoin(NextEntry next, PlayerSnapshot started)
+    {
+        _next = null;
+        _endedAtJoin = _playing;
+        _broken.Clear();
+        _followFrom = started.OpenId;
+        _playerState = started;
+        PlayerError? passedOver = null;
+        var passed = 0;
+        foreach (var entry in _list.AfterEnd)
+        {
+            if (!_cannotFollow.TryGetValue(entry.Id, out var error)) break;
+            passed++;
+            passedOver = error;
+        }
+
+        FollowStarted(next.Entry, FieldsOf(next.Entry), passed, passedOver);
+    }
+}

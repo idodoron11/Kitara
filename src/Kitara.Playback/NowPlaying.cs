@@ -53,7 +53,7 @@ public sealed partial class NowPlaying : INowPlaying
         Random? random = null, StartUpMode startUp = StartUpMode.DoNothing, TimeProvider? time = null)
     {
         _startUp = startUp;
-        _positionSaveTimer = (time ?? TimeProvider.System).CreateTimer(_ => TryPost(Save), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        _positionSaveTimer = (time ?? TimeProvider.System).CreateTimer(_ => TryEnqueue(Save), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         _random = random ?? Random.Shared;
         _shuffle = new ShuffleOrder(_random, FieldsOf, () => Wait(library.FindTracksKeptInSequenceAsync()));
         _list = new EntryList(_shuffle);
@@ -80,6 +80,9 @@ public sealed partial class NowPlaying : INowPlaying
 
     /// <summary>How often the position is saved while an <b>Entry</b> plays or is paused.</summary>
     public static TimeSpan PositionSaveInterval { get; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>How long before the playing <b>Entry</b> ends the next one is prepared, so that it follows without a gap.</summary>
+    public static TimeSpan JoinLead { get; } = TimeSpan.FromSeconds(3.5);
 
     /// <summary>The <see cref="RestartThreshold"/> with <see cref="RepeatMode.One"/>.</summary>
     public static TimeSpan RepeatOneRestartThreshold { get; } = TimeSpan.FromSeconds(1);
@@ -192,7 +195,7 @@ public sealed partial class NowPlaying : INowPlaying
         Add(album, entries => _list.QueueAlbumNext(entries, _list.Queued.Count == 0 && !_list.IsShuffled ? RestOfPlayingAlbum() : 0));
     });
 
-    public void PlayEntry(EntryId entry) => TryPost(() =>
+    public void PlayEntry(EntryId entry) => LeavePlaying(() =>
     {
         if (_list.Entries.FirstOrDefault(other => other.Id == entry) is { } chosen) Skip(() => _list.Choosing(chosen), isChosen: true);
     });
@@ -214,17 +217,24 @@ public sealed partial class NowPlaying : INowPlaying
         });
     }
 
-    public void Next() => TryPost(() => Skip(() => _list.AfterNext));
+    public void Next()
+    {
+        var asked = Current.Playing;
+        LeavePlaying(() =>
+        {
+            if (!HasEndedAtJoin(asked)) Skip(() => _list.AfterNext); // else that was the skip
+        });
+    }
 
-    public void Previous() => TryPost(() =>
+    public void Previous() => LeavePlaying(() =>
     {
         if (IsPastRestartThreshold) Skip(() => _list.PlayingAndFollowing, goesBack: entry => entry.Id == _list.Playing?.Id);
         else Skip(() => _list.Earlier, goesBack: _ => true);
     });
 
-    public void NextAlbum() => TryPost(() => Skip(() => StartingAt(_list.FindNextAlbum(AlbumsOf))));
+    public void NextAlbum() => LeavePlaying(() => Skip(() => StartingAt(_list.FindNextAlbum(AlbumsOf))));
 
-    public void PreviousAlbum() => TryPost(() =>
+    public void PreviousAlbum() => LeavePlaying(() =>
     {
         if (_list.Repeat == RepeatMode.One) return;
         var target = _list.FindPreviousAlbum(AlbumsOf);
@@ -266,7 +276,7 @@ public sealed partial class NowPlaying : INowPlaying
         else _player.TogglePlayPause();
     });
 
-    public void Stop() => TryPost(() =>
+    public void Stop() => LeavePlaying(() =>
     {
         _stopRequested = true;
         _player.Stop();
@@ -278,7 +288,15 @@ public sealed partial class NowPlaying : INowPlaying
 
     public void SetStopAfter(EntryId? entry) => TryPost(() => SetStopAfterNow(entry));
 
-    public void Seek(TimeSpan position) => TryPost(() => _player.Seek(position));
+    public void Seek(TimeSpan position)
+    {
+        var asked = Current.Playing;
+        TryPost(() =>
+        {
+            // The place is in what the caller saw play, not in what has followed that by itself since.
+            if (!HasEndedAtJoin(asked)) _player.Seek(position);
+        });
+    }
 
     public void SetVolume(double gain) => _player.SetVolume(gain);
 
@@ -314,9 +332,12 @@ public sealed partial class NowPlaying : INowPlaying
             {
                 LogCommandFailed(_logger, ex);
             }
+
+            PrepareNext();
         }
 
         // Disposed: what was asked before has run.
+        DiscardNext();
         Save();
         _saver.WaitUntilSaved();
     }
@@ -512,20 +533,14 @@ public sealed partial class NowPlaying : INowPlaying
             if (error is null)
             {
                 var fields = FieldsOf(entry);
+                _next = null; // the player discards it
                 var opened = Wait(_player.OpenAsync(entry.Path));
                 _followFrom = opened.OpenId;
                 error = opened.LastError;
                 if (error is null || error.IsOfOutput)
                 {
-                    if (passed > 0) LogPassedOver(_logger, passed, passedOver!.Path, passedOver.Message);
-                    _list.MoveTo(entry, goesBack?.Invoke(entry) ?? false, isChosen);
-                    KeepPlayed();
-                    _playing = new PlayingEntry(entry, fields);
-                    _passedOver = passedOver;
-                    _stopRequested = _isResumedPaused = false;
-                    _playGoesOn = false;
                     _playerState = opened;
-                    Publish();
+                    FollowStarted(entry, fields, passed, passedOver, goesBack?.Invoke(entry) ?? false, isChosen);
                     return;
                 }
             }
@@ -544,6 +559,22 @@ public sealed partial class NowPlaying : INowPlaying
         Publish();
     }
 
+    /// <summary>Makes <paramref name="entry"/>, which the player has started, the playing one.</summary>
+    /// <param name="passed">How many Entries were passed over on the way to it.</param>
+    /// <param name="passedOver">As for <see cref="StartFirstPlayable"/>, or why the last of those cannot play.</param>
+    private void FollowStarted(Entry entry, FieldValues fields, int passed, PlayerError? passedOver, bool goesBack = false, bool isChosen = false)
+    {
+        if (passed > 0) LogPassedOver(_logger, passed, passedOver!.Path, passedOver.Message);
+        _list.MoveTo(entry, goesBack, isChosen);
+        KeepPlayed();
+        _playing = new PlayingEntry(entry, fields);
+        _passedOver = passedOver;
+        _stopRequested = _isResumedPaused = false;
+        _playGoesOn = false;
+        _cannotFollow.Clear();
+        Publish();
+    }
+
     private void KeepPlayed()
     {
         // With Repeat All they play again: without them, each round would be shorter than the last.
@@ -554,6 +585,7 @@ public sealed partial class NowPlaying : INowPlaying
     private void StopAtPlaying(PlayerError? playingFailed = null, PlayerError? passedOver = null)
     {
         _list.LetGoOfRemoved();
+        _next = null; // the player discards it
         _player.Stop();
         _followFrom++; // what the player still raises is about files that are over
         var isSame = _playing?.Entry.Id == _list.Playing?.Id;
@@ -597,7 +629,14 @@ public sealed partial class NowPlaying : INowPlaying
     {
         // What the player raised before the last open came back is about another Entry, or already published.
         if (_playing is null || snapshot.OpenId < _followFrom || ReferenceEquals(snapshot, _playerState)) return;
+        if (snapshot.JoinCount > _playerState.JoinCount && _next is { } next)
+        {
+            FollowJoin(next, snapshot);
+            return;
+        }
+
         _playerState = snapshot;
+        if (!snapshot.IsPlayingOrPaused) _next = null; // the player has discarded it
         if (snapshot.State == PlayerState.Playing) _isResumedPaused = false;
         // A file that fails before the user played it does not start another.
         if (_stopRequested && !snapshot.IsPlayingOrPaused && IsPlayingRemoved)
@@ -694,7 +733,7 @@ public sealed partial class NowPlaying : INowPlaying
     // ------------------------------------------------------------------ any thread
 
     // Raised on Playback's thread.
-    private void OnPlayerChanged(object? sender, PlayerSnapshot snapshot) => TryPost(() => FollowPlayer(snapshot));
+    private void OnPlayerChanged(object? sender, PlayerSnapshot snapshot) => TryEnqueue(() => FollowPlayer(snapshot));
 
     /// <summary>Queues <paramref name="command"/>; the task completes once it has run (or failed, which is logged), or at once after Dispose.</summary>
     private Task RunAsync(Action command)
@@ -709,7 +748,25 @@ public sealed partial class NowPlaying : INowPlaying
         return done.Task;
     }
 
-    private bool TryPost(Action action)
+    /// <summary>Queues a command. What it says is about the Entry that plays when it runs, so none starts by itself meanwhile.</summary>
+    private bool TryPost(Action command) => TryEnqueue(() =>
+    {
+        HoldNext();
+        command();
+    });
+
+    /// <summary>As <see cref="TryPost"/>, for a command after which the playing Entry is over: nothing follows that by itself any more, however long the command has to wait for its turn.</summary>
+    private void LeavePlaying(Action command)
+    {
+        _player.DiscardNext();
+        TryPost(() =>
+        {
+            DiscardNext();
+            command();
+        });
+    }
+
+    private bool TryEnqueue(Action action)
     {
         try
         {

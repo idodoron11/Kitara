@@ -10,7 +10,9 @@ public sealed class ScriptedPlayer : IPlayer
 {
     private static readonly TimeSpan Length = TimeSpan.FromSeconds(100);
 
-    private int _opens;
+    private int _opens, _joins;
+    private string? _next;
+    private bool _isNextHeld;
 
     public PlayerSnapshot Current { get; private set; } = PlayerSnapshot.Empty;
 
@@ -23,6 +25,7 @@ public sealed class ScriptedPlayer : IPlayer
     private Task<PlayerSnapshot> Open(PlayerSnapshot opened)
     {
         _opens++;
+        _next = null;
         Raise(opened);
         return Task.FromResult(Current);
     }
@@ -53,14 +56,35 @@ public sealed class ScriptedPlayer : IPlayer
         if (Current.IsPlayingOrPaused) Raise(Current with { Position = position });
     }
 
+    public Task<PlayerError?> PrepareNextAsync(string path)
+    {
+        (_next, _isNextHeld) = (Current.IsPlayingOrPaused ? path : null, false);
+        return Task.FromResult<PlayerError?>(null);
+    }
+
+    public Task<PlayerSnapshot> HoldNextAsync()
+    {
+        _isNextHeld = true;
+        return Task.FromResult(Current);
+    }
+
+    public void LetNextStart() => _isNextHeld = false;
+
+    public void DiscardNext() => _next = null;
+
     public void SetVolume(double gain) { }
 
     public void SetSmoothFades(bool on) { }
 
-    /// <summary>The playing file reaches its end.</summary>
+    /// <summary>The playing file reaches its end: the next one starts, if there is one.</summary>
     public void End()
     {
-        if (Current.State == PlayerState.Playing) Raise(Current with { State = PlayerState.Stopped, Position = TimeSpan.Zero, HasEnded = true });
+        if (Current.State == PlayerState.Playing && _next is { } next && !_isNextHeld)
+        {
+            _joins++;
+            Open(new PlayerSnapshot(PlayerState.Playing, next, Length, TimeSpan.Zero, null));
+        }
+        else if (Current.State == PlayerState.Playing) Raise(Current with { State = PlayerState.Stopped, Position = TimeSpan.Zero, HasEnded = true });
     }
 
     /// <summary>The open file, or with an error of the output that one, fails while it plays.</summary>
@@ -71,7 +95,8 @@ public sealed class ScriptedPlayer : IPlayer
 
     private void Raise(PlayerSnapshot snapshot)
     {
-        Current = snapshot with { OpenId = _opens };
+        if (!snapshot.IsPlayingOrPaused) _next = null;
+        Current = snapshot with { OpenId = _opens, JoinCount = _joins };
         Changed?.Invoke(this, Current);
     }
 }
