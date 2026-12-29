@@ -119,8 +119,7 @@ public sealed partial class NowPlayingJoinTests
         for (var i = 0; i < titles.Length; i++)
         {
             EncodedMedia.Tone(tone, (long)Pool.IndexOf(titles[i]) * frames, frames, Rate);
-            var heard = _heard.Skip(i * tone.Length).Take(tone.Length).ToArray();
-            for (var j = 0; j < heard.Length; j++) Assert.True(Math.Abs(heard[j] - tone[j]) < 0.001f, $"not {titles[i]} at its frame {j / 2}");
+            AssertSame(tone, i * frames, $"it is not {titles[i]}");
         }
     }
 
@@ -171,7 +170,7 @@ public sealed partial class NowPlayingJoinTests
         var ready = await PlayWithNextReadyAsync(change);
         var asked = _watched.Asked.Length;
 
-        _watched.AtHold = (null, () => HearUntil(Length)); // all of A is over before the change is made
+        _watched.AtHold = (null, HearToEnd); // all of A is over before the change is made
         change.Do(this);
         _nowPlaying.Settle(_player);
 
@@ -218,7 +217,7 @@ public sealed partial class NowPlayingJoinTests
         {
             _nowPlaying.Changed -= AskAsItEnds;
             _nowPlaying.QueueNextAsync([_tracks["E"]]);
-            HearUntil(Length);
+            HearToEnd();
             _watched.AtHold = (HearSomeMore, null); // just before the second command
         }
 
@@ -227,6 +226,13 @@ public sealed partial class NowPlayingJoinTests
 
         _nowPlaying.Settle(_player);
         HearAndCheck("A", "E");
+    }
+
+    /// <summary>Hears the first Track to its end, until the engine knows that it is over.</summary>
+    private void HearToEnd()
+    {
+        HearUntil(Length);
+        WaitUntil(() => _engine.HasEnded, "it is over");
     }
 
     /// <summary>Takes what is there, if anything, as a device does.</summary>
@@ -243,7 +249,7 @@ public sealed partial class NowPlayingJoinTests
 
         await _nowPlaying.QueueNextAsync(new WatchedTracks([_tracks["E"]], whenRead: () =>
         {
-            HearUntil(Length);
+            HearToEnd();
             HearSomeMore();
         }));
         _nowPlaying.Settle(_player);

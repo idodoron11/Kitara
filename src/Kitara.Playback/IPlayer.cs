@@ -55,15 +55,17 @@ public interface IPlayer : IDisposable
     /// Opens <paramref name="path"/> while the open file goes on, so that it follows directly after the last
     /// sample of that, without another command. From its first sample on it is the open file: a snapshot with
     /// it and a higher <see cref="PlayerSnapshot.JoinCount"/> is raised, and none says that the one before ended. When that
-    /// ends before this one is ready, this one starts late. Replaces a next file asked for before. Opening
-    /// another file, a stop and a failure discard it; a pause and a seek keep it.
+    /// ends before this one is ready, this one starts late. Replaces a next file asked for before, also one that
+    /// is held: this one is not, and starts as soon as it is ready when the open file has ended meanwhile.
+    /// Opening another file, a stop and a failure discard it; a pause and a seek keep it.
     /// </summary>
     /// <returns>Why it cannot open; null once it can follow, or when it is of no interest any more.</returns>
     Task<PlayerError?> PrepareNextAsync(string path);
 
     /// <summary>
-    /// Keeps the next file from starting until <see cref="LetNextStart"/>, while the caller finds out
-    /// whether it is still the one to follow. If the open file ends meanwhile, the player waits.
+    /// Keeps the next file from starting while the caller finds out whether it is still the one to follow.
+    /// If the open file ends meanwhile, the player waits for one of three: <see cref="LetNextStart"/> when it is,
+    /// <see cref="PrepareNextAsync"/> when another follows, <see cref="DiscardNext"/> when none does.
     /// </summary>
     /// <returns>The snapshot by which nothing starts by itself any more: of the next file when it had started already.</returns>
     Task<PlayerSnapshot> HoldNextAsync();

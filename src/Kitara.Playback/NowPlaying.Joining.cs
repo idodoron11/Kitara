@@ -89,7 +89,7 @@ public sealed partial class NowPlaying
         return null; // when the playing one ends they are all tried again
     }
 
-    /// <summary>Keeps the next Entry from starting until <see cref="PrepareNext"/>. If it has started already, it is the playing one after this.</summary>
+    /// <summary>Keeps the next Entry from starting until <see cref="PrepareNext"/> finds that nothing else waits in the queue. If it has started already, it is the playing one after this.</summary>
     private void HoldNext()
     {
         if (_next is not { } next) return;

@@ -180,7 +180,14 @@ public sealed partial class NowPlayingJoinTests : LibraryTestBase
         Assert.Equal(frames, _heard.Count / 2);
         var tone = new float[(int)((round ?? seconds) * Rate) * 2];
         EncodedMedia.Tone(tone, from, tone.Length / 2, Rate);
-        for (var i = 0; i < frames * 2; i++) Assert.True(Math.Abs(_heard[i] - tone[i % tone.Length]) < 0.001f, $"differs at frame {i / 2}");
+        for (var start = 0; start < frames; start += tone.Length / 2) AssertSame(tone, start, "it is not the tone");
+    }
+
+    /// <summary>What was heard from frame <paramref name="start"/> on is <paramref name="expected"/>, as far as it goes.</summary>
+    private void AssertSame(float[] expected, int start, string what)
+    {
+        var count = Math.Min(expected.Length, _heard.Count - (start * 2));
+        for (var i = 0; i < count; i++) Assert.True(Math.Abs(_heard[(start * 2) + i] - expected[i]) < 0.001f, $"{what} at frame {start + (i / 2)}");
     }
 
     private static string? Title(NowPlayingSnapshot snapshot) => snapshot.Playing?.Fields[FieldCode.Title].Text;
