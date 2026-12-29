@@ -282,7 +282,7 @@ public sealed partial class EqualiserTests : MainWindowTestBase
         window.Close();
     }
 
-    [Fact]
+    [AvaloniaFact]
     public void The_curves_are_those_of_the_presets()
     {
         Assert.Equal(29, EqualiserPresets.BuiltIn.Count);
@@ -343,7 +343,7 @@ public sealed partial class EqualiserTests : MainWindowTestBase
         return samples;
     }
 
-    [Theory]
+    [AvaloniaTheory]
     [InlineData(null)]
     [InlineData("No such preset")]
     public void Without_a_preset_or_with_one_that_does_not_exist_the_curve_is_flat(string? name)

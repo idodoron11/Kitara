@@ -43,6 +43,8 @@ public abstract class MainWindowTestBase : PlaybackTestBase
     protected MainWindowTestBase(ITagReader? tagReader = null, Func<ILibrary, ILibrary>? wrapLibrary = null)
         : base(tagReader)
     {
+        // The view model takes the UI thread's dispatcher. On another thread it can become that one's, and another UI test then never runs.
+        Assert.True(SynchronizationContext.Current is AvaloniaSynchronizationContext, "A test of this class needs [AvaloniaFact] or [AvaloniaTheory].");
         _music = Directory.CreateDirectory(Path.Combine(_folder, "music")).FullName;
         _shownLibrary = wrapLibrary is null ? _library : wrapLibrary(_library);
         _settings = OpenSettings();

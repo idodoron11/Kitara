@@ -183,7 +183,7 @@ public sealed partial class EqualiserTests
         Assert.All(Gains(equaliser), gain => Assert.Equal(0, gain));
     }
 
-    [Theory]
+    [AvaloniaTheory]
     [InlineData("""{ "preAmp": 0, "gains": [1, 2] }""")]
     [InlineData("""{ "preAmp": 99, "gains": [0, 0, 0, 0, 0, 0, 0, 0, 0, 0] }""")]
     [InlineData("""{ "gains": null }""")]

@@ -66,7 +66,7 @@ public sealed class CrossfadeTests : MainWindowTestBase
         window.Close();
     }
 
-    [Theory]
+    [AvaloniaTheory]
     [InlineData(0, -1, 1, 0)]
     [InlineData(1000, 11, 30, 10)]
     public void Numbers_out_of_range_in_the_settings_file_are_brought_into_it(double period, double fadeIn, double expectedPeriod, double expectedFadeIn)
@@ -109,7 +109,7 @@ public sealed class CrossfadeTests : MainWindowTestBase
         window.Close();
     }
 
-    [Fact]
+    [AvaloniaFact]
     public async Task Each_setting_changes_how_the_next_track_follows_the_one_that_plays()
     {
         TaggedMedia.Mp3(_music, "1.mp3", new TestTags(Album: "X", TrackNo: 1));
