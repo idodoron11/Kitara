@@ -1,5 +1,6 @@
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Threading;
 using Kitara.App.Features.NowPlaying;
 using Kitara.App.Features.Preferences;
@@ -36,12 +37,13 @@ public sealed class CrossfadeTests : MainWindowTestBase
         var (crossfade, period) = (Part<CheckBox>(preferences, "Crossfade"), Part<NumericUpDown>(preferences, "CrossfadePeriod"));
         var (fadeIn, exceptAlbums) = (Part<NumericUpDown>(preferences, "CrossfadeFadeIn"), Part<CheckBox>(preferences, "CrossfadeExceptAlbums"));
         Assert.Null(InEffect);
-        Assert.Equal((false, 5m, 0.5m, true), (crossfade.IsChecked, period.Value, fadeIn.Value, exceptAlbums.IsChecked));
+        var whenSkipping = Part<CheckBox>(preferences, "CrossfadeWhenSkipping");
+        Assert.Equal((false, 5m, 0.5m, true, false), (crossfade.IsChecked, period.Value, fadeIn.Value, exceptAlbums.IsChecked, whenSkipping.IsChecked));
         Assert.Equal((1m, 30m, 0m, 10m), (period.Minimum, period.Maximum, fadeIn.Minimum, fadeIn.Maximum));
-        Assert.False(period.IsEffectivelyEnabled || fadeIn.IsEffectivelyEnabled || exceptAlbums.IsEffectivelyEnabled);
+        Assert.False(period.IsEffectivelyEnabled || fadeIn.IsEffectivelyEnabled || exceptAlbums.IsEffectivelyEnabled || whenSkipping.IsEffectivelyEnabled);
 
         crossfade.IsChecked = true;
-        Assert.True(period.IsEffectivelyEnabled && fadeIn.IsEffectivelyEnabled && exceptAlbums.IsEffectivelyEnabled);
+        Assert.True(period.IsEffectivelyEnabled && fadeIn.IsEffectivelyEnabled && exceptAlbums.IsEffectivelyEnabled && whenSkipping.IsEffectivelyEnabled);
         Save(preferences);
         Assert.Equal(Defaults, InEffect);
 
@@ -49,11 +51,12 @@ public sealed class CrossfadeTests : MainWindowTestBase
         Part<NumericUpDown>(preferences, "CrossfadePeriod").Value = 12;
         Part<NumericUpDown>(preferences, "CrossfadeFadeIn").Value = 0;
         Part<CheckBox>(preferences, "CrossfadeExceptAlbums").IsChecked = false;
+        Part<CheckBox>(preferences, "CrossfadeWhenSkipping").IsChecked = true;
         Save(preferences);
         window.Close();
         ReopenSettings();
 
-        Assert.Equal(new CrossfadeSettings(TimeSpan.FromSeconds(12), TimeSpan.Zero, ExceptAlbums: false), InEffect);
+        Assert.Equal(new CrossfadeSettings(TimeSpan.FromSeconds(12), TimeSpan.Zero, ExceptAlbums: false, WhenSkipping: true), InEffect);
         window = ShowWindow(sections: _ => [new SoundEffectsSection()]);
         preferences = OpenPreferences(window);
         Assert.Equal((12m, 0m), (Part<NumericUpDown>(preferences, "CrossfadePeriod").Value, Part<NumericUpDown>(preferences, "CrossfadeFadeIn").Value));
@@ -141,6 +144,63 @@ public sealed class CrossfadeTests : MainWindowTestBase
         Follows(8, 2);
         _settings.Set(NowPlayingSettings.Crossfade, false);
         Follows(null);
+    }
+
+    [AvaloniaFact]
+    public async Task With_skips_crossfading_next_shows_and_starts_the_new_track_while_the_old_one_still_sounds()
+    {
+        // One on each side.
+        TestMedia.WriteWav(_music, "First.wav", Rate, 20 * Rate, _ => (8000, 0));
+        TestMedia.WriteWav(_music, "Second.wav", Rate, 30 * Rate, _ => (0, 8000));
+        await AddMusicAsync(2);
+        _settings.Set(NowPlayingSettings.CrossfadePeriod, 2);
+        _settings.Set(NowPlayingSettings.Crossfade, true);
+        var window = ShowWindow(HostOs.Windows);
+        await _nowPlaying.PlayNowAsync([.. Enumerable.Range(0, 2).Select(row => _viewModel.TrackList.Rows.TrackAt(row))], 0);
+        var last = (Left: 0f, Right: 0f);
+        void Hear(double seconds)
+        {
+            var buffer = new float[480 * 2];
+            var left = (int)(seconds * Rate);
+            UiWaitUntil(() =>
+            {
+                for (var got = 1; got > 0 && left > 0; left -= got)
+                {
+                    got = _capture.Drain(buffer.AsSpan(0, Math.Min(480, left) * 2));
+                    if (got > 0) last = (buffer[(got * 2) - 2], buffer[(got * 2) - 1]);
+                }
+
+                return left == 0;
+            }, $"{seconds} s are heard");
+        }
+
+        async Task NextAsync(string shown)
+        {
+            Press(window, Key.MediaNextTrack);
+            await _nowPlaying.QueueLastAsync([]);
+            await _player.HoldNextAsync();
+            await _nowPlaying.QueueLastAsync([]);
+            UiWaitUntil(() => _viewModel.PlayerBar.DisplayName == shown, "it shows");
+        }
+
+        Hear(1);
+        await NextAsync("Second"); // the setting is off
+        Hear(0.4);
+        Assert.Equal(0, last.Right);
+        Hear(1);
+        Assert.Equal(0, last.Left);
+
+        _settings.Set(NowPlayingSettings.CrossfadeWhenSkipping, true);
+        _nowPlaying.SetRepeat(RepeatMode.All);
+        await NextAsync("First"); // before anything of it is heard
+        UiWaitUntil(() => _viewModel.PlayingTracks.PlayingEntry == _viewModel.PlayingTracks.Entries[0].Id, "the list shows it");
+        Assert.Equal("0:20", _viewModel.PlayerBar.TotalText);
+        Hear(1);
+        Assert.True(last is { Left: > 0, Right: > 0 }, "both are heard");
+        Hear(1.5);
+        Assert.True(last is { Left: > 0, Right: 0 }, "only the new one is heard");
+        UiWaitUntil(() => _nowPlaying.Current.Position > TimeSpan.FromSeconds(2.4), "the position is that of the new one");
+        window.Close();
     }
 
     private void SetLengths(TimeSpan length)

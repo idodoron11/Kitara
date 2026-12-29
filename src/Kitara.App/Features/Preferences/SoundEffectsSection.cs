@@ -25,6 +25,7 @@ public sealed class SoundEffectsSection() : PreferencesSection(PreferencesTab.Pl
             Children =
             {
                 Row(Wrapped(Strings.CrossfadeFadeIn), fadeIn),
+                Check(edit, NowPlayingSettings.CrossfadeWhenSkipping, Strings.CrossfadeWhenSkipping, "CrossfadeWhenSkipping"),
                 Check(edit, NowPlayingSettings.CrossfadeExceptAlbums, Strings.CrossfadeExceptAlbums, "CrossfadeExceptAlbums"),
             },
         };

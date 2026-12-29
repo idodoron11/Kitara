@@ -51,12 +51,13 @@ public sealed class NowPlayingPreferences : IDisposable
         _settings.Get(NowPlayingSettings.ShuffleMode),
         _settings.Get(NowPlayingSettings.ShuffleSameArtistBias));
 
-    /// <summary>How <b>Tracks</b> that start by themselves overlap; null while they don't. The settings file can be edited by hand, so what is out of range is brought into it.</summary>
+    /// <summary>How <b>Tracks</b> overlap the one before; null while they don't. The settings file can be edited by hand, so what is out of range is brought into it.</summary>
     public CrossfadeSettings? CrossfadeSettings => _settings.Get(NowPlayingSettings.Crossfade)
         ? new(
             TimeSpan.FromSeconds(Math.Clamp(_settings.Get(NowPlayingSettings.CrossfadePeriod), NowPlayingSettings.LeastCrossfadePeriod, NowPlayingSettings.MostCrossfadePeriod)),
             TimeSpan.FromSeconds(Math.Clamp(_settings.Get(NowPlayingSettings.CrossfadeFadeIn), 0, NowPlayingSettings.MostCrossfadeFadeIn)),
-            _settings.Get(NowPlayingSettings.CrossfadeExceptAlbums))
+            _settings.Get(NowPlayingSettings.CrossfadeExceptAlbums),
+            _settings.Get(NowPlayingSettings.CrossfadeWhenSkipping))
         : null;
 
     /// <summary>Turns crossfade on when it is off, and off when it is on.</summary>
