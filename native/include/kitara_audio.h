@@ -2,7 +2,7 @@
  *
  * An output owns two decks, each a ring of interleaved f32 frames (about 1 s at the output's rate)
  * for the stream of one file, and one consumer of them:
- *   KA_BACKEND_DEVICE   miniaudio, shared mode, the OS default playback device (the product);
+ *   KA_BACKEND_DEVICE   miniaudio, shared mode, a playback device or the OS default one (the product);
  *   KA_BACKEND_CAPTURE  no device: whoever calls ka_output_capture_drain is the consumer (tests);
  *   KA_BACKEND_NULL     miniaudio's null backend, a real device thread with no sound (CI lifecycle tests).
  *
@@ -15,17 +15,18 @@
  * allocates, locks or waits. Processing sits behind the decks so that a change is heard at once, not after what is
  * buffered: settings reach the callback as whole values swapped in atomically. Nothing calls back
  * into the host: there is no callback registration in this API, so no managed code ever runs on the
- * audio thread. Notifications (device lost, errors) are delivered by a host thread blocking in
- * ka_output_wait_events.
+ * audio thread. Notifications (device lost, errors, another default device) are delivered by a host thread
+ * blocking in ka_output_wait_events. They only say that something happened: what follows from it, such as
+ * opening another device, is for the host's control thread.
  *
  * Shared mode only. The wrapper never changes a device's sample rate, exclusive state or the
- * system's default device: it opens the default device as it is, at its own rate.
+ * system's default device: it opens a device as it is, at its own rate.
  *
  * Threads: one producer thread for each deck calls ka_output_write / ka_output_writable /
- * ka_output_flush / ka_output_end_of_stream; the control calls (open, start, stop, set_join,
- * set_overlapping_join, play_deck, fade_out, fade_in, close, destroy) must not overlap each other, nor, for open, start,
- * stop, close and destroy, a producer. ka_output_set_volume, ka_output_set_equaliser, ka_output_is_faded_out,
- * ka_output_playing_deck, ka_output_is_overlapping, ka_output_frames_consumed, ka_output_read_position and
+ * ka_output_flush / ka_output_end_of_stream; the control calls (list_devices, open, silence, reopen,
+ * has_default_moved, start, stop, set_join, set_overlapping_join, play_deck, fade_out, fade_in, close, destroy) must not
+ * overlap each other, nor, for open, reopen, start, stop, close and destroy, a producer. ka_output_set_volume,
+ * ka_output_set_equaliser, ka_output_is_faded_out, ka_output_has_failed, ka_output_playing_deck, ka_output_is_overlapping, ka_output_frames_consumed, ka_output_read_position and
  * ka_output_underrun_frames may be called from any thread. */
 #ifndef KITARA_AUDIO_H
 #define KITARA_AUDIO_H
@@ -68,17 +69,51 @@ enum ka_result {
 enum ka_event {
     KA_EVENT_DEVICE_LOST = 1, /* the device stopped without being asked to */
     KA_EVENT_ERROR = 2,       /* the backend reported an error while running; see ka_output_error_message */
-    KA_EVENT_WAKE = 4         /* ka_output_wake was called: the waiter should exit */
+    KA_EVENT_WAKE = 4,        /* ka_output_wake was called: the waiter should exit */
+    KA_EVENT_DEFAULT_CHANGED = 8 /* the system has another default device; see ka_output_has_default_moved */
 };
+
+/* A playback device. Both texts are UTF-8 and NUL-terminated. */
+typedef struct ka_device {
+    char id[256];   /* the system's own; another backend has other ones */
+    char name[256]; /* what the system shows the user */
+} ka_device;
+
+/* Lists the playback devices there are now, over a connection of its own to the system, so that nothing
+ * that plays is disturbed. Fills up to capacity of them and returns how many there are, or a ka_result
+ * below 0. It can take a while. Any thread. */
+KA_API int ka_list_devices(int backend, ka_device* devices, int capacity);
 
 KA_API int ka_output_create(int backend, ka_output** output);
 /* Closes the output if open and frees it. No thread may be inside ka_output_wait_events. */
 KA_API void ka_output_destroy(ka_output* output);
 
-/* Opens the output for interleaved f32 frames. sampleRate 0 means the device's own rate. A device
+/* As ka_list_devices, over the output's own connection. A control call. A capture output has none. */
+KA_API int ka_output_list_devices(ka_output* output, ka_device* devices, int capacity);
+
+/* Opens the output for interleaved f32 frames, on the device with this id (as listed), or on the system's
+ * default device for NULL. sampleRate 0 means the device's own rate. A device
  * or null output refuses any other rate than the device's (miniaudio's resampler is never used).
  * A capture output with sampleRate 0 runs at 48000. *actualSampleRate receives the rate. */
-KA_API int ka_output_open(ka_output* output, uint32_t channels, uint32_t sampleRate, uint32_t* actualSampleRate);
+KA_API int ka_output_open(ka_output* output, uint32_t channels, uint32_t sampleRate, const char* deviceId, uint32_t* actualSampleRate);
+/* Has everything the output plays fall silent within 5 ms, without a click, whatever fades are under way,
+ * and hold there: no more frames are taken until ka_output_reopen. ka_output_is_silenced says when it does; a
+ * device that has stopped by itself never gets there. An output that is not started holds already. */
+KA_API void ka_output_silence(ka_output* output);
+KA_API int ka_output_is_silenced(ka_output* output);
+/* Closes the open device and opens another one, or the same again, with empty decks whose positions start
+ * at 0, and stopped. The rest goes on as it was, also at another rate: which deck plays, an overlap with the gains
+ * reached, a fade or a hold. Only a join that was asked for is taken back, and an overlap that was being cut is
+ * over. The host fills the decks from where each was. The sound comes back over 5 ms if it was silenced. When
+ * this fails the output is closed. */
+KA_API int ka_output_reopen(ka_output* output, uint32_t sampleRate, const char* deviceId, uint32_t* actualSampleRate);
+/* Whether the output was opened on the default device and does not play as that wants any more: another
+ * device is the default one now, or the stream was moved to one with another rate. Then it is to be reopened;
+ * until then it never plays through miniaudio's resampler, but is silent and takes no frames. A stream that the
+ * system has moved to a device with the same rate just plays on. A control call; it asks the system. */
+KA_API int ka_output_has_default_moved(ka_output* output);
+/* Whether the open device has reported that it was lost or failed. Any thread. */
+KA_API int ka_output_has_failed(ka_output* output);
 KA_API int ka_output_start(ka_output* output);
 KA_API int ka_output_stop(ka_output* output);
 KA_API void ka_output_close(ka_output* output);

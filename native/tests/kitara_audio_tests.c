@@ -666,7 +666,7 @@ static void test_capture_output_hands_back_the_frames_written_and_counts_them(vo
     uint32_t rate = 0;
     static float in[2 * 1000], back[2 * 1000];
     CHECK(ka_output_create(KA_BACKEND_CAPTURE, &out) == KA_OK);
-    CHECK(ka_output_open(out, 2, 44100, &rate) == KA_OK);
+    CHECK(ka_output_open(out, 2, 44100, NULL, &rate) == KA_OK);
     CHECK(rate == 44100);
     CHECK(ka_output_writable(out, 0) == 44100); /* about 1 s of ring */
     CHECK(ka_output_start(out) == KA_OK);
@@ -689,7 +689,7 @@ static void test_capture_output_drains_much_faster_than_real_time(void)
     uint64_t drained = 0;
     int ordered = 1;
     CHECK(ka_output_create(KA_BACKEND_CAPTURE, &out) == KA_OK);
-    CHECK(ka_output_open(out, 2, 0, &rate) == KA_OK);
+    CHECK(ka_output_open(out, 2, 0, NULL, &rate) == KA_OK);
     CHECK(rate == 48000);
     CHECK(ka_output_start(out) == KA_OK);
 
@@ -716,7 +716,7 @@ static void test_stopped_capture_output_hands_back_nothing_and_flush_empties_it(
     uint32_t rate = 0;
     static float in[2 * 100], back[2 * 100];
     CHECK(ka_output_create(KA_BACKEND_CAPTURE, &out) == KA_OK);
-    CHECK(ka_output_open(out, 2, 48000, &rate) == KA_OK);
+    CHECK(ka_output_open(out, 2, 48000, NULL, &rate) == KA_OK);
     fill_sequence(in, 0, 100, 2);
     CHECK(ka_output_write(out, 0, in, 100) == 100);
     CHECK(ka_output_capture_drain(out, back, 100) == 0); /* not started */
@@ -764,7 +764,7 @@ static void test_null_backend_opens_starts_stops_closes_and_reopens(void)
     CHECK(ka_output_create(KA_BACKEND_NULL, &out) == KA_OK);
     for (int round = 0; round < 2; round++) {
         uint32_t rate = 0;
-        CHECK(ka_output_open(out, 2, 0, &rate) == KA_OK);
+        CHECK(ka_output_open(out, 2, 0, NULL, &rate) == KA_OK);
         CHECK(rate > 0);
         CHECK(ka_output_frames_consumed(out) == 0);
         CHECK(ka_output_write(out, 0, tone, 4800) == 4800);
@@ -786,9 +786,9 @@ static void test_null_backend_refuses_a_rate_other_than_the_devices(void)
     ka_output* out = NULL;
     uint32_t rate = 0;
     CHECK(ka_output_create(KA_BACKEND_NULL, &out) == KA_OK);
-    CHECK(ka_output_open(out, 2, 0, &rate) == KA_OK);
+    CHECK(ka_output_open(out, 2, 0, NULL, &rate) == KA_OK);
     uint32_t other = rate == 44100 ? 48000 : 44100;
-    CHECK(ka_output_open(out, 2, other, &rate) == KA_ERROR_FORMAT_UNSUPPORTED);
+    CHECK(ka_output_open(out, 2, other, NULL, &rate) == KA_ERROR_FORMAT_UNSUPPORTED);
     CHECK(ka_output_start(out) == KA_ERROR_NOT_OPEN);
     ka_output_destroy(out);
 }
@@ -802,7 +802,7 @@ static void test_null_backend_counts_underruns_only_while_frames_are_expected(vo
     CHECK(ka_output_create(KA_BACKEND_NULL, &out) == KA_OK);
 
     /* Started before anything was written: silence, but nothing was expected yet. */
-    CHECK(ka_output_open(out, 2, 0, &rate) == KA_OK);
+    CHECK(ka_output_open(out, 2, 0, NULL, &rate) == KA_OK);
     CHECK(ka_output_start(out) == KA_OK);
     sleep_ms(100);
     CHECK(ka_output_underrun_frames(out) == 0);
@@ -814,7 +814,7 @@ static void test_null_backend_counts_underruns_only_while_frames_are_expected(vo
     CHECK(ka_output_underrun_frames(out) > 0);
 
     /* Reopening resets the count; after end of stream the trailing silence is not an underrun. */
-    CHECK(ka_output_open(out, 2, 0, &rate) == KA_OK);
+    CHECK(ka_output_open(out, 2, 0, NULL, &rate) == KA_OK);
     CHECK(ka_output_underrun_frames(out) == 0);
     CHECK(ka_output_write(out, 0, tone, 480) == 480);
     ka_output_end_of_stream(out, 0, 1);
@@ -831,7 +831,7 @@ static void test_null_backend_refills_at_once_after_a_flush_and_counts_a_flush_g
     uint32_t rate = 0;
     static float tone[2 * 192000];
     CHECK(ka_output_create(KA_BACKEND_NULL, &out) == KA_OK);
-    CHECK(ka_output_open(out, 2, 0, &rate) == KA_OK);
+    CHECK(ka_output_open(out, 2, 0, NULL, &rate) == KA_OK);
     CHECK(rate <= 192000);
     fill_sequence(tone, 0, rate, 2);
 
@@ -867,7 +867,7 @@ static ka_output* two_decks(uint32_t first, uint32_t second)
     uint32_t rate = 0;
     static float in[2 * 1000];
     CHECK(ka_output_create(KA_BACKEND_CAPTURE, &out) == KA_OK);
-    CHECK(ka_output_open(out, 2, 48000, &rate) == KA_OK);
+    CHECK(ka_output_open(out, 2, 48000, NULL, &rate) == KA_OK);
     fill_sequence(in, 0, first, 2);
     CHECK(ka_output_write(out, 0, in, first) == first);
     fill_sequence(in, 5000, second, 2);
@@ -993,7 +993,7 @@ static void test_joins_lose_no_frame_while_the_output_runs(void)
     uint32_t rate = 0;
     static float in[2 * JOIN_FRAMES];
     CHECK(ka_output_create(KA_BACKEND_CAPTURE, &out) == KA_OK);
-    CHECK(ka_output_open(out, 2, 48000, &rate) == KA_OK);
+    CHECK(ka_output_open(out, 2, 48000, NULL, &rate) == KA_OK);
     CHECK(ka_output_start(out) == KA_OK);
     fill_sequence(in, 0, JOIN_FRAMES, 2);
     ka_output_flush(out, 0, in, JOIN_FRAMES);
@@ -1043,7 +1043,7 @@ static ka_output* two_levels(uint32_t first, uint32_t second)
     ka_output* out = NULL;
     uint32_t rate = 0;
     CHECK(ka_output_create(KA_BACKEND_CAPTURE, &out) == KA_OK);
-    CHECK(ka_output_open(out, 2, 48000, &rate) == KA_OK);
+    CHECK(ka_output_open(out, 2, 48000, NULL, &rate) == KA_OK);
     write_level(out, 0, first);
     write_level(out, 1, second);
     CHECK(ka_output_start(out) == KA_OK);
@@ -1404,10 +1404,150 @@ static void test_a_flush_brings_100_ms_to_a_full_deck_at_any_rate(void)
     ka_output* out = NULL;
     uint32_t rate = 0;
     CHECK(ka_output_create(KA_BACKEND_CAPTURE, &out) == KA_OK);
-    CHECK(ka_output_open(out, 2, 192000, &rate) == KA_OK);
+    CHECK(ka_output_open(out, 2, 192000, NULL, &rate) == KA_OK);
     CHECK(ka_output_start(out) == KA_OK);
     CHECK(ka_output_write(out, 0, in, 192000) == 192000);
     CHECK(ka_output_flush(out, 0, in, 19200) == 19200);
+    ka_output_destroy(out);
+}
+
+/* ------------------------------------------------ another device */
+
+/* Falls silent as before a change of device, and goes on at 96 kHz with these frames in the decks. */
+static void reopen_at_twice_the_rate(ka_output* out, float* fall, uint32_t first, uint32_t second)
+{
+    static float back[2 * 1000];
+    uint32_t rate = 0;
+    ka_output_silence(out);
+    CHECK(!ka_output_is_silenced(out));
+    CHECK(ka_output_capture_drain(out, fall ? fall : back, 1000) == RAMP);
+    CHECK(ka_output_is_silenced(out));
+    CHECK(ka_output_capture_drain(out, back, 1000) == 0); /* and it holds there */
+    CHECK(ka_output_reopen(out, 96000, NULL, &rate) == KA_OK);
+    CHECK(rate == 96000);
+    CHECK(!ka_output_is_silenced(out));
+    CHECK(ka_output_read_position(out, 0) == 0 && ka_output_read_position(out, 1) == 0);
+    write_level(out, 0, first);
+    write_level(out, 1, second);
+    CHECK(ka_output_capture_drain(out, back, 1000) == 0); /* it is stopped */
+    CHECK(ka_output_start(out) == KA_OK);
+}
+
+static void test_another_device_goes_on_with_the_deck_that_plays_and_without_a_click(void)
+{
+    static float back[2 * 2000], fall[2 * 1000];
+    ka_output* out = two_levels(2000, 2000);
+    ka_output_play_deck(out, 1);
+    ka_output_set_join(out, 1);
+    CHECK(ka_output_capture_drain(out, back, 100) == 100);
+    reopen_at_twice_the_rate(out, fall, 2000, 1500);
+    ka_output_end_of_stream(out, 1, 1);
+    CHECK(ka_output_playing_deck(out) == 1);
+    CHECK(ka_output_capture_drain(out, back, 2000) == 1500); /* the join was taken back */
+    CHECK(has_no_click(fall, RAMP));
+    CHECK(fall[2 * (RAMP - 1) + 1] == 0.0f);
+    CHECK(has_no_click(back, 1500));
+    CHECK(is_near(back[1], 1.0 / (2 * RAMP)));
+    CHECK(is_level(back + 2 * (2 * RAMP - 1), 1500 - 2 * RAMP + 1, 0.0f, 1.0f));
+    ka_output_destroy(out);
+}
+
+static void test_an_overlap_goes_on_at_another_rate_from_the_gains_it_has_reached(void)
+{
+    static float back[2 * 4000];
+    enum { DONE = 1000, RISE = 1600 };
+    ka_output* out = two_levels(START + FALL, 4000);
+    ka_output_set_overlapping_join(out, START, FALL, RISE);
+    CHECK(ka_output_capture_drain(out, back, START + DONE) == START + DONE);
+    reopen_at_twice_the_rate(out, NULL, 2 * (FALL - DONE - RAMP), 4000);
+    CHECK(ka_output_playing_deck(out) == 1);
+    CHECK(ka_output_is_overlapping(out));
+    CHECK(ka_output_capture_drain(out, back, 4000) == 4000);
+    CHECK(!ka_output_is_overlapping(out));
+    int wrong = 0;
+    for (uint32_t i = 2 * RAMP; i < 4000; i++) /* the frames of the old rate are two each */
+        if (!is_overlap_frame(back + 2 * i, DONE + RAMP + i / 2.0, FALL, RISE)) wrong++;
+    CHECK(wrong == 0);
+    ka_output_destroy(out);
+}
+
+static void test_an_overlap_that_is_being_cut_is_over_on_another_device(void)
+{
+    static float back[2 * 1000];
+    uint32_t rate = 0;
+    ka_output* out = two_levels(START + FALL, 4000);
+    ka_output_set_overlapping_join(out, START, FALL, 0);
+    CHECK(ka_output_capture_drain(out, back, 500) == 500);
+    ka_output_end_overlap(out);
+    CHECK(ka_output_reopen(out, 44100, NULL, &rate) == KA_OK);
+    CHECK(!ka_output_is_overlapping(out));
+    CHECK(ka_output_playing_deck(out) == 1);
+    write_level(out, 1, 1000);
+    CHECK(ka_output_start(out) == KA_OK);
+    CHECK(ka_output_capture_drain(out, back, 1000) == 1000);
+    CHECK(is_level(back, 1000, 0.0f, 1.0f));
+    ka_output_destroy(out);
+}
+
+static void test_a_fade_goes_on_at_another_rate_and_a_hold_stays(void)
+{
+    static float back[2 * 10000];
+    uint32_t rate = 0;
+    ka_output* out = two_levels(9000, 0);
+    ka_output_fade_out(out, 100); /* 4800 frames */
+    CHECK(ka_output_capture_drain(out, back, 1000) == 1000);
+    reopen_at_twice_the_rate(out, NULL, 9000, 0);
+    uint32_t left = 2 * (4800 - 1000 - RAMP);
+    CHECK(!ka_output_is_faded_out(out));
+    CHECK(ka_output_capture_drain(out, back, 10000) == left);
+    CHECK(is_near(back[2 * 2 * RAMP], 1.0 - log(100.0 * (1000 + 2 * RAMP + 0.5) / 4800) / log(100.0)));
+    CHECK(ka_output_is_faded_out(out));
+
+    /* Held, it falls silent at once and is held on the next device too, until the fade in. */
+    ka_output_silence(out);
+    CHECK(ka_output_is_silenced(out));
+    CHECK(ka_output_reopen(out, 48000, NULL, &rate) == KA_OK);
+    CHECK(ka_output_is_faded_out(out));
+    write_level(out, 0, 1000);
+    CHECK(ka_output_start(out) == KA_OK);
+    CHECK(ka_output_capture_drain(out, back, 1000) == 0);
+    ka_output_fade_in(out, 0);
+    CHECK(ka_output_capture_drain(out, back, 1000) == 1000);
+    ka_output_destroy(out);
+}
+
+static void test_null_backend_lists_its_device_and_opens_it_by_its_id(void)
+{
+    ka_output* out = NULL;
+    uint32_t rate = 0;
+    ka_device devices[2];
+    static float tone[2 * 480];
+    CHECK(ka_list_devices(KA_BACKEND_NULL, devices, 2) == 1);
+    CHECK(ka_list_devices(KA_BACKEND_NULL, NULL, 0) == 1);
+    CHECK(ka_list_devices(KA_BACKEND_CAPTURE, devices, 2) == KA_ERROR_INVALID_ARGUMENT);
+    CHECK(devices[0].name[0] != 0);
+
+    CHECK(ka_output_create(KA_BACKEND_NULL, &out) == KA_OK);
+    CHECK(ka_output_list_devices(out, devices + 1, 1) == 1);
+    CHECK(strcmp(devices[0].id, devices[1].id) == 0);
+    CHECK(ka_output_open(out, 2, 0, "another", &rate) == KA_ERROR_NO_DEVICE);
+    CHECK(ka_output_open(out, 2, 0, devices[0].id, &rate) == KA_OK);
+    CHECK(ka_output_start(out) == KA_OK);
+    for (int i = 0; i < 3; i++) { /* while it runs */
+        ka_output_silence(out);
+        for (int ms = 0; ms < 5000 && !ka_output_is_silenced(out); ms += 5) {
+            ka_output_write(out, 0, tone, 480); /* a cut goes on without frames, but these are there */
+            sleep_ms(5);
+        }
+        CHECK(ka_output_is_silenced(out));
+        CHECK(ka_output_reopen(out, 0, i == 1 ? NULL : devices[0].id, &rate) == KA_OK);
+        CHECK(!ka_output_has_default_moved(out));
+        CHECK(ka_output_write(out, 0, tone, 480) == 480);
+        CHECK(ka_output_start(out) == KA_OK);
+        CHECK(wait_consumed(out, 480));
+    }
+    CHECK(ka_output_reopen(out, 0, "another", &rate) == KA_ERROR_NO_DEVICE);
+    CHECK(ka_output_start(out) == KA_ERROR_NOT_OPEN);
     ka_output_destroy(out);
 }
 
@@ -1417,12 +1557,17 @@ static void test_events_reach_the_waiting_thread_with_their_message(void)
     uint32_t rate = 0;
     char message[64];
     CHECK(ka_output_create(KA_BACKEND_CAPTURE, &out) == KA_OK);
-    CHECK(ka_output_open(out, 2, 48000, &rate) == KA_OK);
+    CHECK(ka_output_open(out, 2, 48000, NULL, &rate) == KA_OK);
     CHECK(ka_output_start(out) == KA_OK);
     CHECK(ka_output_capture_raise(out, KA_EVENT_DEVICE_LOST, "gone") == KA_OK);
     CHECK(ka_output_wait_events(out) == KA_EVENT_DEVICE_LOST);
     CHECK(ka_output_error_message(out, message, sizeof message) == 4);
     CHECK(strcmp(message, "gone") == 0);
+    CHECK(ka_output_has_failed(out));
+    CHECK(ka_output_capture_raise(out, KA_EVENT_DEFAULT_CHANGED, NULL) == KA_OK);
+    CHECK(ka_output_wait_events(out) == KA_EVENT_DEFAULT_CHANGED);
+    CHECK(ka_output_reopen(out, 48000, NULL, &rate) == KA_OK);
+    CHECK(!ka_output_has_failed(out));
     ka_output_wake(out);
     CHECK(ka_output_wait_events(out) == KA_EVENT_WAKE);
     ka_output_destroy(out);
@@ -1477,6 +1622,11 @@ int main(void)
     test_a_deck_that_still_fades_in_fades_out_from_the_level_it_has_reached();
     test_overlaps_never_click_while_the_output_runs();
     test_a_flush_brings_100_ms_to_a_full_deck_at_any_rate();
+    test_another_device_goes_on_with_the_deck_that_plays_and_without_a_click();
+    test_an_overlap_goes_on_at_another_rate_from_the_gains_it_has_reached();
+    test_an_overlap_that_is_being_cut_is_over_on_another_device();
+    test_a_fade_goes_on_at_another_rate_and_a_hold_stays();
+    test_null_backend_lists_its_device_and_opens_it_by_its_id();
     test_events_reach_the_waiting_thread_with_their_message();
     if (g_failures) fprintf(stderr, "%d check(s) failed\n", g_failures);
     else printf("all native tests passed\n");

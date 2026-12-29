@@ -43,6 +43,7 @@ add_library(kitara_audio_objects OBJECT
   src/ka_crossfade.c
   src/ka_equaliser.c
   src/ka_convert.c
+  src/ka_devices.c
   src/ka_output.c
   src/miniaudio_impl.c)
 target_include_directories(kitara_audio_objects PUBLIC include src "${miniaudio_SOURCE_DIR}")

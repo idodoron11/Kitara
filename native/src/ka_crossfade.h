@@ -20,6 +20,9 @@ typedef struct ka_crossfade {
 /* Only while no consumer runs. */
 void ka_crossfade_init(ka_crossfade* fade, uint32_t rampFrames);
 
+/* Only while no consumer runs: both decks go on at another rate, from the gains they have reached. */
+void ka_crossfade_change_rate(ka_crossfade* fade, uint32_t rampFrames, uint32_t from, uint32_t to);
+
 /* The deck that played until now begins to fall and the other to rise, from silence. When the one that
  * played is itself still rising, it falls from the gain it has reached. Neither takes less than the ramp. */
 void ka_crossfade_begin(ka_crossfade* fade, uint32_t fall, uint32_t rise, int stillRises);

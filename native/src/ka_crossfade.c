@@ -12,6 +12,23 @@ static uint32_t at_least(uint32_t frames, uint32_t least)
     return frames < least ? least : frames;
 }
 
+/* A length and how much of it is over, at another rate: what was not over still is not. */
+static void change_rate(uint32_t* length, uint32_t* done, uint32_t from, uint32_t to)
+{
+    uint32_t left = (uint32_t)((uint64_t)(*length - *done) * to / from);
+    if (left == 0 && *length > *done) left = 1;
+    *done = (uint32_t)((uint64_t)*done * to / from);
+    *length = *done + left;
+}
+
+void ka_crossfade_change_rate(ka_crossfade* fade, uint32_t rampFrames, uint32_t from, uint32_t to)
+{
+    change_rate(&fade->fall, &fade->fallen, from, to);
+    if (ka_crossfade_has_risen(fade)) fade->risen = fade->rise;
+    change_rate(&fade->rise, &fade->risen, from, to);
+    fade->rampFrames = rampFrames ? rampFrames : 1;
+}
+
 static float falling(const ka_crossfade* fade)
 {
     return fade->from * (1.0f - (float)fade->fallen / (float)fade->fall);
