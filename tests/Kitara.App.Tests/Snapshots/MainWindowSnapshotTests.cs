@@ -16,6 +16,8 @@ using Avalonia.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Kitara.Audio.Tests;
+using Kitara.Fields;
+using Kitara.Library;
 using Kitara.Platform;
 using Kitara.Playback;
 
@@ -321,6 +323,37 @@ public sealed class MainWindowSnapshotTests : MainWindowTestBase
         Check(save, "equaliser-save-preset");
         window.Close();
         AssertAllMatched();
+    }
+
+    [AvaloniaFact]
+    public async Task The_equaliser_window_matches_its_baselines_by_genre_and_with_a_tracks_own_preset()
+    {
+        TaggedMedia.Flac(_music, "own.flac", new TestTags(Title: "Own", Genre: "Jazz"));
+        await AddMusicAsync(1);
+        var window = ShowWindow();
+        await window.Commands.RunAsync("ViewEqualiser");
+        var equaliser = window.OwnedWindows.OfType<EqualiserWindow>().Single();
+        _settings.Set(EqualiserSettings.IsOn, true);
+        _settings.Set(EqualiserSettings.ByGenre, true);
+        await PlayAsync(() => equaliser.GetVisualDescendants().OfType<Slider>().Any(slider => slider.Value != 0));
+        Check(equaliser, "equaliser-by-genre");
+        CheckInKitaraDark(equaliser, "equaliser-by-genre-dark");
+
+        SetEqualiserName("Own", "Bass Booster");
+        _settings.Set(EqualiserSettings.ByGenre, false);
+        await PlayAsync(() => Part<Slider>(equaliser, "PreAmp").Value == -6);
+        Check(equaliser, "equaliser-own-preset");
+        Click(equaliser, Part<Button>(equaliser, "ResetButton"));
+        Check(equaliser, "equaliser-own-preset-left");
+        window.Close();
+        AssertAllMatched();
+
+        async Task PlayAsync(Func<bool> until)
+        {
+            var list = await _library.ReadTrackListAsync(new TrackListQuery([FieldCode.Title]), TestContext.Current.CancellationToken);
+            await _nowPlaying.PlayNowAsync([list.TrackAt(0)], 0);
+            UiWaitUntil(until, "the curve is shown");
+        }
     }
 
     /// <summary>Nine FLAC tracks with every factory column's field set (one unrated, one rated 0).</summary>

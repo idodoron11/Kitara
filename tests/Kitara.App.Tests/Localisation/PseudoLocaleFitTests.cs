@@ -14,6 +14,9 @@ using Kitara.App.Features.Equaliser;
 using Kitara.App.Features.Messages;
 using Kitara.App.Features.Preferences;
 using Kitara.App.Localisation;
+using Kitara.Audio;
+using Kitara.Fields;
+using Kitara.Library;
 using Kitara.Platform;
 using Kitara.Tags.Tests;
 
@@ -278,6 +281,33 @@ public sealed class PseudoLocaleFitTests : MainWindowTestBase
         texts = ShownTexts(equaliser);
         Assert.Contains(texts, t => t.Text.Contains("“Gone”", StringComparison.Ordinal));
         AssertFit(texts);
+
+        // A Track's own preset: in use, gone, and left for the user's curve, which says the most.
+        _presets.Save("Small Speakers of Mine", EqualiserCurve.Flat);
+        TaggedMedia.Flac(_music, "own.flac", new TestTags(Title: "Own"));
+        await AddMusicAsync(1);
+        foreach (var (preset, leaves) in new[] { ("Small Speakers of Mine", false), ("Smaller Speakers of Mine", false), ("Small Speakers of Mine", true) })
+        {
+            SetEqualiserName("Own", preset);
+            var list = await _library.ReadTrackListAsync(new TrackListQuery([FieldCode.Title]), TestContext.Current.CancellationToken);
+            await _nowPlaying.PlayNowAsync([list.TrackAt(0)], 0);
+            var said = Part<TextBlock>(equaliser, "TrackPreset");
+            UiWaitUntil(() => said.Text?.Contains($"“{preset}”", StringComparison.Ordinal) == true, "it says so");
+            if (leaves) _viewModel.Equaliser.ResetCommand.Execute(null);
+            Dispatcher.UIThread.RunJobs();
+            texts = ShownTexts(equaliser);
+            Assert.Contains(texts, t => t.Block == said);
+            AssertFit(texts);
+        }
+
+        _nowPlaying.Stop();
+        _settings.Set(EqualiserSettings.ByGenre, true);
+        Dispatcher.UIThread.RunJobs();
+        texts = ShownTexts(equaliser);
+        Assert.Contains(texts, t => t.Text.Contains(Strings.EqualiserByGenre, StringComparison.Ordinal));
+        AssertFit(texts);
+        _settings.Set(EqualiserSettings.ByGenre, false);
+        Dispatcher.UIThread.RunJobs();
 
         // Saving one, with the longest explanation.
         Click(equaliser, Part<Button>(equaliser, "SavePresetButton"));
