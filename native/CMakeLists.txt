@@ -40,6 +40,7 @@ add_library(kitara_audio_objects OBJECT
   src/ka_deck.c
   src/ka_gain.c
   src/ka_fade.c
+  src/ka_crossfade.c
   src/ka_convert.c
   src/ka_output.c
   src/miniaudio_impl.c)

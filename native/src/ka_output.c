@@ -1,4 +1,5 @@
 #include "kitara_audio.h"
+#include "ka_crossfade.h"
 #include "ka_deck.h"
 #include "ka_fade.h"
 #include "ka_gain.h"
@@ -14,7 +15,12 @@
 #define RAMPS_PER_SECOND 200u /* a change of gain takes 5 ms: too short to hear, too long to click */
 #define SPARES_PER_SECOND 10u /* a flush brings up to 100 ms to a full deck */
 #define DECKS 2
-#define JOINS 2u /* in the route, beside the playing deck's number: the other deck follows at its end */
+#define MAX_CHANNELS 8
+#define MIX_FRAMES 256u /* two decks are mixed this many frames at a time */
+/* In the route, beside the playing deck's number: */
+#define JOINS 2u    /* the other deck follows it by itself */
+#define OVERLAPS 4u /* the other deck, which it followed, is still heard */
+#define RISES 8u    /* it still fades in */
 
 struct ka_output {
     int backend;
@@ -24,10 +30,17 @@ struct ka_output {
     int deviceOpen;
     ka_deck decks[DECKS];
     int decksReady;
-    /* The playing deck and JOINS, in one value, so the end of a deck and a host that changes its mind
-     * at the same moment never both have their way. The callback changes it only while JOINS is set. */
+    /* The playing deck and the flags above, in one value, so the end of a deck and a host that changes
+     * its mind at the same moment never both have their way. The callback goes to the other deck only
+     * while JOINS is set, and else only clears OVERLAPS and RISES. */
     _Atomic uint32_t route;
     _Atomic int reading;             /* written by the consumer only: nonzero while it follows the route */
+    /* How the other deck follows, written by the control thread while JOINS is not set and no read runs. */
+    uint64_t overlapStart;           /* the playing deck's position where both begin to be heard */
+    uint32_t overlapFrames;          /* 0: it follows at the end */
+    uint32_t riseFrames;
+    ka_crossfade crossfade;          /* the consumer's, like the buffer for it */
+    float old[MIX_FRAMES * MAX_CHANNELS];
     ka_gain volume;                  /* on the finished mix; outlives close and open */
     ka_fade fade;                    /* on the finished mix, whatever the volume is */
     uint32_t channels;
@@ -77,21 +90,91 @@ static void on_log(void* user, ma_uint32 level, const char* message)
 
 /* ---------------------------------------------------------------- the audio callback */
 
-static ka_deck* playing_deck(ka_output* o)
-{
-    return &o->decks[atomic_load(&o->route) & 1];
-}
-
-/* The next frames of the playing deck and, where its stream ends within them and the other deck is to
- * join it, of that one from its first frame. Returns how many there were. */
-static uint32_t read_route(ka_output* o, float* dst, uint32_t frameCount)
+/* Frames of a deck that is heard are still to come. */
+static int expects_data(ka_output* o)
 {
     uint32_t route = atomic_load(&o->route);
-    uint32_t got = ka_ring_read(&o->decks[route & 1].ring, dst, frameCount);
-    if (got == frameCount || !(route & JOINS) || !ka_deck_is_over(&o->decks[route & 1])) return got;
-    uint32_t next = !(route & 1);
-    if (!atomic_compare_exchange_strong(&o->route, &route, next)) return got; /* the host was faster: its answer counts from the next read */
-    return got + ka_ring_read(&o->decks[next].ring, dst + (size_t)got * o->channels, frameCount - got);
+    return ka_deck_expects_data(&o->decks[route & 1]) || ((route & OVERLAPS) && ka_deck_expects_data(&o->decks[!(route & 1)]));
+}
+
+/* Goes to the other deck, unless the host has just taken that back: its answer counts from the next read. */
+static int follow(ka_output* o, uint32_t route, uint32_t flags)
+{
+    return atomic_compare_exchange_strong(&o->route, &route, !(route & 1) | flags);
+}
+
+/* The next frames of the playing deck, up to where the other one begins to overlap it. *goesOn: that
+ * one now plays, so there may be more. */
+static uint32_t read_one(ka_output* o, uint32_t route, float* dst, uint32_t frameCount, int* goesOn)
+{
+    ka_deck* deck = &o->decks[route & 1];
+    int joins = (route & JOINS) != 0, overlaps = joins && o->overlapFrames > 0;
+    uint64_t late = 0; /* how far the deck is past the start of the overlap */
+    uint32_t most = frameCount;
+    if (overlaps) {
+        uint64_t next = ka_ring_next_position(&deck->ring);
+        if (next >= o->overlapStart) { most = 0; late = next - o->overlapStart; }
+        else if (o->overlapStart - next < most) most = (uint32_t)(o->overlapStart - next);
+    }
+    uint32_t got = most ? ka_ring_read(&deck->ring, dst, most) : 0;
+    if (route & RISES) {
+        ka_crossfade_rise(&o->crossfade, dst, got, o->channels);
+        if (ka_crossfade_has_risen(&o->crossfade)) {
+            atomic_fetch_and(&o->route, ~RISES);
+            route &= ~RISES;
+        }
+    }
+    if (got == frameCount || !joins) return got;
+    if (ka_deck_is_over(deck)) {
+        *goesOn = follow(o, route, 0); /* also before the overlap was due: nothing is left to fade */
+    } else if (overlaps && got == most) {
+        uint32_t left = late < o->overlapFrames ? o->overlapFrames - (uint32_t)late : 0;
+        *goesOn = follow(o, route, OVERLAPS | RISES);
+        if (*goesOn) ka_crossfade_begin(&o->crossfade, left, o->riseFrames, (route & RISES) != 0);
+    }
+    return got;
+}
+
+/* The next frames of both decks, mixed, until the old one is silent. They keep in step: when the
+ * frames of one are late, both wait. *goesOn: the playing one is alone now. */
+static uint32_t read_both(ka_output* o, uint32_t route, float* dst, uint32_t frameCount, int* goesOn)
+{
+    ka_deck* deck = &o->decks[route & 1];
+    ka_deck* old = &o->decks[!(route & 1)];
+    uint32_t got = 0;
+    while (got < frameCount) {
+        ka_crossfade_ends_in(&o->crossfade, ka_deck_left(old));
+        uint32_t n = ka_crossfade_left(&o->crossfade);
+        if (n > MIX_FRAMES) n = MIX_FRAMES;
+        if (n > frameCount - got) n = frameCount - got;
+        n = ka_deck_ready(deck, n);
+        n = ka_deck_ready(old, n);
+        if (n == 0) return got;
+        ka_deck_read_ready(deck, dst, n);
+        ka_deck_read_ready(old, o->old, n);
+        ka_crossfade_mix(&o->crossfade, dst, o->old, n, o->channels);
+        got += n;
+        dst += (size_t)n * o->channels;
+        if (ka_crossfade_left(&o->crossfade) > 0) continue;
+        atomic_fetch_and(&o->route, ka_crossfade_has_risen(&o->crossfade) ? ~(OVERLAPS | RISES) : ~OVERLAPS);
+        *goesOn = 1;
+        return got;
+    }
+    return got;
+}
+
+/* The next frames along the route, however often it changes within them. Returns how many there were. */
+static uint32_t read_route(ka_output* o, float* dst, uint32_t frameCount)
+{
+    uint32_t got = 0;
+    int goesOn = 1;
+    while (goesOn && got < frameCount) {
+        uint32_t route = atomic_load(&o->route);
+        float* to = dst + (size_t)got * o->channels;
+        goesOn = 0;
+        got += route & OVERLAPS ? read_both(o, route, to, frameCount - got, &goesOn) : read_one(o, route, to, frameCount - got, &goesOn);
+    }
+    return got;
 }
 
 static uint32_t read_decks(ka_output* o, float* dst, uint32_t frameCount)
@@ -117,7 +200,7 @@ static uint32_t render(ka_output* o, float* dst, uint32_t frameCount, uint32_t* 
     return got;
 }
 
-/* The device's callback: renders, zeroes what is missing, and counts what the deck should have had. */
+/* The device's callback: renders, zeroes what is missing, and counts what the decks should have had. */
 static void on_data(ma_device* device, void* output, const void* input, ma_uint32 frameCount)
 {
     ka_output* o = (ka_output*)device->pUserData;
@@ -130,7 +213,7 @@ static void on_data(ma_device* device, void* output, const void* input, ma_uint3
     memset(missing, 0, (size_t)(frameCount - got) * o->channels * sizeof(float));
     if (got == wanted) return;
     ka_fade_apply(&o->fade, missing, wanted - got, o->channels); /* the fade goes on, and so ends, without frames */
-    if (ka_deck_expects_data(playing_deck(o)))
+    if (expects_data(o))
         atomic_fetch_add_explicit(&o->underrunFrames, wanted - got, memory_order_relaxed);
 }
 
@@ -148,6 +231,7 @@ KA_API int ka_output_create(int backend, ka_output** output)
     atomic_init(&o->framesConsumed, 0);
     atomic_init(&o->underrunFrames, 0);
     atomic_init(&o->route, 0);
+    ka_crossfade_init(&o->crossfade, 1);
     atomic_init(&o->reading, 0);
     atomic_init(&o->captureRunning, 0);
     atomic_init(&o->deviceRunning, 0);
@@ -187,7 +271,7 @@ KA_API void ka_output_destroy(ka_output* o)
 
 KA_API int ka_output_open(ka_output* o, uint32_t channels, uint32_t sampleRate, uint32_t* actualSampleRate)
 {
-    if (!o || channels == 0 || channels > 8) return KA_ERROR_INVALID_ARGUMENT;
+    if (!o || channels == 0 || channels > MAX_CHANNELS) return KA_ERROR_INVALID_ARGUMENT;
     ka_output_close(o);
 
     uint32_t rate = sampleRate;
@@ -225,6 +309,7 @@ KA_API int ka_output_open(ka_output* o, uint32_t channels, uint32_t sampleRate, 
     o->channels = channels;
     o->sampleRate = rate;
     ka_fade_init(&o->fade, rate / RAMPS_PER_SECOND);
+    ka_crossfade_init(&o->crossfade, rate / RAMPS_PER_SECOND);
     atomic_store(&o->framesConsumed, 0);
     atomic_store(&o->underrunFrames, 0);
     atomic_store(&o->route, 0);
@@ -331,20 +416,43 @@ KA_API int ka_output_playing_deck(ka_output* o)
     return o ? (int)(atomic_load(&o->route) & 1) : 0;
 }
 
+KA_API int ka_output_is_overlapping(ka_output* o)
+{
+    return o && (atomic_load(&o->route) & OVERLAPS);
+}
+
+/* Any later read sees the route as it is now. As in a flush of the ring, this waits for one read at most. */
+static void wait_for_read(ka_output* o)
+{
+    while (atomic_load(&o->reading)) { }
+}
+
+static int join(ka_output* o, uint64_t overlapStart, uint32_t overlapFrames, uint32_t riseFrames)
+{
+    wait_for_read(o); /* one that began before the last join was taken back may still be at how that was to be */
+    o->overlapStart = overlapStart;
+    o->overlapFrames = overlapFrames;
+    o->riseFrames = riseFrames;
+    return (int)(atomic_fetch_or(&o->route, JOINS) & 1);
+}
+
 KA_API int ka_output_set_join(ka_output* o, int joins)
 {
     if (!o) return 0;
-    uint32_t before = joins ? atomic_fetch_or(&o->route, JOINS) : atomic_fetch_and(&o->route, ~JOINS);
-    return (int)(before & 1);
+    return joins ? join(o, 0, 0, 0) : (int)(atomic_fetch_and(&o->route, ~JOINS) & 1);
+}
+
+KA_API int ka_output_set_overlapping_join(ka_output* o, uint64_t start, uint32_t frameCount, uint32_t fadeInFrames)
+{
+    return o ? join(o, start, frameCount, fadeInFrames) : 0;
 }
 
 KA_API void ka_output_play_deck(ka_output* o, int deck)
 {
     if (!deck_of(o, deck)) return;
     atomic_store(&o->route, (uint32_t)deck);
-    /* A read that began before may still be at the other deck, which is about to take another stream.
-     * As in a flush of the ring, any later read sees the new route. */
-    while (atomic_load(&o->reading)) { /* one read at most */ }
+    /* A read that began before may still be at the other deck, which is about to take another stream. */
+    wait_for_read(o);
 }
 
 /* ---------------------------------------------------------------- processing */
@@ -396,7 +504,8 @@ KA_API uint32_t ka_output_capture_drain(ka_output* o, float* dst, uint32_t frame
     uint32_t got = render(o, dst, frameCount, &wanted);
     /* As in on_data, but only where no frames follow: a reader that is faster than time finds a
      * deck dry while they are only late. */
-    if (ended[ka_output_playing_deck(o)]) ka_fade_apply(&o->fade, dst + (size_t)got * o->channels, wanted - got, o->channels);
+    int playing = ka_output_playing_deck(o);
+    if (ended[playing] && (ended[!playing] || !ka_output_is_overlapping(o))) ka_fade_apply(&o->fade, dst + (size_t)got * o->channels, wanted - got, o->channels);
     return got;
 }
 

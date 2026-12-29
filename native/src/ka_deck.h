@@ -28,6 +28,13 @@ void ka_deck_end(ka_deck* deck, int complete);
 
 /* Consumer, after a read that came short: every frame of the complete stream has been read. */
 int ka_deck_is_over(ka_deck* deck);
+/* Consumer: how many frames of a complete stream are still to be read; UINT64_MAX while its end is not known. */
+uint64_t ka_deck_left(ka_deck* deck);
+/* Consumer: how many of frameCount frames can play now, frames of silence included where nothing
+ * follows any more. 0 while the next ones are only late. */
+uint32_t ka_deck_ready(ka_deck* deck, uint32_t frameCount);
+/* Consumer: reads frameCount frames, with silence for those there are not. */
+void ka_deck_read_ready(ka_deck* deck, float* dst, uint32_t frameCount);
 /* Any thread. */
 int ka_deck_expects_data(ka_deck* deck);
 

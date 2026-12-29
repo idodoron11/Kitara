@@ -126,6 +126,19 @@ uint32_t ka_ring_read(ka_ring* ring, float* dst, uint32_t frameCount)
     return n;
 }
 
+uint64_t ka_ring_next_position(ka_ring* ring)
+{
+    uint64_t r = KA_LOAD(&ring->readPos, RELAXED);
+    uint64_t f = KA_LOAD(&ring->flushPos, ACQUIRE);
+    return f > r ? f : r;
+}
+
+uint32_t ka_ring_readable(ka_ring* ring)
+{
+    uint64_t next = ka_ring_next_position(ring); /* first: the write position is never before it then */
+    return (uint32_t)(KA_LOAD(&ring->writePos, ACQUIRE) - next);
+}
+
 uint64_t ka_ring_read_position(ka_ring* ring)
 {
     return KA_LOAD(&ring->readPos, ACQUIRE);

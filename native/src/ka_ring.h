@@ -54,6 +54,11 @@ void ka_ring_discard(ka_ring* ring);
 /* Consumer. Copies up to frameCount frames into dst; returns how many were available. */
 uint32_t ka_ring_read(ka_ring* ring, float* dst, uint32_t frameCount);
 
+/* Consumer: the position of the next frame a read gives, past what a flush asked for has dropped. */
+uint64_t ka_ring_next_position(ka_ring* ring);
+/* Consumer: how many frames a read would find now. */
+uint32_t ka_ring_readable(ka_ring* ring);
+
 /* Any thread: frames read or dropped by an applied flush since init. */
 uint64_t ka_ring_read_position(ka_ring* ring);
 

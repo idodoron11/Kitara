@@ -7,7 +7,8 @@
  *   KA_BACKEND_NULL     miniaudio's null backend, a real device thread with no sound (CI lifecycle tests).
  *
  * One deck plays while the next file waits in the other. Where the stream of the playing deck ends,
- * the callback goes on with the first frame of the other one, if the host asked for that join.
+ * the callback goes on with the first frame of the other one, if the host asked for that join. The
+ * join can also overlap: then both are heard together for a while, before the end of the first.
  *
  * The device callback takes frames out of the playing deck, applies the volume and the fade, zero-fills any
  * shortfall and counts them; a capture output runs the same code. It never allocates, locks or
@@ -22,9 +23,9 @@
  *
  * Threads: one producer thread for each deck calls ka_output_write / ka_output_writable /
  * ka_output_flush / ka_output_end_of_stream; the control calls (open, start, stop, set_join,
- * play_deck, fade_out, fade_in, close, destroy) must not overlap each other, nor, for open, start,
+ * set_overlapping_join, play_deck, fade_out, fade_in, close, destroy) must not overlap each other, nor, for open, start,
  * stop, close and destroy, a producer. ka_output_set_volume, ka_output_is_faded_out,
- * ka_output_playing_deck, ka_output_frames_consumed, ka_output_read_position and
+ * ka_output_playing_deck, ka_output_is_overlapping, ka_output_frames_consumed, ka_output_read_position and
  * ka_output_underrun_frames may be called from any thread. */
 #ifndef KITARA_AUDIO_H
 #define KITARA_AUDIO_H
@@ -104,7 +105,19 @@ KA_API void ka_output_end_of_stream(ka_output* output, int deck, int complete);
  * deck that joined then plays, and what follows it has to be asked for again. Returns the deck that
  * plays: taking a join back came too late if that is another than before. A held output does not join. */
 KA_API int ka_output_set_join(ka_output* output, int joins);
-/* Plays the given deck from the next read on, whatever is left in the other, and with no join. The other
+/* As ka_output_set_join(output, 1), but the other deck starts when the playing one is at `start`, a
+ * position as of ka_output_read_position, or with the next read if it is past that. It then is the
+ * playing deck, and the old one is still heard beside it while its gain falls to 0 in a straight line:
+ * over the rest of the frameCount frames after `start`, or sooner if the end of its stream comes
+ * sooner. The new one's gain rises from 0 to 1 in a straight line over fadeInFrames. Whenever the two
+ * add up to more than 1, both are divided by their sum. Neither takes less than 5 ms. A stream that is
+ * over before `start` is joined at its end, without a fade. Not while a join is asked for already:
+ * take that back first. */
+KA_API int ka_output_set_overlapping_join(ka_output* output, uint64_t start, uint32_t frameCount, uint32_t fadeInFrames);
+/* Whether two decks are heard together. Until that is over, the deck that does not play is not free. */
+KA_API int ka_output_is_overlapping(ka_output* output);
+/* Plays the given deck from the next read on, whatever is left in the other, and with no join, no
+ * overlap and no fade in: a hard change unless the output is held or stopped. The other
  * one is free when this returns (it may spin for the length of one consumer copy). */
 KA_API void ka_output_play_deck(ka_output* output, int deck);
 KA_API int ka_output_playing_deck(ka_output* output);
@@ -128,7 +141,7 @@ KA_API void ka_output_fade_in(ka_output* output, uint32_t milliseconds);
 /* Whether the fade out asked for last has reached silence, so that the output holds. */
 KA_API int ka_output_is_faded_out(ka_output* output);
 
-/* Frames the consumer has taken from both decks since open (flushed frames are not counted). */
+/* Frames the consumer has played since open (flushed frames are not counted, and those of two decks that are heard together once). */
 KA_API uint64_t ka_output_frames_consumed(ka_output* output);
 
 /* The consumer's place in the stream of frames written to the deck since open: every one written before it
@@ -136,7 +149,7 @@ KA_API uint64_t ka_output_frames_consumed(ka_output* output);
  * frames written before the flush, so a host can place the frames it writes after a flush. */
 KA_API uint64_t ka_output_read_position(ka_output* output, int deck);
 
-/* Silent frames the device callback played, other than in a hold, because the playing deck ran dry while
+/* Silent frames the device callback played, other than in a hold, because a deck that is heard ran dry while
  * frames were expected (after a write and before end of stream), since open. Capture outputs never
  * underrun. */
 KA_API uint64_t ka_output_underrun_frames(ka_output* output);
