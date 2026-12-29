@@ -293,6 +293,35 @@ public sealed partial class ShuffleTests : NowPlayingTestBase
     }
 
     [Fact]
+    public async Task Removing_the_playing_entry_uses_up_the_queued_one_that_starts_also_when_that_played_last_before_it()
+    {
+        await AddAsync("A1", "B1", "C1");
+        for (var seed = 1; seed <= 20; seed++)
+        {
+            StartOver(seed);
+            await _nowPlaying.PlayNowAsync(Tracks("A1", "B1"), 0);
+            await ShuffleAsync();
+            _nowPlaying.SetRepeat(RepeatMode.All);
+            await _nowPlaying.QueueNextAsync(Tracks("C1"));
+            await PlayOnAsync(2);
+            Assert.Equal("B1", Playing);
+            // C has played before B, and in some of the new orders comes right after it: going back from it queues it again.
+            if (await NextAsync() != "C1") continue;
+            Assert.Equal("B1", await PreviousAsync());
+
+            _nowPlaying.Remove([_nowPlaying.Current.Playing!.Entry.Id]);
+            await SettleAsync();
+
+            Assert.Equal("C1", Playing);
+            Assert.Empty(_nowPlaying.Current.Queued);
+            Assert.DoesNotContain(_nowPlaying.Current.Playing!.Entry, _nowPlaying.Current.Upcoming);
+            return;
+        }
+
+        Assert.Fail("no order began with C");
+    }
+
+    [Fact]
     public async Task A_new_order_starts_by_itself_at_the_end_of_the_last_with_repeat_all()
     {
         await AddAsync("A1", "B1");
