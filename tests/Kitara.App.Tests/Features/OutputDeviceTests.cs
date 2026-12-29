@@ -1,0 +1,208 @@
+using Avalonia.Controls;
+using Avalonia.Headless.XUnit;
+using Avalonia.Threading;
+using Kitara.App.Features.NowPlaying;
+using Kitara.Audio;
+using Kitara.Audio.Tests;
+using Kitara.Playback;
+
+namespace Kitara.App.Tests.Features;
+
+/// <summary>Choosing the output device in Preferences, with a capture output that acts as several devices, and what the message bar says when it is missing.</summary>
+public sealed class OutputDeviceTests : MainWindowTestBase
+{
+    private static readonly CaptureDevice Speakers = new(new AudioDevice("1", "Speakers"), 48000);
+    private static readonly CaptureDevice Headphones = new(new AudioDevice("2", "Headphones"), 44100);
+
+    private volatile IReadOnlyList<AudioDevice> _devices = [Speakers.Device, Headphones.Device];
+    private int _reads;
+
+    public OutputDeviceTests() => _capture.Devices = [Speakers, Headphones];
+
+    private Task PlayToneAsync(string name = "tone.wav") => _viewModel.OpenCommand.ExecuteAsync(TestMedia.WriteToneWav(_folder, name, 48000, 30 * 48000));
+
+    private (Window Preferences, ComboBox Picker) OpenPlayerTab(Func<IReadOnlyList<AudioDevice>>? listDevices = null)
+    {
+        var window = ShowWindow(sections: w => AllSections(w, English, listDevices ?? (() =>
+        {
+            Assert.False(Dispatcher.UIThread.CheckAccess(), "The list is read on the UI thread");
+            var devices = _devices;
+            Interlocked.Increment(ref _reads);
+            return devices;
+        })));
+        var preferences = OpenPreferences(window);
+        Part<TabControl>(preferences, "Tabs").SelectedIndex = 3;
+        Dispatcher.UIThread.RunJobs();
+        return (preferences, Part<ComboBox>(preferences, "OutputDevice"));
+    }
+
+    private static string[] LinesOf(ComboBox picker) => [.. picker.Items.Select(line => line!.ToString()!)];
+
+    private static void WaitForLines(ComboBox picker, params string[] lines) => UiWaitUntil(() => LinesOf(picker).SequenceEqual(lines), $"the list shows {string.Join(", ", lines)}");
+
+    [AvaloniaFact]
+    public async Task The_device_picked_on_the_player_tab_plays_on_from_there_and_is_saved()
+    {
+        await PlayToneAsync();
+        _nowPlaying.Pause();
+        UiWaitUntil(() =>
+        {
+            while (_capture.Drain(new float[960]) > 0) { }
+            return _capture.IsFadedOut && _nowPlaying.Current.State == PlayerState.Paused;
+        }, "it is paused");
+        _nowPlaying.Seek(TimeSpan.FromSeconds(12));
+        UiWaitUntil(() => _nowPlaying.Current.Position == TimeSpan.FromSeconds(12), "it is at the position");
+        var (preferences, picker) = OpenPlayerTab();
+        WaitForLines(picker, "Default device", "Speakers", "Headphones");
+        Assert.Equal(0, picker.SelectedIndex);
+
+        picker.SelectedIndex = 2;
+        await _player.HoldNextAsync();
+        Assert.Equal(Speakers, _capture.OpenDevice); // not before it is applied
+        Click(Part<Button>(preferences, "ApplyButton"));
+
+        UiWaitUntil(() => _capture.OpenDevice == Headphones, "the other device is open");
+        await _player.HoldNextAsync();
+        Assert.Equal((PlayerState.Paused, TimeSpan.FromSeconds(12)), (_nowPlaying.Current.State, _nowPlaying.Current.Position));
+        _nowPlaying.Play();
+        UiWaitUntil(() => _capture.Drain(new float[960]) > 0, "it plays");
+        foreach (var window in new[] { preferences, (Window)preferences.Owner! }) window.Close();
+        ReopenSettings();
+        Assert.Equal(Headphones.Device, _settings.Get(NowPlayingSettings.OutputDevice));
+    }
+
+    [AvaloniaFact]
+    public void The_list_is_read_when_preferences_opens_and_whenever_the_box_does()
+    {
+        var (_, picker) = OpenPlayerTab();
+        WaitForLines(picker, "Default device", "Speakers", "Headphones");
+        picker.SelectedIndex = 2;
+        Assert.Equal(1, _reads);
+        _devices = [new AudioDevice("3", "Monitor"), Headphones.Device];
+
+        picker.IsDropDownOpen = true;
+
+        WaitForLines(picker, "Default device", "Monitor", "Headphones");
+        Assert.Equal((2, 2), (picker.SelectedIndex, _reads));
+        picker.IsDropDownOpen = false;
+        _devices = [];
+        picker.IsDropDownOpen = true;
+        WaitForLines(picker, "Default device", "Headphones"); // what is picked stays
+        Assert.Equal(1, picker.SelectedIndex);
+    }
+
+    [AvaloniaFact]
+    public void A_saved_device_is_shown_before_the_list_is_read_and_under_its_present_name_after()
+    {
+        _settings.Set(NowPlayingSettings.OutputDevice, new AudioDevice("2", "Old headphones"));
+        using var isRead = new ManualResetEventSlim();
+        var (preferences, picker) = OpenPlayerTab(() =>
+        {
+            isRead.Wait(TimeSpan.FromSeconds(20));
+            return _devices;
+        });
+        Assert.Equal(["Default device", "Old headphones"], LinesOf(picker));
+        Assert.Equal(1, picker.SelectedIndex);
+        isRead.Set();
+
+        WaitForLines(picker, "Default device", "Speakers", "Headphones");
+        Assert.Equal(2, picker.SelectedIndex);
+        Click(Part<Button>(preferences, "ApplyButton"));
+        Assert.Equal("Old headphones", _settings.Get(NowPlayingSettings.OutputDevice)?.Name); // to look at it changes nothing
+    }
+
+    [AvaloniaFact]
+    public void Of_two_devices_with_the_same_name_the_one_that_is_picked_is_saved()
+    {
+        _devices = [new AudioDevice("1", "USB Audio"), new AudioDevice("2", "USB Audio")];
+        var (preferences, picker) = OpenPlayerTab();
+        WaitForLines(picker, "Default device", "USB Audio", "USB Audio");
+
+        picker.SelectedIndex = 2;
+        Click(Part<Button>(preferences, "ApplyButton"));
+
+        Assert.Equal(new AudioDevice("2", "USB Audio"), _settings.Get(NowPlayingSettings.OutputDevice));
+    }
+
+    [AvaloniaTheory]
+    [InlineData("{}")]
+    [InlineData("{\"Id\":\"2\"}")]
+    public async Task A_setting_spoiled_by_hand_is_the_default_device(string json)
+    {
+        _settings.Set(NowPlayingSettings.OutputDevice, Headphones.Device);
+        _viewModel.Dispose();
+        _settings.Dispose();
+        var file = Directory.GetFiles(SettingsFolder).Single(path => File.ReadAllText(path).Contains("Headphones", StringComparison.Ordinal));
+        var saved = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(file, TestContext.Current.CancellationToken))!;
+        Assert.True(Replace(saved, "player.output.device", json));
+        await File.WriteAllTextAsync(file, saved.ToJsonString(), TestContext.Current.CancellationToken);
+        ReopenSettings();
+
+        await PlayToneAsync();
+        var (_, picker) = OpenPlayerTab();
+
+        Assert.Equal(Speakers, _capture.OpenDevice);
+        WaitForLines(picker, "Default device", "Speakers", "Headphones");
+        Assert.Equal(0, picker.SelectedIndex);
+    }
+
+    private static bool Replace(System.Text.Json.Nodes.JsonNode node, string key, string json)
+    {
+        if (node is not System.Text.Json.Nodes.JsonObject all) return false;
+        if (!all.ContainsKey(key)) return all.Any(each => each.Value is { } value && Replace(value, key, json));
+        all[key] = System.Text.Json.Nodes.JsonNode.Parse(json);
+        return true;
+    }
+
+    // ------------------------------------------------------------------ the message
+
+    private const string Missing = "Gone was not found. Playing on the default device.";
+
+    [AvaloniaFact]
+    public async Task A_missing_device_is_said_once_at_each_start_and_the_choice_is_kept()
+    {
+        _settings.Set(NowPlayingSettings.OutputDevice, new AudioDevice("9", "Gone"));
+        await PlayToneAsync();
+        UiWaitUntil(() => _viewModel.Message.IsVisible, "the message shows");
+        Assert.Equal(Missing, _viewModel.Message.Text);
+        Assert.Equal(PlayerState.Playing, _nowPlaying.Current.State);
+
+        _viewModel.Message.DismissCommand.Execute(null);
+        await PlayToneAsync("another.wav");
+        UiWaitUntil(() => _nowPlaying.Current.Playing?.Entry.Path.EndsWith("another.wav", StringComparison.Ordinal) == true, "the other plays");
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(_viewModel.Message.IsVisible);
+
+        _nowPlaying.Stop();
+        UiWaitUntil(() => _nowPlaying.Current.State == PlayerState.Stopped, "it has stopped");
+        _nowPlaying.Play();
+        UiWaitUntil(() => _viewModel.Message.IsVisible, "the message shows again");
+        Assert.Equal(new AudioDevice("9", "Gone"), _settings.Get(NowPlayingSettings.OutputDevice));
+
+        _settings.Set(NowPlayingSettings.OutputDevice, null);
+        UiWaitUntil(() =>
+        {
+            _capture.Drain(new float[96]); // what plays is silenced before it moves
+            return !_viewModel.Message.IsVisible;
+        }, "it plays where it should");
+    }
+
+    [AvaloniaFact]
+    public async Task With_a_file_that_was_passed_over_both_are_said_and_a_scan_does_not_hide_them()
+    {
+        _settings.Set(NowPlayingSettings.OutputDevice, new AudioDevice("9", "Gone"));
+        await PlayToneAsync();
+        UiWaitUntil(() => _viewModel.Message.IsVisible, "the message shows");
+        _viewModel.Message.ShowNote("a scan has ended");
+        Assert.Equal(Missing, _viewModel.Message.Text);
+
+        await _viewModel.OpenCommand.ExecuteAsync(Path.Combine(_folder, "missing.flac"));
+        UiWaitUntil(() => _viewModel.Message.Text.Contains("missing.flac", StringComparison.Ordinal), "the failure shows");
+        Assert.EndsWith(" " + Missing, _viewModel.Message.Text, StringComparison.Ordinal);
+        _viewModel.Message.DismissCommand.Execute(null);
+
+        Assert.False(_viewModel.Message.IsVisible);
+        _viewModel.Message.ShowNote("a scan has ended");
+        Assert.Equal("a scan has ended", _viewModel.Message.Text);
+    }
+}

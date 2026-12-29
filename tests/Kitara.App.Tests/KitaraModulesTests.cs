@@ -127,6 +127,27 @@ public sealed class KitaraModulesTests : IDisposable
         Assert.All(samples, sample => Assert.Equal(0.4 * 0.501187, sample, 1e-3)); // its pre-amplifier is at −6 dB
     }
 
+    [Fact]
+    public async Task What_resumes_at_start_up_plays_on_the_saved_device()
+    {
+        var path = TestMedia.WriteToneWav(_folder, "song.wav", 48000, 3 * 48000);
+        var (modules, settings) = Open();
+        await modules.NowPlaying.PlayFileAsync(path);
+        modules.NowPlaying.Seek(TimeSpan.FromSeconds(1));
+        await WaitForAsync(modules.NowPlaying, s => s.Position == TimeSpan.FromSeconds(1));
+        settings.Set(StartAndCloseSettings.ResumePlayback, true);
+        settings.Set(NowPlayingSettings.OutputDevice, new AudioDevice("2", "Headphones"));
+        modules.Dispose();
+
+        var headphones = new CaptureDevice(new AudioDevice("2", "Headphones"), 44100);
+        var output = new CaptureAudioOutput { Devices = [new(new AudioDevice("1", "Speakers"), 48000), headphones] };
+        settings = SettingsStore.Open(Path.Combine(_folder, "settings"), NullLogger<SettingsStore>.Instance);
+        _modules = KitaraModules.Open(settings, Path.Combine(_folder, "library"), Path.Combine(_folder, "Equaliser"), () => output, NullLoggerFactory.Instance);
+        await WaitForAsync(_modules.NowPlaying, s => s.State == PlayerState.Playing);
+
+        Assert.Equal((headphones, 44100), (output.OpenDevice, output.Format.SampleRate));
+    }
+
     [Theory]
     [InlineData(true, 250)]
     [InlineData(false, 50)]

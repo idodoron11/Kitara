@@ -24,6 +24,7 @@ public sealed class NowPlayingPreferences : IDisposable
         _follower.Follow(NowPlayingSettings.Repeat, _nowPlaying.SetRepeat);
         _follower.Follow(NowPlayingSettings.AllShuffleSettings, () => _nowPlaying.SetShuffleSettings(ShuffleSettings));
         _follower.Follow(NowPlayingSettings.Shuffle, _nowPlaying.SetShuffle);
+        _follower.Follow(NowPlayingSettings.OutputDevice, device => _nowPlaying.SetOutputDevice(NowPlayingSettings.UsableDevice(device)));
         _follower.Follow(NowPlayingSettings.SmoothFades, _nowPlaying.SetSmoothFades);
         _follower.Follow(NowPlayingSettings.AllCrossfadeSettings, () => _nowPlaying.SetCrossfade(CrossfadeSettings));
         _follower.Follow(NowPlayingSettings.KeepPlayed, count => _nowPlaying.SetKeepPlayed(Math.Max(0, count))); // the settings file can be edited by hand
