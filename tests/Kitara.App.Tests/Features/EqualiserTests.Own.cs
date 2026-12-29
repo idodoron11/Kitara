@@ -407,9 +407,12 @@ public sealed partial class EqualiserTests
         var dialog = OpenSave(equaliser);
         Part<TextBox>(dialog, "NameBox").Text = "Mine";
 
-        // Without the queued work, so the window is closed before it learns that the file is written.
-        Part<Button>(dialog, "SaveButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        dialog.Close();
+        Directory.CreateDirectory(EqualiserFolder);
+        using (HoldPresets()) // the file is not written before the window is closed
+        {
+            Part<Button>(dialog, "SaveButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            dialog.Close();
+        }
 
         UiWaitUntil(() => Picker(equaliser).ItemCount == 32, "the file is written, as it was too late to stop that");
         Dispatcher.UIThread.RunJobs();
@@ -452,8 +455,11 @@ public sealed partial class EqualiserTests
         Click(equaliser, Part<Button>(equaliser, "DeletePresetButton"));
         var question = equaliser.OwnedWindows.OfType<MessageDialog>().Single();
 
-        Part<Button>(question, "YesButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        if (closesMeanwhile) equaliser.Close();
+        using (HoldPresets()) // the file is not tried before the window is closed: with the message shown, closing it would close that too
+        {
+            Part<Button>(question, "YesButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (closesMeanwhile) equaliser.Close();
+        }
 
         var asking = closesMeanwhile ? (Window)window : equaliser;
         UiWaitUntil(() => asking.OwnedWindows.OfType<MessageDialog>().Any(d => d != question), "it says so");

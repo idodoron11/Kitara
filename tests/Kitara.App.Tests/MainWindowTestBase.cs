@@ -69,9 +69,56 @@ public abstract class MainWindowTestBase : PlaybackTestBase
 
     private EqualiserPresetStore OpenPresets()
     {
-        var presets = new EqualiserPresetStore(EqualiserFolder, NullLogger<EqualiserPresetStore>.Instance);
+        var asEver = new EqualiserPresetStore(EqualiserFolder, NullLogger<EqualiserPresetStore>.Instance).ListFolder;
+        var presets = new EqualiserPresetStore(EqualiserFolder, NullLogger<EqualiserPresetStore>.Instance)
+        {
+            ListFolder = folder =>
+            {
+                _heldPresets?.Hold();
+                return asEver(folder);
+            },
+        };
         presets.Reload();
         return presets;
+    }
+
+    private volatile HeldPresets? _heldPresets;
+
+    /// <summary>
+    /// Has the presets be read, and that not end before this is disposed. A preset that is saved or deleted meanwhile waits for it, so
+    /// a test can act before that is done.
+    /// </summary>
+    protected IDisposable HoldPresets()
+    {
+        Assert.True(Directory.Exists(EqualiserFolder), "without the folder nothing is read");
+        var held = _heldPresets = new HeldPresets(() => _heldPresets = null);
+        held.Read(_presets);
+        return held;
+    }
+
+    private sealed class HeldPresets(Action onReleased) : IDisposable
+    {
+        private readonly ManualResetEventSlim _isReading = new(), _isReleased = new();
+        private Task _read = Task.CompletedTask;
+
+        public void Read(EqualiserPresetStore presets)
+        {
+            _read = Task.Run(presets.Reload);
+            Assert.True(_isReading.Wait(TimeSpan.FromSeconds(10)), "timed out waiting until the presets are read");
+        }
+
+        public void Hold()
+        {
+            _isReading.Set();
+            _isReleased.Wait();
+        }
+
+        public void Dispose()
+        {
+            onReleased();
+            _isReleased.Set();
+            _read.Wait();
+        }
     }
 
     private SettingsStore OpenSettings() => SettingsStore.Open(SettingsFolder, NullLogger<SettingsStore>.Instance);

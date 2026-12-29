@@ -8,5 +8,6 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="Kitara.Playback.Tests" />
+    <InternalsVisibleTo Include="Kitara.App.Tests" />
   </ItemGroup>
 </Project>
