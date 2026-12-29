@@ -21,6 +21,7 @@
 #define JOINS 2u    /* the other deck follows it by itself */
 #define OVERLAPS 4u /* the other deck, which it followed, is still heard */
 #define RISES 8u    /* it still fades in */
+#define CUTS 16u    /* only with OVERLAPS: the old deck has to be silent at once */
 
 struct ka_output {
     int backend;
@@ -32,7 +33,7 @@ struct ka_output {
     int decksReady;
     /* The playing deck and the flags above, in one value, so the end of a deck and a host that changes
      * its mind at the same moment never both have their way. The callback goes to the other deck only
-     * while JOINS is set, and else only clears OVERLAPS and RISES. */
+     * while JOINS is set, and else only clears the other flags. */
     _Atomic uint32_t route;
     _Atomic int reading;             /* written by the consumer only: nonzero while it follows the route */
     /* How the other deck follows, written by the control thread while JOINS is not set and no read runs. */
@@ -142,6 +143,7 @@ static uint32_t read_both(ka_output* o, uint32_t route, float* dst, uint32_t fra
     ka_deck* deck = &o->decks[route & 1];
     ka_deck* old = &o->decks[!(route & 1)];
     uint32_t got = 0;
+    if (route & CUTS) ka_crossfade_ends_in(&o->crossfade, 0);
     while (got < frameCount) {
         ka_crossfade_ends_in(&o->crossfade, ka_deck_left(old));
         uint32_t n = ka_crossfade_left(&o->crossfade);
@@ -156,7 +158,7 @@ static uint32_t read_both(ka_output* o, uint32_t route, float* dst, uint32_t fra
         got += n;
         dst += (size_t)n * o->channels;
         if (ka_crossfade_left(&o->crossfade) > 0) continue;
-        atomic_fetch_and(&o->route, ka_crossfade_has_risen(&o->crossfade) ? ~(OVERLAPS | RISES) : ~OVERLAPS);
+        atomic_fetch_and(&o->route, ka_crossfade_has_risen(&o->crossfade) ? ~(OVERLAPS | CUTS | RISES) : ~(OVERLAPS | CUTS));
         *goesOn = 1;
         return got;
     }
@@ -419,6 +421,13 @@ KA_API int ka_output_playing_deck(ka_output* o)
 KA_API int ka_output_is_overlapping(ka_output* o)
 {
     return o && (atomic_load(&o->route) & OVERLAPS);
+}
+
+KA_API void ka_output_end_overlap(ka_output* o)
+{
+    if (!o) return;
+    uint32_t route = atomic_load(&o->route);
+    while ((route & OVERLAPS) && !atomic_compare_exchange_weak(&o->route, &route, route | CUTS)) { }
 }
 
 /* Any later read sees the route as it is now. As in a flush of the ring, this waits for one read at most. */

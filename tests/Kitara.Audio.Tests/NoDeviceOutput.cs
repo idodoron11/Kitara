@@ -37,6 +37,8 @@ public sealed class NoDeviceOutput : IAudioOutput
 
     public bool IsOverlapping => false;
 
+    public void EndOverlap() { }
+
     public void PlayDeck(int deck) { }
 
     public int PlayingDeck => 0;

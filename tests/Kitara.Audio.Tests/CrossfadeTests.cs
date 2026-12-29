@@ -493,6 +493,108 @@ public sealed class CrossfadeTests : IDisposable
         foreach (var path in Directory.GetFiles(_folder)) if (!path.EndsWith("third.wav", StringComparison.Ordinal)) File.Delete(path); // all closed
     }
 
+    // ------------------------------------------------------------------ started when asked to
+
+    [Theory]
+    [InlineData(1, 2, 2)]
+    [InlineData(2.5, 2, 1.5)] // less is left
+    public void A_prepared_file_starts_at_once_and_the_open_one_fades_out_over_the_period_or_what_is_left(double at, double period, double expected)
+    {
+        Start(Left(4));
+        Take((int)(at * Rate));
+        Assert.Equal(AudioError.None, _engine.Prepare(Right(5)).Error);
+
+        _engine.CrossfadeToPrepared(Of(period));
+        Assert.False(_engine.HasJoined);
+        Take(1);
+        Assert.True(_engine.HasJoined);
+        Assert.Equal(TimeSpan.FromSeconds(5), _engine.FollowJoin()!.Duration);
+        TakeToEnd();
+
+        AssertCrossfaded((int)(at * Rate), (int)(expected * Rate), Rate / 2, (int)((at + 5) * Rate));
+    }
+
+    [Fact]
+    public void After_a_seek_the_place_counts_that_it_led_to()
+    {
+        Start(Left(8));
+        Take(4800);
+        _engine.Seek(TimeSpan.FromSeconds(6)); // the output finds out with its next read
+        Assert.Equal(AudioError.None, _engine.Prepare(Right(5)).Error);
+
+        _engine.CrossfadeToPrepared(Of(4));
+        Take(1);
+        _engine.FollowJoin();
+        TakeToEnd();
+
+        AssertCrossfaded(4800, 2 * Rate, Rate / 2, 4800 + (5 * Rate));
+    }
+
+    [Fact]
+    public void After_the_end_of_the_open_file_the_prepared_one_starts_whole()
+    {
+        Start(Left(1));
+        Assert.Equal(AudioError.None, _engine.Prepare(Right(1)).Error);
+        TakeToEnd();
+
+        _engine.CrossfadeToPrepared(Of(4));
+        TakeUntil(() => _engine.HasJoined, "the other one plays");
+        _engine.FollowJoin();
+        TakeToEnd(ends: 2);
+
+        AssertCrossfaded(Rate - 1, 1, 1, 2 * Rate); // from one frame to the next
+    }
+
+    [Fact]
+    public void It_can_be_taken_back_until_it_has_started()
+    {
+        Start(Left(2));
+        Assert.Equal(AudioError.None, _engine.Prepare(Right(2)).Error);
+
+        _engine.CrossfadeToPrepared(Of(1));
+        Assert.True(_engine.HoldJoin());
+        Take(Rate);
+        Assert.False(_engine.HasJoined);
+        _engine.CrossfadeToPrepared(Of(1));
+        Take(1);
+
+        Assert.False(_engine.HoldJoin());
+    }
+
+    [Fact]
+    public async Task A_third_file_starts_once_the_first_has_been_cut_short()
+    {
+        await PlayIntoAnOverlapAsync(); // a quarter of a second of one
+        Assert.Equal(AudioError.None, _engine.Prepare(Left(5, name: "third.wav")).Error);
+        Assert.Throws<InvalidOperationException>(() => _engine.CrossfadeToPrepared(Of(1)));
+
+        var closed = _engine.EndCrossfadeAsync();
+        Take(Rate / 200);
+        await closed.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+        Assert.Equal(TaskStatus.RanToCompletion, _engine.EndCrossfadeAsync().Status); // nothing is left to end
+        _engine.CrossfadeToPrepared(Of(1));
+        Take(1);
+        _engine.FollowJoin();
+        Take(Rate);
+
+        const int Cut = Rate / 200;
+        for (var i = 1; i < Cut; i++)
+        {
+            Assert.InRange(_heard[(i - 1) * 2] - _heard[i * 2], 0, 1.01f * Level / Cut);
+            Assert.InRange(_heard[(i * 2) + 1] - _heard[(i * 2) - 1], 0, 1.01f * Level / Cut);
+        }
+
+        // The second falls from where its own fade in had come to.
+        var reached = ((Rate / 4) + Cut) / (Rate / 2.0);
+        for (var i = 0; i < Rate; i++)
+        {
+            var (old, rising) = (reached * (1 - ((double)i / Rate)), Math.Min(1, i / (Rate / 2.0)));
+            var sum = Math.Max(1, old + rising);
+            Assert.Equal(rising / sum * Level, _heard[(Cut + i) * 2], 1e-5);
+            Assert.Equal(old / sum * Level, _heard[((Cut + i) * 2) + 1], 1e-5);
+        }
+    }
+
     [Fact]
     public async Task Closing_during_an_overlap_closes_all_files()
     {

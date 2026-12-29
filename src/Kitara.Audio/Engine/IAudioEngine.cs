@@ -10,6 +10,7 @@ namespace Kitara.Audio;
 /// <remarks>
 /// The control calls (<see cref="Open"/>, <see cref="Prepare"/>, <see cref="PrepareNextAsync"/>, <see cref="JoinPrepared"/>,
 /// <see cref="HoldJoin"/>, <see cref="FollowJoin"/>, <see cref="DropPrepared"/>, <see cref="PrepareSeek"/>, <see cref="SwitchToPrepared"/>,
+/// <see cref="EndCrossfadeAsync"/>, <see cref="CrossfadeToPrepared"/>,
 /// <see cref="Play"/>, <see cref="FadeOut"/>, <see cref="Pause"/>, <see cref="Seek"/>, <see cref="Close"/>, <see cref="IDisposable.Dispose"/>)
 /// come from one thread at a time (Playback's own thread).
 /// <see cref="Position"/> may be read, and <see cref="SetVolume"/> called, from any thread. <see cref="Ended"/>, <see cref="Joined"/>, <see cref="FadedOut"/> and <see cref="Failed"/>
@@ -87,6 +88,21 @@ public interface IAudioEngine : IDisposable
     /// </summary>
     /// <exception cref="InvalidOperationException">Nothing is prepared.</exception>
     void SwitchToPrepared();
+
+    /// <summary>
+    /// Cuts a crossfade under way short: the file before the open one falls silent within 5 ms, without a click, and closes. The open one goes on.
+    /// Only while the output plays: else nothing falls silent, and it does not complete before <see cref="SwitchToPrepared"/> or <see cref="Close"/>.
+    /// </summary>
+    /// <returns>Completes, on any thread, once that file is closed; at once when nothing is heard beside the open one.</returns>
+    Task EndCrossfadeAsync();
+
+    /// <summary>
+    /// Starts the file of <see cref="Prepare"/> beside the open one, wherever that is, which fades out over the period, or over
+    /// what is left of it if that is less: <see cref="Joined"/> follows, and <see cref="FollowJoin"/> is due then. When the open one is over it starts whole.
+    /// Until it has started, <see cref="HoldJoin"/> takes this back.
+    /// </summary>
+    /// <exception cref="InvalidOperationException">Nothing is prepared, or a file before the open one is still heard: <see cref="EndCrossfadeAsync"/> comes first.</exception>
+    void CrossfadeToPrepared(Crossfade crossfade);
 
     /// <summary>
     /// Starts or resumes the output, or turns a <see cref="FadeOut"/> around: up to full level in a

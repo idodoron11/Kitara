@@ -238,7 +238,12 @@ public sealed partial class AudioEngine : IAudioEngine
             PutInDeck(file);
         }
 
-        var overlap = crossfade is null ? null : OverlapOf(open, crossfade);
+        LetPreparedStart(open, crossfade is null ? null : OverlapOf(open, crossfade));
+    }
+
+    /// <summary>Has the file in the other deck start by itself, with <paramref name="overlap"/> or at the end of the open one.</summary>
+    private void LetPreparedStart(OpenedFile open, Overlap? overlap)
+    {
         lock (_endLock)
         {
             if (_joins && _overlap == overlap) return;
@@ -261,6 +266,32 @@ public sealed partial class AudioEngine : IAudioEngine
         // After a seek the start can lie before all that the deck was ever given.
         var missed = Math.Max(0, -start);
         return new Overlap(start + missed, (int)Math.Max(0, frames - missed), (int)FramesIn(crossfade.FadeIn));
+    }
+
+    public Task EndCrossfadeAsync()
+    {
+        if (_fading is not { IsClosed: false } fading) return Task.CompletedTask;
+        _output.EndOverlap();
+        return fading.Closed;
+    }
+
+    public void CrossfadeToPrepared(Crossfade crossfade)
+    {
+        if (_fading is { IsClosed: false }) throw new InvalidOperationException("The file before the open one is still heard.");
+        if (_next is null && _loading?.Take() is { } waiting)
+        {
+            _loading = null;
+            PutInDeck(waiting);
+        }
+
+        if (_file is not { } open || _next is null) throw new InvalidOperationException("Nothing is prepared.");
+        TimeSpan length;
+        lock (_lengthLock) length = open.Info.Duration;
+        // After a seek the consumer can still be before the frames of the new place.
+        var start = Math.Max(_output.ReadPosition(open.Deck), open.StartWritten);
+        var frames = FramesIn(crossfade.Period);
+        if (length > TimeSpan.Zero) frames = Math.Clamp(open.StartWritten + FramesIn(length) - open.StartFrame - start, 1, frames);
+        LetPreparedStart(open, new Overlap(start, (int)frames, (int)FramesIn(crossfade.FadeIn)));
     }
 
     private long FramesIn(TimeSpan time) => (long)((Int128)time.Ticks * _sampleRate / TimeSpan.TicksPerSecond);
@@ -531,7 +562,7 @@ public sealed partial class AudioEngine : IAudioEngine
     private sealed class OpenedFile
     {
         private readonly CancellationTokenSource _reading;
-        private readonly ManualResetEventSlim _closed = new(false, spinCount: 0);
+        private readonly TaskCompletionSource _closed = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private volatile bool _isLeft;
 
         /// <param name="reading">Cancelled once nobody needs the file any more, so that a slow disk holds nobody up.</param>
@@ -574,11 +605,13 @@ public sealed partial class AudioEngine : IAudioEngine
         }
 
         /// <summary>For a file that was left: nothing uses it or its deck any more.</summary>
-        public bool IsClosed => _closed.IsSet;
+        public bool IsClosed => _closed.Task.IsCompleted;
 
-        public void WaitUntilClosed(CancellationToken cancellation) => _closed.Wait(cancellation);
+        public Task Closed => _closed.Task;
 
-        public void SetClosed() => _closed.Set();
+        public void WaitUntilClosed(CancellationToken cancellation) => _closed.Task.Wait(cancellation);
+
+        public void SetClosed() => _closed.SetResult();
 
         /// <summary>Stops the producer for good, also when it waits for the disk.</summary>
         public void StopProducer()

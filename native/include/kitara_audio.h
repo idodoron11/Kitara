@@ -116,6 +116,8 @@ KA_API int ka_output_set_join(ka_output* output, int joins);
 KA_API int ka_output_set_overlapping_join(ka_output* output, uint64_t start, uint32_t frameCount, uint32_t fadeInFrames);
 /* Whether two decks are heard together. Until that is over, the deck that does not play is not free. */
 KA_API int ka_output_is_overlapping(ka_output* output);
+/* Cuts an overlap under way short: the old deck falls silent within 5 ms, without a click. Does nothing without one. */
+KA_API void ka_output_end_overlap(ka_output* output);
 /* Plays the given deck from the next read on, whatever is left in the other, and with no join, no
  * overlap and no fade in: a hard change unless the output is held or stopped. The other
  * one is free when this returns (it may spin for the length of one consumer copy). */
