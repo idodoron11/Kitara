@@ -108,7 +108,7 @@ public sealed class CrossfadeTests : IDisposable
     /// <summary>The capture output as a device that runs at <paramref name="rate"/>.</summary>
     private sealed class AtRate(CaptureAudioOutput capture, int rate) : ForwardingOutput(capture)
     {
-        public override AudioOutputResult Open(AudioFormat format) => base.Open(format with { SampleRate = rate });
+        public override AudioOutputResult Open(AudioFormat format, AudioDevice? device) => base.Open(format with { SampleRate = rate }, device);
     }
 
     [Fact]

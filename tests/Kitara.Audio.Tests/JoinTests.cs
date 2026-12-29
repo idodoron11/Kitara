@@ -19,7 +19,7 @@ public sealed class JoinTests : IDisposable
     /// <summary>The capture output as a device that runs at <paramref name="rate"/>.</summary>
     private sealed class AtRate(CaptureAudioOutput capture, int rate) : ForwardingOutput(capture)
     {
-        public override AudioOutputResult Open(AudioFormat format) => base.Open(format with { SampleRate = rate });
+        public override AudioOutputResult Open(AudioFormat format, AudioDevice? device) => base.Open(format with { SampleRate = rate }, device);
     }
 
     /// <summary>Plays the files one after the other, each joining the one before, and returns all that is heard.</summary>

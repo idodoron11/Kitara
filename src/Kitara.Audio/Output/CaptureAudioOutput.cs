@@ -2,10 +2,77 @@ namespace Kitara.Audio;
 
 /// <summary>
 /// An output with no device: the caller of <see cref="Drain"/> is the consumer and can take frames
-/// as fast as it likes. For tests. Opened with a sample rate of 0 it runs at 48000.
+/// as fast as it likes. For tests. It can act as several devices (<see cref="Devices"/>); without any it
+/// runs at 48000 when it is opened with a sample rate of 0.
 /// </summary>
 public sealed class CaptureAudioOutput() : NativeAudioOutput(NativeMethods.BackendCapture)
 {
+    private readonly Lock _devicesLock = new();
+    private IReadOnlyList<CaptureDevice>? _devices; // null: it is a device without a name
+    private CaptureDevice? _default, _open;
+    private bool _isOpenedAsDefault;
+
+    /// <summary>The devices it acts as now, of which the first is the system's default one until <see cref="SimulateDefaultDevice"/>. Nobody is told when they change.</summary>
+    public IReadOnlyList<CaptureDevice> Devices
+    {
+        get
+        {
+            lock (_devicesLock) return _devices ?? [];
+        }
+        set
+        {
+            lock (_devicesLock)
+            {
+                _devices = value;
+                if (_default is null || !value.Contains(_default)) _default = value.FirstOrDefault();
+            }
+        }
+    }
+
+    /// <summary>The one of <see cref="Devices"/> it was opened on last.</summary>
+    public CaptureDevice? OpenDevice
+    {
+        get
+        {
+            lock (_devicesLock) return _open;
+        }
+    }
+
+    public override IReadOnlyList<AudioDevice> ListDevices() => [.. Devices.Select(device => device.Device)];
+
+    public override bool HasDefaultMoved
+    {
+        get
+        {
+            lock (_devicesLock) return Format.Channels != 0 && _isOpenedAsDefault && _open != _default;
+        }
+    }
+
+    /// <summary>Behaves as if the user made another of <see cref="Devices"/> the system's default one.</summary>
+    public void SimulateDefaultDevice(CaptureDevice device)
+    {
+        lock (_devicesLock) _default = device;
+        Raise(NativeMethods.EventDefaultChanged, null);
+    }
+
+    private protected override AudioOutputError FindDevice(AudioDevice? device, ref int sampleRate)
+    {
+        CaptureDevice? found;
+        lock (_devicesLock)
+        {
+            if (_devices is null && device is null) return AudioOutputError.None;
+            found = device is null ? _default : _devices?.FirstOrDefault(other => other.Device.Id == device.Id);
+            if (found is null) return AudioOutputError.NoOutputDevice;
+            if (sampleRate != 0 && sampleRate != found.SampleRate) return AudioOutputError.FormatUnsupported;
+        }
+
+        found.Opening?.Invoke();
+        if (found.FailsToOpen) return AudioOutputError.NoOutputDevice;
+        sampleRate = found.SampleRate;
+        lock (_devicesLock) (_open, _isOpenedAsDefault) = (found, device is null);
+        return AudioOutputError.None;
+    }
+
     /// <summary>Takes up to as many whole frames as fit in <paramref name="destination"/>.</summary>
     /// <returns>Frames taken; 0 while stopped, as a stopped device would.</returns>
     public unsafe int Drain(Span<float> destination)
@@ -22,8 +89,14 @@ public sealed class CaptureAudioOutput() : NativeAudioOutput(NativeMethods.Backe
     /// <summary>Raises <see cref="NativeAudioOutput.Error"/> as a backend error would.</summary>
     public void SimulateError(string message) => Raise(NativeMethods.EventError, message);
 
-    private void Raise(uint events, string message)
+    private void Raise(uint events, string? message)
     {
         if (Handle != 0) NativeMethods.ka_output_capture_raise(Handle, events, message);
     }
 }
+
+/// <summary>A device that <see cref="CaptureAudioOutput"/> acts as.</summary>
+/// <param name="SampleRate">Its own, which it always runs at.</param>
+/// <param name="FailsToOpen">It is there, but cannot be opened.</param>
+/// <param name="Opening">Runs while it opens, on the thread that opens it: a slow device takes its time here.</param>
+public sealed record CaptureDevice(AudioDevice Device, int SampleRate, bool FailsToOpen = false, Action? Opening = null);

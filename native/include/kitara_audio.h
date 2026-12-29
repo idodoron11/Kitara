@@ -205,7 +205,8 @@ KA_API uint64_t ka_output_read_position(ka_output* output, int deck);
 KA_API uint64_t ka_output_underrun_frames(ka_output* output);
 
 /* Capture outputs only: takes up to frameCount frames into dst, as fast as the caller likes.
- * Returns 0 while the output is stopped, like a stopped device. */
+ * Returns 0 while the output is stopped, like a stopped device. One thread, which may be another than the
+ * control calls': closing the output waits for a drain under way. */
 KA_API uint32_t ka_output_capture_drain(ka_output* output, float* dst, uint32_t frameCount);
 /* Capture outputs only: raise notifications as a device would (for tests of the host's handling). */
 KA_API int ka_output_capture_raise(ka_output* output, uint32_t events, const char* message);

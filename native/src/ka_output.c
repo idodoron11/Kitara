@@ -60,6 +60,7 @@ struct ka_output {
     _Atomic uint64_t framesConsumed;
     _Atomic uint64_t underrunFrames; /* silence played while frames were expected */
     _Atomic int captureRunning;   /* capture: the consumer may read */
+    _Atomic int draining;         /* and is reading */
     _Atomic int deviceRunning;    /* device/null: started and not yet stopped or lost */
     _Atomic int failed;           /* the open device was reported lost or failed */
     _Atomic int stopRequested;    /* the host asked for the stop that miniaudio reports next */
@@ -338,6 +339,7 @@ KA_API int ka_output_create(int backend, ka_output** output)
     for (int i = 0; i < DECKS; i++) ka_equaliser_init(&o->equalisers[i]);
     atomic_init(&o->reading, 0);
     atomic_init(&o->captureRunning, 0);
+    atomic_init(&o->draining, 0);
     atomic_init(&o->deviceRunning, 0);
     atomic_init(&o->failed, 0);
     atomic_init(&o->stopRequested, 0);
@@ -540,6 +542,7 @@ KA_API void ka_output_close(ka_output* o)
 {
     if (!o) return;
     atomic_store(&o->captureRunning, 0);
+    while (atomic_load(&o->draining)) { } /* as closing a device waits for its thread */
     if (o->deviceOpen) {
         atomic_store(&o->stopRequested, 1);
         atomic_store(&o->deviceRunning, 0);
@@ -674,7 +677,10 @@ KA_API void ka_output_fade_out(ka_output* o, uint32_t milliseconds)
 
 KA_API void ka_output_fade_in(ka_output* o, uint32_t milliseconds)
 {
-    if (o && o->decksReady) ka_fade_in(&o->fade, frames_in(o, milliseconds), consumer_may_run(o));
+    if (!o || !o->decksReady) return;
+    /* Nothing sounds, so this alone says how the sound begins: also when the device was changed just before. */
+    if (!consumer_may_run(o) || ka_fade_is_out(&o->fade)) ka_fade_in(&o->cut, 0, consumer_may_run(o));
+    ka_fade_in(&o->fade, frames_in(o, milliseconds), consumer_may_run(o));
 }
 
 KA_API void ka_output_silence(ka_output* o)
@@ -707,9 +713,8 @@ KA_API uint64_t ka_output_underrun_frames(ka_output* o)
 
 /* ---------------------------------------------------------------- capture */
 
-KA_API uint32_t ka_output_capture_drain(ka_output* o, float* dst, uint32_t frameCount)
+static uint32_t drain(ka_output* o, float* dst, uint32_t frameCount)
 {
-    if (!o || o->backend != KA_BACKEND_CAPTURE || !o->decksReady || !dst || !atomic_load(&o->captureRunning)) return 0;
     /* Read first: from here on every frame of a stream that has ended is in its deck. */
     int ended[DECKS];
     for (int i = 0; i < DECKS; i++) ended[i] = !ka_deck_expects_data(&o->decks[i]);
@@ -722,6 +727,15 @@ KA_API uint32_t ka_output_capture_drain(ka_output* o, float* dst, uint32_t frame
         fall_silent(o);
         apply_fades(o, dst + (size_t)got * o->channels, wanted - got);
     }
+    return got;
+}
+
+KA_API uint32_t ka_output_capture_drain(ka_output* o, float* dst, uint32_t frameCount)
+{
+    if (!o || o->backend != KA_BACKEND_CAPTURE || !dst) return 0;
+    atomic_store(&o->draining, 1);
+    uint32_t got = atomic_load(&o->captureRunning) ? drain(o, dst, frameCount) : 0;
+    atomic_store(&o->draining, 0);
     return got;
 }
 

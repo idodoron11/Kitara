@@ -30,6 +30,8 @@ public sealed partial class AudioEngine : IAudioEngine
     private volatile bool _isCut; // the last one is over in milliseconds, and something waits for that
     private int _fadesReported; // of those; the open file's producer's
     private volatile int _sampleRate;
+    private bool _isRunning; // the output was started and not stopped, as far as the controlling thread knows
+    private TimeSpan? _heldPosition; // while the output changes; under _positionLock
 
     private readonly Lock _equaliserLock = new();
     private readonly IFileEqualiser?[] _equalisers = new IFileEqualiser?[2]; // of the file in each deck, or the last there
@@ -50,6 +52,7 @@ public sealed partial class AudioEngine : IAudioEngine
         _logger = logger;
         _output.DeviceLost += OnDeviceLost;
         _output.Error += OnOutputError;
+        _output.DefaultDeviceChanged += OnDefaultDeviceChanged;
     }
 
     public event EventHandler? Ended;
@@ -61,6 +64,8 @@ public sealed partial class AudioEngine : IAudioEngine
     public event EventHandler<AudioFileInfo>? DurationChanged;
 
     public event EventHandler? FadedOut;
+
+    public event EventHandler? DefaultDeviceChanged;
 
     public bool IsFadedOut => _output.IsFadedOut;
 
@@ -74,6 +79,7 @@ public sealed partial class AudioEngine : IAudioEngine
             lock (_positionLock)
             {
                 if (_file is not { } file) return TimeSpan.Zero;
+                if (_heldPosition is { } held) return held;
                 // Before the consumer applies a flush it is still in the frames written before it.
                 var frame = file.StartFrame + Math.Max(0, _output.ReadPosition(file.Deck) - file.StartWritten);
                 return new TimeSpan((long)((Int128)frame * TimeSpan.TicksPerSecond / _sampleRate));
@@ -89,13 +95,11 @@ public sealed partial class AudioEngine : IAudioEngine
         var opened = FFmpegDecoder.Open(path, reading.Token, out var decoder);
         if (!opened.Succeeded) return OpenFailed(path, opened);
 
-        var output = _output.Open(new AudioFormat(0, Channels));
+        var output = _output.Open(new AudioFormat(0, Channels), FindOutputDevice());
         if (!output.Succeeded)
         {
             decoder!.Dispose();
-            return OpenFailed(path, AudioOpenResult.Failed(
-                output.Error == AudioOutputError.NoOutputDevice ? AudioError.NoOutputDevice : AudioError.OutputFailed,
-                $"The output device could not be opened ({output.Error})."));
+            return OpenFailed(path, AudioOpenResult.Failed(ErrorOf(output), $"The output device could not be opened ({output.Error})."));
         }
         LogOutputOpened(_logger, output.Format.SampleRate, output.Format.Channels);
 
@@ -162,12 +166,25 @@ public sealed partial class AudioEngine : IAudioEngine
     }
 
     /// <summary>Puts a loaded file in its deck, which is free, and has the rest of it follow.</summary>
-    private void PutInDeck(OpenedFile file)
+    /// <param name="isUrgent">It is to be heard now, so its first frames are there when this returns, also when that takes the disk.</param>
+    private void PutInDeck(OpenedFile file, bool isUrgent)
     {
         file.StartWritten = _written[file.Deck];
         GiveDeckEqualiser(file); // before its frames, so the first has it
-        file.Producer.FlushOutput();
-        file.Producer.Start();
+        if (file.Producer.OutputRate == _sampleRate)
+        {
+            file.Producer.FlushOutput();
+            file.Producer.Start();
+        }
+        else
+        {
+            // The output has changed since it was loaded.
+            _output.Flush([], file.Deck);
+            file.Producer = file.Producer.AtRate(_sampleRate);
+            if (isUrgent) file.Producer.GoOnFrom(TimeSpan.Zero);
+            file.Producer.Start(isUrgent ? null : TimeSpan.Zero);
+        }
+
         _next = file;
         CountLengthIfEstimated(file);
     }
@@ -187,7 +204,7 @@ public sealed partial class AudioEngine : IAudioEngine
         }
         else
         {
-            PutInDeck(file);
+            PutInDeck(file, isUrgent: true);
         }
 
         return opened;
@@ -240,7 +257,7 @@ public sealed partial class AudioEngine : IAudioEngine
             var file = _loading?.Take() ?? throw new InvalidOperationException("Nothing is prepared.");
             _loading = null;
             file.WaitsToJoin = true;
-            PutInDeck(file);
+            PutInDeck(file, isUrgent: false);
         }
 
         LetPreparedStart(open, crossfade is null ? null : OverlapOf(open, crossfade));
@@ -294,7 +311,7 @@ public sealed partial class AudioEngine : IAudioEngine
         if (_next is null && _loading?.Take() is { } waiting)
         {
             _loading = null;
-            PutInDeck(waiting);
+            PutInDeck(waiting, isUrgent: true);
         }
 
         if (_file is not { } open || _next is null) throw new InvalidOperationException("Nothing is prepared.");
@@ -390,7 +407,7 @@ public sealed partial class AudioEngine : IAudioEngine
         {
             _loading = null;
             DropFading();
-            PutInDeck(waiting);
+            PutInDeck(waiting, isUrgent: true);
         }
 
         if (_file is not { } old || _next is null) throw new InvalidOperationException("Nothing is prepared.");
@@ -484,7 +501,9 @@ public sealed partial class AudioEngine : IAudioEngine
     {
         _isCut = false;
         _output.FadeIn(fadeIn);
-        return Transport(_output.Start, LogStarted);
+        var error = Transport(_output.Start, LogStarted);
+        _isRunning = error == AudioError.None;
+        return error;
     }
 
     public void FadeOut(TimeSpan length)
@@ -494,7 +513,11 @@ public sealed partial class AudioEngine : IAudioEngine
         _fadesOut++; // after it: the producer then never takes the end of an earlier fade for this one's
     }
 
-    public AudioError Pause() => Transport(_output.Stop, LogPaused);
+    public AudioError Pause()
+    {
+        _isRunning = false;
+        return Transport(_output.Stop, LogPaused);
+    }
 
     /// <summary>Starts or stops the output (the decks keep their frames) and logs the result.</summary>
     private AudioError Transport(Func<AudioOutputResult> action, Action<ILogger, AudioOutputError> log)
@@ -546,7 +569,8 @@ public sealed partial class AudioEngine : IAudioEngine
             file.StopProducer();
             CancelLengthCount(file);
             _output.Stop();
-            lock (_positionLock) _file = null;
+            _isRunning = false;
+            lock (_positionLock) (_file, _heldPosition) = (null, null);
             _output.Close();
             _sampleRate = 0;
             CloseFile(file);
@@ -559,13 +583,19 @@ public sealed partial class AudioEngine : IAudioEngine
         Close();
         _output.DeviceLost -= OnDeviceLost;
         _output.Error -= OnOutputError;
+        _output.DefaultDeviceChanged -= OnDefaultDeviceChanged;
     }
+
+    private static AudioError ErrorOf(AudioOutputResult failed) =>
+        failed.Error == AudioOutputError.NoOutputDevice ? AudioError.NoOutputDevice : AudioError.OutputFailed;
 
     private AudioOpenResult OpenFailed(string path, AudioOpenResult result)
     {
         LogOpenFailed(_logger, path, result.Error, result.Message ?? "");
         return result;
     }
+
+    private void OnDefaultDeviceChanged(object? sender, EventArgs e) => DefaultDeviceChanged?.Invoke(this, EventArgs.Empty);
 
     private void OnDeviceLost(object? sender, AudioOutputErrorEventArgs e)
     {

@@ -3,7 +3,19 @@ namespace Kitara.Audio.Tests;
 /// <summary>Another output, which stays the test's to dispose. A test derives from it to change one thing.</summary>
 internal abstract class ForwardingOutput(IAudioOutput inner) : IAudioOutput
 {
-    public virtual AudioOutputResult Open(AudioFormat format) => inner.Open(format);
+    public virtual IReadOnlyList<AudioDevice> ListDevices() => inner.ListDevices();
+
+    public virtual AudioOutputResult Open(AudioFormat format, AudioDevice? device) => inner.Open(format, device);
+
+    public void Silence() => inner.Silence();
+
+    public bool IsSilenced => inner.IsSilenced;
+
+    public virtual AudioOutputResult Reopen(AudioDevice? device) => inner.Reopen(device);
+
+    public bool HasDefaultMoved => inner.HasDefaultMoved;
+
+    public bool HasFailed => inner.HasFailed;
 
     public AudioFormat Format => inner.Format;
 
@@ -50,6 +62,8 @@ internal abstract class ForwardingOutput(IAudioOutput inner) : IAudioOutput
     public event EventHandler<AudioOutputErrorEventArgs>? DeviceLost { add => inner.DeviceLost += value; remove => inner.DeviceLost -= value; }
 
     public event EventHandler<AudioOutputErrorEventArgs>? Error { add => inner.Error += value; remove => inner.Error -= value; }
+
+    public event EventHandler? DefaultDeviceChanged { add => inner.DefaultDeviceChanged += value; remove => inner.DefaultDeviceChanged -= value; }
 
     public void Dispose() { }
 }

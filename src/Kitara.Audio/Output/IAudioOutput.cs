@@ -5,22 +5,53 @@ namespace Kitara.Audio;
 /// decks, 0 and 1, each with the frames of one file: one plays while the next file waits in the other,
 /// and where the stream of the first ends, the second can follow without a gap (<see cref="SetJoin"/>), or
 /// begin before that so that both are heard together (<see cref="SetOverlappingJoin"/>).
-/// Implementations: <see cref="DeviceAudioOutput"/> (the OS default device, shared mode),
+/// Implementations: <see cref="DeviceAudioOutput"/> (a device of the system, shared mode),
 /// <see cref="CaptureAudioOutput"/> (tests drain it on demand) and <see cref="NullAudioOutput"/>
 /// (miniaudio's null backend, for lifecycle tests).
 /// </summary>
 /// <remarks>
 /// One producer thread for each deck calls <see cref="Write"/>, <see cref="Flush"/> and <see cref="MarkEndOfStream"/>.
-/// The control calls (open, start, stop, join, play a deck, fade, close, dispose) must not overlap each other nor,
-/// for open, start, stop, close and dispose, a producer. <see cref="IsFadedOut"/>, <see cref="PlayingDeck"/>, <see cref="IsOverlapping"/>,
-/// <see cref="ReadPosition"/>, <see cref="FramesConsumed"/> and <see cref="UnderrunFrames"/> may be read from any thread. <see cref="DeviceLost"/> and
-/// <see cref="Error"/> are raised on the output's own notification thread.
+/// The control calls (list devices, open, silence, reopen, ask whether the default device has moved, start, stop, join, play a deck,
+/// fade, close, dispose) must not overlap each other nor, for open, reopen, start, stop, close and dispose, a producer.
+/// <see cref="HasFailed"/>, <see cref="IsFadedOut"/>, <see cref="PlayingDeck"/>, <see cref="IsOverlapping"/>,
+/// <see cref="ReadPosition"/>, <see cref="FramesConsumed"/> and <see cref="UnderrunFrames"/> may be read from any thread. <see cref="DeviceLost"/>,
+/// <see cref="Error"/> and <see cref="DefaultDeviceChanged"/> are raised on the output's own notification thread.
 /// </remarks>
 public interface IAudioOutput : IDisposable
 {
+    /// <summary>The devices it can be opened on now. It can take a while. Empty when there are none, or the system doesn't say.</summary>
+    IReadOnlyList<AudioDevice> ListDevices();
+
     /// <summary>Opens the output. A sample rate of 0 asks for the device's own rate.</summary>
+    /// <param name="device">One of <see cref="ListDevices"/>; null for the system's default device.</param>
     /// <returns>The format the output actually runs at, or why it could not open.</returns>
-    AudioOutputResult Open(AudioFormat format);
+    AudioOutputResult Open(AudioFormat format, AudioDevice? device = null);
+
+    /// <summary>
+    /// Has everything the output plays fall silent within 5 ms, without a click, beside any fade under way, and holds it
+    /// there until <see cref="Reopen"/>. A device that has stopped by itself never says that it <see cref="IsSilenced"/>.
+    /// </summary>
+    void Silence();
+
+    /// <summary><see cref="Silence"/> has been reached. At once for an output that is stopped or held.</summary>
+    bool IsSilenced { get; }
+
+    /// <summary>
+    /// Goes on with another device, or the same again, at its own rate: stopped, and with empty decks whose positions start at 0, which the host fills
+    /// from where each was. The rest stays as it was: which deck plays, an overlap with the gains reached, a fade or
+    /// a hold. Only a join that was set is taken back, and an overlap that was being cut short is over. After
+    /// <see cref="Silence"/> the sound comes back over 5 ms. When this fails the output is closed.
+    /// </summary>
+    AudioOutputResult Reopen(AudioDevice? device = null);
+
+    /// <summary>
+    /// It was opened on the default device, but the system has another one now, or has moved the stream to a device with
+    /// another rate. It then needs a <see cref="Reopen"/>: a rate is never converted behind Kitara's back, so until then it can be silent.
+    /// </summary>
+    bool HasDefaultMoved { get; }
+
+    /// <summary>The open device was lost or has failed. Lets a handler of <see cref="DeviceLost"/> or <see cref="Error"/> that runs later tell whether that is still current.</summary>
+    bool HasFailed { get; }
 
     /// <summary>The format of the open output; default while closed.</summary>
     AudioFormat Format { get; }
@@ -140,6 +171,12 @@ public interface IAudioOutput : IDisposable
 
     /// <summary>The device stopped without being asked to.</summary>
     event EventHandler<AudioOutputErrorEventArgs>? DeviceLost;
+
+    /// <summary>
+    /// The system may have another default device: see <see cref="HasDefaultMoved"/>. Sometimes raised without need, and several times
+    /// for one change. Where the system tells nobody (ALSA without a sound server) it never is.
+    /// </summary>
+    event EventHandler? DefaultDeviceChanged;
 
     /// <summary>The backend reported an error while running.</summary>
     event EventHandler<AudioOutputErrorEventArgs>? Error;

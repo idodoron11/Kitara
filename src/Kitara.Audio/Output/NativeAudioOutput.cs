@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace Kitara.Audio;
@@ -31,19 +32,85 @@ public abstract class NativeAudioOutput : IAudioOutput
 
     public event EventHandler<AudioOutputErrorEventArgs>? Error;
 
+    public event EventHandler? DefaultDeviceChanged;
+
     private protected nint Handle => Volatile.Read(ref _disposed) == 0 ? _handle : 0;
 
-    public AudioOutputResult Open(AudioFormat format)
+    /// <summary>As <c>ka_list_devices</c>: fills an array of so many devices and returns how many there are, or an error.</summary>
+    internal delegate int DeviceList(nint devices, int capacity);
+
+    internal static unsafe IReadOnlyList<AudioDevice> ListDevices(DeviceList list)
+    {
+        var devices = new NativeMethods.Device[32];
+        int count;
+        while (true)
+        {
+            fixed (NativeMethods.Device* first = devices) count = list((nint)first, devices.Length);
+            if (count <= devices.Length) break;
+            devices = new NativeMethods.Device[count];
+        }
+
+        var found = new List<AudioDevice>();
+        for (var i = 0; i < count; i++)
+        {
+            fixed (byte* id = devices[i].Id, name = devices[i].Name)
+                found.Add(new AudioDevice(Text(id), Text(name)));
+        }
+
+        return found;
+
+        static string Text(byte* text) => Encoding.UTF8.GetString(MemoryMarshal.CreateReadOnlySpanFromNullTerminated(text));
+    }
+
+    public virtual IReadOnlyList<AudioDevice> ListDevices()
+    {
+        var handle = Handle;
+        return handle == 0 ? [] : ListDevices((devices, capacity) => { unsafe { return NativeMethods.ka_output_list_devices(handle, (NativeMethods.Device*)devices, capacity); } });
+    }
+
+    /// <summary>What a backend that has no devices of its own puts in for them.</summary>
+    /// <param name="sampleRate">What was asked for; changes to the device's own.</param>
+    private protected virtual AudioOutputError FindDevice(AudioDevice? device, ref int sampleRate) => AudioOutputError.None;
+
+    public AudioOutputResult Open(AudioFormat format, AudioDevice? device = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(format.Channels);
         ArgumentOutOfRangeException.ThrowIfNegative(format.SampleRate);
+        return Open(format, device, isAgain: false);
+    }
+
+    public AudioOutputResult Reopen(AudioDevice? device = null) =>
+        Format.Channels == 0 ? new AudioOutputResult(AudioOutputError.NotOpen) : Open(new AudioFormat(0, Format.Channels), device, isAgain: true);
+
+    private AudioOutputResult Open(AudioFormat format, AudioDevice? device, bool isAgain)
+    {
         Format = default;
         if (Handle == 0) return new AudioOutputResult(AudioOutputError.NoOutputDevice);
-        var result = NativeMethods.ka_output_open(Handle, (uint)format.Channels, (uint)format.SampleRate, out var rate);
+        var sampleRate = format.SampleRate;
+        if (FindDevice(device, ref sampleRate) is var error and not AudioOutputError.None)
+        {
+            NativeMethods.ka_output_close(Handle);
+            return new AudioOutputResult(error);
+        }
+
+        var result = isAgain
+            ? NativeMethods.ka_output_reopen(Handle, (uint)sampleRate, device?.Id, out var rate)
+            : NativeMethods.ka_output_open(Handle, (uint)format.Channels, (uint)sampleRate, device?.Id, out rate);
         if (result != NativeMethods.Ok) return new AudioOutputResult(ToError(result));
         Format = new AudioFormat((int)rate, format.Channels);
         return new AudioOutputResult(AudioOutputError.None, Format);
     }
+
+    public void Silence()
+    {
+        if (Handle != 0) NativeMethods.ka_output_silence(Handle);
+    }
+
+    public bool IsSilenced => Handle != 0 && NativeMethods.ka_output_is_silenced(Handle) != 0;
+
+    public virtual bool HasDefaultMoved => Handle != 0 && NativeMethods.ka_output_has_default_moved(Handle) != 0;
+
+    public bool HasFailed => Handle != 0 && NativeMethods.ka_output_has_failed(Handle) != 0;
 
     public AudioOutputResult Start() => Result(Handle == 0 ? NativeMethods.ErrorNotOpen : NativeMethods.ka_output_start(Handle));
 
@@ -156,6 +223,8 @@ public abstract class NativeAudioOutput : IAudioOutput
                 DeviceLost?.Invoke(this, new AudioOutputErrorEventArgs(AudioOutputError.DeviceLost, ErrorMessage()));
             if ((events & NativeMethods.EventError) != 0)
                 Error?.Invoke(this, new AudioOutputErrorEventArgs(AudioOutputError.DeviceFailed, ErrorMessage()));
+            if ((events & NativeMethods.EventDefaultChanged) != 0)
+                DefaultDeviceChanged?.Invoke(this, EventArgs.Empty);
         }
         // Dispose has been called (possibly from a handler above); nobody else is inside the wrapper now.
         while (Volatile.Read(ref _disposed) == 0) NativeMethods.ka_output_wait_events(_handle);

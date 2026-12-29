@@ -46,6 +46,9 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
 
     public AudioFileInfo Info { get; private set; } = null!;
 
+    /// <summary>The rate of the frames it gives, once <see cref="ConfigureOutput"/> has set that.</summary>
+    public int OutputRate { get; private set; }
+
     /// <summary>"soxr", "swr", or "none" while the rates match.</summary>
     public string ResamplerName { get; private set; } = "none";
 
@@ -330,9 +333,13 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
     private static TimeSpan Ticks(long value, int num, int den) =>
         new((long)((Int128)value * num * TimeSpan.TicksPerSecond / den));
 
-    /// <summary>Sets up conversion to interleaved f32 at <paramref name="sampleRate"/> and <paramref name="channels"/>.</summary>
+    /// <summary>
+    /// Sets up conversion to interleaved f32 at <paramref name="sampleRate"/> and <paramref name="channels"/>. Again for
+    /// another output: then what was decoded is gone, and a <see cref="Seek"/> has to follow.
+    /// </summary>
     public AudioOpenResult ConfigureOutput(int sampleRate, int channels)
     {
+        FreeConversion();
         _outChannels = channels;
         AVChannelLayout inLayout = _codec->ch_layout;
         if (inLayout.order == AVChannelOrder.AV_CHANNEL_ORDER_UNSPEC) ffmpeg.av_channel_layout_default(&inLayout, inLayout.nb_channels);
@@ -351,7 +358,7 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
             return AudioOpenResult.Failed(AudioError.UnsupportedFormat, ErrorText(r));
         }
         _swr = swr;
-        ResamplerName = resampler;
+        (ResamplerName, OutputRate) = (resampler, sampleRate);
         return new AudioOpenResult(AudioError.None, Info, null);
     }
 
@@ -367,10 +374,10 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
         var sample = (long)((Int128)Math.Max(0, target.Ticks) * rate / TimeSpan.TicksPerSecond);
         var start = stream->start_time == ffmpeg.AV_NOPTS_VALUE ? 0 : stream->start_time;
         var tb = stream->time_base;
-        var ts = start + (long)((Int128)sample * tb.den / ((long)tb.num * rate));
 
-        var r = ffmpeg.avformat_seek_file(_format, _stream, long.MinValue, ts, ts, 0);
-        if (r < 0) r = ffmpeg.av_seek_frame(_format, _stream, ts, ffmpeg.AVSEEK_FLAG_BACKWARD);
+        // FFmpeg does not find some places in the last 300 ms of a FLAC file without a seek table. From an earlier one there is only more to drop.
+        var r = SeekFile(sample);
+        if (r < 0) r = SeekFile(sample - rate);
         if (r < 0) throw new AudioDecodeException(AudioError.CorruptFile, ErrorText(r));
         ffmpeg.avcodec_flush_buffers(_codec);
         if (_packetHeld)
@@ -384,6 +391,13 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
         _pendingOffset = _pendingFrames = 0;
         _skipTo = sample;
         _nextSample = -1;
+
+        int SeekFile(long to)
+        {
+            var ts = start + (long)((Int128)Math.Max(0, to) * tb.den / ((long)tb.num * rate));
+            var result = ffmpeg.avformat_seek_file(_format, _stream, long.MinValue, ts, ts, 0);
+            return result < 0 ? ffmpeg.av_seek_frame(_format, _stream, ts, ffmpeg.AVSEEK_FLAG_BACKWARD) : result;
+        }
     }
 
     /// <summary>The input sample (from the stream's start) where <paramref name="frame"/> begins, or -1 if unknown.</summary>
@@ -558,9 +572,15 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
     {
         var frame = _frame; ffmpeg.av_frame_free(&frame); _frame = null;
         var packet = _packet; ffmpeg.av_packet_free(&packet); _packet = null;
-        var swr = _swr; ffmpeg.swr_free(&swr); _swr = null;
-        _resampler?.Dispose();
+        FreeConversion();
         var codec = _codec; ffmpeg.avcodec_free_context(&codec); _codec = null;
         var format = _format; ffmpeg.avformat_close_input(&format); _format = null;
+    }
+
+    private void FreeConversion()
+    {
+        var swr = _swr; ffmpeg.swr_free(&swr); _swr = null;
+        _resampler?.Dispose();
+        _resampler = null;
     }
 }
