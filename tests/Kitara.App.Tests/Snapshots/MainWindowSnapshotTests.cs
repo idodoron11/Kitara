@@ -299,7 +299,7 @@ public sealed class MainWindowSnapshotTests : MainWindowTestBase
     }
 
     [AvaloniaFact]
-    public async Task The_equaliser_window_matches_its_baselines_off_and_with_a_preset()
+    public async Task The_equaliser_window_matches_its_baselines_off_with_a_preset_and_saving_one()
     {
         var window = ShowWindow();
         await window.Commands.RunAsync("ViewEqualiser");
@@ -310,6 +310,15 @@ public sealed class MainWindowSnapshotTests : MainWindowTestBase
         _settings.Set(EqualiserSettings.IsOn, true);
         _settings.Set(EqualiserSettings.Preset, "Rock");
         CheckAtEveryScaling(equaliser, "equaliser");
+        Click(equaliser, Part<RadioButton>(equaliser, "FifteenBands"));
+        Check(equaliser, "equaliser-15-bands");
+
+        Click(equaliser, Part<Button>(equaliser, "SavePresetButton"));
+        var save = equaliser.OwnedWindows.OfType<SavePresetWindow>().Single();
+        Part<TextBox>(save, "NameBox").Text = "AC/DC";
+        Click(Part<Button>(save, "SaveButton"));
+        Part<Button>(save, "CancelButton").Focus(); // no blinking caret
+        Check(save, "equaliser-save-preset");
         window.Close();
         AssertAllMatched();
     }

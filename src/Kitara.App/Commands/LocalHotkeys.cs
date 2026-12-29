@@ -8,7 +8,7 @@ namespace Kitara.App.Commands;
 /// <summary>
 /// Local <b>Hotkeys</b> on a Kitara window: while the window is active, a key bound to a
 /// <b>Command</b> with a handler runs it. A focused text box keeps the copy, cut, paste and
-/// select-all keys, so typing and copy-paste work. A mouse side button bound to a <b>Command</b>
+/// select-all keys and every key that types a character, so typing and copy-paste work. A mouse side button bound to a <b>Command</b>
 /// with a handler runs it when pressed over the window.
 /// </summary>
 public static class LocalHotkeys
@@ -68,7 +68,7 @@ public static class LocalHotkeys
     {
         if (e.Handled || !window.IsActive) return;
         var pressed = new Hotkey(e.Key, e.KeyModifiers);
-        if (window.FocusManager?.GetFocusedElement() is TextBox && IsTextEditingKey(pressed, os())) return;
+        if (window.FocusManager?.GetFocusedElement() is TextBox && (IsTextEditingKey(pressed, os()) || TypesCharacter(e, os()))) return;
         var binding = bindings().FirstOrDefault(b => b.Hotkey == pressed && commands.IsVisible(b.Command));
         if (binding is null) return;
         e.Handled = true;
@@ -96,4 +96,20 @@ public static class LocalHotkeys
     private static bool IsTextEditingKey(Hotkey hotkey, HostOs os) =>
         hotkey.Modifiers == (os == HostOs.MacOS ? KeyModifiers.Meta : KeyModifiers.Control)
         && hotkey.Key is Key.C or Key.X or Key.V or Key.A;
+
+    /// <summary>
+    /// Whether the key types a character. AltGr types some, and Windows reports it as Ctrl and Alt together: then the
+    /// symbol is what the keyboard layout makes of the key with both, also the accent of a dead key, and there is none
+    /// where they type nothing. On macOS nearly every such key types something with Option.
+    /// </summary>
+    private static bool TypesCharacter(KeyEventArgs e, HostOs os)
+    {
+        var modifiers = e.KeyModifiers & ~KeyModifiers.Shift;
+        if (os == HostOs.Windows && modifiers == (KeyModifiers.Control | KeyModifiers.Alt)) return e.KeySymbol is { Length: > 0 } symbol && !char.IsControl(symbol[0]);
+        var isCharacterKey = e.Key is Key.Space
+            or (>= Key.D0 and <= Key.D9) or (>= Key.A and <= Key.Z)
+            or (>= Key.NumPad0 and <= Key.Divide)
+            or (>= Key.OemSemicolon and <= Key.OemBackslash);
+        return isCharacterKey && (modifiers == KeyModifiers.None || (os == HostOs.MacOS && modifiers == KeyModifiers.Alt));
+    }
 }

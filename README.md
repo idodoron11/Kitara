@@ -49,9 +49,15 @@ on Windows, `~/Library/Logs/Kitara` on macOS and `$XDG_STATE_HOME/kitara/logs` (
 `Warning`, `Error`, `Critical` or `None`) to change how much it logs; the default is `Information`.
 
 Portable mode (Windows and Linux): put an empty file named `portable` beside the Kitara executable,
-and Kitara keeps its settings, logs and default library in a `Data` folder beside it (`Data/Settings`,
-`Data/Logs` and `Data/Library`) instead of the user's folders, for example to run it from a USB stick.
+and Kitara keeps its settings, logs, default library and your equaliser presets in a `Data` folder beside it (`Data/Settings`,
+`Data/Logs`, `Data/Library` and `Data/Equaliser`) instead of the user's folders, for example to run it from a USB stick.
 macOS ignores the marker.
+
+Equaliser presets that you save are `.sde` files, a text format that Winamp uses too, in the folder
+`Equaliser`: in `%APPDATA%\Kitara` on Windows, `~/Library/Application Support/Kitara` on macOS and
+`$XDG_CONFIG_HOME/kitara` (default `~/.config/kitara`) on Linux, or in `Data` in portable mode. Kitara makes the
+folder when it saves the first one. Files copied into it, with 10 or 15 bands, are in the list once the
+equaliser window is opened or comes to the front again; the log says why one was left out.
 
 To check that longer translations fit, set `KITARA_PSEUDO_LOCALE=1`: the language list in
 Edit ▸ Edit Preferences ▸ General then offers the pseudo-locale (en-XA), which the build generates

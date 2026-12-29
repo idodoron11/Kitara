@@ -5,7 +5,7 @@ namespace Kitara.Playback;
 /// <summary>An <b>Equaliser preset</b>: a curve with a name.</summary>
 public sealed record EqualiserPreset(string Name, EqualiserCurve Curve);
 
-/// <summary>The <b>Equaliser presets</b> that come with Kitara, in the order of their names. They cannot be changed.</summary>
+/// <summary>The <b>Equaliser presets</b> that come with Kitara, in the order of their names. They cannot be changed; <see cref="EqualiserPresetStore"/> has the user's own too.</summary>
 public static class EqualiserPresets
 {
     public static IReadOnlyList<EqualiserPreset> BuiltIn { get; } =
@@ -41,9 +41,6 @@ public static class EqualiserPresets
         Of("Treble Reducer", 0, -0.4, -0.4, -0.4, -0.4, -0.4, -1.6, -3, -4, -4.8, -5.5),
         Of("Vocal Booster", 0, -2.1, -3.3, -3.3, 0.9, 3.3, 3.3, 2.6, 1, -0.3, -2.1),
     ];
-
-    /// <summary>The preset with this name, or null.</summary>
-    public static EqualiserPreset? Find(string name) => BuiltIn.FirstOrDefault(p => p.Name == name);
 
     private static EqualiserPreset Of(string name, double preAmp, params ReadOnlySpan<double> gains) => new(name, new EqualiserCurve(preAmp, gains));
 }

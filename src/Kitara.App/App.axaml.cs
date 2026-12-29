@@ -27,7 +27,7 @@ public sealed partial class App : Application
     /// <summary>Where the composition root gets loggers for the modules it constructs.</summary>
     public ILoggerFactory LoggerFactory { get; init; } = NullLoggerFactory.Instance;
 
-    /// <summary>Where the settings and the default <b>Library</b> are kept: installed, or beside Kitara in portable mode.</summary>
+    /// <summary>Where the settings, the user's <b>Equaliser presets</b> and the default <b>Library</b> are kept: installed, or beside Kitara in portable mode.</summary>
     public KitaraFolders Folders { get; init; } = KitaraFolders.ForCurrentOs();
 
     public override void Initialize()
@@ -65,7 +65,7 @@ public sealed partial class App : Application
             {
                 // The Library's lock keeps a second Kitara out; it only says so and exits. Passing
                 // its files to the running Kitara is milestone 15's.
-                modules = KitaraModules.Open(settings, LibraryFolderToOpen(), () => new DeviceAudioOutput(), LoggerFactory);
+                modules = KitaraModules.Open(settings, LibraryFolderToOpen(), Folders.Equaliser, () => new DeviceAudioOutput(), LoggerFactory);
             }
             catch (LibraryOpenException ex)
             {
@@ -82,7 +82,7 @@ public sealed partial class App : Application
                 return;
             }
 
-            var viewModel = new MainWindowViewModel(modules.NowPlaying, modules.Library, settings);
+            var viewModel = new MainWindowViewModel(modules.NowPlaying, modules.Library, settings, modules.EqualiserPresets);
             viewModel.Message.ShowSettingsRecoveries(settings.Recoveries);
             var exit = new DesktopApplicationExit(desktop);
             MainWindow mainWindow = null!;

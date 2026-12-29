@@ -4,9 +4,9 @@ namespace Kitara.Platform;
 /// The folders Kitara keeps its data in: the settings folder (the <b>Preferences</b> and <b>UI
 /// state</b> files), the log folder and the default <b>Library</b> folder. Installed, they are each
 /// OS's documented folders (<see cref="SettingsFolder"/>, <see cref="LogFolder"/>,
-/// <see cref="LibraryFolder"/>). In <b>Portable mode</b> (Windows and Linux only), a file named
-/// <see cref="PortableMarkerName"/> beside the executable puts all three under a <c>Data</c>
-/// folder beside it: <c>Data/Settings</c>, <c>Data/Logs</c> and <c>Data/Library</c>. macOS ignores
+/// <see cref="LibraryFolder"/>), with the user's <b>Equaliser presets</b> in the settings folder. In <b>Portable mode</b> (Windows and Linux only), a file named
+/// <see cref="PortableMarkerName"/> beside the executable puts them all under a <c>Data</c>
+/// folder beside it: <c>Data/Settings</c>, <c>Data/Logs</c>, <c>Data/Library</c> and <c>Data/Equaliser</c>. macOS ignores
 /// the marker, because an app bundle is signed and is not written to.
 /// </summary>
 /// <param name="Settings">The folder of the settings files.</param>
@@ -22,6 +22,12 @@ public sealed record KitaraFolders(string Settings, string Logs, string Library)
 
     /// <summary>Whether these are portable mode's folders.</summary>
     public bool IsPortable { get; init; }
+
+    /// <summary>
+    /// The folder of the user's own <b>Equaliser presets</b>: <c>Equaliser</c> in the settings folder, or in portable
+    /// mode in the <c>Data</c> folder. It is there once Kitara has saved a preset, or the user has made it.
+    /// </summary>
+    public string Equaliser => Path.Combine(IsPortable ? Path.GetDirectoryName(Settings)! : Settings, "Equaliser");
 
     /// <summary>The folders of the running Kitara: portable beside its executable, else installed.</summary>
     public static KitaraFolders ForCurrentOs() =>

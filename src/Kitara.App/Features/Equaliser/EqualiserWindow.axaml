@@ -1,5 +1,5 @@
-<!-- The equaliser: its on/off switch and the preset list, and below them the sliders of the pre-amplifier
-     and the bands, which show the chosen curve but can't be moved. As in the main window, the window's
+<!-- The equaliser: its on/off switch and the presets, the sliders of the pre-amplifier and the bands, which
+     show the chosen curve, and below them the number of bands and Reset. As in the main window, the window's
      theme variant is Dark (light caption buttons) and the content is in the active Theme. -->
 <Window xmlns="https://github.com/avaloniaui"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
@@ -10,22 +10,17 @@
         Title="{x:Static l:Strings.EqualiserTitle}"
         RequestedThemeVariant="Dark"
         FontSize="{DynamicResource K.FontSize}"
-        Width="760" Height="380"
+        Width="780" Height="440"
         CanResize="False"
         ShowInTaskbar="False"
         WindowStartupLocation="CenterOwner">
   <Window.Styles>
     <Style Selector="Slider.gain">
       <Setter Property="Orientation" Value="Vertical" />
-      <Setter Property="Minimum" Value="-15" />
-      <Setter Property="Maximum" Value="15" />
-      <Setter Property="IsEnabled" Value="False" />
       <Setter Property="HorizontalAlignment" Value="Center" />
-    </Style>
-    <!-- Disabled, but still what shows the curve, so easier to see than a disabled slider is. -->
-    <Style Selector="Slider.gain:disabled /template/ Thumb">
-      <Setter Property="Background" Value="{DynamicResource K.ContentFg}" />
-      <Setter Property="Opacity" Value="0.55" />
+      <Setter Property="LargeChange" Value="3" />
+      <Setter Property="ToolTip.Placement" Value="Top" />
+      <Setter Property="ToolTip.VerticalOffset" Value="0" />
     </Style>
   </Window.Styles>
   <ThemeVariantScope RequestedThemeVariant="{DynamicResource K.ContentTheme}">
@@ -37,9 +32,20 @@
             <TextBlock x:Name="PresetLabel" Text="{x:Static l:Strings.EqualiserPreset}" VerticalAlignment="Center" />
             <ComboBox x:Name="PresetPicker" MinWidth="220" ItemsSource="{Binding Choices}" SelectedItem="{Binding Chosen}"
                       DisplayMemberBinding="{Binding Label, DataType={x:Type local:EqualiserViewModel+Choice}}"
-                      AutomationProperties.LabeledBy="{Binding #PresetLabel}" />
+                      PlaceholderText="{Binding MissingText}" AutomationProperties.LabeledBy="{Binding #PresetLabel}" />
+            <Button x:Name="SavePresetButton" Content="{x:Static l:Strings.EqualiserSavePreset}" Click="OnSavePresetClick" />
+            <Button x:Name="DeletePresetButton" Content="{x:Static l:Strings.EqualiserDeletePreset}" IsEnabled="{Binding CanDelete}" Click="OnDeletePresetClick" />
           </StackPanel>
         </WrapPanel>
+      </Border>
+      <Border DockPanel.Dock="Bottom" BorderBrush="{DynamicResource K.PreferencesBorder}" BorderThickness="0,1,0,0" Padding="16,8">
+        <DockPanel>
+          <Button x:Name="ResetButton" DockPanel.Dock="Right" Content="{x:Static l:Strings.EqualiserReset}" Command="{Binding ResetCommand}" />
+          <StackPanel Orientation="Horizontal" Spacing="24">
+            <RadioButton x:Name="TenBands" GroupName="Bands" Content="{x:Static l:Strings.EqualiserTenBands}" IsChecked="{Binding !HasFifteenBands}" />
+            <RadioButton x:Name="FifteenBands" GroupName="Bands" Content="{x:Static l:Strings.EqualiserFifteenBands}" IsChecked="{Binding HasFifteenBands}" />
+          </StackPanel>
+        </DockPanel>
       </Border>
       <Grid Margin="16,16,16,12" ColumnDefinitions="Auto,Auto,Auto,*" RowDefinitions="*,Auto" RowSpacing="6">
         <!-- The scale. Its texts stand beside the ends and the middle of the sliders' tracks. -->
@@ -48,19 +54,24 @@
           <TextBlock Grid.Row="1" x:Name="NoGain" HorizontalAlignment="Right" VerticalAlignment="Center" />
           <TextBlock Grid.Row="2" x:Name="LowestGain" HorizontalAlignment="Right" />
         </Grid>
-        <Slider Grid.Column="1" x:Name="PreAmp" Classes="gain" Value="{Binding PreAmp, Mode=OneWay}" AutomationProperties.LabeledBy="{Binding #PreAmpLabel}" />
-        <TextBlock Grid.Column="1" Grid.Row="1" x:Name="PreAmpLabel" Text="{x:Static l:Strings.EqualiserPreAmp}" HorizontalAlignment="Center" />
+        <!-- A slider's ends stand before its value and not in a style: with other ends it would change the curve.
+             An arrow key moves it further than the range in which it snaps to 0. -->
+        <Slider Grid.Column="1" x:Name="PreAmp" Classes="gain" DataContext="{Binding PreAmp}" Minimum="-15" Maximum="15" SmallChange="1" Value="{Binding Gain, Mode=OneWay}"
+                ToolTip.Tip="{Binding GainText}" AutomationProperties.LabeledBy="{Binding #PreAmpLabel}" />
+        <TextBlock Grid.Column="1" Grid.Row="1" x:Name="PreAmpLabel" Text="{Binding PreAmp.Label}" HorizontalAlignment="Center" />
         <Border Grid.Column="2" Grid.RowSpan="2" Width="1" Margin="12,0" Background="{DynamicResource K.PreferencesBorder}" />
-        <ItemsControl Grid.Column="3" Grid.RowSpan="2" x:Name="Bands" ItemsSource="{Binding Bands}">
+        <!-- Not clipped: the columns are whole pixels wide, so together up to a pixel each wider than the place for them. -->
+        <ItemsControl Grid.Column="3" Grid.RowSpan="2" x:Name="Bands" ClipToBounds="False" ItemsSource="{Binding Bands}">
           <ItemsControl.ItemsPanel>
             <ItemsPanelTemplate>
               <UniformGrid Rows="1" />
             </ItemsPanelTemplate>
           </ItemsControl.ItemsPanel>
           <ItemsControl.ItemTemplate>
-            <DataTemplate x:DataType="local:EqualiserViewModel+Band">
+            <DataTemplate x:DataType="local:EqualiserSlider">
               <Grid RowDefinitions="*,Auto" RowSpacing="6">
-                <Slider Classes="gain" Value="{Binding Gain, Mode=OneWay}" AutomationProperties.Name="{Binding Name}" />
+                <Slider Classes="gain" Minimum="-15" Maximum="15" SmallChange="0.5" Value="{Binding Gain, Mode=OneWay}"
+                        ToolTip.Tip="{Binding GainText}" AutomationProperties.Name="{Binding Name}" />
                 <TextBlock Grid.Row="1" Text="{Binding Label}" HorizontalAlignment="Center" TextWrapping="Wrap" />
               </Grid>
             </DataTemplate>

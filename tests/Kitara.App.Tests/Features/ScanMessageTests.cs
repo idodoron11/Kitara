@@ -103,7 +103,9 @@ public sealed class ScanMessageTests : MainWindowTestBase
         var scan = _viewModel.TrackList.AddCommand.ExecuteAsync(new[] { _music });
         UiWaitUntil(() => text.Text == "Scanning 119 of 150", "the scan is held at file 120");
 
-        Click(window, Part<Button>(window, "CancelScanButton"));
+        var cancel = Part<Button>(window, "CancelScanButton");
+        UiWaitUntil(() => cancel.Bounds.Width > 0 && cancel.Bounds.Height > 0, "the button is laid out"); // the click goes to its place
+        Click(window, cancel);
         _reader.Release();
 
         UiWaitUntil(() => scan.IsCompleted, "the scan stops");

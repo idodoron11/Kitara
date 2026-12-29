@@ -51,7 +51,7 @@ public sealed class MessageBarTests : MainWindowTestBase
         using var engine = new AudioEngine(output, NullLogger<AudioEngine>.Instance);
         using var player = new Player(engine, NullLogger<Player>.Instance);
         using var nowPlaying = new NowPlaying(player, _library, NullLogger<NowPlaying>.Instance);
-        using var viewModel = new MainWindowViewModel(nowPlaying, _library, _settings);
+        using var viewModel = new MainWindowViewModel(nowPlaying, _library, _settings, _presets);
 
         await viewModel.OpenCommand.ExecuteAsync(TestMedia.WriteToneWav(_folder, "tone.wav", 48000, 4800));
 
@@ -72,7 +72,7 @@ public sealed class MessageBarTests : MainWindowTestBase
 
         var text = window.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "MessageText");
         Assert.Equal("Can't play \u201cBought Song.m4p\u201d: the file is copy-protected (DRM).", text.Text);
-        Assert.True(text.Bounds.Width > 0 && text.Bounds.Height > 0);
+        UiWaitUntil(() => text.Bounds.Width > 0 && text.Bounds.Height > 0, "the text is laid out"); // visible comes before that
 
         var button = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "DismissMessageButton");
         Click(window, button);

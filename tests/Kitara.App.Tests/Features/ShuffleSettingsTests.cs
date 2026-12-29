@@ -162,7 +162,7 @@ public sealed class ShuffleSettingsTests : MainWindowTestBase
 
         // The next start.
         using var nowPlaying = new NowPlaying(_player, _library, NullLogger<NowPlaying>.Instance);
-        using var viewModel = new MainWindowViewModel(nowPlaying, _library, _settings);
+        using var viewModel = new MainWindowViewModel(nowPlaying, _library, _settings, _presets);
         Assert.True(await AlbumsAreWholeAsync(nowPlaying));
     }
 }

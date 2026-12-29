@@ -324,7 +324,7 @@ public sealed class PlayingTracksPanelTests : MainWindowTestBase
         WaitUntilPlays(panel, 0);
         window.Close();
 
-        using (var again = new MainWindowViewModel(_nowPlaying, _library, _settings)) Assert.True(again.PlayingTracks.ShowsUpcoming);
+        using (var again = new MainWindowViewModel(_nowPlaying, _library, _settings, _presets)) Assert.True(again.PlayingTracks.ShowsUpcoming);
     }
 
     [AvaloniaFact]

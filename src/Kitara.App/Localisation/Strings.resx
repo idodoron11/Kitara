@@ -464,7 +464,7 @@
   </data>
   <data name="EqualiserDecibels" xml:space="preserve">
     <value>{gain} dB</value>
-    <comment>Equaliser window: a mark on the scale beside the sliders. {gain} is a number such as +15.</comment>
+    <comment>Equaliser window: a mark on the scale beside the sliders, and a slider's tooltip. {gain} is a number such as +15.</comment>
   </data>
   <data name="EqualiserKilohertzShort" xml:space="preserve">
     <value>{frequency}k</value>
@@ -477,6 +477,78 @@
   <data name="EqualiserKilohertz" xml:space="preserve">
     <value>{frequency} kHz</value>
     <comment>Equaliser window: what screen readers call a slider, by the frequency it acts on. {frequency} is a number such as 16.</comment>
+  </data>
+  <data name="EqualiserSavePreset" xml:space="preserve">
+    <value>Save Preset…</value>
+    <comment>Equaliser window: button that asks for a name and saves the setting of the sliders under it.</comment>
+  </data>
+  <data name="EqualiserDeletePreset" xml:space="preserve">
+    <value>Delete…</value>
+    <comment>Equaliser window: button that deletes the chosen preset, one that the user saved. It asks first.</comment>
+  </data>
+  <data name="EqualiserPresetMissing" xml:space="preserve">
+    <value>“{name}” not found</value>
+    <comment>Equaliser window: shown in the preset list when the chosen preset is no longer there. {name} is its name.</comment>
+  </data>
+  <data name="EqualiserTenBands" xml:space="preserve">
+    <value>10 bands</value>
+    <comment>Equaliser window: choice of how many sliders there are, each for a range of frequencies (a band).</comment>
+  </data>
+  <data name="EqualiserFifteenBands" xml:space="preserve">
+    <value>15 bands</value>
+    <comment>Equaliser window: choice of how many sliders there are, each for a range of frequencies (a band).</comment>
+  </data>
+  <data name="EqualiserReset" xml:space="preserve">
+    <value>Reset</value>
+    <comment>Equaliser window: button that sets every slider to 0.</comment>
+  </data>
+  <data name="EqualiserDeleteQuestion" xml:space="preserve">
+    <value>Delete the preset “{name}”?</value>
+    <comment>Question with Yes and No in the equaliser window. {name} is the name of a preset the user saved.</comment>
+  </data>
+  <data name="EqualiserPresetNotDeleted" xml:space="preserve">
+    <value>The preset “{name}” could not be deleted: {reason}</value>
+    <comment>Message with OK in the equaliser window. {name} is the preset's name; {reason} is the system's explanation.</comment>
+  </data>
+  <data name="EqualiserSavePresetTitle" xml:space="preserve">
+    <value>Save Preset</value>
+    <comment>Title of the small window that asks for the name of an equaliser preset.</comment>
+  </data>
+  <data name="EqualiserPresetName" xml:space="preserve">
+    <value>Name of the preset:</value>
+    <comment>Save Preset window of the equaliser: label of the box to type a name in.</comment>
+  </data>
+  <data name="EqualiserSave" xml:space="preserve">
+    <value>Save</value>
+    <comment>Save Preset window of the equaliser: button that saves the preset.</comment>
+  </data>
+  <data name="EqualiserReplaceQuestion" xml:space="preserve">
+    <value>You already have a preset “{name}”. Replace it?</value>
+    <comment>Question with Yes and No when an equaliser preset is saved. {name} is the name of a preset the user saved before.</comment>
+  </data>
+  <data name="EqualiserPresetNotSaved" xml:space="preserve">
+    <value>The preset could not be saved: {reason}</value>
+    <comment>Save Preset window of the equaliser: shown below the name. {reason} is the system's explanation.</comment>
+  </data>
+  <data name="EqualiserNameEmpty" xml:space="preserve">
+    <value>Type a name for the preset.</value>
+    <comment>Save Preset window of the equaliser: shown below the empty box when Save is pressed.</comment>
+  </data>
+  <data name="EqualiserNameCharacter" xml:space="preserve">
+    <value>A name can't contain any of these characters: &lt; &gt; : " / \ | ? *</value>
+    <comment>Save Preset window of the equaliser: why the name can't be used. Presets are files, and not every system allows these characters in a file's name.</comment>
+  </data>
+  <data name="EqualiserNameDot" xml:space="preserve">
+    <value>A name can't begin or end with a dot.</value>
+    <comment>Save Preset window of the equaliser: why the name can't be used. Presets are files.</comment>
+  </data>
+  <data name="EqualiserNameReserved" xml:space="preserve">
+    <value>This name is reserved. Choose another one.</value>
+    <comment>Save Preset window of the equaliser: why the name can't be used. It is an entry of the preset list itself, such as Manual, or a name that Windows keeps for devices, such as CON.</comment>
+  </data>
+  <data name="EqualiserNameTooLong" xml:space="preserve">
+    <value>This name is too long.</value>
+    <comment>Save Preset window of the equaliser: why the name can't be used.</comment>
   </data>
   <data name="ClearListOnRestart" xml:space="preserve">
     <value>Clear playing tracks list and current playing track on restart</value>

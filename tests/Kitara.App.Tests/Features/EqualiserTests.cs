@@ -20,7 +20,7 @@ using Kitara.Settings;
 namespace Kitara.App.Tests.Features;
 
 /// <summary>The equaliser from the main window: its own window, the <b>Commands</b> and menu items, and what is then heard.</summary>
-public sealed class EqualiserTests : MainWindowTestBase
+public sealed partial class EqualiserTests : MainWindowTestBase
 {
     private static EqualiserWindow? OpenedIn(Window window) => window.OwnedWindows.OfType<EqualiserWindow>().SingleOrDefault();
 
@@ -246,8 +246,7 @@ public sealed class EqualiserTests : MainWindowTestBase
         Assert.Equal([5, 4, 3, 2.1, 1.1, -0.4, -0.4, -0.4, -0.4, -0.4], Bands(equaliser).Select(s => s.Value));
         var preAmp = Part<Slider>(equaliser, "PreAmp");
         Assert.Equal(-6, preAmp.Value);
-        // Shown only, for now.
-        Assert.All(Bands(equaliser).Append(preAmp), slider => Assert.False(slider.IsEffectivelyEnabled));
+        Assert.Equal("Bass Booster", _settings.Get(EqualiserSettings.Preset)); // showing it is not moving it
         window.Close();
     }
 
@@ -285,7 +284,7 @@ public sealed class EqualiserTests : MainWindowTestBase
     public void The_curves_are_those_of_the_presets()
     {
         Assert.Equal(29, EqualiserPresets.BuiltIn.Count);
-        static IReadOnlyList<double> Of(string name) => EqualiserPresets.Find(name)!.Curve.Gains;
+        IReadOnlyList<double> Of(string name) => _presets.Find(name)!.Curve.Gains;
 
         // Two of them, and two sums over all that a wrong figure anywhere would change.
         Assert.Equal([5.9, 4.8, 1.5, -1.8, -4.6, -1.1, 2.6, 5.5, 6.6, 7], Of("Rock"));
@@ -293,7 +292,7 @@ public sealed class EqualiserTests : MainWindowTestBase
         var gains = EqualiserPresets.BuiltIn.SelectMany(p => p.Curve.Gains.Prepend(p.Curve.PreAmp)).ToList();
         Assert.Equal(260.7, gains.Sum(), 1e-9);
         Assert.Equal(43918.6, gains.Select((gain, i) => gain * (i + 1)).Sum(), 1e-6);
-        Assert.Null(EqualiserPresets.Find("rock"));
+        Assert.Null(_presets.Find("rock"));
     }
 
     // ------------------------------------------------------------------ what is heard
@@ -350,10 +349,10 @@ public sealed class EqualiserTests : MainWindowTestBase
         _settings.Set(EqualiserSettings.IsOn, true);
         _settings.Set(EqualiserSettings.Preset, name);
 
-        var curve = EqualiserSettings.HeardIn(_settings)!;
+        var curve = EqualiserSettings.HeardIn(_settings, _presets)!;
         Assert.Equal(0, curve.PreAmp);
         Assert.All(curve.Gains, gain => Assert.Equal(0, gain));
         _settings.Set(EqualiserSettings.IsOn, false);
-        Assert.Null(EqualiserSettings.HeardIn(_settings));
+        Assert.Null(EqualiserSettings.HeardIn(_settings, _presets));
     }
 }

@@ -268,6 +268,26 @@ public sealed class PseudoLocaleFitTests : MainWindowTestBase
         AssertFit(texts);
         // The number of a band has nothing to translate.
         AssertTranslated([.. texts.Where(t => !t.Text.All(char.IsDigit))]);
+
+        // Fifteen bands, and a chosen preset that is gone.
+        _settings.Set(EqualiserSettings.Manual, new ManualCurve(0, new double[15]));
+        Dispatcher.UIThread.RunJobs();
+        AssertFit(ShownTexts(equaliser));
+        _settings.Set(EqualiserSettings.Preset, "Gone");
+        Dispatcher.UIThread.RunJobs();
+        texts = ShownTexts(equaliser);
+        Assert.Contains(texts, t => t.Text.Contains("“Gone”", StringComparison.Ordinal));
+        AssertFit(texts);
+
+        // Saving one, with the longest explanation.
+        Click(equaliser, Part<Button>(equaliser, "SavePresetButton"));
+        var save = equaliser.OwnedWindows.OfType<SavePresetWindow>().Single();
+        Part<TextBox>(save, "NameBox").Text = "a/b";
+        Click(Part<Button>(save, "SaveButton"));
+        texts = ShownTexts(save);
+        Assert.Contains(texts, t => t.Block.Name == "Problem");
+        AssertFit(texts);
+        AssertTranslated([.. texts.Where(t => t.Text != "a/b")]);
         window.Close();
     }
 
