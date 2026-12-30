@@ -127,8 +127,10 @@ public sealed class KitaraModulesTests : IDisposable
         Assert.All(samples, sample => Assert.Equal(0.4 * 0.501187, sample, 1e-3)); // its pre-amplifier is at −6 dB
     }
 
-    [Fact]
-    public async Task What_resumes_at_start_up_plays_on_the_saved_device()
+    [Theory]
+    [InlineData(0, 44100)] // in shared mode
+    [InlineData(96000, 96000)]
+    public async Task What_resumes_at_start_up_plays_on_the_saved_device_at_the_saved_rate(int rate, int expected)
     {
         var path = TestMedia.WriteToneWav(_folder, "song.wav", 48000, 3 * 48000);
         var (modules, settings) = Open();
@@ -137,6 +139,8 @@ public sealed class KitaraModulesTests : IDisposable
         await WaitForAsync(modules.NowPlaying, s => s.Position == TimeSpan.FromSeconds(1));
         settings.Set(StartAndCloseSettings.ResumePlayback, true);
         settings.Set(NowPlayingSettings.OutputDevice, new AudioDevice("2", "Headphones"));
+        if (rate != 0) settings.Set(NowPlayingSettings.OutputMode, OutputMode.Exclusive);
+        settings.Set(NowPlayingSettings.ResampleTo, rate);
         modules.Dispose();
 
         var headphones = new CaptureDevice(new AudioDevice("2", "Headphones"), 44100);
@@ -145,7 +149,7 @@ public sealed class KitaraModulesTests : IDisposable
         _modules = KitaraModules.Open(settings, Path.Combine(_folder, "library"), Path.Combine(_folder, "Equaliser"), () => output, NullLoggerFactory.Instance);
         await WaitForAsync(_modules.NowPlaying, s => s.State == PlayerState.Playing);
 
-        Assert.Equal((headphones, 44100), (output.OpenDevice, output.Format.SampleRate));
+        Assert.Equal((headphones, expected), (output.OpenDevice, output.Format.SampleRate));
     }
 
     [Theory]

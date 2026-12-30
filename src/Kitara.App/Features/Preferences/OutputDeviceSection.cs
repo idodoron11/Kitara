@@ -8,7 +8,7 @@ using Kitara.Settings;
 
 namespace Kitara.App.Features.Preferences;
 
-/// <summary>Player: the device that plays, and whether other programs can use it meanwhile. Saving or applying another choice moves what plays there.</summary>
+/// <summary>Player: the device that plays, whether other programs can use it meanwhile, and the sample rate it gets then. Saving or applying another choice moves what plays there.</summary>
 /// <param name="listDevices">
 /// Reads which devices the system has now. It may take a while, so it runs on a thread of its own: each time the section is built, and whenever its list opens.
 /// </param>
@@ -104,9 +104,10 @@ public sealed class OutputDeviceSection(Func<AudioDeviceList> listDevices, bool 
         picker.DropDownOpened += (_, _) => Read();
         Read();
         var section = new StackPanel { Spacing = 8, Children = { new TextBlock { Text = Strings.AudioPlayerHeader, FontWeight = FontWeight.SemiBold } } };
+        ComboBox? mode = null;
         if (offersExclusive)
         {
-            var mode = Picker(edit, NowPlayingSettings.OutputMode, [OutputMode.Shared, OutputMode.Exclusive],
+            mode = Picker(edit, NowPlayingSettings.OutputMode, [OutputMode.Shared, OutputMode.Exclusive],
                 each => each == OutputMode.Exclusive ? Strings.OutputModeExclusive : Strings.OutputModeShared, edit.Get(NowPlayingSettings.OutputMode), "OutputMode", 250);
             mode.SelectionChanged += (_, _) => Show(); // after the edit has it
             section.Children.Add(LabelledRow(Strings.OutputModeLabel, mode));
@@ -114,6 +115,29 @@ public sealed class OutputDeviceSection(Func<AudioDeviceList> listDevices, bool 
 
         section.Children.Add(LabelledRow(Strings.SoundDeviceLabel, picker));
         section.Children.Add(warning);
+        if (offersExclusive) section.Children.Add(Resampling(edit, mode!));
         return section;
+    }
+
+    /// <summary>The rate that every Track is sent at. It can be chosen in exclusive mode only, and else says why.</summary>
+    private static StackPanel Resampling(PreferencesEdit edit, ComboBox mode)
+    {
+        var rate = Picker(edit, NowPlayingSettings.ResampleTo, [0, .. NowPlayingSettings.ResampleRates],
+            each => each == 0 ? Strings.ResampleOff : Message.Format(Strings.ResampleRate, ("rate", (each / 1000.0).ToString("0.#"))), edit.Get(NowPlayingSettings.ResampleTo), "ResampleTo", 110);
+        var onlyHigher = Check(edit, NowPlayingSettings.ResampleOnlyHigher, Strings.ResampleOnlyHigher, "ResampleOnlyHigher");
+        var note = Wrapped(Strings.ResampleNeedsExclusive);
+        note.Name = "ResampleNote";
+        void ShowWhatCounts()
+        {
+            var isExclusive = edit.Get(NowPlayingSettings.OutputMode) == OutputMode.Exclusive;
+            note.IsVisible = !isExclusive;
+            rate.IsEnabled = isExclusive;
+            onlyHigher.IsEnabled = isExclusive && rate.SelectedIndex > 0;
+        }
+
+        rate.SelectionChanged += (_, _) => ShowWhatCounts();
+        mode.SelectionChanged += (_, _) => ShowWhatCounts(); // after the edit has it
+        ShowWhatCounts();
+        return new StackPanel { Spacing = 8, Children = { LabelledRow(Strings.ResampleLabel, rate, onlyHigher), note } };
     }
 }

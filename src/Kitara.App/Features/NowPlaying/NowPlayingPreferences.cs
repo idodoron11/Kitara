@@ -24,10 +24,10 @@ public sealed class NowPlayingPreferences : IDisposable
         _follower.Follow(NowPlayingSettings.Repeat, _nowPlaying.SetRepeat);
         _follower.Follow(NowPlayingSettings.AllShuffleSettings, () => _nowPlaying.SetShuffleSettings(ShuffleSettings));
         _follower.Follow(NowPlayingSettings.Shuffle, _nowPlaying.SetShuffle);
-        _follower.Follow([NowPlayingSettings.OutputDevice, NowPlayingSettings.OutputMode], () =>
+        _follower.Follow(NowPlayingSettings.AllOutputSettings, () =>
         {
-            var (device, isExclusive) = NowPlayingSettings.OutputIn(settings);
-            _nowPlaying.SetOutputDevice(device, isExclusive);
+            var (device, isExclusive, fixedRate) = NowPlayingSettings.OutputIn(settings);
+            _nowPlaying.SetOutputDevice(device, isExclusive, fixedRate);
         });
         _follower.Follow(NowPlayingSettings.SmoothFades, _nowPlaying.SetSmoothFades);
         _follower.Follow(NowPlayingSettings.AllCrossfadeSettings, () => _nowPlaying.SetCrossfade(CrossfadeSettings));

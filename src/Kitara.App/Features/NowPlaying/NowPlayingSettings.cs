@@ -55,11 +55,27 @@ public static class NowPlayingSettings
     public static readonly Setting<OutputMode> OutputMode =
         Setting.Preference("player.output.mode", NowPlaying.OutputMode.Shared, NowPlayingJson.Default.OutputMode, PreferencesTab.Player);
 
-    /// <summary>The device to play on, null for the default one, and whether it is opened exclusively.</summary>
-    public static (AudioDevice? Device, bool IsExclusive) OutputIn(ISettingsStore settings)
+    /// <summary>The sample rate, in Hz, to send <b>Tracks</b> at in <b>exclusive mode</b>: one of <see cref="ResampleRates"/>. <b>Default</b>: 0, each at its own.</summary>
+    public static readonly Setting<int> ResampleTo =
+        Setting.Preference("player.output.resampleTo", 0, NowPlayingJson.Default.Int32, PreferencesTab.Player);
+
+    /// <summary>Whether only Tracks with a higher rate than that are resampled. <b>Default</b>: no.</summary>
+    public static readonly Setting<bool> ResampleOnlyHigher =
+        Setting.Preference("player.output.resampleOnlyHigher", false, NowPlayingJson.Default.Boolean, PreferencesTab.Player);
+
+    /// <summary>What <see cref="ResampleTo"/> can be, beside 0. The settings file can be edited by hand, so any other is 0 too.</summary>
+    public static readonly IReadOnlyList<int> ResampleRates = [44100, 48000, 96000, 192000];
+
+    /// <summary>The settings that together say where and how the sound leaves the computer; see <see cref="OutputIn"/>.</summary>
+    public static readonly IReadOnlyList<Setting> AllOutputSettings = [OutputDevice, OutputMode, ResampleTo, ResampleOnlyHigher];
+
+    /// <summary>The device to play on, null for the default one, whether it is opened exclusively, and the rate for that, null for each Track's own.</summary>
+    public static (AudioDevice? Device, bool IsExclusive, FixedRate? FixedRate) OutputIn(ISettingsStore settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        return (UsableDevice(settings.Get(OutputDevice)), settings.Get(OutputMode) == NowPlaying.OutputMode.Exclusive);
+        var rate = settings.Get(ResampleTo);
+        return (UsableDevice(settings.Get(OutputDevice)), settings.Get(OutputMode) == NowPlaying.OutputMode.Exclusive,
+            ResampleRates.Contains(rate) ? new FixedRate(rate, settings.Get(ResampleOnlyHigher)) : null);
     }
 
     /// <summary>Whether pause, stop and a skip fade the sound out over half a second, and resume fades it in. <b>Default</b>: yes.</summary>
@@ -107,7 +123,7 @@ public enum OutputMode
     /// <summary>With the other programs, at the rate the system has set.</summary>
     Shared,
 
-    /// <summary>For Kitara alone, at the rate of the <b>Track</b>: <b>exclusive mode</b>.</summary>
+    /// <summary>For Kitara alone, at the rate of the <b>Track</b> or the one that the user has set: <b>exclusive mode</b>.</summary>
     Exclusive,
 }
 

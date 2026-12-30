@@ -48,7 +48,7 @@ public sealed partial class NowPlayingExclusiveTests
         HearUntilStopped();
 
         Assert.Equal([('A', 10), ('B', 10), ('C', 10)], TenthsAt(High));
-        Assert.Equal(1, _output.Tries);
+        Assert.Equal([High], _output.Rates);
         AssertNoFailure();
     }
 
@@ -81,7 +81,7 @@ public sealed partial class NowPlayingExclusiveTests
 
         Assert.Equal(('A', Cd), _runs[0]); // unchanged
         Assert.Equal([('B', 10), ('C', 10)], TenthsAt(48000).Skip(1));
-        Assert.Equal(2, _output.Tries);
+        Assert.Equal([Cd, 48000], _output.Rates);
         AssertNoFailure();
     }
 
@@ -138,7 +138,8 @@ public sealed partial class NowPlayingExclusiveTests
         HearUntilStopped();
 
         Assert.Equal([('A', 3 * 48000), ('B', High), ('C', High)], _runs);
-        Assert.Equal((0, 2), (_breaking.Moves - moves, _output.Tries));
+        Assert.Equal(0, _breaking.Moves - moves);
+        Assert.Equal([48000, High], _output.Rates);
         AssertNoFailure();
     }
 

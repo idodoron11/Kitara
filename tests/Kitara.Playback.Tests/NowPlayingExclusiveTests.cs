@@ -61,6 +61,21 @@ public sealed partial class NowPlayingExclusiveTests : LibraryTestBase
 
         public int Tries => Volatile.Read(ref _tries);
 
+        /// <summary>The rates it was asked for exclusively, one after another. A next file that is late opens the device once more at the same one, which doesn't show here.</summary>
+        public IEnumerable<int> Rates => _rates.Aggregate(new List<int>(), (rates, rate) =>
+        {
+            if (rates.LastOrDefault() != rate) rates.Add(rate);
+            return rates;
+        });
+
+        private readonly System.Collections.Concurrent.ConcurrentQueue<int> _rates = new();
+
+        private void Try(int rate)
+        {
+            _rates.Enqueue(rate);
+            Interlocked.Increment(ref _tries);
+        }
+
         public bool Runs => _runs;
 
         public override AudioOutputResult Start()
@@ -77,13 +92,13 @@ public sealed partial class NowPlayingExclusiveTests : LibraryTestBase
 
         public override AudioOutputResult Open(AudioFormat format, AudioDevice? device)
         {
-            if (format.IsExclusive) Interlocked.Increment(ref _tries);
+            if (format.IsExclusive) Try(format.SampleRate);
             return base.Open(format, device);
         }
 
         public override AudioOutputResult Reopen(AudioDevice? device, int sampleRate, bool isExclusive)
         {
-            if (isExclusive) Interlocked.Increment(ref _tries);
+            if (isExclusive) Try(sampleRate);
             return base.Reopen(device, sampleRate, isExclusive);
         }
     }
