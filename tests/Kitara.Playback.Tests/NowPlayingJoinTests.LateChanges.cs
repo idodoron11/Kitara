@@ -163,7 +163,13 @@ public sealed partial class NowPlayingJoinTests
         _nowPlaying.SetCrossfade(change.Crossfade?.Settings);
         await _nowPlaying.PlayNowAsync([.. change.List.Select(title => _tracks[title.ToString()])], 0);
         change.Before?.Invoke(this);
-        if (change.Crossfade is not null) HearUntil(CrossfadeLeadIn);
+        if (change.Crossfade is not null)
+        {
+            HearUntil(CrossfadeLeadIn);
+            // The player says where it is every 100 ms. To a Now Playing that hasn't heard of this place yet, it is too early for a next one that doesn't overlap.
+            WaitUntil(() => _nowPlaying.Current.Position == _engine.Position, "Now Playing knows how far it is");
+        }
+
         _nowPlaying.Settle(_player);
         var ready = Follows(change.Ready);
         WaitUntil(() => _watched.CanJoin == ready, $"{ready} is ready");

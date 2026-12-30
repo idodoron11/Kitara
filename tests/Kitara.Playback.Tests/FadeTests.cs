@@ -243,10 +243,8 @@ public sealed class FadeTests(FadeTestBase.Files files) : FadeTestBase(files)
             await PlayBriefAsync(4800);
             await PlayFileAsync(1);
             if (paused) Do(player => player.Pause(), PlayerState.Paused);
-            using (StartDevice())
-            {
-                WaitUntil(() => paused ? _engine.Position == TimeSpan.Zero : _engine.Position > TimeSpan.FromSeconds(0.5), "the new file is in its place");
-            }
+            bool IsInItsPlace() => paused ? _engine.Position == TimeSpan.Zero : _engine.Position > TimeSpan.FromSeconds(0.5);
+            using (StartDevice(IsInItsPlace)) WaitUntil(IsInItsPlace, "the new file is in its place");
 
             AssertStartsInFull(paused);
             Do(player => player.Stop(), PlayerState.Stopped);
