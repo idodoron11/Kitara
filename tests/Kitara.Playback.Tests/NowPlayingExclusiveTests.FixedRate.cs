@@ -144,6 +144,27 @@ public sealed partial class NowPlayingExclusiveTests
     }
 
     [Theory]
+    [InlineData(Cd, true)] // it has to wait for its rate, and then not any more
+    [InlineData(High, false)] // the other way round
+    public async Task The_next_track_starts_by_itself_after_a_change_that_leaves_the_device_open(int second, bool joins)
+    {
+        if (!joins) SetFixedRate(new FixedRate(48000));
+        var first = joins ? High : 48000;
+        await _nowPlaying.PlayNowAsync(await AddAsync(('A', first, 3), ('B', second, 1)), 0);
+        HearUntilPlaying('A', first);
+        WaitUntil(() => joins ? !_engine.CanJoinPrepared : _breaking.Lets > 0, "the next is prepared");
+        _nowPlaying.Settle(_player);
+
+        SetFixedRate(joins ? new FixedRate(High) : null); // and nothing else is asked of the player
+        WaitUntil(() => _engine.CanJoinPrepared == joins, "the change has been taken");
+        HearUntilStopped();
+
+        Assert.Equal([('A', 30), ('B', 10)], [TenthsAt(first)[0], TenthsAt(High)[1]]);
+        Assert.Equal(joins ? [High] : [48000, High], _output.Rates);
+        AssertNoFailure();
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task A_skip_under_way_ends_at_the_new_rate(bool crossfades)
