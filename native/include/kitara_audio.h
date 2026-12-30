@@ -105,7 +105,8 @@ KA_API int ka_output_list_devices(ka_output* output, ka_device* devices, int cap
  * runs at sampleRate in the deepest integer format it has. If it refuses that rate, it runs at its own one: the host
  * compares, and resamples. The frames must be stereo. A device that takes only more channels gets them on its front left
  * and right ones, and silence on the others; if it doesn't say which those are, it is refused.
- * KA_ERROR_DEVICE_IN_USE and KA_ERROR_EXCLUSIVE_REFUSED say that it could not be had like that. */
+ * KA_ERROR_DEVICE_IN_USE and KA_ERROR_EXCLUSIVE_REFUSED say that it could not be had like that, but maybe in shared
+ * mode: not when the other program has it exclusively, which is KA_ERROR_NO_DEVICE there. */
 KA_API int ka_output_open(ka_output* output, uint32_t channels, uint32_t sampleRate, const char* deviceId, int exclusive, uint32_t* actualSampleRate);
 /* Has everything the output plays fall silent within 5 ms, without a click, whatever fades are under way,
  * and hold there: no more frames are taken until ka_output_reopen. ka_output_is_silenced says when it does, and when
@@ -118,7 +119,8 @@ KA_API int ka_output_is_silenced(ka_output* output);
  * at 0, and stopped. The rest goes on as it was, also at another rate: which deck plays, an overlap with the gains
  * reached, a fade or a hold. Only a join that was asked for is taken back, and an overlap that was being cut is
  * over. The host fills the decks from where each was. The sound comes back over 5 ms if it was silenced. When
- * this fails the output is closed. */
+ * this fails the output is closed. A closed output that was open before is reopened as it was then: so a host that
+ * can't have the device exclusively goes on with it in shared mode. */
 KA_API int ka_output_reopen(ka_output* output, uint32_t sampleRate, const char* deviceId, int exclusive, uint32_t* actualSampleRate);
 /* Whether the output was opened on the default device and does not play as that wants any more: another
  * device is the default one now, or the stream was moved to one with another rate. Then it is to be reopened.

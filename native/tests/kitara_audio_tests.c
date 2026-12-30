@@ -2230,7 +2230,7 @@ static void test_windows_says_why_a_device_is_not_had_exclusively(void)
     CHECK(ka_output_open(out, 2, 44100, "{fake}", 1, &rate) == KA_OK);
     CHECK(rate == 48000);
     g_win.opens = E_FAIL;
-    CHECK(ka_output_open(out, 2, 44100, "{fake}", 1, &rate) == KA_ERROR_EXCLUSIVE_REFUSED);
+    CHECK(ka_output_open(out, 2, 44100, "{fake}", 1, &rate) == KA_ERROR_NO_DEVICE);
     CHECK(g_win.clients == 0);
     g_win.opensAt = 0;
 
@@ -2243,8 +2243,10 @@ static void test_windows_says_why_a_device_is_not_had_exclusively(void)
         { S_OK, E_ACCESSDENIED, 1, KA_ERROR_EXCLUSIVE_REFUSED },
         { AUDCLNT_E_DEVICE_INVALIDATED, S_OK, 1, KA_ERROR_NO_DEVICE },
         { AUDCLNT_E_UNSUPPORTED_FORMAT, S_OK, 0, KA_ERROR_NO_DEVICE },
+        { AUDCLNT_E_SERVICE_NOT_RUNNING, S_OK, 1, KA_ERROR_NO_DEVICE }, /* nor does shared mode work then */
+        { S_OK, AUDCLNT_E_ENDPOINT_CREATE_FAILED, 1, KA_ERROR_NO_DEVICE },
     };
-    for (int i = 0; i < 8; i++) {
+    for (int i = 0; i < (int)(sizeof cases / sizeof cases[0]); i++) {
         g_win.answer = cases[i].answer;
         g_win.opens = cases[i].opens;
         g_isThere = cases[i].isThere;
@@ -2261,6 +2263,36 @@ static void test_windows_says_why_a_device_is_not_had_exclusively(void)
     CHECK(g_win.asked == 0);
     CHECK(g_win.mode == AUDCLNT_SHAREMODE_SHARED);
     CHECK(memcmp(&g_win.format, &g_win.own, sizeof g_win.own) == 0);
+    destroy_on_fake_windows(out);
+}
+
+static void test_windows_goes_on_in_shared_mode_when_exclusive_mode_is_denied(void)
+{
+    const HRESULT answers[] = { AUDCLNT_E_DEVICE_IN_USE, AUDCLNT_E_EXCLUSIVE_MODE_NOT_ALLOWED };
+    ka_output* out = create_on_fake_windows();
+    uint32_t rate = 0;
+    if (!out) return;
+
+    for (int i = 0; i < 2; i++) {
+        g_win.answer = S_OK;
+        CHECK(ka_output_open(out, 2, 44100, "{fake}", 1, &rate) == KA_OK);
+        ka_output_play_deck(out, 1);
+        ka_output_fade_out(out, 0);
+        g_win.answer = answers[i];
+        CHECK(ka_output_reopen(out, 48000, "{fake}", 1, &rate) == (i ? KA_ERROR_EXCLUSIVE_REFUSED : KA_ERROR_DEVICE_IN_USE));
+        CHECK(ka_output_start(out) == KA_ERROR_NOT_OPEN);
+
+        CHECK(ka_output_reopen(out, 0, "{fake}", 0, &rate) == KA_OK);
+        CHECK(rate == 48000);
+        CHECK(g_win.mode == AUDCLNT_SHAREMODE_SHARED);
+        CHECK(ka_output_playing_deck(out) == 1);
+        CHECK(ka_output_is_faded_out(out)); /* as it was before both */
+    }
+
+    /* A device that another program has exclusively can't be shared either. */
+    g_win.answer = g_win.opens = AUDCLNT_E_DEVICE_IN_USE;
+    CHECK(ka_output_open(out, 2, 44100, "{fake}", 1, &rate) == KA_ERROR_DEVICE_IN_USE);
+    CHECK(ka_output_open(out, 2, 0, "{fake}", 0, &rate) == KA_ERROR_NO_DEVICE);
     destroy_on_fake_windows(out);
 }
 #endif
@@ -2432,6 +2464,7 @@ int main(void)
     test_windows_gets_every_sample_unchanged_in_exclusive_mode();
     test_windows_has_played_the_end_of_the_sound_when_an_exclusive_device_stops();
     test_windows_says_why_a_device_is_not_had_exclusively();
+    test_windows_goes_on_in_shared_mode_when_exclusive_mode_is_denied();
 #endif
     test_events_reach_the_waiting_thread_with_their_message();
     if (g_failures) fprintf(stderr, "%d check(s) failed\n", g_failures);

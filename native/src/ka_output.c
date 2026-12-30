@@ -62,6 +62,8 @@ struct ka_output {
     _Atomic uint32_t heldFrames;     /* silent ones the device has taken since a hold began */
     uint32_t channels;
     uint32_t sampleRate;
+    uint32_t closedChannels;         /* what these were before it closed: a reopen goes on from there */
+    uint32_t closedSampleRate;
     int isExclusive;                 /* the open consumer takes s32, and nobody else has the device */
     _Atomic uint64_t framesConsumed;
     _Atomic uint64_t underrunFrames; /* silence played while frames were expected */
@@ -547,7 +549,9 @@ static int open_exclusively(ka_output* o, uint32_t channels, uint32_t sampleRate
     if (result == MA_FORMAT_NOT_SUPPORTED && sampleRate != 0) result = init_device(o, channels, id, 1, 0);
     if (result == MA_SUCCESS) return KA_OK;
     if (result == MA_BUSY) return KA_ERROR_DEVICE_IN_USE;
-    return result == MA_UNAVAILABLE || ka_device_watch_is_gone(o->deviceWatch, id) ? KA_ERROR_NO_DEVICE : KA_ERROR_EXCLUSIVE_REFUSED;
+    /* Any other failure is not about the mode. */
+    int isRefusal = result == MA_SHARE_MODE_NOT_SUPPORTED || result == MA_FORMAT_NOT_SUPPORTED || result == MA_ACCESS_DENIED;
+    return isRefusal && !ka_device_watch_is_gone(o->deviceWatch, id) ? KA_ERROR_EXCLUSIVE_REFUSED : KA_ERROR_NO_DEVICE;
 }
 
 /* Opens the consumer and empty decks for it. What happens to the sound on the way (the route, the fades) is the caller's. */
@@ -615,9 +619,10 @@ KA_API int ka_output_open(ka_output* o, uint32_t channels, uint32_t sampleRate, 
 
 KA_API int ka_output_reopen(ka_output* o, uint32_t sampleRate, const char* deviceId, int exclusive, uint32_t* actualSampleRate)
 {
-    if (!o || !o->decksReady) return KA_ERROR_NOT_OPEN;
-    uint32_t channels = o->channels, from = o->sampleRate;
+    if (!o) return KA_ERROR_NOT_OPEN;
     ka_output_close(o);
+    uint32_t channels = o->closedChannels, from = o->closedSampleRate;
+    if (channels == 0) return KA_ERROR_NOT_OPEN;
     int result = open_consumer(o, channels, sampleRate, deviceId, exclusive);
     if (result != KA_OK) return result;
     uint32_t to = o->sampleRate, ramp = to / RAMPS_PER_SECOND;
@@ -712,6 +717,10 @@ KA_API void ka_output_close(ka_output* o)
         ma_mutex_lock(&o->equaliserLock);
         for (int i = 0; i < DECKS; i++) ka_equaliser_close(&o->equalisers[i]);
         ma_mutex_unlock(&o->equaliserLock);
+    }
+    if (o->channels) {
+        o->closedChannels = o->channels;
+        o->closedSampleRate = o->sampleRate;
     }
     o->channels = o->sampleRate = 0;
     o->isExclusive = 0;
