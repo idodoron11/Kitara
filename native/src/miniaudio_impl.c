@@ -8,3 +8,4 @@
 #define MA_NO_NODE_GRAPH
 #define MA_NO_ENGINE
 #include "miniaudio.h"
+#include "ka_pulse_sinks.h" /* it needs what is only declared in there */

@@ -488,6 +488,33 @@ public sealed class NowPlayingExclusiveTests : LibraryTestBase
     }
 
     [Fact]
+    public async Task Where_shared_mode_does_not_have_the_device_the_default_one_plays_until_a_start_from_stop()
+    {
+        var (speakers, dac) = (_capture.Devices[0], _capture.Devices[1]);
+        _capture.Devices = [speakers, dac with { IsInUse = true, IsNotShared = true }];
+        await _nowPlaying.PlayNowAsync(await AddAsync(('A', Cd, 9)), 0);
+        HearUntilPlaying('A', 4800);
+        Assert.Equal((speakers, "Dac", null), (_capture.OpenDevice, _nowPlaying.Current.MissingDevice, _nowPlaying.Current.SharedFallback));
+        _capture.Devices = [speakers, dac with { IsNotShared = true }];
+
+        _nowPlaying.Pause();
+        _nowPlaying.Settle(_player);
+        HearUntilPaused();
+        _nowPlaying.Play();
+        _nowPlaying.Settle(_player);
+        HearUntil(() => _nowPlaying.Current.State == PlayerState.Playing, "it plays again");
+        Assert.Equal((1, Shared, "Dac"), (_output.Tries, _capture.Format, _nowPlaying.Current.MissingDevice));
+
+        _nowPlaying.Stop();
+        _nowPlaying.Settle(_player);
+        HearUntilStopped();
+        _nowPlaying.Play();
+        HearUntil(() => _nowPlaying.Current is { State: PlayerState.Playing, MissingDevice: null }, "it plays where it should");
+        Assert.Equal((2, true), (_output.Tries, _capture.Format.IsExclusive));
+        AssertNoFailure();
+    }
+
+    [Fact]
     public async Task Play_after_the_end_of_the_list_tries_again()
     {
         Deny(ExclusiveDenial.Refused);

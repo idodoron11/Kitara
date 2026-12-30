@@ -1533,10 +1533,12 @@ static void test_null_backend_lists_its_device_and_opens_it_by_its_id(void)
     uint32_t rate = 0;
     ka_device devices[2];
     static float tone[2 * 480];
-    CHECK(ka_list_devices(KA_BACKEND_NULL, devices, 2) == 1);
-    CHECK(ka_list_devices(KA_BACKEND_NULL, NULL, 0) == 1);
-    CHECK(ka_list_devices(KA_BACKEND_CAPTURE, devices, 2) == KA_ERROR_INVALID_ARGUMENT);
+    CHECK(ka_list_devices(KA_BACKEND_NULL, 0, devices, 2) == 1);
+    CHECK(ka_list_devices(KA_BACKEND_NULL, 0, NULL, 0) == 1);
+    CHECK(ka_list_devices(KA_BACKEND_CAPTURE, 0, devices, 2) == KA_ERROR_INVALID_ARGUMENT);
     CHECK(devices[0].name[0] != 0);
+    CHECK(ka_list_devices(KA_BACKEND_NULL, 1, devices + 1, 1) == 1);
+    CHECK(strcmp(devices[1].id, devices[0].id) == 0 && !devices[0].cardId[0]); /* it is the same in both modes */
 
     CHECK(ka_output_create(KA_BACKEND_NULL, &out) == KA_OK);
     CHECK(ka_output_list_devices(out, devices + 1, 1) == 1);
@@ -1653,7 +1655,7 @@ static void test_an_exclusive_output_plays_integers_and_a_shared_one_floats(void
     for (int i = 0; i < 2 * 480; i++) samples[i] = (float)((i * 68 - 32768) / 32768.0);
     for (int b = 0; b < 2; b++) {
         CHECK(ka_output_create(b ? KA_BACKEND_NULL : KA_BACKEND_CAPTURE, &out) == KA_OK);
-        CHECK(ka_list_devices(KA_BACKEND_NULL, &device, 1) == 1);
+        CHECK(ka_list_devices(KA_BACKEND_NULL, 0, &device, 1) == 1);
         CHECK(!b || ka_output_open(out, 2, 44100, NULL, 1, &rate) == KA_ERROR_INVALID_ARGUMENT); /* nobody named one */
         CHECK(ka_output_open(out, 2, 44100, device.id, 1, &rate) == KA_OK);
         CHECK(rate == 44100);

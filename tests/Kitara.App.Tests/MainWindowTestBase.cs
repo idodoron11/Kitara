@@ -185,13 +185,15 @@ public abstract class MainWindowTestBase : PlaybackTestBase
     /// <summary>Every section of the real app's Preferences dialog, in its order.</summary>
     /// <param name="listDevices">Reads the output devices of a computer that isn't this one, of which the first is the default one; by default it has two.</param>
     /// <param name="offersExclusive">Whether that computer offers exclusive mode; by default as this one.</param>
-    protected static IReadOnlyList<PreferencesSection> AllSections(MainWindow window, Languages languages, Func<IReadOnlyList<AudioDevice>>? listDevices = null, bool? offersExclusive = null) =>
+    /// <param name="forExclusive">Its devices for exclusive mode; by default the same.</param>
+    protected static IReadOnlyList<PreferencesSection> AllSections(MainWindow window, Languages languages, Func<IReadOnlyList<AudioDevice>>? listDevices = null, bool? offersExclusive = null, IReadOnlyList<ExclusiveDevice>? forExclusive = null) =>
     [
         new LanguageSection(languages), new ThemeModeSection(), new FontSection(), new HotkeysSection(window.Commands, window.HostOs),
         new OutputDeviceSection(() =>
         {
             var devices = listDevices?.Invoke() ?? [new AudioDevice("1", "Speakers"), new AudioDevice("2", "Headphones")];
-            return new AudioDeviceList(devices, devices.FirstOrDefault());
+            var list = new AudioDeviceList(devices, devices.FirstOrDefault());
+            return forExclusive is null ? list : list with { ForExclusive = forExclusive };
         }, offersExclusive ?? AudioDevice.SupportsExclusive),
         new OnStartupSection(), new SoundEffectsSection(window.Commands), new NowPlayingSection(window.Commands), new ShuffleSection(), new PlaybackSection(), new ConfirmCloseSection(),
     ];

@@ -1,4 +1,5 @@
 #include "ka_output.h"
+#include "ka_cards.h"
 #include "ka_convert.h"
 #include "ka_crossfade.h"
 #include "ka_deck.h"
@@ -33,6 +34,8 @@ struct ka_output {
     int backend;
     ma_context context;
     int contextReady;
+    ma_context cards;                /* ALSA, for exclusive mode beside a sound server; opened when it is first needed */
+    int cardsReady;
     ma_device device;
     int deviceOpen;
     int followsDefault;              /* the device was opened as the system's default one */
@@ -65,6 +68,7 @@ struct ka_output {
     uint32_t closedChannels;         /* what these were before it closed: a reopen goes on from there */
     uint32_t closedSampleRate;
     int isExclusive;                 /* the open consumer takes s32, and nobody else has the device */
+    int isLow24;                     /* and that as 24 bits at the low end of 32 */
     _Atomic uint64_t framesConsumed;
     _Atomic uint64_t underrunFrames; /* silence played while frames were expected */
     _Atomic int captureRunning;   /* capture: the consumer may read */
@@ -388,6 +392,11 @@ static void spread(const ka_output* o, int32_t* frames, uint32_t frameCount, uin
     }
 }
 
+static void move_to_low_end(int32_t* samples, size_t count)
+{
+    for (size_t i = 0; i < count; i++) samples[i] >>= 8;
+}
+
 /* The device's callback. */
 static void on_data(ma_device* device, void* output, const void* input, ma_uint32 frameCount)
 {
@@ -396,6 +405,7 @@ static void on_data(ma_device* device, void* output, const void* input, ma_uint3
     play(o, device, (float*)output, frameCount);
     to_device_format(o, output, frameCount);
     spread(o, (int32_t*)output, frameCount, device->playback.channels);
+    if (o->isLow24) move_to_low_end((int32_t*)output, (size_t)frameCount * device->playback.channels);
 }
 
 /* ---------------------------------------------------------------- lifecycle */
@@ -410,23 +420,48 @@ static int open_context(int backend, ma_context* context)
     return r == MA_SUCCESS ? KA_OK : KA_ERROR_NO_DEVICE;
 }
 
-static int list_devices(int backend, ka_device* devices, int capacity)
+/* The context that opens devices exclusively. Only ALSA can do that on Linux, whatever shared mode plays through: when that is
+ * not ALSA, it is `cards`, which this opens if *cardsReady doesn't say that it is. NULL when there is no ALSA. */
+static ma_context* find_exclusive_context(int backend, ma_context* shared, ma_context* cards, int* cardsReady)
 {
-    ma_context* context = (ma_context*)malloc(sizeof *context);
-    if (!context) return KA_ERROR_OUT_OF_MEMORY;
-    int result = open_context(backend, context);
-    if (result == KA_OK) {
-        result = ka_devices_list(context, devices, capacity);
-        ma_context_uninit(context);
+#if defined(MA_SUPPORT_ALSA)
+    if (backend == KA_BACKEND_DEVICE && shared->backend != ma_backend_alsa) {
+        ma_backend alsa[] = { ma_backend_alsa };
+        ma_context_config cfg = ma_context_config_init();
+        if (!*cardsReady) *cardsReady = ma_context_init(alsa, 1, &cfg, cards) == MA_SUCCESS;
+        return *cardsReady ? cards : NULL;
     }
-    free(context);
+#endif
+    (void)backend; (void)cards; (void)cardsReady;
+    return shared;
+}
+
+static int list_devices(int backend, int exclusive, ka_device* devices, int capacity)
+{
+    ma_context* contexts = (ma_context*)malloc(2 * sizeof *contexts);
+    int cardsReady = 0;
+    if (!contexts) return KA_ERROR_OUT_OF_MEMORY;
+    int result = open_context(backend, contexts);
+    if (result == KA_OK) {
+        ma_context* context = exclusive ? find_exclusive_context(backend, contexts, contexts + 1, &cardsReady) : contexts;
+        if (!context) result = 0;
+        else if (exclusive && context->backend == ma_backend_alsa) result = ka_devices_list_cards(contexts, context, devices, capacity);
+        else result = ka_devices_list(context, devices, capacity);
+        if (!exclusive && result > 0) {
+            ma_context* cards = find_exclusive_context(backend, contexts, contexts + 1, &cardsReady);
+            if (cards && cards->backend == ma_backend_alsa) ka_devices_find_cards(contexts, cards, devices, result < capacity ? result : capacity);
+        }
+        if (cardsReady) ma_context_uninit(contexts + 1);
+        ma_context_uninit(contexts);
+    }
+    free(contexts);
     return result;
 }
 
-KA_API int ka_list_devices(int backend, ka_device* devices, int capacity)
+KA_API int ka_list_devices(int backend, int exclusive, ka_device* devices, int capacity)
 {
     if ((backend != KA_BACKEND_DEVICE && backend != KA_BACKEND_NULL) || capacity < 0 || (capacity && !devices)) return KA_ERROR_INVALID_ARGUMENT;
-    return list_devices(backend, devices, capacity);
+    return list_devices(backend, exclusive, devices, capacity);
 }
 
 KA_API int ka_output_create(int backend, ka_output** output)
@@ -491,6 +526,7 @@ KA_API void ka_output_destroy(ka_output* o)
     if (!o) return;
     ka_output_close(o);
     ka_device_watch_stop(o->deviceWatch);
+    if (o->cardsReady) ma_context_uninit(&o->cards);
     if (o->contextReady) ma_context_uninit(&o->context);
     ma_mutex_uninit(&o->watchedLock);
     ma_mutex_uninit(&o->equaliserLock);
@@ -499,22 +535,35 @@ KA_API void ka_output_destroy(ka_output* o)
     free(o);
 }
 
+static ma_context* exclusive_context(ka_output* o)
+{
+    int wasReady = o->cardsReady;
+    ma_context* context = find_exclusive_context(o->backend, &o->context, &o->cards, &o->cardsReady);
+    if (o->cardsReady && !wasReady) ma_log_register_callback(ma_context_get_log(&o->cards), ma_log_callback_init(on_log, o));
+    return context;
+}
+
 KA_API int ka_output_list_devices(ka_output* o, ka_device* devices, int capacity)
 {
     if (!o || capacity < 0 || (capacity && !devices)) return KA_ERROR_INVALID_ARGUMENT;
     if (!o->contextReady) return 0;
     int count = ka_devices_list(&o->context, devices, capacity);
     /* PulseAudio's connection is gone for good once the server was restarted; a new one finds it. */
-    return count < 0 ? list_devices(o->backend, devices, capacity) : count;
+    if (count < 0) count = list_devices(o->backend, 0, devices, capacity);
+    ma_context* cards = count < 0 ? NULL : exclusive_context(o);
+    if (!cards || cards->backend != ma_backend_alsa) return count;
+    int listed = count < capacity ? count : capacity;
+    return count + ka_devices_list_cards(&o->context, cards, devices ? devices + listed : NULL, capacity - listed);
 }
 
 ma_device_config ka_output_device_config(ka_output* o, uint32_t channels, const ma_device_id* id, int exclusive, uint32_t sampleRate)
 {
     ma_device_config cfg = ma_device_config_init(ma_device_type_playback);
     cfg.playback.pDeviceID = id;                /* NULL: the default device, which Core Audio and PulseAudio follow by themselves */
-    /* From s32 with the device's own channels (0) miniaudio only cuts off bits. The search for a format then takes stereo if it can. */
+    /* From s32 with the device's own channels (0) miniaudio only cuts off bits. The search for a format then takes stereo if it can.
+     * The null backend has no such search. */
     cfg.playback.format = exclusive ? ma_format_s32 : ma_format_f32;
-    cfg.playback.channels = exclusive && o->context.backend == ma_backend_wasapi ? 0 : channels;
+    cfg.playback.channels = exclusive && o->backend == KA_BACKEND_DEVICE ? 0 : channels;
     cfg.playback.shareMode = exclusive ? ma_share_mode_exclusive : ma_share_mode_shared;
     cfg.sampleRate = exclusive ? sampleRate : 0; /* the device's own rate: Kitara resamples, not miniaudio */
     cfg.dataCallback = on_data;
@@ -535,8 +584,9 @@ ka_device_watch* ka_output_device_watch(ka_output* o) { return o->deviceWatch; }
 
 static ma_result init_device(ka_output* o, uint32_t channels, const ma_device_id* id, int exclusive, uint32_t sampleRate)
 {
+    ma_context* context = exclusive ? exclusive_context(o) : &o->context;
     ma_device_config cfg = ka_output_device_config(o, channels, id, exclusive, sampleRate);
-    ma_result result = ma_device_init(&o->context, &cfg, &o->device);
+    ma_result result = ma_device_init(context, &cfg, &o->device);
     if (result != MA_SUCCESS || o->device.sampleRate == o->device.playback.internalSampleRate) return result;
     ma_device_uninit(&o->device); /* not every system refuses a rate: miniaudio would resample */
     return MA_FORMAT_NOT_SUPPORTED;
@@ -548,10 +598,29 @@ static int open_exclusively(ka_output* o, uint32_t channels, uint32_t sampleRate
     ma_result result = init_device(o, channels, id, 1, sampleRate);
     if (result == MA_FORMAT_NOT_SUPPORTED && sampleRate != 0) result = init_device(o, channels, id, 1, 0);
     if (result == MA_SUCCESS) return KA_OK;
-    if (result == MA_BUSY) return KA_ERROR_DEVICE_IN_USE;
+    int isAlsa = exclusive_context(o)->backend == ma_backend_alsa;
+    if (result == MA_BUSY || (isAlsa && result == MA_UNAVAILABLE)) return KA_ERROR_DEVICE_IN_USE; /* ALSA's "try again" */
     /* Without the device, or Windows's audio service, no mode works. After any other failure shared mode still may. */
-    int isGone = result == MA_UNAVAILABLE || result == MA_NOT_CONNECTED || ka_device_watch_is_gone(o->deviceWatch, id);
+    int isGone = result == MA_UNAVAILABLE || result == MA_NOT_CONNECTED || (isAlsa && result == MA_DOES_NOT_EXIST) || ka_device_watch_is_gone(o->deviceWatch, id);
     return isGone ? KA_ERROR_NO_DEVICE : KA_ERROR_EXCLUSIVE_REFUSED;
+}
+
+/* Puts the id that the device has in the mode it is to be opened in, which is another one on Linux, in the place of *deviceId,
+ * with `text` to hold it. */
+static int find_in_mode(ka_output* o, const char** deviceId, char* text, size_t size, int exclusive)
+{
+    int isCard = *deviceId && ka_devices_is_card(*deviceId);
+    if (!*deviceId || isCard == (exclusive != 0)) return exclusive && !exclusive_context(o) ? KA_ERROR_NO_DEVICE : KA_OK;
+    ma_context* cards = exclusive_context(o);
+    if (!cards) return exclusive ? KA_ERROR_EXCLUSIVE_REFUSED : KA_ERROR_NOT_SHARED;
+    if (cards->backend != ma_backend_alsa) return KA_OK;
+    if (exclusive) {
+        if (ka_devices_find_card(&o->context, cards, *deviceId, text, size)) return KA_ERROR_EXCLUSIVE_REFUSED;
+    } else if (ka_devices_find_shared(&o->context, cards, *deviceId, text, size)) {
+        return KA_ERROR_NOT_SHARED;
+    }
+    *deviceId = text;
+    return KA_OK;
 }
 
 /* Opens the consumer and empty decks for it. What happens to the sound on the way (the route, the fades) is the caller's. */
@@ -566,7 +635,11 @@ static int open_consumer(ka_output* o, uint32_t channels, uint32_t sampleRate, c
     } else {
         ma_device_id id;
         ma_device_info info;
-        if (deviceId && ka_devices_find_id(o->context.backend, deviceId, &id)) return KA_ERROR_NO_DEVICE;
+        char text[sizeof ((ka_device*)0)->id];
+        int found = find_in_mode(o, &deviceId, text, sizeof text, exclusive);
+        if (found != KA_OK) return found;
+        ma_backend backend = exclusive ? exclusive_context(o)->backend : o->context.backend;
+        if (deviceId && ka_devices_find_id(backend, deviceId, &id)) return KA_ERROR_NO_DEVICE;
         o->followsDefault = !deviceId;
         /* Before it opens: a change in between is then only noticed twice. */
         if (o->followsDefault && o->deviceWatch && ka_devices_get_default(&o->context, &info) == 0) o->defaultId = info.id;
@@ -593,6 +666,7 @@ static int open_consumer(ka_output* o, uint32_t channels, uint32_t sampleRate, c
     o->channels = channels;
     o->sampleRate = rate;
     o->isExclusive = exclusive != 0;
+    o->isLow24 = o->isExclusive && o->deviceOpen && ka_cards_wants_low_24(&o->device);
     ma_mutex_lock(&o->equaliserLock);
     for (int i = 0; i < DECKS; i++) ka_equaliser_open(&o->equalisers[i], rate, rate / RAMPS_PER_SECOND);
     ma_mutex_unlock(&o->equaliserLock);
@@ -707,7 +781,7 @@ KA_API void ka_output_close(ka_output* o)
         ka_output_watch_for(o, NULL);
         /* Closing waits for the device's thread, which can wait for a device that has gone: up to 5 s on Windows, and for
          * ever on ALSA and PulseAudio. Only a stop wakes it. Core Audio has no such thread, and there it is the stop that can wait for ever. */
-        if (o->context.backend != ma_backend_coreaudio && ma_device_is_started(&o->device)) ma_device_stop(&o->device);
+        if (o->device.pContext->backend != ma_backend_coreaudio && ma_device_is_started(&o->device)) ma_device_stop(&o->device);
         ma_device_uninit(&o->device);
         o->deviceOpen = 0;
     }
@@ -723,7 +797,7 @@ KA_API void ka_output_close(ka_output* o)
         o->closedSampleRate = o->sampleRate;
     }
     o->channels = o->sampleRate = 0;
-    o->isExclusive = 0;
+    o->isExclusive = o->isLow24 = 0;
 }
 
 /* ---------------------------------------------------------------- producer side */
@@ -861,7 +935,7 @@ KA_API void ka_output_silence(ka_output* o)
 static int has_played_out(ka_output* o)
 {
     if (!o->deviceOpen) return 1;
-    return atomic_load(&o->heldFrames) >= ka_devices_lost_on_close(o->context.backend, o->isExclusive, o->device.playback.internalPeriodSizeInFrames, o->device.playback.internalPeriods);
+    return atomic_load(&o->heldFrames) >= ka_devices_lost_on_close(o->device.pContext->backend, o->isExclusive, o->device.playback.internalPeriodSizeInFrames, o->device.playback.internalPeriods);
 }
 
 KA_API int ka_output_is_silenced(ka_output* o)

@@ -49,6 +49,7 @@ add_library(kitara_audio_objects OBJECT
   src/ka_crossfade.c
   src/ka_equaliser.c
   src/ka_convert.c
+  src/ka_cards.c
   src/ka_devices.c
   src/ka_output.c
   src/miniaudio_impl.c)
@@ -90,3 +91,21 @@ target_include_directories(kitara_audio_tests PRIVATE include src "${KITARA_MINI
 target_compile_definitions(kitara_audio_tests PRIVATE KA_BUILDING)
 target_link_libraries(kitara_audio_tests PRIVATE ${KITARA_SYSTEM_LIBS})
 add_test(NAME kitara_audio_tests COMMAND kitara_audio_tests)
+
+if(UNIX AND NOT APPLE)
+  # Exclusive mode on Linux, with stand-ins for ALSA and PulseAudio. miniaudio loads those libraries by name, and gets the ones
+  # that the program is linked to. They have a folder of their own, where nothing else finds them.
+  set(KITARA_FAKES_DIR "${CMAKE_BINARY_DIR}/test-fakes")
+  add_library(kitara_fake_alsa SHARED tests/fake_alsa.c)
+  set_target_properties(kitara_fake_alsa PROPERTIES OUTPUT_NAME asound SOVERSION 2)
+  add_library(kitara_fake_pulse SHARED tests/fake_pulse.c)
+  set_target_properties(kitara_fake_pulse PROPERTIES OUTPUT_NAME pulse SOVERSION 0)
+  set_target_properties(kitara_fake_alsa kitara_fake_pulse PROPERTIES
+    C_VISIBILITY_PRESET default LIBRARY_OUTPUT_DIRECTORY "${KITARA_FAKES_DIR}")
+  add_executable(kitara_alsa_tests tests/alsa_tests.c $<TARGET_OBJECTS:kitara_audio_objects>)
+  target_include_directories(kitara_alsa_tests PRIVATE include src "${KITARA_MINIAUDIO_DIR}")
+  target_compile_definitions(kitara_alsa_tests PRIVATE KA_BUILDING)
+  target_link_libraries(kitara_alsa_tests PRIVATE kitara_fake_alsa kitara_fake_pulse ${KITARA_SYSTEM_LIBS})
+  add_test(NAME kitara_alsa_tests COMMAND kitara_alsa_tests)
+  set_tests_properties(kitara_alsa_tests PROPERTIES TIMEOUT 120)
+endif()

@@ -22,7 +22,7 @@ public sealed class OutputDeviceTests : MainWindowTestBase
 
     private Task PlayToneAsync(string name = "tone.wav") => _viewModel.OpenCommand.ExecuteAsync(TestMedia.WriteToneWav(_folder, name, 48000, 30 * 48000));
 
-    private (Window Preferences, ComboBox Picker) OpenPlayerTab(Func<IReadOnlyList<AudioDevice>>? listDevices = null, bool? offersExclusive = null)
+    private (Window Preferences, ComboBox Picker) OpenPlayerTab(Func<IReadOnlyList<AudioDevice>>? listDevices = null, bool? offersExclusive = null, IReadOnlyList<ExclusiveDevice>? forExclusive = null)
     {
         var window = ShowWindow(sections: w => AllSections(w, English, listDevices ?? (() =>
         {
@@ -30,7 +30,7 @@ public sealed class OutputDeviceTests : MainWindowTestBase
             var devices = _devices;
             Interlocked.Increment(ref _reads);
             return devices;
-        }), offersExclusive));
+        }), offersExclusive, forExclusive));
         var preferences = OpenPreferences(window);
         Part<TabControl>(preferences, "Tabs").SelectedIndex = 3;
         Dispatcher.UIThread.RunJobs();
@@ -248,6 +248,62 @@ public sealed class OutputDeviceTests : MainWindowTestBase
         Assert.Equal(Headphones.Device, _settings.Get(NowPlayingSettings.OutputDevice));
     }
 
+    // As on Linux: the cards have other identifiers and names than the outputs of the sound server.
+    private static readonly AudioDevice HeadphonesCard = new("hw:CARD=DAC,DEV=0", "USB DAC, USB Audio"), Hdmi = new("hw:CARD=PCH,DEV=3", "HDA Intel PCH, HDMI 0");
+    private static readonly ExclusiveDevice[] Cards = [new(Hdmi, []), new(HeadphonesCard, [Headphones.Device])];
+
+    [AvaloniaFact]
+    public void Where_exclusive_mode_has_other_devices_the_same_one_stays_chosen_and_comes_back()
+    {
+        _settings.Set(NowPlayingSettings.OutputDevice, Headphones.Device);
+        var (preferences, picker) = OpenPlayerTab(offersExclusive: true, forExclusive: Cards);
+        WaitForLines(picker, "Default device", "Speakers", "Headphones");
+        var mode = ModeOf(preferences);
+
+        mode.SelectedIndex = Exclusive;
+        Assert.Equal(["HDA Intel PCH, HDMI 0", "USB DAC, USB Audio"], LinesOf(picker));
+        Assert.Equal(1, picker.SelectedIndex);
+        mode.SelectedIndex = Shared;
+        Assert.Equal(["Default device", "Speakers", "Headphones"], LinesOf(picker));
+        Assert.Equal(2, picker.SelectedIndex);
+
+        // One that the other mode doesn't have comes back too, unless another one is picked meanwhile.
+        picker.SelectedIndex = 1;
+        mode.SelectedIndex = Exclusive;
+        Assert.Equal(0, picker.SelectedIndex);
+        mode.SelectedIndex = Shared;
+        Assert.Equal(1, picker.SelectedIndex);
+        mode.SelectedIndex = Exclusive;
+        picker.SelectedIndex = 1;
+        mode.SelectedIndex = Shared;
+        Assert.Equal(2, picker.SelectedIndex);
+
+        mode.SelectedIndex = Exclusive;
+        Click(Part<Button>(preferences, "ApplyButton"));
+        Assert.Equal((OutputMode.Exclusive, HeadphonesCard), (_settings.Get(NowPlayingSettings.OutputMode), _settings.Get(NowPlayingSettings.OutputDevice)));
+    }
+
+    [AvaloniaFact]
+    public void The_mode_can_be_chosen_before_the_devices_are_known()
+    {
+        using var isRead = new ManualResetEventSlim();
+        var (preferences, picker) = OpenPlayerTab(() =>
+        {
+            isRead.Wait(TimeSpan.FromSeconds(20));
+            return _devices;
+        }, offersExclusive: true, Cards);
+        ModeOf(preferences).SelectedIndex = Exclusive;
+        Assert.Empty(LinesOf(picker));
+        isRead.Set();
+
+        WaitForLines(picker, "HDA Intel PCH, HDMI 0", "USB DAC, USB Audio");
+        Assert.Equal(0, picker.SelectedIndex);
+        ModeOf(preferences).SelectedIndex = Shared;
+        Assert.Equal(0, picker.SelectedIndex);
+        Click(Part<Button>(preferences, "ApplyButton"));
+        Assert.Null(_settings.Get(NowPlayingSettings.OutputDevice));
+    }
+
     [AvaloniaFact]
     public async Task What_is_saved_of_exclusive_mode_holds_at_the_next_start()
     {
@@ -329,6 +385,22 @@ public sealed class OutputDeviceTests : MainWindowTestBase
         _nowPlaying.Play();
         UiWaitUntil(() => !_viewModel.Message.IsVisible, "it plays as chosen");
         Assert.True(_capture.Format.IsExclusive);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task One_that_shared_mode_does_not_have_was_not_found_and_the_default_device_plays(bool isInUse)
+    {
+        _capture.Devices = [Speakers, Headphones with { IsInUse = isInUse, RefusesExclusive = !isInUse, IsNotShared = true }];
+        _settings.Set(NowPlayingSettings.OutputDevice, Headphones.Device);
+        _settings.Set(NowPlayingSettings.OutputMode, OutputMode.Exclusive);
+
+        await PlayToneAsync();
+
+        WaitForMessage("Headphones was not found. Playing on the default device.");
+        Assert.Equal((Speakers, new AudioFormat(48000, 2)), (_capture.OpenDevice, _capture.Format));
+        Assert.Equal((OutputMode.Exclusive, Headphones.Device), (_settings.Get(NowPlayingSettings.OutputMode), _settings.Get(NowPlayingSettings.OutputDevice)));
     }
 
     [AvaloniaFact]

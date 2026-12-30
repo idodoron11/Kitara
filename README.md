@@ -6,8 +6,8 @@ audio format, a large tagged library, static and smart playlists, format convers
 CD ripping and burning, and syncing to phones and other devices.
 
 > Status: early development. Kitara scans folders and files into a library, lists its music by
-> artist and album, and plays it through the output device you choose, in shared mode or, on Windows,
-> exclusively at the rate of the file. The Now Playing list has a queue, shuffle, repeat, a skip list
+> artist and album, and plays it through the output device you choose, in shared mode or, on Windows
+> and Linux, exclusively at the rate of the file. The Now Playing list has a queue, shuffle, repeat, a skip list
 > and undo, and comes back after a restart. Hotkeys, header-bar buttons, fonts, language, and a light
 > and a dark theme can be set in Preferences. There are no playlists, no tag editing, and no sorting
 > or searching of the library yet.
@@ -91,7 +91,7 @@ how to open it (on macOS, clear the quarantine flag with `xattr -dr com.apple.qu
 | `src/Kitara.App` | Avalonia app: composition root, views, view models. The only project that references Avalonia. |
 | `src/Kitara.Platform` | Per-OS services (folders and the like). |
 | `src/Kitara.{Fields,Tags,Library,Audio,Playback,Playlists,Settings,Layout}` | Core modules. They never reference Avalonia or Platform. |
-| `native/` | The native wrapper (CMake): output rings (one per playing file, so they join without a gap), the sound processing in the audio callback (the equaliser, the volume, the fades and the crossfade), miniaudio output (miniaudio is patched for exclusive mode when it is configured: `cmake/patch_miniaudio.cmake`), capture output, and its C test program. |
+| `native/` | The native wrapper (CMake): output rings (one per playing file, so they join without a gap), the sound processing in the audio callback (the equaliser, the volume, the fades and the crossfade), miniaudio output (miniaudio is patched for exclusive mode when it is configured: `cmake/patch_miniaudio.cmake`), capture output, and its C tests, on Linux also with stand-ins for ALSA and PulseAudio. |
 | `tests/` | xUnit v3 test projects. |
 | `build/` | Packaging scripts and the macOS bundle's `Info.plist`. |
 | `external/ffmpeg/` | Kitara's FFmpeg: `build.sh` (built and released by the FFmpeg workflow as `ffmpeg-<version>-k<n>`) and `pin.json` (the pinned release and its SHA-256 per RID). |

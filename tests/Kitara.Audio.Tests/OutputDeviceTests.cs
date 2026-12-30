@@ -696,10 +696,66 @@ public sealed class OutputDeviceTests : IDisposable
     public void Listing_the_devices_of_this_computer_opens_none()
     {
         // There may be none, as in CI; each that there is can be told apart and shown.
-        var devices = AudioDevice.List().Devices;
+        var list = AudioDevice.List();
+        foreach (var devices in new[] { list.In(isExclusive: false), list.In(isExclusive: true) })
+        {
+            Assert.All(devices, device => Assert.False(string.IsNullOrWhiteSpace(device.Id) || string.IsNullOrWhiteSpace(device.Name)));
+            Assert.Equal(devices.Count, devices.Select(device => device.Id).Distinct().Count());
+            TestContext.Current.TestOutputHelper?.WriteLine(string.Join(Environment.NewLine, devices));
+        }
+    }
 
-        Assert.All(devices, device => Assert.False(string.IsNullOrWhiteSpace(device.Id) || string.IsNullOrWhiteSpace(device.Name)));
-        Assert.Equal(devices.Count, devices.Select(device => device.Id).Distinct().Count());
-        TestContext.Current.TestOutputHelper?.WriteLine(string.Join(Environment.NewLine, devices));
+    // As on Linux: a sound server has the devices of shared mode, and exclusive mode those of the cards.
+    private static readonly AudioDevice BuiltIn = new("sink-1", "Built-in Audio"), Usb = new("sink-2", "USB DAC Stereo"), Headset = new("sink-3", "Headset");
+    private static readonly AudioDevice Hdmi = new("hw:CARD=PCH,DEV=3", "PCH, HDMI 0"), Analog = new("hw:CARD=PCH,DEV=0", "PCH, Analog"), UsbCard = new("hw:CARD=DAC,DEV=0", "USB DAC, Audio");
+
+    private static AudioDeviceList ServerAndCards(AudioDevice? defaultDevice) =>
+        new([BuiltIn, Usb, Headset], defaultDevice) { ForExclusive = [new(Hdmi, []), new(Analog, [BuiltIn]), new(UsbCard, [Usb])] };
+
+    [Fact]
+    public void The_same_device_is_chosen_in_the_other_mode_under_its_own_identifier_there()
+    {
+        var list = ServerAndCards(BuiltIn);
+        Assert.Equal([Hdmi, Analog, UsbCard], list.In(isExclusive: true));
+        Assert.Equal([BuiltIn, Usb, Headset], list.In(isExclusive: false));
+
+        Assert.Equal(UsbCard, list.Counterpart(Usb, isExclusive: true));
+        Assert.Equal(Usb, list.Counterpart(UsbCard, isExclusive: false));
+        Assert.Equal(UsbCard, list.Counterpart(UsbCard, isExclusive: true));
+        Assert.Equal(Usb, list.Counterpart(Usb, isExclusive: false));
+        Assert.Null(list.Counterpart(null, isExclusive: false));
+        Assert.Null(list.Counterpart(Hdmi, isExclusive: false)); // the server doesn't have it: the default one
+
+        var gone = new AudioDevice("hw:CARD=Gone,DEV=0", "Gone");
+        Assert.Equal(gone, list.Counterpart(gone, isExclusive: true));
+        Assert.Equal(gone, list.Counterpart(gone, isExclusive: false));
+    }
+
+    [Fact]
+    public void Each_of_several_outputs_of_one_card_leads_to_it_and_it_leads_to_the_default_one()
+    {
+        AudioDevice second = new("sink-4", "USB DAC Line 2");
+        AudioDeviceList List(AudioDevice? defaultDevice) => new([BuiltIn, Usb, second], defaultDevice) { ForExclusive = [new(Hdmi, []), new(Analog, [BuiltIn]), new(UsbCard, [Usb, second])] };
+
+        Assert.All(new[] { Usb, second }, line => Assert.Equal(UsbCard, List(BuiltIn).Counterpart(line, isExclusive: true)));
+        Assert.All(new[] { Usb, second }, line => Assert.Equal(UsbCard, List(line).Counterpart(null, isExclusive: true)));
+        Assert.All(new[] { Usb, second }, line => Assert.Equal(line, List(line).Counterpart(UsbCard, isExclusive: false)));
+        Assert.Equal(Usb, List(BuiltIn).Counterpart(UsbCard, isExclusive: false));
+    }
+
+    [Fact]
+    public void Exclusive_mode_starts_on_the_device_in_use_or_else_on_the_first()
+    {
+        Assert.Equal(UsbCard, ServerAndCards(Usb).Counterpart(null, isExclusive: true));
+        Assert.Equal(UsbCard, ServerAndCards(Usb).Counterpart(Headset, isExclusive: true)); // which is no card
+        Assert.Equal(Hdmi, ServerAndCards(Headset).Counterpart(null, isExclusive: true));
+        Assert.Equal(Hdmi, ServerAndCards(null).Counterpart(null, isExclusive: true));
+        Assert.Null((ServerAndCards(Usb) with { ForExclusive = [] }).Counterpart(Usb, isExclusive: true));
+
+        // Elsewhere both modes have the same devices.
+        var list = new AudioDeviceList([BuiltIn, Usb], Usb);
+        Assert.Equal(Usb, list.Counterpart(null, isExclusive: true));
+        Assert.Equal(BuiltIn, list.Counterpart(BuiltIn, isExclusive: true));
+        Assert.Null(AudioDeviceList.Empty.Counterpart(null, isExclusive: true));
     }
 }

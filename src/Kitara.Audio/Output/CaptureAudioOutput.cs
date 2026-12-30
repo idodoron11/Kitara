@@ -96,6 +96,7 @@ public sealed class CaptureAudioOutput() : NativeAudioOutput(NativeMethods.Backe
 
         found.Opening?.Invoke();
         if (found.FailsToOpen) return AudioOutputError.NoOutputDevice;
+        if (!isExclusive && found.IsNotShared) return AudioOutputError.NotShared;
         if (isExclusive && (found.IsInUse || found.IsTaken)) return AudioOutputError.DeviceInUse;
         if (found.IsTaken) return AudioOutputError.NoOutputDevice;
         if (isExclusive && found.RefusesExclusive) return AudioOutputError.ExclusiveRefused;
@@ -152,4 +153,7 @@ public sealed record CaptureDevice(AudioDevice Device, int SampleRate, bool Fail
 
     /// <summary>It can't be opened exclusively at all.</summary>
     public bool RefusesExclusive { get; init; }
+
+    /// <summary>It is there for exclusive mode only, as a card on Linux that the sound server has no output for.</summary>
+    public bool IsNotShared { get; init; }
 }
