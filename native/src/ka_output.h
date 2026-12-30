@@ -12,6 +12,8 @@ ma_device_config ka_output_device_config(ka_output* output, uint32_t channels, c
 /* The open device. */
 ma_device* ka_output_device(ka_output* output);
 ma_context* ka_output_context(ka_output* output);
-ka_default_watch* ka_output_default_watch(ka_output* output);
+ka_device_watch* ka_output_device_watch(ka_output* output);
+/* From here on this is the device whose loss counts; NULL for none. */
+void ka_output_watch_for(ka_output* output, const ma_device_id* id);
 
 #endif

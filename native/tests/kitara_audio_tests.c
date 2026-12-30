@@ -1698,7 +1698,7 @@ static void test_windows_says_once_that_the_default_device_has_changed(void)
     ka_output* out = NULL;
     CHECK(ka_output_create(KA_BACKEND_DEVICE, &out) == KA_OK);
     if (!out) return;
-    IMMNotificationClient* client = (IMMNotificationClient*)ka_output_default_watch(out);
+    IMMNotificationClient* client = (IMMNotificationClient*)ka_output_device_watch(out);
     CHECK(client != NULL);
     if (client) {
         EDataFlow flows[] = { eRender, eCapture, eAll };
@@ -1712,7 +1712,115 @@ static void test_windows_says_once_that_the_default_device_has_changed(void)
     }
     ka_output_destroy(out);
 }
+
+/* What Windows and miniaudio call when a device goes. Nothing is opened, and the lost device never was there. */
+static void test_windows_says_that_the_open_device_has_gone_and_an_error_waits_for_that(void)
+{
+    ka_output* out = NULL;
+    CHECK(ka_output_create(KA_BACKEND_DEVICE, &out) == KA_OK);
+    if (!out) return;
+    ma_device_id gone;
+    ma_device_info there;
+    memset(&gone, 0, sizeof gone);
+    memcpy(gone.wasapi, L"{gone}", sizeof L"{gone}");
+    IMMNotificationClient* client = (IMMNotificationClient*)ka_output_device_watch(out);
+
+    CHECK(IMMNotificationClient_OnDeviceStateChanged(client, L"{gone}", DEVICE_STATE_UNPLUGGED) == S_OK);
+    ka_output_wake(out);
+    CHECK(ka_output_wait_events(out) == KA_EVENT_WAKE); /* it isn't open */
+
+    ka_output_watch_for(out, &gone); /* gone while it opened */
+    CHECK(ka_output_wait_events(out) == KA_EVENT_DEVICE_LOST);
+    CHECK(ka_output_has_failed(out));
+    CHECK(IMMNotificationClient_OnDeviceRemoved(client, L"{gone}") == S_OK);
+    ka_output_wake(out);
+    CHECK(ka_output_wait_events(out) == KA_EVENT_WAKE); /* once */
+
+    if (ka_devices_get_default(ka_output_context(out), &there) == 0) { /* not on a computer without one */
+        ka_output_watch_for(out, &there.id);
+        CHECK(IMMNotificationClient_OnDeviceStateChanged(client, L"{another}", DEVICE_STATE_UNPLUGGED) == S_OK);
+        ka_output_wake(out);
+        CHECK(ka_output_wait_events(out) == KA_EVENT_WAKE);
+    }
+    ka_output_destroy(out);
+}
 #endif
+
+static void test_a_lost_device_takes_no_more_frames_and_holds_nobody_up(void)
+{
+    ka_output* out = NULL;
+    uint32_t rate = 0;
+    static float frames[2 * 4800], heard[2 * 480], silence[2 * 480];
+    fill_sequence(frames, 1, 4800, 2);
+    CHECK(ka_output_create(KA_BACKEND_NULL, &out) == KA_OK);
+    CHECK(ka_output_open(out, 2, 0, NULL, &rate) == KA_OK);
+    CHECK(ka_output_write(out, 0, frames, 4800) == 4800);
+    ma_device* device = ka_output_device(out);
+    int64_t ticks = ka_output_ticks(out);
+    device->onData(device, heard, NULL, 480);
+    CHECK(ka_output_ticks(out) == ticks + 1);
+
+    CHECK(ka_output_start(out) == KA_OK);
+    ma_device_notification stopped;
+    memset(&stopped, 0, sizeof stopped);
+    stopped.pDevice = device;
+    stopped.type = ma_device_notification_type_stopped;
+    device->onNotification(&stopped);
+    CHECK(ka_output_wait_events(out) == KA_EVENT_DEVICE_LOST);
+    sleep_ms(50); /* a callback under way may still have taken some */
+    uint64_t position = ka_output_read_position(out, 0);
+    ticks = ka_output_ticks(out);
+    for (int ms = 0; ms < 5000 && ka_output_ticks(out) == ticks; ms += 5) sleep_ms(5); /* the device goes on asking */
+    CHECK(ka_output_ticks(out) != ticks);
+    CHECK(ka_output_read_position(out, 0) == position);
+    ka_output_silence(out);
+    CHECK(ka_output_is_silenced(out));
+    CHECK(ka_output_reopen(out, 0, NULL, &rate) == KA_OK);
+    CHECK(!ka_output_has_failed(out));
+    memset(heard, 1, sizeof heard);
+    device->onData(device, heard, NULL, 480);
+    CHECK(memcmp(heard, silence, sizeof heard) == 0); /* nothing was written yet */
+    ka_output_destroy(out);
+}
+
+/* Core Audio: miniaudio reroutes, and only its state says that the stream did not start again. */
+static void test_a_stream_that_does_not_start_on_the_new_default_device_is_lost(void)
+{
+    ka_output* out = NULL;
+    uint32_t rate = 0;
+    CHECK(ka_output_create(KA_BACKEND_NULL, &out) == KA_OK);
+    CHECK(ka_output_open(out, 2, 0, NULL, &rate) == KA_OK);
+    CHECK(ka_output_start(out) == KA_OK);
+    ma_device* device = ka_output_device(out);
+    ma_device_notification moved;
+    memset(&moved, 0, sizeof moved);
+    moved.pDevice = device;
+    moved.type = ma_device_notification_type_rerouted;
+    device->onNotification(&moved);
+    CHECK(ka_output_wait_events(out) == KA_EVENT_DEFAULT_CHANGED);
+    device->state.value = ma_device_state_stopped;
+    device->onNotification(&moved);
+    CHECK(ka_output_wait_events(out) == KA_EVENT_DEVICE_LOST);
+    device->state.value = ma_device_state_started;
+    ka_output_destroy(out);
+}
+
+static int g_wokenByStop;
+static ma_result wake_up(ma_device* device) { (void)device; g_wokenByStop++; return MA_SUCCESS; }
+
+/* A thread that waits for a device that has gone is woken by a stop only. */
+static void test_closing_a_running_device_wakes_its_thread(void)
+{
+    ka_output* out = NULL;
+    uint32_t rate = 0;
+    CHECK(ka_output_create(KA_BACKEND_NULL, &out) == KA_OK);
+    ka_output_context(out)->callbacks.onDeviceDataLoopWakeup = wake_up;
+    CHECK(ka_output_open(out, 2, 0, NULL, &rate) == KA_OK);
+    CHECK(ka_output_start(out) == KA_OK);
+    ka_output_close(out);
+    CHECK(g_wokenByStop == 1);
+    ka_output_destroy(out);
+}
 
 static void test_events_reach_the_waiting_thread_with_their_message(void)
 {
@@ -1795,8 +1903,12 @@ int main(void)
     test_a_device_is_opened_at_its_own_rate_and_never_moved_behind_the_host();
     test_an_output_is_silenced_once_the_device_has_played_what_it_took();
     test_a_list_over_a_dead_connection_is_read_over_a_new_one();
+    test_a_lost_device_takes_no_more_frames_and_holds_nobody_up();
+    test_a_stream_that_does_not_start_on_the_new_default_device_is_lost();
+    test_closing_a_running_device_wakes_its_thread();
 #if defined(_WIN32)
     test_windows_says_once_that_the_default_device_has_changed();
+    test_windows_says_that_the_open_device_has_gone_and_an_error_waits_for_that();
 #endif
     test_events_reach_the_waiting_thread_with_their_message();
     if (g_failures) fprintf(stderr, "%d check(s) failed\n", g_failures);

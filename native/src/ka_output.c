@@ -23,6 +23,10 @@
 #define OVERLAPS 4u /* the other deck, which it followed, is still heard */
 #define RISES 8u    /* it still fades in */
 #define CUTS 16u    /* only with OVERLAPS: the old deck has to be silent at once */
+/* Beside the events of the API: a device has gone, maybe the open one. */
+#define EVENT_ONE_LEFT (1u << 16)
+/* How long an error waits for the news that the device has gone, which can come after it. */
+#define LOSS_KNOWN_WITHIN_MS 500
 
 struct ka_output {
     int backend;
@@ -32,7 +36,7 @@ struct ka_output {
     int deviceOpen;
     int followsDefault;              /* the device was opened as the system's default one */
     ma_device_id defaultId;          /* that one, by the time it was opened */
-    ka_default_watch* defaultWatch;
+    ka_device_watch* deviceWatch;
     ka_deck decks[DECKS];
     int decksReady;
     /* The playing deck and the flags above, in one value, so the end of a deck and a host that changes
@@ -62,7 +66,11 @@ struct ka_output {
     _Atomic int captureRunning;   /* capture: the consumer may read */
     _Atomic int draining;         /* and is reading */
     _Atomic int deviceRunning;    /* device/null: started and not yet stopped or lost */
-    _Atomic int failed;           /* the open device was reported lost or failed */
+    _Atomic int failed;           /* the open device was reported lost or failed: it takes no frames any more */
+    _Atomic uint32_t ticks;       /* how often the device has asked for frames */
+    ma_mutex watchedLock;         /* between the thread that opens and the one that waits for events */
+    ma_device_id watchedId;       /* the open device, where its loss is noticed here */
+    int isWatched;
     _Atomic int stopRequested;    /* the host asked for the stop that miniaudio reports next */
     _Atomic uint32_t events;
     ma_event eventSignal;
@@ -72,13 +80,16 @@ struct ka_output {
 
 /* ---------------------------------------------------------------- notifications */
 
+static void write_message(ka_output* o, const char* message)
+{
+    ma_mutex_lock(&o->messageLock);
+    snprintf(o->message, sizeof o->message, "%s", message);
+    ma_mutex_unlock(&o->messageLock);
+}
+
 static void post_events(ka_output* o, uint32_t events, const char* message)
 {
-    if (message) {
-        ma_mutex_lock(&o->messageLock);
-        snprintf(o->message, sizeof o->message, "%s", message);
-        ma_mutex_unlock(&o->messageLock);
-    }
+    if (message) write_message(o, message);
     if (events & (KA_EVENT_DEVICE_LOST | KA_EVENT_ERROR)) atomic_store(&o->failed, 1);
     atomic_fetch_or(&o->events, events);
     ma_event_signal(&o->eventSignal);
@@ -94,6 +105,11 @@ static void on_notification(const ma_device_notification* n)
         if (wasRunning && !atomic_load(&o->stopRequested))
             post_events(o, KA_EVENT_DEVICE_LOST, "The output device stopped unexpectedly.");
     } else if (n->type == ma_device_notification_type_rerouted) {
+        /* Core Audio says so too when the stream then did not start on the other device. */
+        if (atomic_load(&o->deviceRunning) && ma_device_get_state(n->pDevice) == ma_device_state_stopped && atomic_exchange(&o->deviceRunning, 0)) {
+            post_events(o, KA_EVENT_DEVICE_LOST, "The output did not start on the new default device.");
+            return;
+        }
         post_events(o, KA_EVENT_DEFAULT_CHANGED, NULL); /* Core Audio and PulseAudio: the stream is on another device already */
     }
 }
@@ -102,6 +118,50 @@ static void on_notification(const ma_device_notification* n)
 static void on_default_changed(void* user)
 {
     post_events((ka_output*)user, KA_EVENT_DEFAULT_CHANGED, NULL);
+}
+
+/* Likewise. It can be any device, and to find out takes a lock and a while, so that is left to who waits for events. */
+static void on_one_left(void* user)
+{
+    post_events((ka_output*)user, EVENT_ONE_LEFT, NULL);
+}
+
+void ka_output_watch_for(ka_output* o, const ma_device_id* id)
+{
+    ma_mutex_lock(&o->watchedLock);
+    o->isWatched = o->deviceWatch && id;
+    if (o->isWatched) o->watchedId = *id;
+    ma_mutex_unlock(&o->watchedLock);
+    if (o->isWatched) on_one_left(o); /* it can have gone just before */
+}
+
+/* Under the lock, so that what is found is never taken for the next device. */
+static int find_loss(ka_output* o)
+{
+    ma_mutex_lock(&o->watchedLock);
+    int isLost = o->isWatched && ka_device_watch_is_gone(o->deviceWatch, &o->watchedId);
+    if (isLost) {
+        o->isWatched = 0; /* it is lost once */
+        atomic_store(&o->failed, 1);
+        write_message(o, "The output device has gone.");
+    }
+    ma_mutex_unlock(&o->watchedLock);
+    return isLost;
+}
+
+/* What the host is told: whether the open device was lost, and only if it wasn't, that it failed. */
+static uint32_t settle_events(ka_output* o, uint32_t pending)
+{
+    if (pending & (EVENT_ONE_LEFT | KA_EVENT_ERROR)) {
+        int isLost = find_loss(o);
+        for (int ms = 0; !isLost && (pending & KA_EVENT_ERROR) && o->deviceWatch && ms < LOSS_KNOWN_WITHIN_MS; ms += 20) {
+            if (!atomic_load(&o->failed) || (atomic_load(&o->events) & KA_EVENT_WAKE)) break;
+            ka_device_watch_wait(20);
+            isLost = find_loss(o);
+        }
+        if (isLost) pending = (pending & ~(uint32_t)KA_EVENT_ERROR) | KA_EVENT_DEVICE_LOST;
+    }
+    return pending & ~EVENT_ONE_LEFT;
 }
 
 static void on_log(void* user, ma_uint32 level, const char* message)
@@ -279,8 +339,10 @@ static void on_data(ma_device* device, void* output, const void* input, ma_uint3
     ka_output* o = (ka_output*)device->pUserData;
     float* dst = (float*)output;
     (void)input;
-    if (device->playback.internalSampleRate != o->sampleRate) {
-        /* The system has moved the stream to a device with another rate, which miniaudio would resample to. */
+    atomic_fetch_add_explicit(&o->ticks, 1, memory_order_relaxed);
+    if (device->playback.internalSampleRate != o->sampleRate || atomic_load(&o->failed)) {
+        /* The system has moved the stream to a device with another rate, which miniaudio would resample to; or the
+         * host was told that the output is lost, and goes on from here on another. */
         memset(dst, 0, (size_t)frameCount * o->channels * sizeof(float));
         return;
     }
@@ -350,6 +412,7 @@ KA_API int ka_output_create(int backend, ka_output** output)
     atomic_init(&o->draining, 0);
     atomic_init(&o->deviceRunning, 0);
     atomic_init(&o->failed, 0);
+    atomic_init(&o->ticks, 0);
     atomic_init(&o->stopRequested, 0);
     atomic_init(&o->events, 0);
     if (ma_event_init(&o->eventSignal) != MA_SUCCESS) { free(o); return KA_ERROR_OUT_OF_MEMORY; }
@@ -360,9 +423,17 @@ KA_API int ka_output_create(int backend, ka_output** output)
         free(o);
         return KA_ERROR_OUT_OF_MEMORY;
     }
+    if (ma_mutex_init(&o->watchedLock) != MA_SUCCESS) {
+        ma_mutex_uninit(&o->equaliserLock);
+        ma_mutex_uninit(&o->messageLock);
+        ma_event_uninit(&o->eventSignal);
+        free(o);
+        return KA_ERROR_OUT_OF_MEMORY;
+    }
 
     if (backend != KA_BACKEND_CAPTURE) {
         if (open_context(backend, &o->context) != KA_OK) {
+            ma_mutex_uninit(&o->watchedLock);
             ma_mutex_uninit(&o->equaliserLock);
             ma_mutex_uninit(&o->messageLock);
             ma_event_uninit(&o->eventSignal);
@@ -371,7 +442,7 @@ KA_API int ka_output_create(int backend, ka_output** output)
         }
         o->contextReady = 1;
         ma_log_register_callback(ma_context_get_log(&o->context), ma_log_callback_init(on_log, o));
-        o->defaultWatch = ka_default_watch_start(o->context.backend, on_default_changed, o);
+        o->deviceWatch = ka_device_watch_start(o->context.backend, on_default_changed, on_one_left, o);
     }
     *output = o;
     return KA_OK;
@@ -381,8 +452,9 @@ KA_API void ka_output_destroy(ka_output* o)
 {
     if (!o) return;
     ka_output_close(o);
-    ka_default_watch_stop(o->defaultWatch);
+    ka_device_watch_stop(o->deviceWatch);
     if (o->contextReady) ma_context_uninit(&o->context);
+    ma_mutex_uninit(&o->watchedLock);
     ma_mutex_uninit(&o->equaliserLock);
     ma_mutex_uninit(&o->messageLock);
     ma_event_uninit(&o->eventSignal);
@@ -418,7 +490,7 @@ ma_device_config ka_output_device_config(ka_output* o, uint32_t channels, const 
 
 ma_device* ka_output_device(ka_output* o) { return &o->device; }
 ma_context* ka_output_context(ka_output* o) { return &o->context; }
-ka_default_watch* ka_output_default_watch(ka_output* o) { return o->defaultWatch; }
+ka_device_watch* ka_output_device_watch(ka_output* o) { return o->deviceWatch; }
 
 /* Opens the consumer and empty decks for it. What happens to the sound on the way (the route, the fades) is the caller's. */
 static int open_consumer(ka_output* o, uint32_t channels, uint32_t sampleRate, const char* deviceId)
@@ -433,11 +505,12 @@ static int open_consumer(ka_output* o, uint32_t channels, uint32_t sampleRate, c
         if (deviceId && ka_devices_find_id(o->context.backend, deviceId, &id)) return KA_ERROR_NO_DEVICE;
         o->followsDefault = !deviceId;
         /* Before it opens: a change in between is then only noticed twice. */
-        if (o->followsDefault && o->defaultWatch && ka_devices_get_default(&o->context, &info) == 0) o->defaultId = info.id;
+        if (o->followsDefault && o->deviceWatch && ka_devices_get_default(&o->context, &info) == 0) o->defaultId = info.id;
 
         ma_device_config cfg = ka_output_device_config(o, channels, deviceId ? &id : NULL);
         if (ma_device_init(&o->context, &cfg, &o->device) != MA_SUCCESS) return KA_ERROR_NO_DEVICE;
         o->deviceOpen = 1;
+        ka_output_watch_for(o, &o->device.playback.id); /* the default one's too */
         rate = o->device.sampleRate;
         if (sampleRate != 0 && sampleRate != rate) {
             ka_output_close(o);
@@ -511,6 +584,11 @@ KA_API int ka_output_has_failed(ka_output* o)
     return o && atomic_load(&o->failed);
 }
 
+KA_API int64_t ka_output_ticks(ka_output* o)
+{
+    return !o || o->backend == KA_BACKEND_CAPTURE ? -1 : (int64_t)atomic_load_explicit(&o->ticks, memory_order_relaxed);
+}
+
 static int consumer_may_run(ka_output* o)
 {
     return o->backend == KA_BACKEND_CAPTURE ? atomic_load(&o->captureRunning)
@@ -559,7 +637,11 @@ KA_API void ka_output_close(ka_output* o)
     if (o->deviceOpen) {
         atomic_store(&o->stopRequested, 1);
         atomic_store(&o->deviceRunning, 0);
-        ma_device_uninit(&o->device); /* stops the device and waits for its thread */
+        ka_output_watch_for(o, NULL);
+        /* Closing waits for the device's thread, which can wait for a device that has gone: up to 5 s on Windows, and for
+         * ever on ALSA and PulseAudio. Only a stop wakes it. Core Audio has no such thread, and there it is the stop that can wait for ever. */
+        if (o->context.backend != ma_backend_coreaudio && ma_device_is_started(&o->device)) ma_device_stop(&o->device);
+        ma_device_uninit(&o->device);
         o->deviceOpen = 0;
     }
     if (o->decksReady) {
@@ -713,7 +795,7 @@ static int has_played_out(ka_output* o)
 KA_API int ka_output_is_silenced(ka_output* o)
 {
     if (!o || !o->isSilenced) return 0;
-    if (!consumer_may_run(o)) return 1;
+    if (!consumer_may_run(o) || atomic_load(&o->failed)) return 1;
     /* Held by a fade, no frame is taken either: the cut does not get on then, nor need it. */
     return (ka_fade_is_out(&o->cut) || ka_fade_is_out(&o->fade)) && has_played_out(o);
 }
@@ -775,7 +857,7 @@ KA_API uint32_t ka_output_wait_events(ka_output* o)
 {
     if (!o) return KA_EVENT_WAKE;
     for (;;) {
-        uint32_t pending = atomic_exchange(&o->events, 0);
+        uint32_t pending = settle_events(o, atomic_exchange(&o->events, 0));
         if (pending) return pending;
         ma_event_wait(&o->eventSignal);
     }

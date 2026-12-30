@@ -26,7 +26,7 @@
  * ka_output_flush / ka_output_end_of_stream; the control calls (list_devices, open, silence, reopen,
  * has_default_moved, start, stop, set_join, set_overlapping_join, play_deck, fade_out, fade_in, close, destroy) must not
  * overlap each other, nor, for open, reopen, start, stop, close and destroy, a producer. ka_output_set_volume,
- * ka_output_set_equaliser, ka_output_is_faded_out, ka_output_has_failed, ka_output_playing_deck, ka_output_is_overlapping, ka_output_frames_consumed, ka_output_read_position and
+ * ka_output_set_equaliser, ka_output_is_faded_out, ka_output_has_failed, ka_output_ticks, ka_output_playing_deck, ka_output_is_overlapping, ka_output_frames_consumed, ka_output_read_position and
  * ka_output_underrun_frames may be called from any thread. */
 #ifndef KITARA_AUDIO_H
 #define KITARA_AUDIO_H
@@ -67,8 +67,9 @@ enum ka_result {
 
 /* Bits returned by ka_output_wait_events. */
 enum ka_event {
-    KA_EVENT_DEVICE_LOST = 1, /* the device stopped without being asked to */
-    KA_EVENT_ERROR = 2,       /* the backend reported an error while running; see ka_output_error_message */
+    KA_EVENT_DEVICE_LOST = 1, /* the open device has gone, or stopped without being asked to */
+    KA_EVENT_ERROR = 2,       /* the backend reported an error while running, and the device is still there as far as
+                                 the system says (on Windows; elsewhere this is not asked); see ka_output_error_message */
     KA_EVENT_WAKE = 4,        /* ka_output_wake was called: the waiter should exit */
     KA_EVENT_DEFAULT_CHANGED = 8 /* the system has another default device; see ka_output_has_default_moved */
 };
@@ -98,8 +99,8 @@ KA_API int ka_output_list_devices(ka_output* output, ka_device* devices, int cap
 KA_API int ka_output_open(ka_output* output, uint32_t channels, uint32_t sampleRate, const char* deviceId, uint32_t* actualSampleRate);
 /* Has everything the output plays fall silent within 5 ms, without a click, whatever fades are under way,
  * and hold there: no more frames are taken until ka_output_reopen. ka_output_is_silenced says when it does, and when
- * closing the device takes nothing away that is still to be heard (up to 30 ms later on PulseAudio and ALSA); a
- * device that has stopped by itself never gets there. An output that is not started holds already. */
+ * closing the device takes nothing away that is still to be heard (up to 30 ms later on PulseAudio and ALSA). A
+ * device that takes no more frames without saying so never gets there; one that has failed, or is not started, holds already. */
 KA_API void ka_output_silence(ka_output* output);
 KA_API int ka_output_is_silenced(ka_output* output);
 /* Closes the open device and opens another one, or the same again, with empty decks whose positions start
@@ -114,8 +115,13 @@ KA_API int ka_output_reopen(ka_output* output, uint32_t sampleRate, const char* 
  * on Core Audio it is silent and takes no frames, since miniaudio's resampler would come in. A stream that the
  * system has moved to a device with the same rate just plays on. A control call; it asks the system. */
 KA_API int ka_output_has_default_moved(ka_output* output);
-/* Whether the open device has reported that it was lost or failed. Any thread. */
+/* Whether the open device has reported that it was lost or failed. It takes no more frames then, so the
+ * positions stay for the host to go on from. Any thread. */
 KA_API int ka_output_has_failed(ka_output* output);
+/* A number that changes as long as the started device asks for frames, about every 10 ms, also in a hold. When it
+ * stands still the device is as good as lost: not every system says so. -1 for a capture output, which has no
+ * time of its own. Any thread. */
+KA_API int64_t ka_output_ticks(ka_output* output);
 KA_API int ka_output_start(ka_output* output);
 KA_API int ka_output_stop(ka_output* output);
 KA_API void ka_output_close(ka_output* output);
@@ -213,7 +219,8 @@ KA_API uint32_t ka_output_capture_drain(ka_output* output, float* dst, uint32_t 
 /* Capture outputs only: raise notifications as a device would (for tests of the host's handling). */
 KA_API int ka_output_capture_raise(ka_output* output, uint32_t events, const char* message);
 
-/* Blocks until at least one event is pending, then returns and clears the pending bits. */
+/* Blocks until at least one event is pending, then returns and clears the pending bits. On Windows an error is held
+ * back for up to 500 ms while it is found out whether the device was lost. */
 KA_API uint32_t ka_output_wait_events(ka_output* output);
 /* Makes ka_output_wait_events return KA_EVENT_WAKE. */
 KA_API void ka_output_wake(ka_output* output);

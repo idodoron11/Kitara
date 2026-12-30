@@ -100,14 +100,15 @@ uint32_t ka_devices_lost_on_close(ma_backend backend, uint32_t periodFrames, uin
     }
 }
 
-/* ---------------------------------------------------------------- the default device on Windows */
+/* ---------------------------------------------------------------- the devices on Windows */
 
 #if defined(_WIN32)
 
-struct ka_default_watch {
+struct ka_device_watch {
     IMMNotificationClient client; /* first: COM's pointer to it is one to this */
     IMMDeviceEnumerator* enumerator;
-    void (*changed)(void* user);
+    void (*default_changed)(void* user);
+    void (*one_left)(void* user);
     void* user;
 };
 
@@ -127,18 +128,26 @@ static ULONG STDMETHODCALLTYPE client_release(IMMNotificationClient* self) { (vo
 
 static HRESULT STDMETHODCALLTYPE client_state_changed(IMMNotificationClient* self, LPCWSTR id, DWORD state)
 {
-    (void)self; (void)id; (void)state;
+    ka_device_watch* watch = (ka_device_watch*)self;
+    (void)id;
+    if (!(state & DEVICE_STATE_ACTIVE)) watch->one_left(watch->user);
     return S_OK;
 }
 
 static HRESULT STDMETHODCALLTYPE client_added(IMMNotificationClient* self, LPCWSTR id) { (void)self; (void)id; return S_OK; }
-static HRESULT STDMETHODCALLTYPE client_removed(IMMNotificationClient* self, LPCWSTR id) { (void)self; (void)id; return S_OK; }
+static HRESULT STDMETHODCALLTYPE client_removed(IMMNotificationClient* self, LPCWSTR id)
+{
+    ka_device_watch* watch = (ka_device_watch*)self;
+    (void)id;
+    watch->one_left(watch->user);
+    return S_OK;
+}
 
 static HRESULT STDMETHODCALLTYPE client_default_changed(IMMNotificationClient* self, EDataFlow flow, ERole role, LPCWSTR id)
 {
-    ka_default_watch* watch = (ka_default_watch*)self;
+    ka_device_watch* watch = (ka_device_watch*)self;
     (void)id;
-    if (flow == eRender && role == eConsole) watch->changed(watch->user); /* it comes once for each role; miniaudio opens this one */
+    if (flow == eRender && role == eConsole) watch->default_changed(watch->user); /* it comes once for each role; miniaudio opens this one */
     return S_OK;
 }
 
@@ -153,13 +162,14 @@ static IMMNotificationClientVtbl g_client = {
     client_state_changed, client_added, client_removed, client_default_changed, client_property_changed
 };
 
-ka_default_watch* ka_default_watch_start(ma_backend backend, void (*changed)(void* user), void* user)
+ka_device_watch* ka_device_watch_start(ma_backend backend, void (*default_changed)(void* user), void (*one_left)(void* user), void* user)
 {
     if (backend != ma_backend_wasapi) return NULL;
-    ka_default_watch* watch = (ka_default_watch*)calloc(1, sizeof *watch);
+    ka_device_watch* watch = (ka_device_watch*)calloc(1, sizeof *watch);
     if (!watch) return NULL;
     watch->client.lpVtbl = &g_client;
-    watch->changed = changed;
+    watch->default_changed = default_changed;
+    watch->one_left = one_left;
     watch->user = user;
     /* COM is there on every thread of the process while miniaudio's context is, which keeps a multithreaded apartment. */
     if (FAILED(CoCreateInstance(&enumeratorClass, NULL, CLSCTX_ALL, &enumeratorInterface, (void**)&watch->enumerator))) {
@@ -173,7 +183,7 @@ ka_default_watch* ka_default_watch_start(ma_backend backend, void (*changed)(voi
     return watch;
 }
 
-void ka_default_watch_stop(ka_default_watch* watch)
+void ka_device_watch_stop(ka_device_watch* watch)
 {
     if (!watch) return;
     if (watch->enumerator) {
@@ -183,14 +193,35 @@ void ka_default_watch_stop(ka_default_watch* watch)
     free(watch);
 }
 
+int ka_device_watch_is_gone(ka_device_watch* watch, const ma_device_id* id)
+{
+    IMMDevice* device;
+    DWORD state;
+    if (!watch || !watch->enumerator) return 0; /* nobody knows */
+    if (FAILED(IMMDeviceEnumerator_GetDevice(watch->enumerator, (const wchar_t*)id->wasapi, &device))) return 1;
+    int isGone = FAILED(IMMDevice_GetState(device, &state)) || !(state & DEVICE_STATE_ACTIVE);
+    IMMDevice_Release(device);
+    return isGone;
+}
+
+void ka_device_watch_wait(uint32_t milliseconds) { Sleep(milliseconds); }
+
 #else
 
-ka_default_watch* ka_default_watch_start(ma_backend backend, void (*changed)(void* user), void* user)
+ka_device_watch* ka_device_watch_start(ma_backend backend, void (*default_changed)(void* user), void (*one_left)(void* user), void* user)
 {
-    (void)backend; (void)changed; (void)user;
+    (void)backend; (void)default_changed; (void)one_left; (void)user;
     return NULL;
 }
 
-void ka_default_watch_stop(ka_default_watch* watch) { (void)watch; }
+int ka_device_watch_is_gone(ka_device_watch* watch, const ma_device_id* id)
+{
+    (void)watch; (void)id;
+    return 0;
+}
+
+void ka_device_watch_wait(uint32_t milliseconds) { (void)milliseconds; }
+
+void ka_device_watch_stop(ka_device_watch* watch) { (void)watch; }
 
 #endif
