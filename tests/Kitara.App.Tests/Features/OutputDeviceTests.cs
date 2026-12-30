@@ -283,13 +283,87 @@ public sealed class OutputDeviceTests : MainWindowTestBase
     }
 
     [AvaloniaFact]
-    public async Task A_device_that_cannot_be_had_exclusively_stops_playback_with_the_message()
+    public async Task A_device_that_another_program_has_exclusively_stops_playback_with_the_message()
     {
-        _capture.Devices = [Speakers, Headphones with { IsInUse = true }];
+        _capture.Devices = [Speakers, Headphones with { IsTaken = true }];
         _settings.Set(NowPlayingSettings.OutputDevice, Headphones.Device);
         _settings.Set(NowPlayingSettings.OutputMode, OutputMode.Exclusive);
 
         await PlayToneAsync();
+
+        WaitForMessage("No output device could be opened. Check your output device.");
+        Assert.Equal(PlayerState.Stopped, _nowPlaying.Current.State);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true, "Headphones is in use by another program. Playing in shared mode.")]
+    [InlineData(false, "Headphones doesn't allow exclusive mode. Playing in shared mode.")]
+    public async Task A_device_that_is_not_had_exclusively_plays_in_shared_mode_and_that_is_said_once_at_each_start(bool isInUse, string message)
+    {
+        _capture.Devices = [Speakers, Headphones with { IsInUse = isInUse, RefusesExclusive = !isInUse }];
+        _settings.Set(NowPlayingSettings.OutputDevice, Headphones.Device);
+        _settings.Set(NowPlayingSettings.OutputMode, OutputMode.Exclusive);
+
+        await PlayToneAsync();
+        WaitForMessage(message);
+        Assert.Equal((Headphones.Device, new AudioFormat(44100, 2), PlayerState.Playing), (_capture.OpenDevice!.Device, _capture.Format, _nowPlaying.Current.State));
+        var (preferences, picker) = OpenPlayerTab(offersExclusive: true);
+        WaitForLines(picker, "Speakers", "Headphones");
+        Assert.Equal((Exclusive, 1), (ModeOf(preferences).SelectedIndex, picker.SelectedIndex));
+        Assert.Equal(OutputMode.Exclusive, _settings.Get(NowPlayingSettings.OutputMode));
+
+        _viewModel.Message.DismissCommand.Execute(null);
+        await PlayToneAsync("another.wav");
+        UiWaitUntil(() => _nowPlaying.Current.Playing?.Entry.Path.EndsWith("another.wav", StringComparison.Ordinal) == true, "the other plays");
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(_viewModel.Message.IsVisible);
+
+        _nowPlaying.Stop();
+        UiWaitUntil(() => _nowPlaying.Current.State == PlayerState.Stopped, "it has stopped");
+        _nowPlaying.Play();
+        WaitForMessage(message);
+
+        _nowPlaying.Stop();
+        UiWaitUntil(() => _nowPlaying.Current.State == PlayerState.Stopped, "it has stopped again");
+        _capture.Devices = [Speakers, Headphones];
+        _nowPlaying.Play();
+        UiWaitUntil(() => !_viewModel.Message.IsVisible, "it plays as chosen");
+        Assert.True(_capture.Format.IsExclusive);
+    }
+
+    [AvaloniaFact]
+    public async Task Shared_mode_instead_is_said_beside_a_failure_and_gives_way_to_a_missing_device()
+    {
+        const string InUse = "Headphones is in use by another program. Playing in shared mode.";
+        _capture.Devices = [Speakers, Headphones with { IsInUse = true }];
+        _settings.Set(NowPlayingSettings.OutputDevice, Headphones.Device);
+        _settings.Set(NowPlayingSettings.OutputMode, OutputMode.Exclusive);
+        await PlayToneAsync();
+        WaitForMessage(InUse);
+
+        await _viewModel.OpenCommand.ExecuteAsync(Path.Combine(_folder, "missing.flac"));
+        UiWaitUntil(() => _viewModel.Message.Text.Contains("missing.flac", StringComparison.Ordinal), "the failure shows");
+        Assert.EndsWith(" " + InUse, _viewModel.Message.Text, StringComparison.Ordinal);
+
+        _viewModel.Message.DismissCommand.Execute(null);
+        await PlayToneAsync();
+        _capture.SimulateUnplugged(_capture.Devices[1]);
+        WaitForMessage(Lost);
+        _nowPlaying.Play();
+        WaitForMessage("Headphones was not found. Playing on the default device.");
+    }
+
+    [AvaloniaFact]
+    public async Task When_shared_mode_instead_is_lost_too_only_the_failure_is_said()
+    {
+        _capture.Devices = [Speakers, Headphones with { IsInUse = true }];
+        _settings.Set(NowPlayingSettings.OutputDevice, Headphones.Device);
+        _settings.Set(NowPlayingSettings.OutputMode, OutputMode.Exclusive);
+        await PlayToneAsync();
+        WaitForMessage("Headphones is in use by another program. Playing in shared mode.");
+
+        _capture.Devices = [Speakers, Headphones with { IsTaken = true }];
+        _capture.SimulateError("The other program has it now.");
 
         WaitForMessage("No output device could be opened. Check your output device.");
         Assert.Equal(PlayerState.Stopped, _nowPlaying.Current.State);
