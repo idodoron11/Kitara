@@ -526,7 +526,6 @@ public sealed class SkipCrossfadeTests : OverlapTestBase
         finally
         {
             output.LetGo(); // else the engine waits for that disk
-            _time.Run();
         }
     }
 
@@ -643,7 +642,6 @@ public sealed class SkipCrossfadeTests : OverlapTestBase
     {
         await SkipToAsync(moment);
         var last = _player.OpenAsync(_other, Overlap);
-        _time.Run(); // closing waits for a cut that nobody takes
 
         _player.Dispose();
 

@@ -43,7 +43,6 @@ public sealed class NowPlayingExclusiveTests : LibraryTestBase
     public override void Dispose()
     {
         _recorder.Dispose();
-        _time.Run(); // closing waits for a cut that nobody takes
         _nowPlaying.Dispose();
         _player.Dispose();
         _engine.Dispose();
@@ -53,12 +52,28 @@ public sealed class NowPlayingExclusiveTests : LibraryTestBase
 
     // ------------------------------------------------------------------ Tracks and listening
 
-    /// <summary>Counts how often a device was asked for exclusively.</summary>
+    /// <summary>Counts how often a device was asked for exclusively, and knows whether it runs.</summary>
     private sealed class TriesOutput(IAudioOutput inner) : ListenedOutput(inner)
     {
         private int _tries;
 
+        private volatile bool _runs;
+
         public int Tries => Volatile.Read(ref _tries);
+
+        public bool Runs => _runs;
+
+        public override AudioOutputResult Start()
+        {
+            _runs = true;
+            return base.Start();
+        }
+
+        public override AudioOutputResult Stop()
+        {
+            _runs = false;
+            return base.Stop();
+        }
 
         public override AudioOutputResult Open(AudioFormat format, AudioDevice? device)
         {
@@ -129,6 +144,12 @@ public sealed class NowPlayingExclusiveTests : LibraryTestBase
             Assert.True(DateTime.UtcNow < deadline, $"timed out waiting until {what}; heard {string.Join(", ", _runs)}; {_player.Current}");
             if (Hear() == 0) Thread.Sleep(1);
         }
+    }
+
+    /// <summary>Hears the fade out of a pause, and waits until the player knows that it is over: a Play before that only turns the fade around.</summary>
+    private void HearUntilPaused()
+    {
+        HearUntil(() => _nowPlaying.Current.State == PlayerState.Paused && !_output.Runs, "it is paused"); // the player stops the output then
     }
 
     private void HearUntilStopped() => HearUntil(() => !_nowPlaying.Current.IsPlayingOrPaused, "it has stopped");
@@ -225,7 +246,6 @@ public sealed class NowPlayingExclusiveTests : LibraryTestBase
         using var output = new CaptureAudioOutput { Devices = [_dac] };
         using var engine = new AudioEngine(output, NullLogger<AudioEngine>.Instance);
         using var player = new Player(engine, NullLogger<Player>.Instance, _time);
-        using var end = _time.RunAtEnd(); // closing waits for a cut that nobody takes
         void TakeUntil(Func<bool> condition, string what)
         {
             var deadline = DateTime.UtcNow.AddSeconds(20);
@@ -265,7 +285,7 @@ public sealed class NowPlayingExclusiveTests : LibraryTestBase
 
         _nowPlaying.Pause();
         _nowPlaying.Settle(_player); // before more is taken: all of it is over in no time
-        HearUntil(() => _nowPlaying.Current.State == PlayerState.Paused && _engine.IsFadedOut, "it is paused");
+        HearUntilPaused();
         await _player.HoldNextAsync();
         Assert.Equal(new AudioFormat(Cd, 2, IsExclusive: true), _capture.Format);
 
@@ -285,14 +305,13 @@ public sealed class NowPlayingExclusiveTests : LibraryTestBase
         {
             _nowPlaying.Pause();
             _nowPlaying.Settle(_player); // before more is taken: all of it is over in no time
-            HearUntil(() => _nowPlaying.Current.State == PlayerState.Paused && _engine.IsFadedOut, "it is paused");
+            HearUntilPaused();
         }
 
         await _player.HoldNextAsync();
         Assert.Equal(new AudioFormat(Cd, 2, IsExclusive: true), _capture.Format);
         _player.LetNextStart();
         _output.Listen = () => Hear();
-        _time.Run(); // the cut is only taken when the output closes
 
         _nowPlaying.Dispose();
         _player.Dispose(); // before the engine: that would close the device in any case
@@ -340,7 +359,7 @@ public sealed class NowPlayingExclusiveTests : LibraryTestBase
         HearUntilPlaying('A', Cd);
         _nowPlaying.Pause();
         _nowPlaying.Settle(_player); // before more is taken: all of it is over in no time
-        HearUntil(() => _nowPlaying.Current.State == PlayerState.Paused && _engine.IsFadedOut, "it is paused");
+        HearUntilPaused();
         await _player.HoldNextAsync();
 
         _capture.SimulateUnplugged(_dac);
@@ -365,7 +384,7 @@ public sealed class NowPlayingExclusiveTests : LibraryTestBase
         {
             _nowPlaying.Pause();
             _nowPlaying.Settle(_player); // before more is taken: all of it is over in no time
-            HearUntil(() => _nowPlaying.Current.State == PlayerState.Paused && _engine.IsFadedOut, "it is paused");
+            HearUntilPaused();
         }
 
         await _player.HoldNextAsync();
@@ -454,7 +473,7 @@ public sealed class NowPlayingExclusiveTests : LibraryTestBase
         HearUntil(() => _engine.Position.TotalSeconds > 3.1, "it is there");
         _nowPlaying.Pause();
         _nowPlaying.Settle(_player);
-        HearUntil(() => _nowPlaying.Current.State == PlayerState.Paused && _engine.IsFadedOut, "it is paused");
+        HearUntilPaused();
         _nowPlaying.Play();
         _nowPlaying.Settle(_player);
         HearUntil(() => _nowPlaying.Current.State == PlayerState.Playing, "it plays again");
@@ -590,7 +609,7 @@ public sealed class NowPlayingExclusiveTests : LibraryTestBase
         WaitUntil(() => _nowPlaying.Current is { State: PlayerState.Playing, MissingDevice: "Dac" }, "the default one plays");
         _nowPlaying.Pause();
         _nowPlaying.Settle(_player);
-        HearUntil(() => _nowPlaying.Current.State == PlayerState.Paused && _engine.IsFadedOut, "it is paused again");
+        HearUntilPaused();
         await _player.HoldNextAsync();
         Allow();
 

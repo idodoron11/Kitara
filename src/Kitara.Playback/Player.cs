@@ -97,7 +97,7 @@ public sealed partial class Player : IPlayer
     private int _heardFile; // counts, on Playback's thread, the files the engine plays: one asked for only becomes that once the one before has faded out or ended
     private int _firstOnOutput; // of those: the first that the output played since it opened
     private volatile Fades _fades = Fades.Smooth;
-    private readonly TimeProvider _time;
+    private readonly TimeProvider _time, _closingTime;
     private TimeSpan? _heldUpAt; // where a crossfade stands still
     private long _heldUpSince;
     private readonly ITimer _fadeTimer; // runs out when a fade takes too long
@@ -112,9 +112,12 @@ public sealed partial class Player : IPlayer
     private OutputLoss? _loss; // likewise
     private PlayerError? _brokenOnPause; // the file broke while paused: Play fails with it
 
-    public Player(IAudioEngine engine, ILogger<Player> logger, TimeProvider? time = null)
+    /// <param name="time">What the player's limits and waits go by, all but one.</param>
+    /// <param name="closingTime">What <see cref="ClosingLimit"/> goes by. The player's thread stands still for it, so it is the real time unless told otherwise, even when <paramref name="time"/> isn't.</param>
+    public Player(IAudioEngine engine, ILogger<Player> logger, TimeProvider? time = null, TimeProvider? closingTime = null)
     {
         _time = time ?? TimeProvider.System;
+        _closingTime = closingTime ?? TimeProvider.System;
         _fadeTimer = _time.CreateTimer(_ => OnFadeTakesTooLong(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         _engine = engine;
         _logger = logger;
@@ -244,9 +247,9 @@ public sealed partial class Player : IPlayer
     {
         if (IsSounding)
         {
-            var since = _time.GetTimestamp();
+            var since = _closingTime.GetTimestamp();
             _engine.FadeOut(TimeSpan.Zero);
-            SpinWait.SpinUntil(() => _engine.IsFadedOut || _time.GetElapsedTime(since) >= ClosingLimit);
+            SpinWait.SpinUntil(() => _engine.IsFadedOut || _closingTime.GetElapsedTime(since) >= ClosingLimit);
         }
 
         _engine.Close();

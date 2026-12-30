@@ -23,7 +23,7 @@ internal abstract class ForwardingOutput(IAudioOutput inner) : IAudioOutput
 
     public AudioFormat Format => inner.Format;
 
-    public AudioOutputResult Start() => inner.Start();
+    public virtual AudioOutputResult Start() => inner.Start();
 
     public virtual AudioOutputResult Stop() => inner.Stop();
 
