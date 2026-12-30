@@ -174,6 +174,7 @@ public sealed class NowPlayingExclusiveTests : LibraryTestBase
 
         _nowPlaying.Next();
         _nowPlaying.Seek(TimeSpan.FromSeconds(2));
+        _nowPlaying.Settle(_player);
         HearUntilStopped();
 
         Assert.InRange(_runs[^1].Frames, High / 2, High); // but for the fade in
@@ -203,6 +204,7 @@ public sealed class NowPlayingExclusiveTests : LibraryTestBase
         Assert.Null(await player.PrepareNextAsync(Path.Combine(_music, "B.wav")));
         TakeUntil(() => engine.Position.TotalSeconds > 0.95, "it is near its end");
         player.Pause(); // the fade is longer than what is left
+        await player.HoldNextAsync(); // it fades by now
         TakeUntil(() => engine.HasEnded && engine.IsFadedOut, "it is over");
         await player.HoldNextAsync();
         player.LetNextStart();
@@ -225,6 +227,7 @@ public sealed class NowPlayingExclusiveTests : LibraryTestBase
         HearUntilPlaying('A', Cd);
 
         _nowPlaying.Pause();
+        _nowPlaying.Settle(_player); // before more is taken: all of it is over in no time
         HearUntil(() => _nowPlaying.Current.State == PlayerState.Paused && _engine.IsFadedOut, "it is paused");
         await _player.HoldNextAsync();
         Assert.Equal(new AudioFormat(Cd, 2, IsExclusive: true), _capture.Format);
@@ -239,6 +242,8 @@ public sealed class NowPlayingExclusiveTests : LibraryTestBase
     {
         await _nowPlaying.PlayNowAsync(await AddAsync(('A', Cd, 1), ('B', High, 1)), 0);
         HearUntilPlaying('A', Cd / 2);
+        WaitUntil(() => !_engine.CanJoinPrepared, "the next is prepared");
+        _nowPlaying.Settle(_player);
         _capture.Devices = [_dac with { IsInUse = true }];
 
         HearUntilStopped();
@@ -252,6 +257,8 @@ public sealed class NowPlayingExclusiveTests : LibraryTestBase
     {
         await _nowPlaying.PlayNowAsync(await AddAsync(('A', Cd, 1), ('B', High, 1)), 0);
         HearUntilPlaying('A', Cd / 2);
+        WaitUntil(() => !_engine.CanJoinPrepared, "the next is prepared");
+        _nowPlaying.Settle(_player);
         _capture.Devices = [_capture.Devices[0]]; // nobody says so
 
         HearUntil(() => _nowPlaying.Current.State == PlayerState.Paused, "it is paused");
@@ -269,6 +276,7 @@ public sealed class NowPlayingExclusiveTests : LibraryTestBase
         await _nowPlaying.PlayNowAsync(await AddAsync(('A', Cd, 3)), 0);
         HearUntilPlaying('A', Cd);
         _nowPlaying.Pause();
+        _nowPlaying.Settle(_player); // before more is taken: all of it is over in no time
         HearUntil(() => _nowPlaying.Current.State == PlayerState.Paused && _engine.IsFadedOut, "it is paused");
         await _player.HoldNextAsync();
 
@@ -293,6 +301,7 @@ public sealed class NowPlayingExclusiveTests : LibraryTestBase
         if (isPaused)
         {
             _nowPlaying.Pause();
+            _nowPlaying.Settle(_player); // before more is taken: all of it is over in no time
             HearUntil(() => _nowPlaying.Current.State == PlayerState.Paused && _engine.IsFadedOut, "it is paused");
         }
 
