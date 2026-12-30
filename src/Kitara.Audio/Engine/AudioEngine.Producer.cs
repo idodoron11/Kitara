@@ -26,7 +26,10 @@ public sealed partial class AudioEngine
 
         public bool HasEnded => _ended;
 
-        /// <summary>It is the file that plays as far as the controlling thread knows; what happens to another waits until it is.</summary>
+        /// <summary>
+        /// It is the file that plays as far as the controlling thread knows; what happens to another waits until it is. Whoever
+        /// acts on that asks under the lock of the ends: else it can have been left since, however short the way is.
+        /// </summary>
         private bool IsOpenFile => engine._file == file;
 
         /// <summary>Seeks the decoder and decodes the first chunk, writing nothing. A failure is reported, and nothing follows then.</summary>
@@ -230,17 +233,14 @@ public sealed partial class AudioEngine
                 engine.Ended?.Invoke(engine, EventArgs.Empty);
             }
 
-            var fades = engine._fadesOut; // before asking about the last one
-            if (fades == engine._fadesReported || !engine.IsFadedOut) return;
-            engine._fadesReported = fades;
-            engine.FadedOut?.Invoke(engine, EventArgs.Empty);
+            if (HasJustFadedOut()) engine.FadedOut?.Invoke(engine, EventArgs.Empty);
         }
 
         private void ReportJoin()
         {
             lock (engine._endLock) // a switch to this file is not a join
             {
-                if (_isJoinReported || IsOpenFile || engine._output.PlayingDeck != file.Deck) return;
+                if (_isJoinReported || IsOpenFile || file.IsLeft || engine._output.PlayingDeck != file.Deck) return;
                 _isJoinReported = true;
             }
 
@@ -252,9 +252,20 @@ public sealed partial class AudioEngine
         {
             lock (engine._endLock)
             {
-                if (_isOver || !_isEndMarked || engine._joins || engine._output.IsOverlapping) return false;
+                if (!IsOpenFile || _isOver || !_isEndMarked || engine._joins || engine._output.IsOverlapping) return false;
                 if (engine._output.ReadPosition(file.Deck) < engine._written[file.Deck]) return false;
                 return _isOver = _ended = true;
+            }
+        }
+
+        private bool HasJustFadedOut()
+        {
+            lock (engine._endLock)
+            {
+                var fades = engine._fadesOut; // before asking about the last one
+                if (!IsOpenFile || fades == engine._fadesReported || !engine.IsFadedOut) return false;
+                engine._fadesReported = fades;
+                return true;
             }
         }
 
@@ -317,8 +328,13 @@ public sealed partial class AudioEngine
                 if (_hasLeftDeck) return; // another producer makes this one's frames
             }
 
-            _failure = null;
-            engine.RaiseFailed(ErrorOf(failure), failure.Message);
+            lock (engine._endLock)
+            {
+                if (!IsOpenFile) return;
+                _failure = null;
+            }
+
+            engine.RaiseFailed(ErrorOf(failure), failure.Message, file.Path);
         }
     }
 }

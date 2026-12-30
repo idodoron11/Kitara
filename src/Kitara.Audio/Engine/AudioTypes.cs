@@ -60,9 +60,12 @@ public sealed record AudioOpenResult(AudioError Error, AudioFileInfo? File, stri
 }
 
 /// <summary>Raised when playback of the open file fails after it started.</summary>
-public sealed class AudioFailedEventArgs(AudioError error, string message) : EventArgs
+/// <param name="path">The file that failed, which by the time this is heard can have made way for the next; null when it was the output.</param>
+public sealed class AudioFailedEventArgs(AudioError error, string message, string? path = null) : EventArgs
 {
     public AudioError Error { get; } = error;
 
     public string Message { get; } = message;
+
+    public string? Path { get; } = path;
 }

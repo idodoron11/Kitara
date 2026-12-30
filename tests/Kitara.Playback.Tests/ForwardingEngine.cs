@@ -119,6 +119,18 @@ internal sealed class BreakingEngine(IAudioEngine inner) : ForwardingEngine(inne
 
     public override bool HasOutputFailed => _isBroken || base.HasOutputFailed;
 
+    /// <summary>Runs just before the player's thread makes the file that has started the open one.</summary>
+    public Action? Following { get; set; }
+
+    public override AudioFileInfo? FollowJoin()
+    {
+        Following?.Invoke();
+        return base.FollowJoin();
+    }
+
+    /// <summary>Reports that a file failed, which has nothing to do with the output.</summary>
+    public void BreakFile(string path) => _broke?.Invoke(this, new AudioFailedEventArgs(AudioError.CorruptFile, "broke", path));
+
     private volatile bool _failsToPlayOnce;
     private int _lets;
 

@@ -885,7 +885,7 @@ public sealed partial class Player : IPlayer
     {
         var error = new PlayerError(e.Error, _current.Path ?? "", e.Message);
         // The output goes on from one file to the next, so when it fails the one that is heard by now does.
-        if (error.IsOfOutput ? IsWithoutOutput || file < _firstOnOutput || !_engine.HasOutputFailed : file != _heardFile) return;
+        if (error.IsOfOutput ? IsWithoutOutput || file < _firstOnOutput || !_engine.HasOutputFailed : file != _heardFile || (e.Path is { } failed && failed != _current.Path)) return;
         if (error.IsOfOutput)
         {
             LoseOutput(e);

@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -606,6 +607,46 @@ public sealed class CrossfadeTests : IDisposable
         foreach (var path in Directory.GetFiles(_folder)) File.Delete(path);
     }
 
+    [UnsafeAccessor(UnsafeAccessorKind.Field, Name = "_endLock")]
+    private static extern ref Lock EndLockOf(AudioEngine engine);
+
+    /// <summary>Its producer had found that it is the open one, and was then held up until the overlap was over.</summary>
+    [Fact]
+    public async Task A_file_that_was_left_has_no_end_however_late_that_is_looked_at()
+    {
+        var output = new KnowsEnds(_capture);
+        _engine.Dispose();
+        _engine = StartEngine(output);
+        Start(Left(2));
+        await FollowWithAsync(Right(5), Of(1));
+        Take(Rate * 5 / 4);
+        Assert.True(SpinWait.SpinUntil(() => output.HasEnd, TimeSpan.FromSeconds(20)), "all of the first is in its deck");
+        await Task.Delay(100, TestContext.Current.CancellationToken); // and the second has filled its own
+
+        lock (EndLockOf(_engine))
+        {
+            Thread.Sleep(100); // it looks every 5 ms, and now waits for the lock
+            _engine.FollowJoin();
+            Take(Rate * 3 / 4);
+            Assert.False(_capture.IsOverlapping);
+        }
+
+        _engine.Close(); // waits for it
+        Assert.Equal(0, _ends);
+    }
+
+    /// <summary>Knows whether all of the file in the first deck was written.</summary>
+    private sealed class KnowsEnds(IAudioOutput inner) : ForwardingOutput(inner)
+    {
+        public volatile bool HasEnd;
+
+        public override void MarkEndOfStream(int deck, bool isComplete)
+        {
+            base.MarkEndOfStream(deck, isComplete);
+            if (deck == 0) HasEnd = true;
+        }
+    }
+
     [Fact]
     public async Task Files_crossfade_on_a_device_that_runs_in_real_time_without_an_underrun()
     {
@@ -621,7 +662,10 @@ public sealed class CrossfadeTests : IDisposable
             Assert.Equal(path, _engine.FollowJoin()!.Path);
         }
 
-        Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref _ends) == 1, TimeSpan.FromSeconds(10)));
+        var before = Volatile.Read(ref _ends); // a file that is over before the next one is ready has an end of its own
+        Assert.True(
+            SpinWait.SpinUntil(() => Volatile.Read(ref _ends) == 1, TimeSpan.FromSeconds(10)),
+            $"{_ends} ends were raised, {before} of them before the last file was the open one; that is at {_engine.Position}, has ended: {_engine.HasEnded}, overlaps: {output.IsOverlapping}, the output has failed: {output.HasFailed}");
         Assert.Equal(0, output.UnderrunFrames);
     }
 }
