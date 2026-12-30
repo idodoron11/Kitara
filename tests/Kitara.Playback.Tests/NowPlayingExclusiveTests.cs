@@ -343,7 +343,7 @@ public sealed class NowPlayingExclusiveTests : LibraryTestBase
         Assert.Equal((1, new AudioFormat(48000, 2)), (_breaking.Moves - moves, _capture.Format));
         Assert.Equal((play, isPaused ? PlayerState.Paused : PlayerState.Playing), (_nowPlaying.Current.Playing!.Entry.Id, _nowPlaying.Current.State));
         Assert.InRange(_engine.Position.TotalSeconds, 1, 2);
-        Assert.InRange(_nowPlaying.Current.Position.TotalSeconds, 0.9, 2);
+        WaitUntil(() => _nowPlaying.Current.Position.TotalSeconds is >= 0.9 and <= 2, "the position is published"); // now and then while it plays, and all of this can be sooner
         AssertNoFailure();
     }
 
