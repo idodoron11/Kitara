@@ -2230,7 +2230,7 @@ static void test_windows_says_why_a_device_is_not_had_exclusively(void)
     CHECK(ka_output_open(out, 2, 44100, "{fake}", 1, &rate) == KA_OK);
     CHECK(rate == 48000);
     g_win.opens = E_FAIL;
-    CHECK(ka_output_open(out, 2, 44100, "{fake}", 1, &rate) == KA_ERROR_NO_DEVICE);
+    CHECK(ka_output_open(out, 2, 44100, "{fake}", 1, &rate) == KA_ERROR_EXCLUSIVE_REFUSED);
     CHECK(g_win.clients == 0);
     g_win.opensAt = 0;
 
@@ -2244,7 +2244,8 @@ static void test_windows_says_why_a_device_is_not_had_exclusively(void)
         { AUDCLNT_E_DEVICE_INVALIDATED, S_OK, 1, KA_ERROR_NO_DEVICE },
         { AUDCLNT_E_UNSUPPORTED_FORMAT, S_OK, 0, KA_ERROR_NO_DEVICE },
         { AUDCLNT_E_SERVICE_NOT_RUNNING, S_OK, 1, KA_ERROR_NO_DEVICE }, /* nor does shared mode work then */
-        { S_OK, AUDCLNT_E_ENDPOINT_CREATE_FAILED, 1, KA_ERROR_NO_DEVICE },
+        { S_OK, AUDCLNT_E_ENDPOINT_CREATE_FAILED, 1, KA_ERROR_EXCLUSIVE_REFUSED }, /* the mixer may still play there */
+        { S_OK, AUDCLNT_E_BUFFER_SIZE_ERROR, 1, KA_ERROR_EXCLUSIVE_REFUSED },
     };
     for (int i = 0; i < (int)(sizeof cases / sizeof cases[0]); i++) {
         g_win.answer = cases[i].answer;

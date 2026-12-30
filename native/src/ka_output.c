@@ -549,9 +549,9 @@ static int open_exclusively(ka_output* o, uint32_t channels, uint32_t sampleRate
     if (result == MA_FORMAT_NOT_SUPPORTED && sampleRate != 0) result = init_device(o, channels, id, 1, 0);
     if (result == MA_SUCCESS) return KA_OK;
     if (result == MA_BUSY) return KA_ERROR_DEVICE_IN_USE;
-    /* Any other failure is not about the mode. */
-    int isRefusal = result == MA_SHARE_MODE_NOT_SUPPORTED || result == MA_FORMAT_NOT_SUPPORTED || result == MA_ACCESS_DENIED;
-    return isRefusal && !ka_device_watch_is_gone(o->deviceWatch, id) ? KA_ERROR_EXCLUSIVE_REFUSED : KA_ERROR_NO_DEVICE;
+    /* Without the device, or Windows's audio service, no mode works. After any other failure shared mode still may. */
+    int isGone = result == MA_UNAVAILABLE || result == MA_NOT_CONNECTED || ka_device_watch_is_gone(o->deviceWatch, id);
+    return isGone ? KA_ERROR_NO_DEVICE : KA_ERROR_EXCLUSIVE_REFUSED;
 }
 
 /* Opens the consumer and empty decks for it. What happens to the sound on the way (the route, the fades) is the caller's. */
