@@ -143,7 +143,11 @@ public sealed partial class Player
             var fade = _fade with { };
             EndFade();
             BeginFade(fade);
-            if (IsCrossfadePending) StartCrossfadeInTime(fade);
+            if (IsCrossfadePending)
+            {
+                if (_engine.CanJoinPrepared) StartCrossfadeInTime(fade);
+                else FadeInsteadOfCrossfade(_fades.Replace); // the output can't play both at their rates any more
+            }
         }
 
         JoinWhenReady();

@@ -101,10 +101,13 @@ public sealed partial class AudioEngine
         return null;
     }
 
+    /// <summary>The rate that a file is to have exclusively, which the device can refuse.</summary>
+    private static int WishedRateFor(int fileRate, FixedRate? fixedRate) => fixedRate?.For(fileRate) ?? fileRate;
+
     /// <summary>The rate that a device runs at for a file, when it is open exclusively.</summary>
     private int ExclusiveRateFor(AudioDevice device, int fileRate, FixedRate? fixedRate)
     {
-        var wished = fixedRate?.For(fileRate) ?? fileRate;
+        var wished = WishedRateFor(fileRate, fixedRate);
         return _ratesInstead.GetValueOrDefault((device.Id, wished), wished);
     }
 
@@ -136,7 +139,7 @@ public sealed partial class AudioEngine
         _openId = device?.Id;
         var rate = output.Format.SampleRate;
         LogOutputOpened(_logger, rate, output.Format.Channels, exclusiveDevice is null ? "shared" : "exclusive");
-        var wished = FixedRate?.For(fileRate) ?? fileRate;
+        var wished = WishedRateFor(fileRate, FixedRate);
         if (exclusiveDevice is not null && rate != wished && _ratesInstead.TryAdd((exclusiveDevice.Id, wished), rate))
             LogRateRefused(_logger, exclusiveDevice.Name, wished, rate);
         return output;

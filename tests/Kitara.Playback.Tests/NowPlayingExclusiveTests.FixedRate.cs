@@ -170,17 +170,102 @@ public sealed partial class NowPlayingExclusiveTests
     public async Task A_skip_under_way_ends_at_the_new_rate(bool crossfades)
     {
         if (crossfades) _nowPlaying.SetCrossfade(new CrossfadeSettings(TimeSpan.FromSeconds(1), TimeSpan.Zero, ExceptAlbums: false, WhenSkipping: true));
-        await _nowPlaying.PlayNowAsync(await AddAsync(('A', Cd, 5), ('B', Cd, 3), ('C', 48000, 1)), 0);
+        await _nowPlaying.PlayNowAsync(await AddAsync(('A', Cd, 5), ('B', Cd, 6), ('C', 48000, 1)), 0); // B is long enough to overlap
         HearUntilPlaying('A', Cd);
-
         _nowPlaying.Next();
+        _nowPlaying.Settle(_player);
+        Take(4800);
+        Assert.Equal((crossfades, true), (_capture.IsOverlapping, _nowPlaying.Current.State == PlayerState.Playing && TitleOf(_nowPlaying.Current) == 'B'));
+        var moves = _breaking.Moves;
+
         await ChangeFixedRateAsync(new FixedRate(High));
+
+        // The overlap goes on at the new rate; a Track that only fades out keeps the one it has.
+        Assert.Equal((crossfades ? 1 : 0, crossfades), (_breaking.Moves - moves, _capture.IsOverlapping));
         _nowPlaying.SetCrossfade(null);
         _nowPlaying.Settle(_player);
         HearUntilStopped();
-
         Assert.Equal(['B', 'C'], _runs.Select(run => run.Title).Distinct().Except(['A']));
+        if (!crossfades) Assert.Equal(60, TenthsAt(High)[^2].Item2);
         Assert.Equal(10, TenthsAt(High)[^1].Item2);
+        Assert.Equal([Cd, High], _output.Rates);
+        Assert.Equal(crossfades ? 1 : 0, _breaking.Moves - moves);
+        AssertNoFailure();
+    }
+
+    /// <summary>Hears exactly so much, whatever that is.</summary>
+    private void Take(int frames) => HearUntil(() => (frames -= Hear(Math.Min(480, frames))) == 0, "it is heard");
+
+    [Fact]
+    public async Task A_stop_fades_out_at_the_rate_it_has()
+    {
+        await _nowPlaying.PlayNowAsync(await AddAsync(('A', Cd, 5)), 0);
+        HearUntilPlaying('A', Cd);
+        _nowPlaying.Stop();
+        _nowPlaying.Settle(_player);
+        Take(4800);
+        var moves = _breaking.Moves;
+
+        await ChangeFixedRateAsync(new FixedRate(High));
+
+        Assert.Equal((0, ExclusiveAt(Cd)), (_breaking.Moves - moves, _capture.Format));
+        HearUntil(() => _capture.Format == default, "the device is released");
+        Assert.Equal([Cd], _output.Rates);
+        AssertNoFailure();
+    }
+
+    [Theory]
+    [InlineData(Cd, 48000)]
+    [InlineData(48000, High)] // the Track that has started has its own rate already
+    [InlineData(High, Cd)]
+    public async Task Tracks_that_overlap_go_on_together_at_the_new_rate(int first, int second)
+    {
+        SetFixedRate(new FixedRate(High));
+        _nowPlaying.SetCrossfade(new CrossfadeSettings(TimeSpan.FromSeconds(1), TimeSpan.Zero, ExceptAlbums: false, WhenSkipping: false));
+        await _nowPlaying.PlayNowAsync(await AddAsync(('A', first, 5), ('B', second, 6), ('C', first, 2)), 0);
+        HearUntilPlaying('A', 2 * High);
+        WaitUntil(() => _breaking.Lets > 0 && _nowPlaying.Current.Position == _engine.Position, "the next can start");
+        HearUntil(() => _capture.IsOverlapping, "they overlap");
+        Take(4800);
+        WaitUntil(() => TitleOf(_nowPlaying.Current) == 'B', "B has started");
+        _nowPlaying.Settle(_player);
+        var (moves, place) = (_breaking.Moves, _engine.Position);
+
+        await ChangeFixedRateAsync(null);
+
+        Assert.Equal((second == High ? 0 : 1, true, ExclusiveAt(second)), (_breaking.Moves - moves, _capture.IsOverlapping, _capture.Format));
+        Assert.InRange(_engine.Position - place, TimeSpan.FromMilliseconds(-1), TimeSpan.FromMilliseconds(100));
+        _nowPlaying.Settle(_player);
+        HearUntilStopped();
+        Assert.Equal(['B', 'C'], _runs.Select(run => run.Title).Distinct().Except(['A']));
+        Assert.Equal(20, TenthsAt(first)[^1].Item2);
+        AssertNoFailure();
+    }
+
+    [Fact]
+    public async Task A_skip_that_can_no_longer_overlap_fades_out_as_without_a_crossfade()
+    {
+        SetFixedRate(new FixedRate(48000));
+        _nowPlaying.SetCrossfade(new CrossfadeSettings(TimeSpan.FromSeconds(1), TimeSpan.Zero, ExceptAlbums: false, WhenSkipping: true));
+        await _nowPlaying.PlayNowAsync(await AddAsync(('A', 48000, 5), ('B', High, 6)), 0);
+        HearUntilPlaying('A', 48000);
+        _nowPlaying.Settle(_player);
+        _nowPlaying.Next();
+        _nowPlaying.Settle(_player); // it starts with the next frame that the device takes
+        var moves = _breaking.Moves;
+
+        await ChangeFixedRateAsync(null);
+        var (faded, buffer) = (0, new int[96]);
+        HearUntil(() =>
+        {
+            while (_capture.Format == ExclusiveAt(48000) && _capture.Drain(buffer) is var got and > 0) faded += got;
+            return _capture.Format == ExclusiveAt(High);
+        }, "B has its rate");
+        HearUntilStopped();
+
+        Assert.InRange(faded, 24000, 24000 + 4800); // the half second of a skip
+        Assert.Equal(('B', 6 * High), _runs[^1]);
+        Assert.Equal(0, _breaking.Moves - moves);
         AssertNoFailure();
     }
 
