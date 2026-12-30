@@ -72,7 +72,7 @@ public abstract class NativeAudioOutput : IAudioOutput
         return handle == 0 ? [] : ListDevices((devices, capacity) => { unsafe { return NativeMethods.ka_output_list_devices(handle, (NativeMethods.Device*)devices, capacity); } })?.Devices;
     }
 
-    public virtual bool SupportsExclusive => true;
+    public bool SupportsExclusive { get; private protected set; } = true;
 
     /// <summary>What a backend that has no devices of its own puts in for them.</summary>
     /// <param name="sampleRate">What was asked for; changes to what the device then runs at.</param>

@@ -234,7 +234,7 @@ public sealed class MainWindowSnapshotTests : MainWindowTestBase
         tabs.SelectedIndex = 3;
         Dispatcher.UIThread.RunJobs();
         CheckAtEveryScaling(preferences, "preferences-player");
-        if (DeviceAudioOutput.OffersExclusive)
+        if (AudioDevice.SupportsExclusive) // on the other systems the tab has no choice of the mode, as the images above show, so there is no such image of them
         {
             preferences.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "OutputMode").SelectedIndex = 1; // shows its warning
             Check(preferences, "preferences-player-exclusive");

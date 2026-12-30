@@ -838,7 +838,7 @@ public sealed partial class Player : IPlayer
                 OpenNext();
                 break;
             case AfterFade.Hold when fade.SeekTo is not null:
-                _engine.SwitchToPrepared();
+                _engine.SwitchToPrepared(); // to a place in the open file: only another file can fail
                 break;
         }
 

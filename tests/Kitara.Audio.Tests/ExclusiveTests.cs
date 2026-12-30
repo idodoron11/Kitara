@@ -233,6 +233,64 @@ public sealed class ExclusiveTests : IDisposable
         Assert.InRange(_heard.Count / 2, 96000 - 4, 96000 + 4);
     }
 
+    // ------------------------------------------------------------------ what the device still holds when it stops or closes
+
+    /// <summary>Notes for each stop and close of a running output whether all had been heard by then.</summary>
+    private sealed class StopsOutput(IAudioOutput inner) : ListenedOutput(inner)
+    {
+        public List<string> Stops { get; } = [];
+
+        public override AudioOutputResult Stop()
+        {
+            Stops.Add(IsSilenced ? "paused in silence" : "paused too soon");
+            return base.Stop();
+        }
+
+        public override void Close()
+        {
+            if (Format != default) Stops.Add(IsSilenced ? "closed in silence" : "closed too soon");
+            base.Close();
+        }
+    }
+
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    [InlineData(true, true)] // at the end of a file
+    [InlineData(false, true)]
+    public void An_exclusive_device_plays_out_before_it_stops_or_closes(bool pauses, bool atEnd)
+    {
+        var output = new StopsOutput(_capture) { Listen = () => Drain(480) };
+        using var engine = new AudioEngine(output, NullLogger<AudioEngine>.Instance) { OutputDevice = _dac.Device, OutputIsExclusive = true };
+        Assert.Equal(AudioError.None, engine.Open(File("1.wav", Cd, frames: 960).Path).Error);
+        Assert.Equal(AudioError.None, engine.Play());
+        if (atEnd) TakeUntil(() => engine.HasEnded, "it has ended");
+        else Take(100);
+
+        if (pauses) engine.Pause();
+        else engine.Close();
+
+        Assert.Equal([pauses ? "paused in silence" : "closed in silence"], output.Stops);
+        if (!pauses) return;
+        engine.Close(); // which has nothing to wait for
+        Assert.Equal(["paused in silence", "closed in silence"], output.Stops);
+    }
+
+    [Fact]
+    public void A_device_that_is_stuck_or_lost_holds_up_a_pause_and_a_close_no_longer_than_the_limit()
+    {
+        Start(File("1.wav", Cd).Path); // and nobody takes a frame
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        Assert.Equal(AudioError.None, _engine.Pause());
+        _engine.Close();
+        Assert.InRange(watch.Elapsed, TimeSpan.Zero, TimeSpan.FromSeconds(5)); // the limit is 0.2 s; a busy computer adds to it
+
+        Start(File("2.wav", Cd).Path);
+        _capture.SimulateDeviceLost("gone");
+        _engine.Close();
+        Assert.Equal(default, _capture.Format);
+    }
+
     // ------------------------------------------------------------------ one file after another
 
     [Fact]
@@ -320,6 +378,27 @@ public sealed class ExclusiveTests : IDisposable
         TakeToEnd();
 
         AssertHeard(0, first.Samples, same.Samples);
+    }
+
+    [Fact]
+    public async Task One_that_waits_for_its_rate_and_is_dropped_is_not_read_to_its_end_for_its_length()
+    {
+        var raw = FormatMedia.Create(_folder, ".aac")!; // of 44.1 kHz, and its length is estimated
+        var counts = new CountHoldingLogger([raw.Path]);
+        using var engine = new AudioEngine(_output, counts) { OutputDevice = _dac.Device };
+        Assert.Equal(AudioError.None, engine.Open(File("1.wav", 96000).Path).Error);
+        Assert.Equal(AudioError.None, (await engine.PrepareNextAsync(raw.Path)).Error);
+        engine.JoinPrepared();
+        counts.WaitUntilAllAreHeld();
+        engine.OutputIsExclusive = true;
+        Assert.Equal(AudioError.None, engine.ReopenOutput());
+        Assert.False(engine.CanJoinPrepared);
+
+        engine.DropPrepared();
+        counts.Release(raw.Path);
+        engine.Close(); // waits for the count
+
+        Assert.False(counts.HasCounted);
     }
 
     [Fact]
@@ -441,7 +520,7 @@ public sealed class ExclusiveTests : IDisposable
     {
         if (why == "default") _engine.OutputDevice = null;
         if (why == "missing") _capture.Devices = [_capture.Devices[0]];
-        if (why == "system") _capture.OffersExclusive = false;
+        if (why == "system") _capture.ActAsSystemWithoutExclusive();
 
         Start(File("1.wav", Cd).Path);
 

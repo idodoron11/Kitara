@@ -77,6 +77,15 @@ public sealed partial class AudioEngine
         SpinWait.SpinUntil(() => _output.IsSilenced, SilenceLimit);
     }
 
+    /// <summary>
+    /// Waits, before the output stops or closes, until an exclusive device has played what it holds, which else is lost: the end of
+    /// a fade, so that it clicks, or of a file. In shared mode the output itself plays that out.
+    /// </summary>
+    private void LetExclusiveDevicePlayOut()
+    {
+        if (_isRunning && _exclusiveDevice is not null) WaitForSilence();
+    }
+
     /// <summary>Opens the output again at the rate of the prepared file and puts that in the place of the open one. What the output took of this is heard to its end.</summary>
     private AudioError SwitchAtItsRate()
     {

@@ -25,9 +25,9 @@ internal abstract class ForwardingOutput(IAudioOutput inner) : IAudioOutput
 
     public AudioOutputResult Start() => inner.Start();
 
-    public AudioOutputResult Stop() => inner.Stop();
+    public virtual AudioOutputResult Stop() => inner.Stop();
 
-    public void Close() => inner.Close();
+    public virtual void Close() => inner.Close();
 
     public virtual int Write(ReadOnlySpan<float> interleavedFrames, int deck) => inner.Write(interleavedFrames, deck);
 

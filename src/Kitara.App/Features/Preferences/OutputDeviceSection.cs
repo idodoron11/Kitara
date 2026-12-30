@@ -24,6 +24,11 @@ public sealed class OutputDeviceSection(Func<AudioDeviceList> listDevices, bool 
         public override string ToString() => Device?.Name ?? Strings.DefaultDevice;
     }
 
+    private Func<bool> _isUsable = () => true;
+
+    /// <summary>Exclusive mode without a device is no choice: it would play in shared mode, on whatever the default device is.</summary>
+    public override bool Validate() => _isUsable();
+
     public override Control Build(PreferencesEdit edit)
     {
         ArgumentNullException.ThrowIfNull(edit);
@@ -36,13 +41,17 @@ public sealed class OutputDeviceSection(Func<AudioDeviceList> listDevices, bool 
         var isPickedForUser = false; // the device, as exclusive mode needs one
         var reads = 0;
 
+        bool IsExclusive() => offersExclusive && edit.Get(NowPlayingSettings.OutputMode) == OutputMode.Exclusive;
+        AudioDevice? Chosen() => NowPlayingSettings.UsableDevice(edit.Get(NowPlayingSettings.OutputDevice));
+        _isUsable = () => !IsExclusive() || Chosen() is not null;
+
         // The chosen device is listed even when the system doesn't have it, so the list shows what is saved.
         void Show()
         {
-            var isExclusive = offersExclusive && edit.Get(NowPlayingSettings.OutputMode) == OutputMode.Exclusive;
+            var isExclusive = IsExclusive();
             warning.IsVisible = isExclusive;
             var devices = known.Devices;
-            var chosen = NowPlayingSettings.UsableDevice(edit.Get(NowPlayingSettings.OutputDevice));
+            var chosen = Chosen();
             if (isExclusive && chosen is null && (known.Default ?? devices.FirstOrDefault()) is { } inUse)
             {
                 chosen = inUse;
@@ -56,6 +65,7 @@ public sealed class OutputDeviceSection(Func<AudioDeviceList> listDevices, bool 
                 edit.Set(NowPlayingSettings.OutputDevice, null);
             }
 
+            warning.Text = chosen is null ? Strings.ExclusiveNeedsDevice : Strings.ExclusiveWarning;
             var found = chosen?.FindIn(devices) ?? chosen;
             AudioDevice?[] listed = [.. isExclusive ? Array.Empty<AudioDevice?>() : [null], .. found is null || devices.Contains(found) ? Array.Empty<AudioDevice?>() : [found], .. devices];
             if (picker.ItemsSource is not null && listed.SequenceEqual(shown)) return; // so a list that is open stays as it is

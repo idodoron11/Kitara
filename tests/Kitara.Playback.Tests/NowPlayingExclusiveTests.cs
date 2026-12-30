@@ -237,6 +237,31 @@ public sealed class NowPlayingExclusiveTests : LibraryTestBase
         WaitUntil(() => _capture.Format == default, "it is released");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_device_is_released_when_the_program_ends(bool isPaused)
+    {
+        await _nowPlaying.PlayNowAsync(await AddAsync(('A', Cd, 5)), 0);
+        HearUntilPlaying('A', Cd);
+        if (isPaused)
+        {
+            _nowPlaying.Pause();
+            _nowPlaying.Settle(_player); // before more is taken: all of it is over in no time
+            HearUntil(() => _nowPlaying.Current.State == PlayerState.Paused && _engine.IsFadedOut, "it is paused");
+        }
+
+        await _player.HoldNextAsync();
+        Assert.Equal(new AudioFormat(Cd, 2, IsExclusive: true), _capture.Format);
+        _player.LetNextStart();
+        _output.Listen = () => Hear();
+
+        _nowPlaying.Dispose();
+        _player.Dispose(); // before the engine: that would close the device in any case
+
+        Assert.Equal(default, _capture.Format);
+    }
+
     [Fact]
     public async Task A_device_that_is_taken_before_another_rate_stops_playback_with_the_reason()
     {

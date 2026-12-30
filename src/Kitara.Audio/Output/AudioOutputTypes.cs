@@ -9,6 +9,9 @@ public readonly record struct AudioFormat(int SampleRate, int Channels, bool IsE
 /// <param name="Name">What the system shows the user. Two devices can have the same.</param>
 public sealed record AudioDevice(string Id, string Name)
 {
+    /// <summary>Whether a device of this system can be opened exclusively.</summary>
+    public static bool SupportsExclusive => OperatingSystem.IsWindows();
+
     /// <summary>
     /// The one of <paramref name="devices"/> that this one, saved earlier, now is: the one with its identifier,
     /// also under another name; else, since an identifier can change, the first with its name. Null when it isn't there.

@@ -203,6 +203,32 @@ public sealed class OutputDeviceTests : MainWindowTestBase
     }
 
     [AvaloniaFact]
+    public void Exclusive_mode_is_not_saved_before_there_is_a_device_for_it()
+    {
+        _devices = [];
+        var (preferences, picker) = OpenPlayerTab(offersExclusive: true);
+        UiWaitUntil(() => Volatile.Read(ref _reads) > 0, "the list is read");
+        ModeOf(preferences).SelectedIndex = Exclusive;
+        var note = Part<TextBlock>(preferences, "ExclusiveWarning");
+        Assert.Equal((-1, true, "Choose a sound device: exclusive mode needs one."), (picker.SelectedIndex, note.IsVisible, note.Text));
+        Part<TabControl>(preferences, "Tabs").SelectedIndex = 0;
+
+        Click(Part<Button>(preferences, "SaveButton"));
+
+        Assert.True(preferences.IsVisible); // and back on the tab with the note
+        Assert.Equal(3, Part<TabControl>(preferences, "Tabs").SelectedIndex);
+        Assert.Equal(OutputMode.Shared, _settings.Get(NowPlayingSettings.OutputMode));
+
+        _devices = [Speakers.Device, Headphones.Device];
+        picker.IsDropDownOpen = true; // which reads the list again
+        WaitForLines(picker, "Speakers", "Headphones");
+        Assert.Equal("Other programs can't use this device while Kitara is playing or paused.", note.Text);
+        Click(Part<Button>(preferences, "SaveButton"));
+
+        Assert.Equal((OutputMode.Exclusive, Speakers.Device), (_settings.Get(NowPlayingSettings.OutputMode), _settings.Get(NowPlayingSettings.OutputDevice)));
+    }
+
+    [AvaloniaFact]
     public void Back_in_shared_mode_the_default_device_is_chosen_again_unless_the_user_picked_one()
     {
         var (preferences, picker) = OpenPlayerTab(offersExclusive: true);
@@ -240,7 +266,7 @@ public sealed class OutputDeviceTests : MainWindowTestBase
     [AvaloniaFact]
     public async Task Where_exclusive_mode_is_not_offered_a_saved_one_plays_in_shared_mode_and_is_kept()
     {
-        _capture.OffersExclusive = false;
+        _capture.ActAsSystemWithoutExclusive();
         _settings.Set(NowPlayingSettings.OutputDevice, Headphones.Device);
         _settings.Set(NowPlayingSettings.OutputMode, OutputMode.Exclusive);
 

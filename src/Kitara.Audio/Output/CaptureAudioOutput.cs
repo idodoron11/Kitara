@@ -38,10 +38,8 @@ public sealed class CaptureAudioOutput() : NativeAudioOutput(NativeMethods.Backe
         }
     }
 
-    /// <summary>Whether it is a system on which a device can be opened exclusively, as at first.</summary>
-    public bool OffersExclusive { get; set; } = true;
-
-    public override bool SupportsExclusive => OffersExclusive;
+    /// <summary>From here on it is a system on which no device can be opened exclusively.</summary>
+    public void ActAsSystemWithoutExclusive() => SupportsExclusive = false;
 
     /// <summary>Whether the system fails to say which devices it has. They can be opened all the same.</summary>
     public bool FailsToList { get; set; }

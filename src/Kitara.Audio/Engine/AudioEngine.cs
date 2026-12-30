@@ -453,12 +453,14 @@ public sealed partial class AudioEngine : IAudioEngine
     public void DropPrepared()
     {
         if (!HoldJoin()) return; // it plays: FollowJoin is next
-        _loading?.Drop();
-        _loading = null;
-        if (_next is not { } next) return;
-        _next = null;
-        next.StopProducer();
-        CloseFile(next);
+        OpenedFile?[] dropped = [_loading?.Drop(), _next];
+        (_loading, _next) = (null, null);
+        foreach (var file in dropped)
+        {
+            if (file is null) continue;
+            file.StopProducer(); // one that waits can have been in the deck before
+            CloseFile(file);
+        }
     }
 
     private void CountLengthIfEstimated(OpenedFile file)
@@ -523,6 +525,7 @@ public sealed partial class AudioEngine : IAudioEngine
 
     public AudioError Pause()
     {
+        LetExclusiveDevicePlayOut();
         _isRunning = false;
         return Transport(_output.Stop, LogPaused);
     }
@@ -572,8 +575,7 @@ public sealed partial class AudioEngine : IAudioEngine
         _place = null;
         if (_file is { } file)
         {
-            // Else the end of a file would be lost with what an exclusive device has not played yet. In shared mode closing waits for that.
-            if (_isRunning && _exclusiveDevice is not null && file.Producer.HasEnded) WaitForSilence();
+            LetExclusiveDevicePlayOut();
             _fading?.LeaveDeck();
             _fading = null;
             file.StopProducer();
@@ -779,16 +781,12 @@ public sealed partial class AudioEngine : IAudioEngine
             }
         }
 
-        public void Drop()
+        /// <summary>Nobody wants the file any more. Gives it to be closed if it is open; else it is closed once it is.</summary>
+        public OpenedFile? Drop()
         {
             Reading.Cancel();
-            lock (_lock)
-            {
-                _isDropped = true;
-                _file?.StopProducer(); // one that was in the deck before
-                _file?.Decoder.Dispose();
-                _file = null;
-            }
+            lock (_lock) _isDropped = true;
+            return Take();
         }
     }
 

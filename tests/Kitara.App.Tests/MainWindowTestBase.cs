@@ -192,7 +192,7 @@ public abstract class MainWindowTestBase : PlaybackTestBase
         {
             var devices = listDevices?.Invoke() ?? [new AudioDevice("1", "Speakers"), new AudioDevice("2", "Headphones")];
             return new AudioDeviceList(devices, devices.FirstOrDefault());
-        }, offersExclusive ?? DeviceAudioOutput.OffersExclusive),
+        }, offersExclusive ?? AudioDevice.SupportsExclusive),
         new OnStartupSection(), new SoundEffectsSection(window.Commands), new NowPlayingSection(window.Commands), new ShuffleSection(), new PlaybackSection(), new ConfirmCloseSection(),
     ];
 
