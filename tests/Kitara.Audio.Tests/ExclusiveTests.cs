@@ -3,7 +3,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Kitara.Audio.Tests;
 
 /// <summary>An output that is open exclusively: the integers a device gets, and the rate it runs at, from a capture output that acts as such devices.</summary>
-public sealed class ExclusiveTests : IDisposable
+public sealed partial class ExclusiveTests : IDisposable
 {
     private const int Cd = 44100;
 

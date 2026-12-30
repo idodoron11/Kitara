@@ -43,9 +43,22 @@ public sealed partial class Player
     /// <summary>The chosen device plays, or is to; not the default one in its place.</summary>
     private bool IsOnChosenDevice => _engine.OutputDevice is not null && _engine.MissingDevice is null;
 
-    public void SetOutputDevice(AudioDevice? device, bool isExclusive = false) => TryPost(() =>
+    public void SetOutputDevice(AudioDevice? device, bool isExclusive = false, FixedRate? fixedRate = null) => TryPost(() =>
     {
-        if (_engine.OutputDevice == device && _engine.OutputIsExclusive == isExclusive) return;
+        var changesRate = _engine.FixedRate != fixedRate;
+        if (changesRate)
+        {
+            KeepFromJoining();
+            HoldCrossfade();
+            _engine.FixedRate = fixedRate;
+        }
+
+        if (_engine.OutputDevice == device && _engine.OutputIsExclusive == isExclusive)
+        {
+            if (changesRate) GoOnWithFixedRate();
+            return;
+        }
+
         (_engine.OutputDevice, _engine.OutputIsExclusive) = (device, isExclusive);
         _outputChoice++;
         var wasStopped = _current.State == PlayerState.Stopped;
@@ -56,6 +69,17 @@ public sealed partial class Player
         else Publish(_current);
         if (wasStopped) Publish(_current); // else that has been done, and a failure must not be told twice; before any file nothing was said about a device
     });
+
+    /// <summary>
+    /// Another fixed rate was chosen, and nothing starts by itself since. The device is opened again only when what plays has to have another rate. A file that fades out to
+    /// its end doesn't need it: the one after it changes the rate itself.
+    /// </summary>
+    private void GoOnWithFixedRate()
+    {
+        var fadesToItsEnd = _fade is { Then: AfterFade.Close or AfterFade.Switch, Crossfade: null };
+        if (_engine.NeedsOtherRate && !fadesToItsEnd) MoveOutput();
+        else LetStartAgain();
+    }
 
     /// <summary>
     /// Before anything starts: when that is a start from stop, a device that was denied may be had exclusively by now, so that is forgotten. A skip, a file after one
@@ -104,7 +128,16 @@ public sealed partial class Player
             return false;
         }
 
-        // Its time counts from here: the change can have taken more than a fade may.
+        LetStartAgain();
+        _wentOnAt = _tickedAt = _time.GetTimestamp();
+        if (_current.IsPlayingOrPaused) Publish(_fade is null ? _current with { Position = _engine.Position } : _current);
+        return true;
+    }
+
+    /// <summary>After <see cref="KeepFromJoining"/> and <see cref="HoldCrossfade"/>: what was to start by itself does again.</summary>
+    private void LetStartAgain()
+    {
+        // Its time counts from here: a change of the output can have taken more than a fade may.
         if (_fade is not null)
         {
             var fade = _fade with { };
@@ -114,9 +147,6 @@ public sealed partial class Player
         }
 
         JoinWhenReady();
-        _wentOnAt = _tickedAt = _time.GetTimestamp();
-        if (_current.IsPlayingOrPaused) Publish(_fade is null ? _current with { Position = _engine.Position } : _current);
-        return true;
     }
 
     // ------------------------------------------------------------------ a lost output

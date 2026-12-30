@@ -6,7 +6,7 @@ namespace Kitara.Audio;
 /// The product <see cref="IAudioEngine"/>: each file has a deck of the output, and a producer thread
 /// ("kitara-producer") that decodes it with Kitara's FFmpeg and keeps that deck full. Two files can be
 /// open: the one that plays, and beside it the one prepared to follow it or the one that still fades out. In shared mode the output opens at
-/// the device's own rate and Kitara resamples to it; exclusively it opens at that of the file.
+/// the device's own rate and Kitara resamples to it; exclusively it opens at that of the file, or at the fixed one.
 /// </summary>
 public sealed partial class AudioEngine : IAudioEngine
 {

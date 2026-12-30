@@ -11,7 +11,7 @@ namespace Kitara.Playback.Tests;
 /// The <b>Now Playing list</b> on a device that is open exclusively: Tracks of several rates, each at a level of its own that says in the
 /// samples a device gets which one it is, and how much of it was heard.
 /// </summary>
-public sealed class NowPlayingExclusiveTests : LibraryTestBase
+public sealed partial class NowPlayingExclusiveTests : LibraryTestBase
 {
     private const int Cd = 44100, High = 96000;
 
@@ -110,7 +110,9 @@ public sealed class NowPlayingExclusiveTests : LibraryTestBase
     private int Hear(int frames = 480)
     {
         var buffer = new int[frames * 2];
-        var got = _capture.Format.IsExclusive ? _capture.Drain(buffer) : HearShared(buffer);
+        var isExclusive = _capture.Format.IsExclusive;
+        var got = isExclusive ? _capture.Drain(buffer) : HearShared(buffer);
+        if (isExclusive && _resamples) RoundToLevels(buffer.AsSpan(0, got * 2));
         for (var i = 0; i < got; i++)
         {
             var title = (char)('A' + (buffer[i * 2] / (2000 << 16)) - 1);

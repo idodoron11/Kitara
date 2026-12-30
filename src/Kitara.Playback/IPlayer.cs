@@ -123,5 +123,9 @@ public interface IPlayer : IDisposable
     /// after <see cref="Stop"/>, after a failure of the output or by <see cref="Play"/> after the end of a file, when another device or mode is chosen, and when the device was lost. A file
     /// opened after one that ended or failed goes on in shared mode.
     /// </param>
-    void SetOutputDevice(AudioDevice? device, bool isExclusive = false);
+    /// <param name="fixedRate">
+    /// As <see cref="IAudioEngine.FixedRate"/>. Another one alone opens the device again only when what plays has to have another rate, from the same position. That is no
+    /// start: while it plays in shared mode instead, nothing changes, and exclusive mode is not tried again.
+    /// </param>
+    void SetOutputDevice(AudioDevice? device, bool isExclusive = false, FixedRate? fixedRate = null);
 }

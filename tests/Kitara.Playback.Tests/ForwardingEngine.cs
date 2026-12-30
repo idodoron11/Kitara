@@ -47,6 +47,10 @@ internal abstract class ForwardingEngine(IAudioEngine inner) : IAudioEngine
 
     public bool OutputIsExclusive { get => inner.OutputIsExclusive; set => inner.OutputIsExclusive = value; }
 
+    public FixedRate? FixedRate { get => inner.FixedRate; set => inner.FixedRate = value; }
+
+    public bool NeedsOtherRate => inner.NeedsOtherRate;
+
     public AudioDevice? MissingDevice => inner.MissingDevice;
 
     public ExclusiveDenial? ExclusiveDenial => inner.ExclusiveDenial;

@@ -290,7 +290,11 @@ public interface INowPlaying : IDisposable
     /// When another program uses the device, or it doesn't allow this, it plays in shared mode (<see cref="NowPlayingSnapshot.SharedFallback"/>) until playback next
     /// starts from stop, another device or mode is chosen, or the device was lost and is opened again: that tries it once more.
     /// </param>
-    void SetOutputDevice(AudioDevice? device, bool isExclusive = false);
+    /// <param name="fixedRate">
+    /// The rate at which every <b>Track</b> is sent to the device in <b>exclusive mode</b>, or only those with a higher one; null, as at first, for each one's own. <b>Tracks</b> sent at
+    /// one rate join or overlap, whatever their own are. In shared mode it has no effect. Another one applies to what plays at once, from the same position.
+    /// </param>
+    void SetOutputDevice(AudioDevice? device, bool isExclusive = false, FixedRate? fixedRate = null);
 
     /// <summary>
     /// Sets how an <b>Entry</b> that follows by itself overlaps the end of the one before; null, as at first, for not at

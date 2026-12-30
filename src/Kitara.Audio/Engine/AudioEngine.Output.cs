@@ -32,7 +32,7 @@ public sealed partial class AudioEngine
     private volatile AudioDevice? _exclusiveDevice; // the one that is open exclusively
     private ExclusiveDenial? _denial; // of the chosen device, since when it is only opened in shared mode
     private bool _isOnlyExclusive; // the missing device is there, but not for shared mode
-    private readonly ConcurrentDictionary<(string DeviceId, int FileRate), int> _ratesInstead = new(); // where a device refused that of the file
+    private readonly ConcurrentDictionary<(string DeviceId, int SampleRate), int> _ratesInstead = new(); // of those that a device refused
 
     public AudioDevice? OutputDevice
     {
@@ -53,6 +53,22 @@ public sealed partial class AudioEngine
             TryExclusiveAgain();
         }
     }
+
+    public FixedRate? FixedRate
+    {
+        get;
+        set
+        {
+            if (field == value) return;
+            KeepFromJoining();
+            field = value;
+            if (_next is not { } next || HasRateFor(next)) return;
+            _next = null;
+            LetWaitForItsRate(next);
+        }
+    }
+
+    public bool NeedsOtherRate => _file is { } file && !HasRateFor(file);
 
     public AudioDevice? MissingDevice { get; private set; }
 
@@ -86,23 +102,27 @@ public sealed partial class AudioEngine
     }
 
     /// <summary>The rate that a device runs at for a file, when it is open exclusively.</summary>
-    private int ExclusiveRateFor(AudioDevice device, int fileRate) => _ratesInstead.GetValueOrDefault((device.Id, fileRate), fileRate);
+    private int ExclusiveRateFor(AudioDevice device, int fileRate, FixedRate? fixedRate)
+    {
+        var wished = fixedRate?.For(fileRate) ?? fileRate;
+        return _ratesInstead.GetValueOrDefault((device.Id, wished), wished);
+    }
 
     /// <summary>Gives the rate at which the output, as it is open now, is to run for a file of a rate. For any thread.</summary>
     private Func<int, int> RateForFiles()
     {
-        var (device, rate) = (_exclusiveDevice, _sampleRate);
-        return device is null ? _ => rate : fileRate => ExclusiveRateFor(device, fileRate);
+        var (device, rate, fixedRate) = (_exclusiveDevice, _sampleRate, FixedRate);
+        return device is null ? _ => rate : fileRate => ExclusiveRateFor(device, fileRate, fixedRate);
     }
 
     /// <summary>The file can play without the output being opened again.</summary>
     private bool HasRateFor(OpenedFile file) => RateForFiles()(file.Info.SampleRate) == _sampleRate;
 
-    /// <summary>Opens the output for a file: exclusively at its rate, if that is wished and possible, else in shared mode, also when the device only turns out to deny it. One that shared mode doesn't have is then missing.</summary>
+    /// <summary>Opens the output for a file: exclusively at its rate or the fixed one, if that is wished and possible, else in shared mode, also when the device only turns out to deny it. One that shared mode doesn't have is then missing.</summary>
     private AudioOutputResult OpenOutput(AudioDevice? device, int fileRate, Func<AudioDevice?, int, bool, AudioOutputResult> open)
     {
         var exclusiveDevice = OutputIsExclusive && _output.SupportsExclusive && _denial is null ? device : null;
-        var output = exclusiveDevice is null ? OpenShared(ref device, open) : OpenOnceFree(exclusiveDevice, () => open(exclusiveDevice, ExclusiveRateFor(exclusiveDevice, fileRate), true));
+        var output = exclusiveDevice is null ? OpenShared(ref device, open) : OpenOnceFree(exclusiveDevice, () => open(exclusiveDevice, ExclusiveRateFor(exclusiveDevice, fileRate, FixedRate), true));
         if (exclusiveDevice is not null && DenialIn(output) is { } denial)
         {
             LogExclusiveDenied(_logger, exclusiveDevice.Name, denial);
@@ -116,8 +136,9 @@ public sealed partial class AudioEngine
         _openId = device?.Id;
         var rate = output.Format.SampleRate;
         LogOutputOpened(_logger, rate, output.Format.Channels, exclusiveDevice is null ? "shared" : "exclusive");
-        if (exclusiveDevice is not null && rate != fileRate && _ratesInstead.TryAdd((exclusiveDevice.Id, fileRate), rate))
-            LogRateRefused(_logger, exclusiveDevice.Name, fileRate, rate);
+        var wished = FixedRate?.For(fileRate) ?? fileRate;
+        if (exclusiveDevice is not null && rate != wished && _ratesInstead.TryAdd((exclusiveDevice.Id, wished), rate))
+            LogRateRefused(_logger, exclusiveDevice.Name, wished, rate);
         return output;
     }
 
@@ -273,22 +294,30 @@ public sealed partial class AudioEngine
         file.Producer.Start();
         if (_next is { } next)
         {
-            // It has time until it is heard, so its disk holds up nobody.
-            (next.StartFrame, next.StartWritten) = (0, 0);
-            next.ReadAgain(_sampleRate);
             if (HasRateFor(next))
             {
+                // It has time until it is heard, so its disk holds up nobody.
+                (next.StartFrame, next.StartWritten) = (0, 0);
+                next.ReadAgain(_sampleRate);
                 next.Producer.Start(opensAgain: true);
             }
             else
             {
-                // It waits until the output changes its rate for it.
-                (_next, _loading) = (null, new Loading());
-                _loading.Finish(next);
+                _next = null;
+                LetWaitForItsRate(next);
             }
         }
 
         return wasRunning ? Transport(_output.Start, LogStarted) : AudioError.None;
+    }
+
+    /// <summary>A file that was in its deck waits, out of it, until the output changes its rate for it.</summary>
+    private void LetWaitForItsRate(OpenedFile next)
+    {
+        (next.StartFrame, next.StartWritten) = (0, 0);
+        next.ReadAgain(_sampleRate); // once it is to be heard
+        _loading = new Loading();
+        _loading.Finish(next);
     }
 
     /// <summary>The file still heard beside the open one, with its producer stopped. One that is late with that isn't heard on the other device.</summary>
@@ -323,8 +352,8 @@ public sealed partial class AudioEngine
     [LoggerMessage(Level = LogLevel.Warning, Message = "Shared mode has no device that is known to be {Name} ({Id}); the default device is used")]
     private static partial void LogNotShared(ILogger logger, string name, string id);
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "{Name} refuses {FileRate} Hz; files of that rate are resampled to {Rate} Hz")]
-    private static partial void LogRateRefused(ILogger logger, string name, int fileRate, int rate);
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Name} refuses {Wished} Hz; files are resampled to {Rate} Hz instead")]
+    private static partial void LogRateRefused(ILogger logger, string name, int wished, int rate);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "{Name} can't be had exclusively ({Denial}); shared mode is tried instead")]
     private static partial void LogExclusiveDenied(ILogger logger, string name, ExclusiveDenial denial);
