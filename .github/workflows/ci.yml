@@ -61,6 +61,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.targets.outputs.matrix) }}
+    # Never put a secret here: a crash dump of the tests can hold their environment, and anyone can download it.
+    # Give it to the one step that needs it.
     env:
       DOTNET_NOLOGO: true
       DOTNET_CLI_TELEMETRY_OPTOUT: true
@@ -87,12 +89,13 @@ jobs:
         run: build/fetch-ffmpeg.sh "$RID"
 
       # Takes about 90 seconds. A test that hangs ends the step at the limit, and the next step names it.
-      # A test process that crashes, as native code can make it, leaves a dump with all its stacks.
+      # A test process that crashes, as native code can make it, leaves a dump with all its stacks. On Linux and macOS that
+      # can hold the process's whole environment. The dump is public, and GitHub masks secrets only in logs: never give this step one.
       - name: Test (JIT)
         timeout-minutes: 15
         env:
           DOTNET_DbgEnableMiniDump: 1
-          DOTNET_DbgMiniDumpType: 3 # triage: the smallest, without personal data
+          DOTNET_DbgMiniDumpType: 3 # triage: the smallest
           DOTNET_DbgMiniDumpName: ${{ runner.temp }}/dumps/%e.%p.dmp
           DOTNET_EnableCrashReport: 1 # the stacks as JSON too; not on Windows
           DOTNET_CreateDumpDiagnostics: 1
@@ -106,7 +109,7 @@ jobs:
         if: failure()
         run: grep -rhoE "\[Long Running Test\].*" "$RUNNER_TEMP/test-logs" | sort -u || echo "None did."
 
-      # The wrapper goes with them, to find the functions in the stacks. That step has no secrets in its environment.
+      # The wrapper goes with them, to find the functions in the stacks. All of it is public.
       - name: Gather crash dumps
         if: failure()
         run: |
