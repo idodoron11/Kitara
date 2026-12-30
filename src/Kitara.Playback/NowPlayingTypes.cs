@@ -122,8 +122,17 @@ public sealed record NowPlayingSnapshot(
     /// </summary>
     public string? MissingDevice { get; init; }
 
+    /// <summary>
+    /// Set when the chosen output device could not be opened exclusively, so that it plays in shared mode. It stays until playback stops, also while paused; null
+    /// when it plays as chosen.
+    /// </summary>
+    public SharedFallback? SharedFallback { get; init; }
+
     /// <summary>Why playback paused by itself, for as long as it stays paused or until another output device is chosen; else null. Each time is another object.</summary>
     public OutputLoss? OutputLoss { get; init; }
+
+    /// <summary>As <see cref="PlayerSnapshot.OutputChoice"/>.</summary>
+    public int OutputChoice { get; init; }
 
     /// <summary>What plays when the playing Entry or the list ends.</summary>
     public RepeatMode Repeat { get; init; }

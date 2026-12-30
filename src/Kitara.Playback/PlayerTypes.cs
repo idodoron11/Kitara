@@ -30,6 +30,11 @@ public sealed record PlayerError(AudioError Error, string Path, string Message)
 /// <param name="Device">The name of the chosen output device, which was lost; null when that isn't it, and no device could be opened.</param>
 public sealed record OutputLoss(string? Device);
 
+/// <summary>Why the chosen output device plays in shared mode although <b>exclusive mode</b> is chosen.</summary>
+/// <param name="Device">Its name.</param>
+/// <param name="Why">What kept it from being opened exclusively.</param>
+public sealed record SharedFallback(string Device, ExclusiveDenial Why);
+
 /// <summary>An immutable picture of the player at one moment.</summary>
 /// <param name="State">What the player is doing.</param>
 /// <param name="Path">The open file; null with no file.</param>
@@ -56,8 +61,17 @@ public sealed record PlayerSnapshot(PlayerState State, string? Path, TimeSpan Du
     /// </summary>
     public string? MissingDevice { get; init; }
 
+    /// <summary>
+    /// Set when the chosen output device could not be opened exclusively as playback started, or when the device had to be opened again during it, so that it plays in
+    /// shared mode. It stays until the player stops, also while paused; null when it plays as chosen.
+    /// </summary>
+    public SharedFallback? SharedFallback { get; init; }
+
     /// <summary>Why the player paused by itself, for as long as it stays paused or until another output device is chosen; else null.</summary>
     public OutputLoss? OutputLoss { get; init; }
+
+    /// <summary>How often another output device or mode was chosen so far: what a snapshot with another number says about the device is about another choice.</summary>
+    public int OutputChoice { get; init; }
 
     /// <summary>Whether the player stopped because the file played to its end, not because it was told to stop or failed.</summary>
     public bool HasEnded { get; init; }

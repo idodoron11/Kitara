@@ -11,7 +11,7 @@ namespace Kitara.Audio;
 /// The control calls (<see cref="Open"/>, <see cref="Prepare"/>, <see cref="PrepareNextAsync"/>, <see cref="JoinPrepared"/>,
 /// <see cref="HoldJoin"/>, <see cref="FollowJoin"/>, <see cref="DropPrepared"/>, <see cref="PrepareSeek"/>, <see cref="SwitchToPrepared"/>,
 /// <see cref="EndCrossfadeAsync"/>, <see cref="CrossfadeToPrepared"/>,
-/// <see cref="CanJoinPrepared"/>, <see cref="OutputDevice"/>, <see cref="OutputIsExclusive"/>, <see cref="ReopenOutput"/>, <see cref="HasDefaultDeviceMoved"/>,
+/// <see cref="CanJoinPrepared"/>, <see cref="OutputDevice"/>, <see cref="OutputIsExclusive"/>, <see cref="TryExclusiveAgain"/>, <see cref="ReopenOutput"/>, <see cref="HasDefaultDeviceMoved"/>,
 /// <see cref="Play"/>, <see cref="FadeOut"/>, <see cref="Pause"/>, <see cref="Seek"/>, <see cref="Close"/>, <see cref="IDisposable.Dispose"/>)
 /// come from one thread at a time (Playback's own thread).
 /// <see cref="Position"/>, <see cref="HasOutputFailed"/> and <see cref="OutputTicks"/> may be read, and <see cref="SetVolume"/> and <see cref="UpdateEqualiser"/> called, from any thread. <see cref="Ended"/>, <see cref="Joined"/>, <see cref="FadedOut"/> and <see cref="Failed"/>
@@ -159,10 +159,27 @@ public interface IAudioEngine : IDisposable
 
     /// <summary>
     /// Whether the chosen device is to be opened exclusively: at the rate of the file, so that nothing is resampled, unless the device refuses that rate. Off, as
-    /// at first, the default device, one that plays in place of a missing one, and a system that doesn't offer it: shared mode. Holds from the next
+    /// at first, the default device, one that plays in place of a missing one, and a system that doesn't offer it: shared mode. So it is also when another program
+    /// uses the device or the device doesn't allow it (<see cref="ExclusiveDenial"/>). Holds from the next
     /// <see cref="Open"/> or <see cref="ReopenOutput"/> on.
     /// </summary>
     bool OutputIsExclusive { get; set; }
+
+    /// <summary>
+    /// Why the chosen device plays in shared mode although <see cref="OutputIsExclusive"/>; null when it doesn't. Every <see cref="Open"/>, <see cref="ReopenOutput"/>
+    /// and <see cref="SwitchToPrepared"/> then stays in shared mode, until <see cref="TryExclusiveAgain"/> or until <see cref="OutputDevice"/> or
+    /// <see cref="OutputIsExclusive"/> is set.
+    /// </summary>
+    ExclusiveDenial? ExclusiveDenial { get; }
+
+    /// <summary>The next time that the output is opened, <see cref="OutputIsExclusive"/> counts again, whatever the device said before.</summary>
+    void TryExclusiveAgain();
+
+    /// <summary>
+    /// The engine is about to be closed for good. A device that is in use although only the engine itself had it a moment ago is asked again for up to 0.2 s: from here on
+    /// it isn't, so nothing holds the closing up. Any thread may call it, but not after Dispose.
+    /// </summary>
+    void StopWaiting();
 
     /// <summary>The chosen device when the output was opened last and it wasn't there, so that the default one plays; else null.</summary>
     AudioDevice? MissingDevice { get; }

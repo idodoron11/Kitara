@@ -30,14 +30,15 @@ public abstract class FadeTestBase : IClassFixture<FadeTestBase.Files>, IDisposa
     private protected Heard _last = Heard.Nothing;
     private protected int? _endsAt; // the last frame of the brief file, while that plays: it may end at any level
 
-    protected FadeTestBase(Files files)
+    /// <param name="closingTime">As for <see cref="Player"/>.</param>
+    protected FadeTestBase(Files files, TimeProvider? closingTime = null)
     {
         _files = files;
         _output = new ListenedOutput(_capture);
         _engine = new AudioEngine(_output, NullLogger<AudioEngine>.Instance);
         _breaking = new BreakingEngine(_engine);
         _capture.Devices = [_speakers, _headphones];
-        _player = new Player(_breaking, NullLogger<Player>.Instance, _time);
+        _player = new Player(_breaking, NullLogger<Player>.Instance, _time, closingTime);
     }
 
     public virtual void Dispose()

@@ -12,14 +12,54 @@ public sealed partial class AudioEngine
     /// <summary>How long a producer may wait for the disk with a file that only fades out, before that file isn't worth it.</summary>
     private static readonly TimeSpan FadingFileLimit = TimeSpan.FromMilliseconds(200);
 
+    /// <summary>
+    /// The waits for a device that is in use though only Kitara had it: Windows doesn't promise that it is free as soon as it is closed. Together they are as
+    /// long as that is believed.
+    /// </summary>
+    private static readonly TimeSpan[] ReleaseWaits = [TimeSpan.FromMilliseconds(10), TimeSpan.FromMilliseconds(40), TimeSpan.FromMilliseconds(150)];
+
+    private static readonly TimeSpan ReleaseLimit = TimeSpan.FromMilliseconds(200);
+
+    /// <summary>After waits in vain there are none for so long: one command can open the output several times.</summary>
+    private static readonly TimeSpan NoWaits = TimeSpan.FromSeconds(1);
+
+    private readonly TimeProvider _time;
+    private readonly CancellationTokenSource _stopsWaiting = new();
+    private string? _openId; // of the device that was opened last; null for the default one, which can be any
+    private long? _releasedAt; // since when that is closed
+    private long? _waitedInVainAt;
+
     private volatile AudioDevice? _exclusiveDevice; // the one that is open exclusively
+    private ExclusiveDenial? _denial; // of the chosen device, since when it is only opened in shared mode
     private readonly ConcurrentDictionary<(string DeviceId, int FileRate), int> _ratesInstead = new(); // where a device refused that of the file
 
-    public AudioDevice? OutputDevice { get; set; }
+    public AudioDevice? OutputDevice
+    {
+        get;
+        set
+        {
+            field = value;
+            TryExclusiveAgain();
+        }
+    }
 
-    public bool OutputIsExclusive { get; set; }
+    public bool OutputIsExclusive
+    {
+        get;
+        set
+        {
+            field = value;
+            TryExclusiveAgain();
+        }
+    }
 
     public AudioDevice? MissingDevice { get; private set; }
+
+    public ExclusiveDenial? ExclusiveDenial => MissingDevice is null ? _denial : null;
+
+    public void TryExclusiveAgain() => _denial = null;
+
+    public void StopWaiting() => _stopsWaiting.Cancel();
 
     public bool HasDefaultDeviceMoved => _file is not null && _output.HasDefaultMoved;
 
@@ -57,19 +97,67 @@ public sealed partial class AudioEngine
     /// <summary>The file can play without the output being opened again.</summary>
     private bool HasRateFor(OpenedFile file) => RateForFiles()(file.Info.SampleRate) == _sampleRate;
 
-    /// <summary>Opens the output for a file: exclusively at its rate, if that is wished and possible, else in shared mode.</summary>
+    /// <summary>Opens the output for a file: exclusively at its rate, if that is wished and possible, else in shared mode, also when the device only turns out to deny it.</summary>
     private AudioOutputResult OpenOutput(AudioDevice? device, int fileRate, Func<AudioDevice?, int, bool, AudioOutputResult> open)
     {
-        var exclusiveDevice = OutputIsExclusive && _output.SupportsExclusive ? device : null;
-        var output = open(device, exclusiveDevice is null ? 0 : ExclusiveRateFor(exclusiveDevice, fileRate), exclusiveDevice is not null);
+        var exclusiveDevice = OutputIsExclusive && _output.SupportsExclusive && _denial is null ? device : null;
+        var output = exclusiveDevice is null ? open(device, 0, false) : OpenOnceFree(exclusiveDevice, () => open(device, ExclusiveRateFor(exclusiveDevice, fileRate), true));
+        if (exclusiveDevice is not null && DenialIn(output) is { } denial)
+        {
+            LogExclusiveDenied(_logger, exclusiveDevice.Name, denial);
+            exclusiveDevice = null;
+            output = open(device, 0, false);
+            if (output.Succeeded) _denial = denial;
+        }
+
         if (!output.Succeeded) return output;
         _exclusiveDevice = exclusiveDevice;
+        _openId = device?.Id;
         var rate = output.Format.SampleRate;
         LogOutputOpened(_logger, rate, output.Format.Channels, exclusiveDevice is null ? "shared" : "exclusive");
         if (exclusiveDevice is not null && rate != fileRate && _ratesInstead.TryAdd((exclusiveDevice.Id, fileRate), rate))
             LogRateRefused(_logger, exclusiveDevice.Name, fileRate, rate);
         return output;
     }
+
+    /// <summary>Opens a device exclusively, and again a few times if it is in use just after Kitara itself had it.</summary>
+    private AudioOutputResult OpenOnceFree(AudioDevice device, Func<AudioOutputResult> open)
+    {
+        var wasOurs = _output.Format != default || (_releasedAt is { } released && _time.GetElapsedTime(released) < ReleaseLimit);
+        var output = open();
+        if (!wasOurs || (_openId is not null && _openId != device.Id) || (_waitedInVainAt is { } waited && _time.GetElapsedTime(waited) < NoWaits)) return output;
+        foreach (var wait in ReleaseWaits)
+        {
+            if (output.Error != AudioOutputError.DeviceInUse) return output;
+            try
+            {
+                Task.Delay(wait, _time, _stopsWaiting.Token).GetAwaiter().GetResult();
+            }
+            catch (OperationCanceledException)
+            {
+                return output;
+            }
+
+            output = open();
+        }
+
+        if (output.Error == AudioOutputError.DeviceInUse) _waitedInVainAt = _time.GetTimestamp();
+        return output;
+    }
+
+    private void CloseOutput()
+    {
+        var wasOpen = _output.Format != default;
+        _output.Close();
+        if (wasOpen) _releasedAt = _time.GetTimestamp(); // closing can take long itself
+    }
+
+    private static ExclusiveDenial? DenialIn(AudioOutputResult opened) => opened.Error switch
+    {
+        AudioOutputError.DeviceInUse => Audio.ExclusiveDenial.InUse,
+        AudioOutputError.ExclusiveRefused => Audio.ExclusiveDenial.Refused,
+        _ => null,
+    };
 
     private void WaitForSilence()
     {
@@ -223,6 +311,9 @@ public sealed partial class AudioEngine
 
     [LoggerMessage(Level = LogLevel.Information, Message = "{Name} refuses {FileRate} Hz; files of that rate are resampled to {Rate} Hz")]
     private static partial void LogRateRefused(ILogger logger, string name, int fileRate, int rate);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Name} can't be had exclusively ({Denial}); shared mode is tried instead")]
+    private static partial void LogExclusiveDenied(ILogger logger, string name, ExclusiveDenial denial);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The output could not go on with another device: {Error}")]
     private static partial void LogReopenFailed(ILogger logger, AudioOutputError error);

@@ -35,7 +35,7 @@ internal abstract class ForwardingEngine(IAudioEngine inner) : IAudioEngine
 
     public virtual AudioError Play(TimeSpan fadeIn) => inner.Play(fadeIn);
 
-    public void FadeOut(TimeSpan length) => inner.FadeOut(length);
+    public virtual void FadeOut(TimeSpan length) => inner.FadeOut(length);
 
     public bool IsFadedOut => inner.IsFadedOut;
 
@@ -48,6 +48,12 @@ internal abstract class ForwardingEngine(IAudioEngine inner) : IAudioEngine
     public bool OutputIsExclusive { get => inner.OutputIsExclusive; set => inner.OutputIsExclusive = value; }
 
     public AudioDevice? MissingDevice => inner.MissingDevice;
+
+    public ExclusiveDenial? ExclusiveDenial => inner.ExclusiveDenial;
+
+    public void TryExclusiveAgain() => inner.TryExclusiveAgain();
+
+    public void StopWaiting() => inner.StopWaiting();
 
     /// <summary>How often the engine has gone on with another device, or found nothing open.</summary>
     public int Moves => Volatile.Read(ref _moves);
@@ -130,6 +136,15 @@ internal sealed class BreakingEngine(IAudioEngine inner) : ForwardingEngine(inne
     {
         Following?.Invoke();
         return base.FollowJoin();
+    }
+
+    /// <summary>Runs just after a fade out was asked for, on the player's thread.</summary>
+    public Action? FadingOut { get; set; }
+
+    public override void FadeOut(TimeSpan length)
+    {
+        base.FadeOut(length);
+        FadingOut?.Invoke();
     }
 
     /// <summary>Reports that a file failed, which has nothing to do with the output.</summary>

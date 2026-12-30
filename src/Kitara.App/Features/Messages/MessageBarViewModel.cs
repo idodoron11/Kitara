@@ -11,13 +11,15 @@ namespace Kitara.App.Features.Messages;
 /// <summary>
 /// The window's non-modal message: it names what went wrong when a file cannot be opened or
 /// played (also one that was passed over for another), until the owner dismisses it or the next file starts playing; it says at each start that
-/// the chosen output device is missing, and why playback paused by itself when the device is lost, while that is so; and it shows how a <b>Scan</b> is going, with Cancel, and what it did. What is about playback wins over the scan's text
+/// the chosen output device is missing or not had in <b>exclusive mode</b>, and why playback paused by itself when the device is lost, while that is so; and it shows how a <b>Scan</b> is going, with Cancel, and what it did. What is about playback wins over the scan's text
 /// until it is dismissed. UI-thread-only (see <see cref="NowPlayingViewModel"/>).
 /// </summary>
 public sealed partial class MessageBarViewModel : NowPlayingViewModel, IScanMessages
 {
     private PlayerError? _shown;
     private string? _missing; // the device that was missing last
+    private SharedFallback? _fallback; // of the last snapshot
+    private int _outputChoice; // likewise
     private OutputLoss? _loss; // the one that it was paused for last
     private string? _errorText, _deviceText; // what of the message is about playback
     private Action? _cancel;
@@ -121,6 +123,9 @@ public sealed partial class MessageBarViewModel : NowPlayingViewModel, IScanMess
     private static string Describe(OutputLoss loss) =>
         loss.Device is { } device ? Message.Format(Strings.OutputDeviceLost, ("device", device)) : Strings.NoOutputDeviceLeft;
 
+    private static string Describe(SharedFallback fallback) =>
+        Message.Format(fallback.Why == ExclusiveDenial.InUse ? Strings.OutputDeviceInUse : Strings.ExclusiveModeRefused, ("device", fallback.Device));
+
     protected override void Apply(NowPlayingSnapshot snapshot)
     {
         var (error, device) = (_errorText, _deviceText);
@@ -134,6 +139,12 @@ public sealed partial class MessageBarViewModel : NowPlayingViewModel, IScanMess
             error = null; // another file plays: the old message no longer applies
         }
 
+        if (snapshot.OutputChoice != _outputChoice)
+        {
+            device = null; // that was about another device or mode
+            (_missing, _fallback, _loss, _outputChoice) = (null, null, null, snapshot.OutputChoice);
+        }
+
         if (snapshot.OutputLoss is { } loss)
         {
             if (!ReferenceEquals(loss, _loss)) device = Describe(loss); // else likewise
@@ -142,12 +153,17 @@ public sealed partial class MessageBarViewModel : NowPlayingViewModel, IScanMess
         {
             device = Message.Format(Strings.OutputDeviceMissing, ("device", missing));
         }
-        else if (_loss is not null || (snapshot.MissingDevice is null && snapshot.State == PlayerState.Playing))
+        else if (snapshot.SharedFallback is { } fallback && fallback != _fallback)
+        {
+            device = Describe(fallback);
+        }
+        else if (_loss is not null || (snapshot is { MissingDevice: null, SharedFallback: null, State: PlayerState.Playing }))
         {
             device = null; // it is not paused for that any more, or it plays on the chosen one
         }
 
-        (_missing, _loss) = (snapshot.MissingDevice, snapshot.OutputLoss);
+        if (snapshot.LastError is { IsOfOutput: true }) device = null; // it doesn't play there any more either
+        (_missing, _fallback, _loss) = (snapshot.MissingDevice, snapshot.SharedFallback, snapshot.OutputLoss);
         if ((error, device) == (_errorText, _deviceText)) return;
         if (error is null && device is null)
         {

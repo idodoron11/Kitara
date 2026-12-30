@@ -194,6 +194,14 @@
     <value>{device} was not found. Playing on the default device.</value>
     <comment>Message bar: the sound device that the user chose is not there as playback starts. {device} is its name, for example "Headphones (USB Audio)".</comment>
   </data>
+  <data name="OutputDeviceInUse" xml:space="preserve">
+    <value>{device} is in use by another program. Playing in shared mode.</value>
+    <comment>Message bar: the user chose the output mode "Exclusive", but another program uses the sound device as playback starts, so Kitara plays beside it (the output mode "Shared"). {device} is its name, for example "Headphones (USB Audio)".</comment>
+  </data>
+  <data name="ExclusiveModeRefused" xml:space="preserve">
+    <value>{device} doesn't allow exclusive mode. Playing in shared mode.</value>
+    <comment>Message bar: the user chose the output mode "Exclusive", but the sound device can't be used like that, so Kitara plays with the output mode "Shared". {device} is its name, for example "Headphones (USB Audio)".</comment>
+  </data>
   <data name="PreferencesRestoredFromBackup" xml:space="preserve">
     <value>Your preferences could not be read, so Kitara restored them from their backup.</value>
     <comment>Message bar at start-up: the preferences file was damaged and its backup copy was used.</comment>

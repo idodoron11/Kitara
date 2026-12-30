@@ -409,19 +409,4 @@ public sealed class FadeTests(FadeTestBase.Files files) : FadeTestBase(files)
         ListenUntil(() => _last.Gain == 1, "it plays");
         Assert.Equal(FrameAt(TimeSpan.FromSeconds(1)), _heard[Rate].Frame);
     }
-
-    // ------------------------------------------------------------------ closing
-
-    [Fact]
-    public async Task Closing_the_player_while_a_file_plays_is_a_cut_of_5_ms()
-    {
-        await PlayAsync();
-
-        using (StartDevice()) _player.Dispose();
-
-        Assert.Equal(0, _last.Gain);
-        AssertCut([.. _heard.SkipWhile((heard, i) => i < Rate || heard.Gain == 1)]);
-    }
-
-    private static void AssertCut(Heard[] cut) => Assert.InRange(cut.Length, RampFrames - 1, RampFrames);
 }

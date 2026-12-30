@@ -119,6 +119,9 @@ public interface IPlayer : IDisposable
     /// <param name="isExclusive">
     /// As <see cref="IAudioEngine.OutputIsExclusive"/>. Other programs can't use the device from the start of playback until it stops, also not while it is
     /// paused. A next file for which the device has to change its rate starts after a short gap, and never overlaps the one before.
+    /// When another program uses the device, or it doesn't allow this, it plays in shared mode (<see cref="PlayerSnapshot.SharedFallback"/>). That is tried again by a start
+    /// after <see cref="Stop"/>, after a failure of the output or by <see cref="Play"/> after the end of a file, when another device or mode is chosen, and when the device was lost. A file
+    /// opened after one that ended or failed goes on in shared mode.
     /// </param>
     void SetOutputDevice(AudioDevice? device, bool isExclusive = false);
 }

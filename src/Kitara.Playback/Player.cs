@@ -97,7 +97,7 @@ public sealed partial class Player : IPlayer
     private int _heardFile; // counts, on Playback's thread, the files the engine plays: one asked for only becomes that once the one before has faded out or ended
     private int _firstOnOutput; // of those: the first that the output played since it opened
     private volatile Fades _fades = Fades.Smooth;
-    private readonly TimeProvider _time;
+    private readonly TimeProvider _time, _closingTime;
     private TimeSpan? _heldUpAt; // where a crossfade stands still
     private long _heldUpSince;
     private readonly ITimer _fadeTimer; // runs out when a fade takes too long
@@ -106,12 +106,18 @@ public sealed partial class Player : IPlayer
     private IFileEqualiser? _equaliser; // of the snapshot's file
     private int _joinCount;
     private string? _missingDevice; // as in the snapshots
+    private SharedFallback? _sharedFallback; // likewise
+    private int _outputChoice; // likewise
+    private bool _startsAnew = true; // the next start is one from stop: nothing plays that it goes on from
     private OutputLoss? _loss; // likewise
     private PlayerError? _brokenOnPause; // the file broke while paused: Play fails with it
 
-    public Player(IAudioEngine engine, ILogger<Player> logger, TimeProvider? time = null)
+    /// <param name="time">What the player's limits and waits go by, all but one.</param>
+    /// <param name="closingTime">What <see cref="ClosingLimit"/> goes by. The player's thread stands still for it, so it is the real time unless told otherwise, even when <paramref name="time"/> isn't.</param>
+    public Player(IAudioEngine engine, ILogger<Player> logger, TimeProvider? time = null, TimeProvider? closingTime = null)
     {
         _time = time ?? TimeProvider.System;
+        _closingTime = closingTime ?? TimeProvider.System;
         _fadeTimer = _time.CreateTimer(_ => OnFadeTakesTooLong(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         _engine = engine;
         _logger = logger;
@@ -143,7 +149,11 @@ public sealed partial class Player : IPlayer
         else DoPlay();
     });
 
-    public void Stop() => TryPost(() => DoStop());
+    public void Stop() => TryPost(() =>
+    {
+        DoStop();
+        _startsAnew = true; // also when it had stopped by itself
+    });
 
     public void Seek(TimeSpan position) => TryPost(() => DoSeek(position));
 
@@ -189,6 +199,7 @@ public sealed partial class Player : IPlayer
         _engine.Failed -= OnFailed;
         _engine.DurationChanged -= OnDurationChanged;
         _engine.DefaultDeviceChanged -= OnDefaultDeviceChanged;
+        _engine.StopWaiting();
         TryPost(CloseWithoutClick);
         _queue.CompleteAdding();
         if (Thread.CurrentThread != _thread) _thread.Join();
@@ -236,8 +247,9 @@ public sealed partial class Player : IPlayer
     {
         if (IsSounding)
         {
+            var since = _closingTime.GetTimestamp();
             _engine.FadeOut(TimeSpan.Zero);
-            SpinWait.SpinUntil(() => _engine.IsFadedOut, ClosingLimit);
+            SpinWait.SpinUntil(() => _engine.IsFadedOut || _closingTime.GetElapsedTime(since) >= ClosingLimit);
         }
 
         _engine.Close();
@@ -473,17 +485,18 @@ public sealed partial class Player : IPlayer
         }
 
         _lost = null;
-        if (crossfade is not null && CanCrossfade)
+        var isInOldMode = PrepareNewStart();
+        if (crossfade is not null && CanCrossfade && !isInOldMode)
         {
             CrossfadeAndPlay(path, crossfade);
             return;
         }
 
-        if (_current.State == PlayerState.Stopped && _engine.HasMissingDeviceReturned)
+        if (isInOldMode || (_current.State == PlayerState.Stopped && _engine.HasMissingDeviceReturned))
         {
-            // This start is on that device, so nothing waits for what still fades out on the other.
+            // This start is on another device, or in another mode, so nothing waits for what still fades out.
+            CloseWithoutClick();
             EndFade();
-            _engine.Close();
         }
 
         if (IsSounding)
@@ -630,6 +643,8 @@ public sealed partial class Player : IPlayer
         DropNext();
         EndFade(); // what is heard ends here
         _equaliser = equaliser;
+        _engine.TryExclusiveAgain();
+        _startsAnew = true; // when it plays
         if (OpenFile(path) is not { } file) return;
         // A seek to the end would end the file.
         if (file.Duration == TimeSpan.Zero || position < file.Duration) _engine.Seek(position);
@@ -664,6 +679,16 @@ public sealed partial class Player : IPlayer
 
     private void DoPlay()
     {
+        if (_current.State == PlayerState.Paused)
+        {
+            var isInOldMode = PrepareNewStart();
+            if (isInOldMode && !IsWithoutOutput && !MoveOutput())
+            {
+                SayWhyNothingPlays();
+                return;
+            }
+        }
+
         switch (_current.State)
         {
             case PlayerState.Paused when _brokenOnPause is { } error:
@@ -690,6 +715,7 @@ public sealed partial class Player : IPlayer
                 SayWhyNothingPlays();
                 break;
             case PlayerState.Stopped when _current.HasPlayableFile:
+                _startsAnew = true;
                 OpenAndPlay(_current.Path, _equaliser); // from the start
                 break;
         }
@@ -897,6 +923,7 @@ public sealed partial class Player : IPlayer
     {
         DropNext();
         _resumesAt = null;
+        _startsAnew |= error.IsOfOutput; // nothing follows by itself
         LogFailed(_logger, error.Path, error.Error, error.Message);
         Publish(new PlayerSnapshot(PlayerState.Stopped, error.Path, TimeSpan.Zero, TimeSpan.Zero, error));
     }
@@ -904,10 +931,16 @@ public sealed partial class Player : IPlayer
     private void Publish(PlayerSnapshot snapshot)
     {
         // Known from the moment that something plays there.
-        if (snapshot.State != PlayerState.Paused) _missingDevice = snapshot.State == PlayerState.Playing ? _engine.MissingDevice?.Name : null;
-        if (snapshot.State != PlayerState.Paused) _loss = null;
+        if (snapshot.State != PlayerState.Paused)
+        {
+            var plays = snapshot.State == PlayerState.Playing;
+            _missingDevice = plays ? _engine.MissingDevice?.Name : null;
+            _sharedFallback = plays && _engine.ExclusiveDenial is { } denial ? new SharedFallback(_engine.OutputDevice!.Name, denial) : null;
+            _loss = null;
+        }
+
         if (snapshot.State != PlayerState.Playing) _lost = null;
-        snapshot = snapshot with { OpenId = _openId, JoinCount = _joinCount, MissingDevice = _missingDevice, OutputLoss = _loss };
+        snapshot = snapshot with { OpenId = _openId, JoinCount = _joinCount, MissingDevice = _missingDevice, SharedFallback = _sharedFallback, OutputLoss = _loss, OutputChoice = _outputChoice };
         _lastPositionUpdate = Stopwatch.GetTimestamp();
         Volatile.Write(ref _current, snapshot);
         Changed?.Invoke(this, snapshot);

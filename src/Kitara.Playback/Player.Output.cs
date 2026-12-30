@@ -47,12 +47,29 @@ public sealed partial class Player
     {
         if (_engine.OutputDevice == device && _engine.OutputIsExclusive == isExclusive) return;
         (_engine.OutputDevice, _engine.OutputIsExclusive) = (device, isExclusive);
-        _missingDevice = null; // that was about another choice, as is the loss
+        _outputChoice++;
+        var wasStopped = _current.State == PlayerState.Stopped;
+        (_missingDevice, _sharedFallback) = (null, null); // that was about another choice, as is the loss
         (_loss, _lost) = (null, null);
         if (!IsWithoutOutput) MoveOutput();
         else if (_current.State == PlayerState.Playing) GoOnWithOutput(Fades.Cut);
         else Publish(_current);
+        if (wasStopped) Publish(_current); // else that has been done, and a failure must not be told twice; before any file nothing was said about a device
     });
+
+    /// <summary>
+    /// Before anything starts: when that is a start from stop, a device that was denied may be had exclusively by now, so that is forgotten. A skip, a file after one
+    /// that ended or broke, and a resumed pause don't try it again, as each time would be a gap and maybe a message.
+    /// </summary>
+    /// <returns>The output is still open in shared mode instead, and has to be opened again.</returns>
+    private bool PrepareNewStart()
+    {
+        if (!_startsAnew) return false;
+        _startsAnew = false;
+        var isInSharedMode = _engine.ExclusiveDenial is not null;
+        _engine.TryExclusiveAgain();
+        return isInSharedMode;
+    }
 
     // On a thread of Audio's, and more often than there is a change: by the time this runs the output may have been opened anew.
     private void OnDefaultDeviceChanged(object? sender, EventArgs e) => TryPost(() =>
@@ -119,6 +136,7 @@ public sealed partial class Player
     /// <param name="why">What was reported, which doesn't always tell a device that has gone from another failure; null when it only stopped taking sound.</param>
     private void LoseOutput(AudioFailedEventArgs? why)
     {
+        _engine.TryExclusiveAgain(); // the device has to be opened again anyway, and may not be denied any more
         KeepFromJoining();
         HoldCrossfade();
         if (!_current.IsPlayingOrPaused)
@@ -189,6 +207,8 @@ public sealed partial class Player
     {
         EndFade();
         _engine.Close();
+        _engine.TryExclusiveAgain();
+        _sharedFallback = null;
         _resumesAt = position;
         if (_next is { } next) (next.IsReady, next.Opening) = (false, null); // it is opened with the file
     }
