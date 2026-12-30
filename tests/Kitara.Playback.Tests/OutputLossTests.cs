@@ -409,6 +409,24 @@ public sealed class OutputLossTests(FadeTestBase.Files files) : FadeTestBase(fil
         Assert.Equal(moves + 1, _breaking.Moves);
     }
 
+    [Fact]
+    public async Task Another_default_device_starts_without_the_failures_of_the_one_before()
+    {
+        await PlayAsync();
+        _capture.SimulateError("It takes no more.");
+        WaitUntil(() => _breaking.Moves == 1, "it is opened again");
+        _last = Heard.Nothing;
+        ListenThroughMove(() => _capture.SimulateDefaultDevice(_headphones));
+        await SettleAsync();
+
+        _capture.SimulateError("Its first one.");
+
+        WaitUntil(() => _breaking.Moves == 3 || _player.Current.State == PlayerState.Stopped, "it has dealt with that");
+        _last = Heard.Nothing;
+        ListenUntil(() => _last.Gain == 1, "it plays on");
+        Assert.Equal((_headphones, PlayerState.Playing, null), (_capture.OpenDevice, _player.Current.State, _player.Current.LastError));
+    }
+
     // ------------------------------------------------------------------ the default device
 
     [Fact]

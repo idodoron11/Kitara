@@ -58,7 +58,7 @@ public sealed partial class Player
     private void OnDefaultDeviceChanged(object? sender, EventArgs e) => TryPost(() =>
     {
         if (IsWithoutOutput && _current.State == PlayerState.Playing) GoOnWithOutput(Fades.Cut);
-        else if (_engine.HasDefaultDeviceMoved) MoveOutput();
+        else if (_engine.HasDefaultDeviceMoved && MoveOutput()) _lost = null; // that was about the device before
     });
 
     /// <summary>
