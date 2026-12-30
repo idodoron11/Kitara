@@ -8,11 +8,12 @@ using Kitara.Settings;
 
 namespace Kitara.App.Features.Preferences;
 
-/// <summary>Player: the device that plays. Saving or applying another one moves what plays there.</summary>
+/// <summary>Player: the device that plays, and whether other programs can use it meanwhile. Saving or applying another choice moves what plays there.</summary>
 /// <param name="listDevices">
 /// Reads which devices the system has now. It may take a while, so it runs on a thread of its own: each time the section is built, and whenever its list opens.
 /// </param>
-public sealed class OutputDeviceSection(Func<IReadOnlyList<AudioDevice>> listDevices) : PreferencesSection(PreferencesTab.Player)
+/// <param name="offersExclusive">Whether the user can choose <b>exclusive mode</b> on this system.</param>
+public sealed class OutputDeviceSection(Func<AudioDeviceList> listDevices, bool offersExclusive) : PreferencesSection(PreferencesTab.Player)
 {
     /// <summary>A line of the list. Two devices can have the same name, so it is not told apart by its text.</summary>
     private sealed class Line(AudioDevice? device)
@@ -27,21 +28,41 @@ public sealed class OutputDeviceSection(Func<IReadOnlyList<AudioDevice>> listDev
     {
         ArgumentNullException.ThrowIfNull(edit);
         var picker = new ComboBox { Name = "OutputDevice", MinWidth = 250 };
-        AudioDevice[] shown = [];
+        var warning = Wrapped(Strings.ExclusiveWarning);
+        warning.Name = "ExclusiveWarning";
+        AudioDevice?[] shown = [];
+        var known = AudioDeviceList.Empty;
         var isFilling = false;
+        var isPickedForUser = false; // the device, as exclusive mode needs one
         var reads = 0;
 
         // The chosen device is listed even when the system doesn't have it, so the list shows what is saved.
-        void Show(IReadOnlyList<AudioDevice> devices)
+        void Show()
         {
+            var isExclusive = offersExclusive && edit.Get(NowPlayingSettings.OutputMode) == OutputMode.Exclusive;
+            warning.IsVisible = isExclusive;
+            var devices = known.Devices;
             var chosen = NowPlayingSettings.UsableDevice(edit.Get(NowPlayingSettings.OutputDevice));
+            if (isExclusive && chosen is null && (known.Default ?? devices.FirstOrDefault()) is { } inUse)
+            {
+                chosen = inUse;
+                isPickedForUser = true;
+                edit.Set(NowPlayingSettings.OutputDevice, chosen);
+            }
+            else if (!isExclusive && isPickedForUser)
+            {
+                chosen = null;
+                isPickedForUser = false;
+                edit.Set(NowPlayingSettings.OutputDevice, null);
+            }
+
             var found = chosen?.FindIn(devices) ?? chosen;
-            AudioDevice[] listed = found is null || devices.Contains(found) ? [.. devices] : [found, .. devices];
+            AudioDevice?[] listed = [.. isExclusive ? Array.Empty<AudioDevice?>() : [null], .. found is null || devices.Contains(found) ? Array.Empty<AudioDevice?>() : [found], .. devices];
             if (picker.ItemsSource is not null && listed.SequenceEqual(shown)) return; // so a list that is open stays as it is
             shown = listed;
             isFilling = true;
-            picker.ItemsSource = new List<Line> { new(null) }.Concat(listed.Select(each => new Line(each))).ToList();
-            picker.SelectedIndex = found is null ? 0 : Array.IndexOf(listed, found) + 1;
+            picker.ItemsSource = listed.Select(each => new Line(each)).ToList();
+            picker.SelectedIndex = Array.IndexOf(listed, found); // none before the devices of exclusive mode are known
             isFilling = false;
         }
 
@@ -53,26 +74,33 @@ public sealed class OutputDeviceSection(Func<IReadOnlyList<AudioDevice>> listDev
                 var devices = listDevices();
                 Dispatcher.UIThread.Post(() =>
                 {
-                    if (read == reads) Show(devices); // a later one can be sooner
+                    if (read != reads) return; // a later one can be sooner
+                    known = devices;
+                    Show();
                 });
             });
         }
 
-        Show([]);
+        Show();
         picker.SelectionChanged += (_, _) =>
         {
-            if (!isFilling && picker.SelectedItem is Line line) edit.Set(NowPlayingSettings.OutputDevice, line.Device);
+            if (isFilling || picker.SelectedItem is not Line line) return;
+            isPickedForUser = false;
+            edit.Set(NowPlayingSettings.OutputDevice, line.Device);
         };
         picker.DropDownOpened += (_, _) => Read();
         Read();
-        return new StackPanel
+        var section = new StackPanel { Spacing = 8, Children = { new TextBlock { Text = Strings.AudioPlayerHeader, FontWeight = FontWeight.SemiBold } } };
+        if (offersExclusive)
         {
-            Spacing = 8,
-            Children =
-            {
-                new TextBlock { Text = Strings.AudioPlayerHeader, FontWeight = FontWeight.SemiBold },
-                LabelledRow(Strings.SoundDeviceLabel, picker),
-            },
-        };
+            var mode = Picker(edit, NowPlayingSettings.OutputMode, [OutputMode.Shared, OutputMode.Exclusive],
+                each => each == OutputMode.Exclusive ? Strings.OutputModeExclusive : Strings.OutputModeShared, edit.Get(NowPlayingSettings.OutputMode), "OutputMode", 250);
+            mode.SelectionChanged += (_, _) => Show(); // after the edit has it
+            section.Children.Add(LabelledRow(Strings.OutputModeLabel, mode));
+        }
+
+        section.Children.Add(LabelledRow(Strings.SoundDeviceLabel, picker));
+        section.Children.Add(warning);
+        return section;
     }
 }

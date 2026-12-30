@@ -6,7 +6,7 @@ audio format, a large tagged library, static and smart playlists, format convers
 CD ripping and burning, and syncing to phones and other devices.
 
 > Status: early development. Kitara scans folders and files into a library, lists its music by
-> artist and album, and plays it through the output device you choose, in shared mode. The Now Playing
+> artist and album, and plays it through the output device you choose, in shared mode or, on Windows, exclusively at the rate of the file. The Now Playing
 > list has a queue, shuffle, repeat, a skip list and undo, and comes back after a restart.
 > Hotkeys, header-bar buttons, fonts, language, and a light and a dark theme can be set in
 > Preferences. There are no playlists, no tag editing, and no sorting or searching of the library yet.

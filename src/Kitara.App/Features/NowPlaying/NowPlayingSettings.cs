@@ -51,6 +51,17 @@ public static class NowPlayingSettings
     /// <summary>The saved device, or null for the default one. The settings file can be edited by hand, so half a device is none.</summary>
     public static AudioDevice? UsableDevice(AudioDevice? saved) => saved is { Id: not null, Name: not null } ? saved : null;
 
+    /// <summary>How that device is opened. <b>Default</b>: shared. Kept but without effect on a system that doesn't offer <b>exclusive mode</b>.</summary>
+    public static readonly Setting<OutputMode> OutputMode =
+        Setting.Preference("player.output.mode", NowPlaying.OutputMode.Shared, NowPlayingJson.Default.OutputMode, PreferencesTab.Player);
+
+    /// <summary>The device to play on, null for the default one, and whether it is opened exclusively.</summary>
+    public static (AudioDevice? Device, bool IsExclusive) OutputIn(ISettingsStore settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return (UsableDevice(settings.Get(OutputDevice)), settings.Get(OutputMode) == NowPlaying.OutputMode.Exclusive);
+    }
+
     /// <summary>Whether pause, stop and a skip fade the sound out over half a second, and resume fades it in. <b>Default</b>: yes.</summary>
     public static readonly Setting<bool> SmoothFades =
         Setting.Preference("player.smoothFades", true, NowPlayingJson.Default.Boolean, PreferencesTab.Player);
@@ -90,6 +101,16 @@ public static class NowPlayingSettings
         Setting.Preference("nowPlaying.highlight.mainPanel", PlayingHighlight.None, NowPlayingJson.Default.PlayingHighlight, PreferencesTab.NowPlaying);
 }
 
+/// <summary>How Kitara opens the output device.</summary>
+public enum OutputMode
+{
+    /// <summary>With the other programs, at the rate the system has set.</summary>
+    Shared,
+
+    /// <summary>For Kitara alone, at the rate of the <b>Track</b>: <b>exclusive mode</b>.</summary>
+    Exclusive,
+}
+
 /// <summary>The source-generated serialisers of the Now Playing settings (no reflection).</summary>
 [JsonSourceGenerationOptions(UseStringEnumConverter = true)]
 [JsonSerializable(typeof(RepeatMode))]
@@ -100,4 +121,5 @@ public static class NowPlayingSettings
 [JsonSerializable(typeof(PlayingHighlight))]
 [JsonSerializable(typeof(int))]
 [JsonSerializable(typeof(AudioDevice))]
+[JsonSerializable(typeof(OutputMode))]
 internal sealed partial class NowPlayingJson : JsonSerializerContext;

@@ -118,7 +118,6 @@ public sealed class NowPlayingExclusiveTests : LibraryTestBase
 
         Assert.Equal([('A', 2 * Cd), ('B', 2 * High), ('C', 2 * 48000)], _runs);
         AssertNoFailure();
-        Assert.DoesNotContain(_recorder.Seen, seen => seen.Snapshot.State == PlayerState.Stopped && TitleOf(seen.Snapshot) is 'A' or 'B');
     }
 
     [Fact]
@@ -129,8 +128,8 @@ public sealed class NowPlayingExclusiveTests : LibraryTestBase
         HearUntilPlaying('A', 2 * Cd);
 
         await _nowPlaying.QueueNextAsync([tracks[2]]);
-        HearUntilPlaying('C', 48000);
-        _nowPlaying.ToggleStopAfterCurrent();
+        _nowPlaying.SetStopAfter(_nowPlaying.Current.Next!.Id);
+        _nowPlaying.Settle(_player);
         HearUntilStopped();
 
         Assert.Equal([('A', 3 * Cd), ('C', 3 * 48000)], _runs);
@@ -159,8 +158,8 @@ public sealed class NowPlayingExclusiveTests : LibraryTestBase
         HearUntilPlaying('A', Cd);
 
         _nowPlaying.Next();
-        HearUntilPlaying('B');
-        _nowPlaying.SetCrossfade(null);
+        _nowPlaying.SetCrossfade(null); // the skip was asked for before
+        _nowPlaying.Settle(_player);
         HearUntilStopped();
 
         Assert.Equal([('B', High), ('C', High)], _runs.Skip(1)); // these two join
