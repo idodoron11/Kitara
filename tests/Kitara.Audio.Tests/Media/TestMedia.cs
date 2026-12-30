@@ -34,10 +34,9 @@ public static class TestMedia
         return WritePcm(folder, name, sampleRate, 16, samples);
     }
 
-    /// <summary>Writes interleaved stereo samples, in units of their depth of 16 or 24 bits, as a WAV file.</summary>
-    public static string WritePcm(string folder, string name, int sampleRate, int bits, ReadOnlySpan<int> samples)
+    /// <summary>Writes interleaved samples, in units of their depth of 16 or 24 bits, as a WAV file.</summary>
+    public static string WritePcm(string folder, string name, int sampleRate, int bits, ReadOnlySpan<int> samples, int channels = 2)
     {
-        const int channels = 2;
         var bytesPerSample = bits / 8;
         var dataBytes = samples.Length * bytesPerSample;
         var bytes = new byte[44 + dataBytes];
@@ -48,7 +47,7 @@ public static class TestMedia
         "fmt "u8.CopyTo(span[12..]);
         BinaryPrimitives.WriteInt32LittleEndian(span[16..], 16);
         BinaryPrimitives.WriteInt16LittleEndian(span[20..], 1); // PCM
-        BinaryPrimitives.WriteInt16LittleEndian(span[22..], channels);
+        BinaryPrimitives.WriteInt16LittleEndian(span[22..], (short)channels);
         BinaryPrimitives.WriteInt32LittleEndian(span[24..], sampleRate);
         BinaryPrimitives.WriteInt32LittleEndian(span[28..], sampleRate * channels * bytesPerSample);
         BinaryPrimitives.WriteInt16LittleEndian(span[32..], (short)(channels * bytesPerSample));

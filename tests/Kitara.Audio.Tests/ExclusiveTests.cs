@@ -128,6 +128,37 @@ public sealed class ExclusiveTests : IDisposable
         AssertHeard(0, samples);
     }
 
+    [Theory]
+    [InlineData(16)]
+    [InlineData(24)]
+    public void Every_sample_of_a_mono_file_arrives_unchanged_on_both_channels(int bits)
+    {
+        var mono = Noise(6000, bits, seed: 1);
+        Start(TestMedia.WritePcm(_folder, "mono.wav", Cd, bits, mono, channels: 1));
+        TakeToEnd();
+
+        Assert.Equal(mono.Length * 2, _heard.Count);
+        AssertHeard(0, [.. mono.SelectMany(sample => Enumerable.Repeat(sample << (32 - bits), 2))]);
+    }
+
+    [Fact]
+    public void A_file_of_six_channels_is_mixed_down_to_two()
+    {
+        // Front left, front right, centre, low frequencies, side left, side right: one after another, each alone.
+        const int level = 1 << 12, each = 100;
+        var samples = new int[6 * each * 6];
+        for (var i = 0; i < 6 * each; i++) samples[(i * 6) + (i / each)] = level;
+        Start(TestMedia.WritePcm(_folder, "six.wav", Cd, 16, samples, channels: 6));
+        TakeToEnd();
+
+        double[] left = [1, 0, Math.Sqrt(0.5), 0, Math.Sqrt(0.5), 0], right = [0, 1, Math.Sqrt(0.5), 0, 0, Math.Sqrt(0.5)];
+        for (var i = 0; i < 6 * each; i++)
+        {
+            Assert.Equal(left[i / each], _heard[i * 2] / (level * 65536.0), 1e-6);
+            Assert.Equal(right[i / each], _heard[(i * 2) + 1] / (level * 65536.0), 1e-6);
+        }
+    }
+
     [Fact]
     public void The_device_runs_at_the_rate_of_the_file()
     {
