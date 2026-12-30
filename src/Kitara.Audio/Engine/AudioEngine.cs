@@ -599,9 +599,7 @@ public sealed partial class AudioEngine : IAudioEngine
     }
 
     private static AudioError ErrorOf(AudioOutputResult failed) =>
-        failed.Error is AudioOutputError.NoOutputDevice or AudioOutputError.DeviceInUse or AudioOutputError.ExclusiveRefused
-            ? AudioError.NoOutputDevice
-            : AudioError.OutputFailed;
+        failed.Error == AudioOutputError.NoOutputDevice ? AudioError.NoOutputDevice : AudioError.OutputFailed;
 
     private AudioOpenResult OpenFailed(string path, AudioOpenResult result)
     {

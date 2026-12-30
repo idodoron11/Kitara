@@ -47,12 +47,27 @@ public sealed partial class Player
     {
         if (_engine.OutputDevice == device && _engine.OutputIsExclusive == isExclusive) return;
         (_engine.OutputDevice, _engine.OutputIsExclusive) = (device, isExclusive);
-        _missingDevice = null; // that was about another choice, as is the loss
+        _engine.TryExclusiveAgain();
+        (_missingDevice, _sharedFallback) = (null, null); // that was about another choice, as is the loss
         (_loss, _lost) = (null, null);
         if (!IsWithoutOutput) MoveOutput();
         else if (_current.State == PlayerState.Playing) GoOnWithOutput(Fades.Cut);
         else Publish(_current);
     });
+
+    /// <summary>
+    /// Playback starts from stop, if it does: a device that was denied may be had exclusively by now. A skip, a file after one that ended or broke, and
+    /// a resumed pause don't try that, as each time would be a gap and maybe a message.
+    /// </summary>
+    /// <returns>The output is still open in shared mode instead, and has to be opened again.</returns>
+    private bool StartAnew()
+    {
+        if (!_startsAnew) return false;
+        _startsAnew = false;
+        var isInSharedMode = _engine.ExclusiveDenial is not null;
+        _engine.TryExclusiveAgain();
+        return isInSharedMode;
+    }
 
     // On a thread of Audio's, and more often than there is a change: by the time this runs the output may have been opened anew.
     private void OnDefaultDeviceChanged(object? sender, EventArgs e) => TryPost(() =>

@@ -13,6 +13,7 @@ public sealed partial class AudioEngine
     private static readonly TimeSpan FadingFileLimit = TimeSpan.FromMilliseconds(200);
 
     private volatile AudioDevice? _exclusiveDevice; // the one that is open exclusively
+    private ExclusiveDenial? _denial; // of the chosen device, since when it is only opened in shared mode
     private readonly ConcurrentDictionary<(string DeviceId, int FileRate), int> _ratesInstead = new(); // where a device refused that of the file
 
     public AudioDevice? OutputDevice { get; set; }
@@ -20,6 +21,10 @@ public sealed partial class AudioEngine
     public bool OutputIsExclusive { get; set; }
 
     public AudioDevice? MissingDevice { get; private set; }
+
+    public ExclusiveDenial? ExclusiveDenial => MissingDevice is null ? _denial : null;
+
+    public void TryExclusiveAgain() => _denial = null;
 
     public bool HasDefaultDeviceMoved => _file is not null && _output.HasDefaultMoved;
 
@@ -57,11 +62,19 @@ public sealed partial class AudioEngine
     /// <summary>The file can play without the output being opened again.</summary>
     private bool HasRateFor(OpenedFile file) => RateForFiles()(file.Info.SampleRate) == _sampleRate;
 
-    /// <summary>Opens the output for a file: exclusively at its rate, if that is wished and possible, else in shared mode.</summary>
+    /// <summary>Opens the output for a file: exclusively at its rate, if that is wished and possible, else in shared mode, also when the device only turns out to deny it.</summary>
     private AudioOutputResult OpenOutput(AudioDevice? device, int fileRate, Func<AudioDevice?, int, bool, AudioOutputResult> open)
     {
-        var exclusiveDevice = OutputIsExclusive && _output.SupportsExclusive ? device : null;
+        var exclusiveDevice = OutputIsExclusive && _output.SupportsExclusive && _denial is null ? device : null;
         var output = open(device, exclusiveDevice is null ? 0 : ExclusiveRateFor(exclusiveDevice, fileRate), exclusiveDevice is not null);
+        if (exclusiveDevice is not null && DenialIn(output) is { } denial)
+        {
+            LogExclusiveDenied(_logger, exclusiveDevice.Name, denial);
+            exclusiveDevice = null;
+            output = open(device, 0, false);
+            if (output.Succeeded) _denial = denial;
+        }
+
         if (!output.Succeeded) return output;
         _exclusiveDevice = exclusiveDevice;
         var rate = output.Format.SampleRate;
@@ -70,6 +83,13 @@ public sealed partial class AudioEngine
             LogRateRefused(_logger, exclusiveDevice.Name, fileRate, rate);
         return output;
     }
+
+    private static ExclusiveDenial? DenialIn(AudioOutputResult opened) => opened.Error switch
+    {
+        AudioOutputError.DeviceInUse => Audio.ExclusiveDenial.InUse,
+        AudioOutputError.ExclusiveRefused => Audio.ExclusiveDenial.Refused,
+        _ => null,
+    };
 
     private void WaitForSilence()
     {
@@ -223,6 +243,9 @@ public sealed partial class AudioEngine
 
     [LoggerMessage(Level = LogLevel.Information, Message = "{Name} refuses {FileRate} Hz; files of that rate are resampled to {Rate} Hz")]
     private static partial void LogRateRefused(ILogger logger, string name, int fileRate, int rate);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "{Name} can't be had exclusively ({Denial}); shared mode is tried instead")]
+    private static partial void LogExclusiveDenied(ILogger logger, string name, ExclusiveDenial denial);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The output could not go on with another device: {Error}")]
     private static partial void LogReopenFailed(ILogger logger, AudioOutputError error);

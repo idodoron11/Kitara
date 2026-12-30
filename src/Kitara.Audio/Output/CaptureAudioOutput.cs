@@ -96,7 +96,8 @@ public sealed class CaptureAudioOutput() : NativeAudioOutput(NativeMethods.Backe
 
         found.Opening?.Invoke();
         if (found.FailsToOpen) return AudioOutputError.NoOutputDevice;
-        if (isExclusive && found.IsInUse) return AudioOutputError.DeviceInUse;
+        if (isExclusive && (found.IsInUse || found.IsTaken)) return AudioOutputError.DeviceInUse;
+        if (found.IsTaken) return AudioOutputError.NoOutputDevice;
         if (isExclusive && found.RefusesExclusive) return AudioOutputError.ExclusiveRefused;
         if (!isExclusive || sampleRate == 0 || found.ExclusiveRates?.Contains(sampleRate) == false) sampleRate = found.SampleRate;
         lock (_devicesLock) (_open, _isOpenedAsDefault) = (found, device is null);
@@ -145,6 +146,9 @@ public sealed record CaptureDevice(AudioDevice Device, int SampleRate, bool Fail
 
     /// <summary>Another program uses it, so it can't be opened exclusively.</summary>
     public bool IsInUse { get; init; }
+
+    /// <summary>Another program has it exclusively, so it can't be opened at all.</summary>
+    public bool IsTaken { get; init; }
 
     /// <summary>It can't be opened exclusively at all.</summary>
     public bool RefusesExclusive { get; init; }

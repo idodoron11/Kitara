@@ -49,6 +49,10 @@ internal abstract class ForwardingEngine(IAudioEngine inner) : IAudioEngine
 
     public AudioDevice? MissingDevice => inner.MissingDevice;
 
+    public ExclusiveDenial? ExclusiveDenial => inner.ExclusiveDenial;
+
+    public void TryExclusiveAgain() => inner.TryExclusiveAgain();
+
     /// <summary>How often the engine has gone on with another device, or found nothing open.</summary>
     public int Moves => Volatile.Read(ref _moves);
 

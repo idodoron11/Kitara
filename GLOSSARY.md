@@ -127,7 +127,7 @@ The overlap of two **Tracks** where the next one starts by itself: it begins a s
 _Avoid_: transition, blend, mix
 
 **Exclusive mode**:
-The way of playing in which Kitara has the output device for itself, from the start of playback until it stops, also while paused: no other program can use it. The device runs at the sample rate of the playing **Track**, so what is in a mono or stereo file reaches it unchanged when the volume is full and the equaliser is off or flat. Before a **Track** with another rate there is a short gap, and no **Crossfade**. Without it, in shared mode, the system mixes Kitara's sound with that of other programs at the rate set for the device.
+The way of playing in which Kitara has the output device for itself, from the start of playback until it stops, also while paused: no other program can use it. The device runs at the sample rate of the playing **Track**, so what is in a mono or stereo file reaches it unchanged when the volume is full and the equaliser is off or flat. Before a **Track** with another rate there is a short gap, and no **Crossfade**. When another program uses the device, or the device does not allow it, Kitara plays on it in shared mode instead and says so; it tries again when playback next starts from stop. Without it, in shared mode, the system mixes Kitara's sound with that of other programs at the rate set for the device.
 _Avoid_: bit-perfect mode, hog mode, WASAPI mode
 
 **Equaliser preset**:

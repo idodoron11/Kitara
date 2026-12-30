@@ -407,7 +407,7 @@ public sealed class ExclusiveTests : IDisposable
         Start(File("1.wav", Cd).Path);
         await PrepareNextAsync(File("2.wav", 96000).Path);
         TakeToEnd();
-        _capture.Devices = [_dac with { IsInUse = true }];
+        _capture.Devices = [_dac with { IsTaken = true }];
 
         Assert.Equal(AudioError.NoOutputDevice, _engine.SwitchToPrepared());
 
@@ -431,8 +431,122 @@ public sealed class ExclusiveTests : IDisposable
         var exclusive = new AudioFormat(Cd, 2, IsExclusive: true);
         Assert.Equal(AudioOutputError.DeviceInUse, _capture.Open(exclusive, With(_dac with { IsInUse = true }).Device).Error);
         Assert.Equal(AudioOutputError.ExclusiveRefused, _capture.Open(exclusive, With(_dac with { RefusesExclusive = true }).Device).Error);
-        Assert.Equal(AudioError.NoOutputDevice, _engine.Open(File("1.wav", Cd).Path).Error);
         Assert.Equal(AudioOutputError.None, _capture.Open(new AudioFormat(0, 2), _dac.Device).Error);
+    }
+
+    private CaptureDevice Denies(ExclusiveDenial why, bool alsoSharedMode = false) =>
+        _dac with { IsInUse = why == ExclusiveDenial.InUse, RefusesExclusive = why == ExclusiveDenial.Refused, IsTaken = alsoSharedMode };
+
+    [Theory]
+    [InlineData(ExclusiveDenial.InUse)]
+    [InlineData(ExclusiveDenial.Refused)]
+    public void A_device_that_is_not_had_exclusively_plays_in_shared_mode_at_its_own_rate_until_it_is_to_be_tried_again(ExclusiveDenial why)
+    {
+        _capture.Devices = [_capture.Devices[0], Denies(why)];
+        var path = File("1.wav", Cd, frames: Cd).Path;
+        Start(path);
+
+        Assert.Equal((new AudioFormat(48000, 2), _dac.Device, why), (_capture.Format, _capture.OpenDevice!.Device, _engine.ExclusiveDenial));
+        TakeShared(48000 - 2);
+
+        _capture.Devices = [_capture.Devices[0], _dac];
+        Start(path);
+        Assert.Equal((new AudioFormat(48000, 2), why), (_capture.Format, _engine.ExclusiveDenial));
+
+        _engine.TryExclusiveAgain();
+        Start(path);
+        Assert.Equal((new AudioFormat(Cd, 2, IsExclusive: true), null), (_capture.Format, _engine.ExclusiveDenial));
+        Assert.True(_engine.OutputIsExclusive);
+    }
+
+    [Theory]
+    [InlineData(ExclusiveDenial.InUse)]
+    [InlineData(ExclusiveDenial.Refused)]
+    public async Task In_shared_mode_instead_files_of_several_rates_join(ExclusiveDenial why)
+    {
+        _capture.Devices = [Denies(why)];
+        Start(File("1.wav", Cd, frames: Cd).Path);
+        await PrepareNextAsync(File("2.wav", 96000, frames: 96000).Path);
+
+        Assert.True(_engine.CanJoinPrepared);
+        _engine.JoinPrepared();
+        TakeShared(48000 + 4800);
+
+        Assert.True(_engine.HasJoined);
+        Assert.Single(_openedAt.Distinct());
+    }
+
+    [Theory]
+    [InlineData(ExclusiveDenial.InUse)]
+    [InlineData(ExclusiveDenial.Refused)]
+    public async Task When_that_happens_before_a_file_of_another_rate_it_plays_from_its_first_sample_in_shared_mode(ExclusiveDenial why)
+    {
+        Start(File("1.wav", Cd).Path);
+        await PrepareNextAsync(File("2.wav", 48000, seed: 2).Path);
+        TakeToEnd();
+        _capture.Devices = [Denies(why)];
+        _output.Listen = () => Drain(48);
+
+        Assert.Equal(AudioError.None, _engine.SwitchToPrepared());
+        Assert.Equal(AudioError.None, _engine.Play());
+
+        Assert.Equal((new AudioFormat(48000, 2), why), (_capture.Format, _engine.ExclusiveDenial));
+        var expected = File("same.wav", 48000, seed: 2).Samples;
+        Assert.Equal(expected.Select(sample => sample / 2147483648f).Take(960), TakeShared(480));
+    }
+
+    [Theory]
+    [InlineData(ExclusiveDenial.InUse)]
+    [InlineData(ExclusiveDenial.Refused)]
+    public async Task When_that_happens_on_the_way_from_shared_mode_a_crossfade_goes_on(ExclusiveDenial why)
+    {
+        _engine.OutputIsExclusive = false;
+        Start(File("1.wav", 48000, frames: 48000).Path);
+        await PrepareNextAsync(File("2.wav", 48000, frames: 48000, seed: 2).Path);
+        _engine.JoinPrepared(new Crossfade(TimeSpan.FromSeconds(0.5), TimeSpan.Zero));
+        TakeShared(24000 + 4800);
+        Assert.True(_engine.HasJoined);
+        _engine.FollowJoin();
+        _capture.Devices = [Denies(why)];
+
+        _engine.OutputIsExclusive = true;
+        Assert.Equal(AudioError.None, Reopen());
+
+        Assert.Equal((new AudioFormat(48000, 2), why), (_capture.Format, _engine.ExclusiveDenial));
+        Assert.True(_capture.IsOverlapping);
+        Assert.InRange(_engine.Position.TotalSeconds, 0.1, 0.12);
+        TakeShared(24000);
+        Assert.False(_capture.IsOverlapping);
+    }
+
+    [Theory]
+    [InlineData(ExclusiveDenial.InUse, true)]
+    [InlineData(ExclusiveDenial.InUse, false)]
+    [InlineData(null, true)]
+    [InlineData(null, false)]
+    public void A_device_that_shared_mode_does_not_get_either_or_that_fails_in_another_way_is_an_error(ExclusiveDenial? why, bool opens)
+    {
+        var path = File("1.wav", Cd).Path;
+        if (!opens) Start(path);
+        _openedAt.Clear();
+        _capture.Devices = [_capture.Devices[0], why is { } denial ? Denies(denial, alsoSharedMode: true) : _dac with { FailsToOpen = true }];
+
+        Assert.Equal(AudioError.NoOutputDevice, opens ? _engine.Open(path).Error : Reopen());
+
+        Assert.Equal((default, null), (_capture.Format, _engine.ExclusiveDenial));
+        Assert.Equal(why is null ? 1 : 2, _openedAt.Count);
+    }
+
+    [Fact]
+    public void A_missing_device_says_only_that()
+    {
+        _capture.Devices = [_capture.Devices[0], Denies(ExclusiveDenial.InUse)];
+        Start(File("1.wav", Cd).Path);
+        _capture.Devices = [_capture.Devices[0]];
+
+        Assert.Equal(AudioError.None, Reopen());
+
+        Assert.Equal((_dac.Device, null), (_engine.MissingDevice, _engine.ExclusiveDenial));
     }
 
     [Theory]
@@ -461,16 +575,19 @@ public sealed class ExclusiveTests : IDisposable
         AssertHeard(ramp + 1, samples[((frame + ramp + 1) * 2)..]);
     }
 
-    private void TakeShared(int frames)
+    private float[] TakeShared(int frames)
     {
+        var taken = new float[frames * 2];
         var deadline = DateTime.UtcNow.AddSeconds(20);
-        while (frames > 0)
+        for (var at = 0; at < frames;)
         {
             Assert.True(DateTime.UtcNow < deadline, "timed out");
-            var got = _capture.Drain(new float[Math.Min(480, frames) * 2]);
-            frames -= got;
+            var got = _capture.Drain(taken.AsSpan(at * 2, Math.Min(480, frames - at) * 2));
+            at += got;
             if (got == 0) Thread.Sleep(1);
         }
+
+        return taken;
     }
 
     [Theory]

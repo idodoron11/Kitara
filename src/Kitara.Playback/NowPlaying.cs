@@ -733,6 +733,7 @@ public sealed partial class NowPlaying : INowPlaying
         }
 
         TakeStopAfter();
+        _player.Stop(); // it has, but doesn't know that nothing follows
         if (IsPlayingRemoved) StopAtPlaying();
         Publish();
     }
@@ -754,6 +755,7 @@ public sealed partial class NowPlaying : INowPlaying
             Upcoming = UpcomingNow(),
             PassedOver = _passedOver,
             MissingDevice = _playerState.MissingDevice,
+            SharedFallback = _playerState.SharedFallback,
             OutputLoss = _playerState.OutputLoss,
             Repeat = _list.Repeat,
             IsShuffled = _list.IsShuffled,

@@ -88,12 +88,22 @@ public abstract class NativeAudioOutput : IAudioOutput
     public AudioOutputResult Reopen(AudioDevice? device = null, int sampleRate = 0, bool isExclusive = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(sampleRate);
-        return Format.Channels == 0
+        return _channels == 0
             ? new AudioOutputResult(AudioOutputError.NotOpen)
-            : Open(new AudioFormat(sampleRate, Format.Channels, isExclusive), device, isAgain: true);
+            : Open(new AudioFormat(sampleRate, _channels, isExclusive), device, isAgain: true);
     }
 
+    private int _channels; // of the sound that Reopen can go on with; 0 for none
+
     private AudioOutputResult Open(AudioFormat format, AudioDevice? device, bool isAgain)
+    {
+        var opened = OpenNative(format, device, isAgain);
+        Format = opened.Format;
+        _channels = opened.Succeeded || (isAgain && opened.Error is (AudioOutputError.DeviceInUse or AudioOutputError.ExclusiveRefused)) ? format.Channels : 0;
+        return opened;
+    }
+
+    private AudioOutputResult OpenNative(AudioFormat format, AudioDevice? device, bool isAgain)
     {
         Format = default;
         if (Handle == 0) return new AudioOutputResult(AudioOutputError.NoOutputDevice);
@@ -109,8 +119,7 @@ public abstract class NativeAudioOutput : IAudioOutput
             ? NativeMethods.ka_output_reopen(Handle, (uint)sampleRate, device?.Id, exclusive, out var rate)
             : NativeMethods.ka_output_open(Handle, (uint)format.Channels, (uint)sampleRate, device?.Id, exclusive, out rate);
         if (result != NativeMethods.Ok) return new AudioOutputResult(ToError(result));
-        Format = format with { SampleRate = (int)rate };
-        return new AudioOutputResult(AudioOutputError.None, Format);
+        return new AudioOutputResult(AudioOutputError.None, format with { SampleRate = (int)rate });
     }
 
     public void Silence()
@@ -133,6 +142,7 @@ public abstract class NativeAudioOutput : IAudioOutput
     public void Close()
     {
         Format = default;
+        _channels = 0;
         if (Handle != 0) NativeMethods.ka_output_close(Handle);
     }
 

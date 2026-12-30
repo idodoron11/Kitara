@@ -51,6 +51,16 @@ public enum AudioOutputError
     NotOpen,
 }
 
+/// <summary>Why a device that is there can't be had exclusively.</summary>
+public enum ExclusiveDenial
+{
+    /// <summary>Another program uses it.</summary>
+    InUse,
+
+    /// <summary>That is not allowed, or it takes no format that Kitara has.</summary>
+    Refused,
+}
+
 /// <summary>The typed result of an output operation.</summary>
 public readonly record struct AudioOutputResult(AudioOutputError Error, AudioFormat Format = default)
 {
