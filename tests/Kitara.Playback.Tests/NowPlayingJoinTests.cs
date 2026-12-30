@@ -42,6 +42,7 @@ public sealed partial class NowPlayingJoinTests : LibraryTestBase
         _recorder.Dispose();
         _playerRecorder.Dispose();
         _nowPlaying.Dispose();
+        _time.Run(); // closing waits for a cut that nobody takes
         _player.Dispose();
         _engine.Dispose();
         _capture.Dispose();

@@ -295,6 +295,7 @@ public sealed class NowPlayingEqualiserTests : NowPlayingTestBase
         nowPlaying.Settle(player);
 
         Hear(Rate / 2, 0.25, "B from its first sample");
+        time.Run(); // closing waits for a cut that nobody takes
     }
 
     [Theory]

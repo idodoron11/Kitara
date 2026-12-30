@@ -223,7 +223,8 @@ public sealed class OutputDeviceTests(FadeTestBase.Files files) : FadeTestBase(f
         var back = new CaptureDevice(Gone, Rate);
         _capture.Devices = [_speakers, back];
 
-        Do(player => player.Play(), PlayerState.Playing);
+        _player.Play();
+        ListenUntil(() => _player.Current.State == PlayerState.Playing, "it plays"); // what still fades out is cut without a click
 
         Assert.Equal(back, _capture.OpenDevice);
         Assert.Null(_player.Current.MissingDevice);

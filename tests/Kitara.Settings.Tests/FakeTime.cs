@@ -1,16 +1,22 @@
+using System.Diagnostics;
+
 namespace Kitara.Settings.Tests;
 
 /// <summary>A hand-written clock that only moves when a test advances it, firing the timers that fall due.</summary>
 public sealed class FakeTime : TimeProvider
 {
     private readonly List<FakeTimer> _timers = [];
+    private long _runsSince; // 0: it stands still
     private DateTimeOffset _now = new(2026, 12, 12, 9, 0, 0, TimeSpan.Zero);
 
     public override DateTimeOffset GetUtcNow() => _now;
 
     public override long TimestampFrequency => TimeSpan.TicksPerSecond;
 
-    public override long GetTimestamp() => _now.Ticks;
+    public override long GetTimestamp() => _now.Ticks + (Interlocked.Read(ref _runsSince) is var since and not 0 ? Stopwatch.GetElapsedTime(since).Ticks : 0);
+
+    /// <summary>From here on its timestamps go on by themselves too, for what waits by them while a test cleans up. Timers still wait for <see cref="Advance"/>.</summary>
+    public void Run() => Interlocked.CompareExchange(ref _runsSince, Stopwatch.GetTimestamp(), 0);
 
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {

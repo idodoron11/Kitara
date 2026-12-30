@@ -42,6 +42,7 @@ public abstract class FadeTestBase : IClassFixture<FadeTestBase.Files>, IDisposa
 
     public virtual void Dispose()
     {
+        _time.Run(); // closing waits for a cut that nobody takes
         _player.Dispose();
         _engine.Dispose();
         _capture.Dispose();

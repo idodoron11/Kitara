@@ -416,12 +416,43 @@ public sealed class FadeTests(FadeTestBase.Files files) : FadeTestBase(files)
     public async Task Closing_the_player_while_a_file_plays_is_a_cut_of_5_ms()
     {
         await PlayAsync();
+        var closing = await BeginClosingAsync();
 
-        using (StartDevice()) _player.Dispose();
+        // However late the device is by a real clock, the player waits for the cut.
+        await Task.Delay(100, TestContext.Current.CancellationToken);
+        Assert.NotEqual(default, _capture.Format);
+        ListenToSilence();
+        await closing;
 
         Assert.Equal(0, _last.Gain);
-        AssertCut([.. _heard.SkipWhile((heard, i) => i < Rate || heard.Gain == 1)]);
+        Assert.InRange(_heard.Count - Rate, RampFrames - 1, RampFrames);
+        Assert.Equal(default, _capture.Format);
     }
 
-    private static void AssertCut(Heard[] cut) => Assert.InRange(cut.Length, RampFrames - 1, RampFrames);
+    [Fact]
+    public async Task A_device_that_takes_no_sound_holds_up_closing_for_50_ms_only()
+    {
+        await PlayAsync();
+        var closing = await BeginClosingAsync();
+
+        _time.Advance(TimeSpan.FromMilliseconds(49));
+        await Task.Delay(50, TestContext.Current.CancellationToken);
+        Assert.NotEqual(default, _capture.Format);
+        _time.Advance(TimeSpan.FromMilliseconds(1));
+
+        await closing;
+        Assert.Equal(default, _capture.Format);
+        Assert.Equal(Rate, _heard.Count);
+    }
+
+    /// <summary>Disposes the player on another thread, and returns that once the cut was asked for, with enough in the deck to hear all of it.</summary>
+    private async Task<Task> BeginClosingAsync()
+    {
+        WaitUntil(() => _output.HasFrames(4 * RampFrames), "there is enough to fall silent with");
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _breaking.FadingOut = asked.SetResult;
+        var closing = Task.Run(_player.Dispose, TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+        await asked.Task.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+        return closing;
+    }
 }

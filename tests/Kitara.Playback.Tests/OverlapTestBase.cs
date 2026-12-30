@@ -50,6 +50,7 @@ public abstract class OverlapTestBase : IDisposable
     {
         _output.LetGo();
         _recorder.Dispose();
+        _time.Run(); // closing waits for a cut that nobody takes
         _player.Dispose();
         _engine.Dispose();
         _capture.Dispose();

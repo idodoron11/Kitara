@@ -244,8 +244,9 @@ public sealed partial class Player : IPlayer
     {
         if (IsSounding)
         {
+            var since = _time.GetTimestamp();
             _engine.FadeOut(TimeSpan.Zero);
-            SpinWait.SpinUntil(() => _engine.IsFadedOut, ClosingLimit);
+            SpinWait.SpinUntil(() => _engine.IsFadedOut || _time.GetElapsedTime(since) >= ClosingLimit);
         }
 
         _engine.Close();

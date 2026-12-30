@@ -43,6 +43,7 @@ public sealed class NowPlayingExclusiveTests : LibraryTestBase
     public override void Dispose()
     {
         _recorder.Dispose();
+        _time.Run(); // closing waits for a cut that nobody takes
         _nowPlaying.Dispose();
         _player.Dispose();
         _engine.Dispose();
@@ -251,6 +252,7 @@ public sealed class NowPlayingExclusiveTests : LibraryTestBase
 
         TakeUntil(() => player.Current is { State: PlayerState.Playing, JoinCount: 1 }, "the next plays");
         Assert.Equal(("B.wav", High), (Path.GetFileName(player.Current.Path), output.Format.SampleRate));
+        _time.Run(); // closing waits for a cut that nobody takes
     }
 
     // ------------------------------------------------------------------ the device
@@ -290,6 +292,7 @@ public sealed class NowPlayingExclusiveTests : LibraryTestBase
         Assert.Equal(new AudioFormat(Cd, 2, IsExclusive: true), _capture.Format);
         _player.LetNextStart();
         _output.Listen = () => Hear();
+        _time.Run(); // the cut is only taken when the output closes
 
         _nowPlaying.Dispose();
         _player.Dispose(); // before the engine: that would close the device in any case
