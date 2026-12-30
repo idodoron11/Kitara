@@ -661,7 +661,6 @@ public sealed class CrossfadeTests : IDisposable
         Take(Rate * 9 / 4);
         Assert.True(_capture.IsOverlapping);
         output.Breaks = true;
-        Take(Rate / 4); // which makes room to write
         Assert.True(output.IsInWrite.Wait(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken), "the first is being written");
 
         lock (EndLockOf(_engine))
