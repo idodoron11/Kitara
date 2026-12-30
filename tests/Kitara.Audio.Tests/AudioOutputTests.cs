@@ -175,6 +175,8 @@ public sealed class AudioOutputTests
 
         public bool WasFreedTooEarly { get; private set; }
 
+        public void Lose() => NativeMethods.ka_output_capture_raise(Handle, NativeMethods.EventDeviceLost, "gone");
+
         private protected override void Wake()
         {
             base.Wake();
@@ -196,6 +198,25 @@ public sealed class AudioOutputTests
         output.Dispose();
         Assert.False(output.WasFreedTooEarly);
         Assert.Equal(1, output.Frees);
+    }
+
+    [Fact]
+    public void An_output_that_a_handler_disposes_is_freed_once_that_has_returned()
+    {
+        var output = new LateToWake();
+        Assert.True(output.Open(new AudioFormat(48000, Channels)).Succeeded);
+        var freesInHandler = -1;
+        output.DeviceLost += (_, _) =>
+        {
+            output.Dispose();
+            freesInHandler = output.Frees;
+        };
+
+        output.Lose();
+
+        Assert.True(SpinWait.SpinUntil(() => output.Frees > 0, TimeSpan.FromSeconds(20)), "it is freed");
+        output.Dispose();
+        Assert.Equal((0, 1), (freesInHandler, output.Frees));
     }
 
     /// <summary>Whatever goes wrong here ends the process, on any system: a native object used after it was freed, or a thread that outlives it.</summary>
