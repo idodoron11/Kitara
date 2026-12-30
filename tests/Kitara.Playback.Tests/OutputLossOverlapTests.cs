@@ -88,8 +88,11 @@ public sealed class OutputLossOverlapTests : OverlapTestBase
         _capture.SimulateUnplugged(_headphones);
         WaitForPause();
 
+        var lets = _counting.Lets;
         _player.Play();
+        WaitUntil(() => _counting.Lets > lets, "the new one is ready again"); // as it is long before that on a device
         ListenTo(4 * Rate);
+        WaitUntil(() => _player.Current.Path == _new, "the new one is the open one");
 
         var start = overlaps ? Start : Length;
         AssertGains(_heard[start - 2], 1, 0); // a position is good to one frame

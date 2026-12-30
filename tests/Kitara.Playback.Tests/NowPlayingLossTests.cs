@@ -36,15 +36,7 @@ public sealed class NowPlayingLossTests : NowPlayingTestBase
         foreach (var title in "ABC") TaggedMedia.Mp3(_music, title + ".mp3", new TestTags(Title: title.ToString(), Artist: "Artist", Album: "Album"));
         await ScanAsync();
         await _nowPlaying.PlayNowAsync([.. "ABC".Select(title => _tracks[title.ToString()])], 0);
-        _nowPlaying.Settle(_player);
-        var left = Rate;
-        var buffer = new float[480 * 2];
-        _capture.PlayOut(() => left == 0, "a second has played", take: () =>
-        {
-            var got = _capture.Drain(buffer.AsSpan(0, Math.Min(left, 480) * 2));
-            left -= got;
-            return got;
-        });
+        PlayFor(_nowPlaying, 1, "a second has played");
 
         _capture.SimulateUnplugged(Headphones);
         _recorder.WaitFor(now => now is { State: PlayerState.Paused, OutputLoss.Device: "Headphones" });
@@ -68,8 +60,9 @@ public sealed class NowPlayingLossTests : NowPlayingTestBase
         Assert.Equal((now.Playing!.Entry.Id, 0), (_nowPlaying.Current.Playing!.Entry.Id, _player.Current.JoinCount));
         Assert.InRange(_nowPlaying.Current.Position.TotalSeconds, 0.999, 1.5); // it goes on with that play of it
 
-        _capture.PlayOut(() => NameOf(_nowPlaying.Current.Playing?.Entry) == "B", "B follows", take: () => _capture.Drain(new float[480 * 2]));
-        Assert.Equal(1, _player.Current.JoinCount);
+        // Not until B is announced: by then all three could be over.
+        PlayFor(_nowPlaying, 3, "the rest of A and a second of B have played");
+        Assert.True((NameOf(_nowPlaying.Current.Playing?.Entry), _player.Current.JoinCount) == ("B", 1), Describe(_nowPlaying));
         Assert.All(_recorder.Seen, seen => Assert.Null(seen.Snapshot.PassedOver));
     }
 
@@ -83,6 +76,6 @@ public sealed class NowPlayingLossTests : NowPlayingTestBase
         _nowPlaying.Next();
 
         _recorder.WaitFor(now => NameOf(now.Playing?.Entry) == "C" && now is { State: PlayerState.Playing, MissingDevice: "Headphones", OutputLoss: null });
-        _capture.PlayOut(() => _capture.Drain(new float[480 * 2]) > 0, "it is heard");
+        _capture.PlayOut(() => _capture.Drain(new float[480 * 2]) > 0, "it is heard", () => Describe(_nowPlaying));
     }
 }

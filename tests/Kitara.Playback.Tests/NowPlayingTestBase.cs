@@ -47,13 +47,20 @@ public abstract class NowPlayingTestBase : LibraryTestBase
     /// </summary>
     protected void PlayTracks(NowPlaying nowPlaying, int count)
     {
-        nowPlaying.Settle(_player);
+        nowPlaying.Settle(_player); // so its length is known
         var length = nowPlaying.Current.Duration;
         Assert.InRange(length, TimeSpan.FromSeconds(2.5), TimeSpan.MaxValue);
-        var left = (int)(((count * length.TotalSeconds) + 1) * _capture.Format.SampleRate);
+        PlayFor(nowPlaying, (count * length.TotalSeconds) + 1, $"{count} Tracks have played");
+    }
+
+    /// <summary>Takes just as much as is heard in <paramref name="seconds"/>, however far the player and Now Playing have come, and then waits until they have announced all of it.</summary>
+    protected void PlayFor(NowPlaying nowPlaying, double seconds, string what)
+    {
+        nowPlaying.Settle(_player);
+        var left = (int)(seconds * _capture.Format.SampleRate);
         var buffer = new float[4800 * 2];
         _capture.PlayOut(
-            () => left == 0, $"{count} Tracks have played", () => $"{left} frames are left; {Describe(nowPlaying)}",
+            () => left == 0, what, () => $"{left} frames are left; {Describe(nowPlaying)}",
             () =>
             {
                 var got = _capture.Drain(buffer.AsSpan(0, Math.Min(left, 4800) * 2));
