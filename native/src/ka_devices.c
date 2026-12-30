@@ -204,6 +204,8 @@ int ka_device_watch_is_gone(ka_device_watch* watch, const ma_device_id* id)
     return isGone;
 }
 
+struct IMMDeviceEnumerator** ka_device_watch_enumerator(ka_device_watch* watch) { return &watch->enumerator; }
+
 void ka_device_watch_wait(uint32_t milliseconds) { Sleep(milliseconds); }
 
 #else

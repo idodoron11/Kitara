@@ -36,4 +36,9 @@ int ka_device_watch_is_gone(ka_device_watch* watch, const ma_device_id* id);
 /* Gives the system a moment, before asking again. */
 void ka_device_watch_wait(uint32_t milliseconds);
 
+#if defined(_WIN32)
+/* What it asks about the devices. A test puts its own there, and the first one back before the watch stops. */
+struct IMMDeviceEnumerator** ka_device_watch_enumerator(ka_device_watch* watch);
+#endif
+
 #endif

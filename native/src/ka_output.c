@@ -129,10 +129,16 @@ static void on_one_left(void* user)
 void ka_output_watch_for(ka_output* o, const ma_device_id* id)
 {
     ma_mutex_lock(&o->watchedLock);
-    o->isWatched = o->deviceWatch && id;
-    if (o->isWatched) o->watchedId = *id;
+    int isWatched = o->deviceWatch && id;
+    o->isWatched = isWatched;
+    if (isWatched) o->watchedId = *id;
     ma_mutex_unlock(&o->watchedLock);
-    if (o->isWatched) on_one_left(o); /* it can have gone just before */
+    if (isWatched) on_one_left(o); /* it can have gone just before */
+}
+
+void ka_output_watch_devices(ka_output* o, ma_backend backend)
+{
+    o->deviceWatch = ka_device_watch_start(backend, on_default_changed, on_one_left, o);
 }
 
 /* Under the lock, so that what is found is never taken for the next device. */
@@ -442,7 +448,7 @@ KA_API int ka_output_create(int backend, ka_output** output)
         }
         o->contextReady = 1;
         ma_log_register_callback(ma_context_get_log(&o->context), ma_log_callback_init(on_log, o));
-        o->deviceWatch = ka_device_watch_start(o->context.backend, on_default_changed, on_one_left, o);
+        ka_output_watch_devices(o, o->context.backend);
     }
     *output = o;
     return KA_OK;
