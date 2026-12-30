@@ -193,8 +193,24 @@ public sealed partial class NowPlayingExclusiveTests
         AssertNoFailure();
     }
 
-    /// <summary>Hears exactly so much, whatever that is.</summary>
-    private void Take(int frames) => HearUntil(() => (frames -= Hear(Math.Min(480, frames))) == 0, "it is heard");
+    /// <summary>Hears exactly so many frames, whatever they are.</summary>
+    private void Take(int frames) => Assert.Equal(frames, TakeWhile(() => true, $"{frames} frames are heard", frames));
+
+    /// <summary>Hears frames as long as the condition holds, and gives how many: unlike with <see cref="HearUntil"/>, none is taken that isn't counted.</summary>
+    private int TakeWhile(Func<bool> condition, string until, int most = int.MaxValue)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(20);
+        var taken = 0;
+        while (taken < most && condition())
+        {
+            Assert.True(DateTime.UtcNow < deadline, $"timed out waiting until {until}; heard {string.Join(", ", _runs)}; {_player.Current}");
+            var got = Hear(Math.Min(48, most - taken));
+            taken += got;
+            if (got == 0) Thread.Sleep(1);
+        }
+
+        return taken;
+    }
 
     [Fact]
     public async Task A_stop_fades_out_at_the_rate_it_has()
@@ -255,12 +271,7 @@ public sealed partial class NowPlayingExclusiveTests
         var moves = _breaking.Moves;
 
         await ChangeFixedRateAsync(null);
-        var (faded, buffer) = (0, new int[96]);
-        HearUntil(() =>
-        {
-            while (_capture.Format == ExclusiveAt(48000) && _capture.Drain(buffer) is var got and > 0) faded += got;
-            return _capture.Format == ExclusiveAt(High);
-        }, "B has its rate");
+        var faded = TakeWhile(() => _capture.Format != ExclusiveAt(High), "B has its rate");
         HearUntilStopped();
 
         Assert.InRange(faded, 24000, 24000 + 4800); // the half second of a skip
@@ -290,7 +301,7 @@ public sealed partial class NowPlayingExclusiveTests
         _nowPlaying.Play();
         await _player.HoldNextAsync();
         WaitUntil(() => _capture.Format == ExclusiveAt(Cd), "it is exclusive, at the rate chosen last");
-        Assert.Null(_nowPlaying.Current.SharedFallback);
+        WaitUntil(() => _nowPlaying.Current is { State: PlayerState.Playing, SharedFallback: null }, "that is said"); // the device is open before
         AssertNoFailure();
     }
 
