@@ -47,7 +47,7 @@ public interface IAudioOutput : IDisposable
     /// from where each was. The rest stays as it was: which deck plays, an overlap with the gains reached, a fade or
     /// a hold. Only a join that was set is taken back, and an overlap that was being cut short is over. After
     /// <see cref="Silence"/> the sound comes back over 5 ms. When this fails the output is closed. Only after <see cref="AudioOutputError.DeviceInUse"/> and
-    /// <see cref="AudioOutputError.ExclusiveRefused"/> it can still go on from where it was, with another call for shared mode.
+    /// <see cref="AudioOutputError.ExclusiveRefused"/> it can still go on from where it was, with another call.
     /// </summary>
     AudioOutputResult Reopen(AudioDevice? device = null, int sampleRate = 0, bool isExclusive = false);
 

@@ -20,6 +20,7 @@ public sealed class NowPlayingExclusiveTests : LibraryTestBase
     private readonly TriesOutput _output;
     private readonly AudioEngine _engine;
     private readonly BreakingEngine _breaking;
+    private readonly InstantTime _waits = new(); // of the engine
     private readonly FakeTime _time = new();
     private readonly Player _player;
     private readonly NowPlaying _nowPlaying;
@@ -31,7 +32,7 @@ public sealed class NowPlayingExclusiveTests : LibraryTestBase
         _dac = new CaptureDevice(new AudioDevice("2", "Dac"), 48000) { ExclusiveRates = [Cd, 48000, High] };
         _capture.Devices = [new CaptureDevice(new AudioDevice("1", "Speakers"), 48000), _dac];
         _output = new TriesOutput(_capture);
-        _engine = new AudioEngine(_output, NullLogger<AudioEngine>.Instance);
+        _engine = new AudioEngine(_output, NullLogger<AudioEngine>.Instance, _waits);
         _breaking = new BreakingEngine(_engine);
         _player = new Player(_breaking, NullLogger<Player>.Instance, _time);
         _nowPlaying = new NowPlaying(_player, _library, NullLogger<NowPlaying>.Instance, new Random(2));
@@ -522,7 +523,7 @@ public sealed class NowPlayingExclusiveTests : LibraryTestBase
 
         Assert.Equal([('A', Cd), ('B', 48000)], _runs.Take(2));
         Assert.Equal(('C', 10), Tenths()[2]);
-        Assert.Equal(2, _output.Tries); // for A and for B
+        Assert.Equal(why == ExclusiveDenial.InUse ? 5 : 2, _output.Tries); // for A and for B, which waits a little for a device that was its own until then
         Assert.All(_recorder.Seen.Where(seen => seen.Snapshot.IsPlayingOrPaused), seen =>
             Assert.Equal(TitleOf(seen.Snapshot) == 'A' ? null : new SharedFallback("Dac", why), seen.Snapshot.SharedFallback));
         AssertNoFailure();
@@ -551,8 +552,10 @@ public sealed class NowPlayingExclusiveTests : LibraryTestBase
         Assert.Equal(PlayerState.Playing, _player.Current.State);
     }
 
-    [Fact]
-    public async Task A_device_lost_in_shared_mode_instead_pauses_and_comes_back_in_that_mode()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_device_lost_in_shared_mode_instead_is_tried_exclusively_when_it_comes_back(bool isStillInUse)
     {
         Deny(ExclusiveDenial.InUse);
         await _nowPlaying.PlayNowAsync(await AddAsync(('A', Cd, 3)), 0);
@@ -561,13 +564,77 @@ public sealed class NowPlayingExclusiveTests : LibraryTestBase
 
         _capture.SimulateUnplugged(_capture.Devices[1]);
         HearUntil(() => _nowPlaying.Current.State == PlayerState.Paused, "it is paused");
-        Assert.Equal("Dac", _nowPlaying.Current.OutputLoss?.Device);
-        Allow();
+        Assert.Equal(("Dac", null), (_nowPlaying.Current.OutputLoss?.Device, _nowPlaying.Current.SharedFallback));
+        if (isStillInUse) _capture.Devices = [_capture.Devices[0], _dac with { IsInUse = true }];
+        else Allow();
         _nowPlaying.Play();
         WaitUntil(() => _nowPlaying.Current.State == PlayerState.Playing, "it plays again");
 
-        Assert.Equal((Shared, 1), (_capture.Format, _output.Tries));
-        Assert.Equal(new SharedFallback("Dac", ExclusiveDenial.InUse), _nowPlaying.Current.SharedFallback);
+        Assert.Equal(!isStillInUse, _capture.Format.IsExclusive);
+        Assert.Equal(isStillInUse ? new SharedFallback("Dac", ExclusiveDenial.InUse) : null, _nowPlaying.Current.SharedFallback);
+    }
+
+    [Fact]
+    public async Task A_device_that_was_missing_for_a_while_is_tried_exclusively_when_it_comes_back()
+    {
+        Deny(ExclusiveDenial.InUse);
+        await _nowPlaying.PlayNowAsync(await AddAsync(('A', Cd, 9)), 0);
+        HearUntilPlaying('A', 48000);
+        _nowPlaying.Settle(_player);
+        _capture.SimulateUnplugged(_capture.Devices[1]);
+        HearUntil(() => _nowPlaying.Current.State == PlayerState.Paused, "it is paused");
+        _nowPlaying.Play();
+        WaitUntil(() => _nowPlaying.Current is { State: PlayerState.Playing, MissingDevice: "Dac" }, "the default one plays");
+        _nowPlaying.Pause();
+        _nowPlaying.Settle(_player);
+        HearUntil(() => _nowPlaying.Current.State == PlayerState.Paused && _engine.IsFadedOut, "it is paused again");
+        await _player.HoldNextAsync();
+        Allow();
+
+        _nowPlaying.Play();
+
+        WaitUntil(() => _nowPlaying.Current is { State: PlayerState.Playing, MissingDevice: null }, "it plays where it should");
+        Assert.Equal((new AudioFormat(Cd, 2, IsExclusive: true), null), (_capture.Format, _nowPlaying.Current.SharedFallback));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)] // when it is opened for the next Track
+    public async Task Play_after_an_error_of_the_output_tries_again(bool isPlaying)
+    {
+        Deny(ExclusiveDenial.InUse);
+        await _nowPlaying.PlayNowAsync(await AddAsync(('A', Cd, 9), ('B', Cd, 9)), 0);
+        HearUntilPlaying('A', 4800);
+        _nowPlaying.Settle(_player);
+        _capture.Devices = [_capture.Devices[0], _dac with { IsTaken = true }];
+        if (isPlaying) _capture.SimulateError("Another program has it now.");
+        else _breaking.BreakFile(Path.Combine(_music, "A.wav"));
+        HearUntil(() => _nowPlaying.Current is { State: PlayerState.Stopped, LastError.IsOfOutput: true }, "it has failed");
+        Allow();
+
+        _nowPlaying.Play();
+
+        WaitUntil(() => _nowPlaying.Current.State == PlayerState.Playing, "it plays");
+        Assert.Equal(new AudioFormat(Cd, 2, IsExclusive: true), _capture.Format);
+    }
+
+    [Fact]
+    public async Task Another_choice_is_told_apart_also_when_nothing_plays_and_starts_nothing()
+    {
+        await _nowPlaying.PlayNowAsync(await AddAsync(('A', Cd, 1), ('B', Cd, 1)), 0);
+        _nowPlaying.SetStopAfter(_nowPlaying.Current.Playing!.Entry.Id);
+        HearUntilStopped();
+        var choice = _nowPlaying.Current.OutputChoice;
+
+        _nowPlaying.SetOutputDevice(null);
+
+        WaitUntil(() => _nowPlaying.Current.OutputChoice == choice + 1, "it is told");
+        await _nowPlaying.QueueLastAsync([]);
+        Assert.Equal((PlayerState.Stopped, 'A'), (_nowPlaying.Current.State, TitleOf(_nowPlaying.Current)));
+        AssertNoFailure();
+        _nowPlaying.Stop();
+        _nowPlaying.SetOutputDevice(_dac.Device);
+        WaitUntil(() => _nowPlaying.Current.OutputChoice == choice + 2, "it is told again");
     }
 
     [Theory]

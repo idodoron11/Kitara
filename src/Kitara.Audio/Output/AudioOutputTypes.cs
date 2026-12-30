@@ -45,7 +45,7 @@ public enum AudioOutputError
     /// <summary>It is there, but another program uses it, so it can't be opened exclusively now.</summary>
     DeviceInUse,
 
-    /// <summary>It is there, but can't be opened exclusively: that is not allowed, or it takes no format that Kitara has.</summary>
+    /// <summary>It is there, but can't be opened exclusively: that is not allowed, it takes no format that Kitara has, or it failed. Shared mode may work.</summary>
     ExclusiveRefused,
 
     NotOpen,
@@ -57,7 +57,7 @@ public enum ExclusiveDenial
     /// <summary>Another program uses it.</summary>
     InUse,
 
-    /// <summary>That is not allowed, or it takes no format that Kitara has.</summary>
+    /// <summary>That is not allowed, it takes no format that Kitara has, or it failed.</summary>
     Refused,
 }
 

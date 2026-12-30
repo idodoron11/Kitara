@@ -19,6 +19,7 @@ public sealed partial class MessageBarViewModel : NowPlayingViewModel, IScanMess
     private PlayerError? _shown;
     private string? _missing; // the device that was missing last
     private SharedFallback? _fallback; // of the last snapshot
+    private int _outputChoice; // likewise
     private OutputLoss? _loss; // the one that it was paused for last
     private string? _errorText, _deviceText; // what of the message is about playback
     private Action? _cancel;
@@ -136,6 +137,12 @@ public sealed partial class MessageBarViewModel : NowPlayingViewModel, IScanMess
         else if (snapshot.State == PlayerState.Playing)
         {
             error = null; // another file plays: the old message no longer applies
+        }
+
+        if (snapshot.OutputChoice != _outputChoice)
+        {
+            device = null; // that was about another device or mode
+            (_missing, _fallback, _loss, _outputChoice) = (null, null, null, snapshot.OutputChoice);
         }
 
         if (snapshot.OutputLoss is { } loss)

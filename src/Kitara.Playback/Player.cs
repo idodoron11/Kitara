@@ -107,6 +107,7 @@ public sealed partial class Player : IPlayer
     private int _joinCount;
     private string? _missingDevice; // as in the snapshots
     private SharedFallback? _sharedFallback; // likewise
+    private int _outputChoice; // likewise
     private bool _startsAnew = true; // the next start is one from stop: nothing plays that it goes on from
     private OutputLoss? _loss; // likewise
     private PlayerError? _brokenOnPause; // the file broke while paused: Play fails with it
@@ -195,6 +196,7 @@ public sealed partial class Player : IPlayer
         _engine.Failed -= OnFailed;
         _engine.DurationChanged -= OnDurationChanged;
         _engine.DefaultDeviceChanged -= OnDefaultDeviceChanged;
+        _engine.StopWaiting();
         TryPost(CloseWithoutClick);
         _queue.CompleteAdding();
         if (Thread.CurrentThread != _thread) _thread.Join();
@@ -479,7 +481,7 @@ public sealed partial class Player : IPlayer
         }
 
         _lost = null;
-        var isInOldMode = StartAnew();
+        var isInOldMode = PrepareNewStart();
         if (crossfade is not null && CanCrossfade && !isInOldMode)
         {
             CrossfadeAndPlay(path, crossfade);
@@ -673,10 +675,14 @@ public sealed partial class Player : IPlayer
 
     private void DoPlay()
     {
-        if (_current.State == PlayerState.Paused && StartAnew() && !IsWithoutOutput && !MoveOutput())
+        if (_current.State == PlayerState.Paused)
         {
-            SayWhyNothingPlays();
-            return;
+            var isInOldMode = PrepareNewStart();
+            if (isInOldMode && !IsWithoutOutput && !MoveOutput())
+            {
+                SayWhyNothingPlays();
+                return;
+            }
         }
 
         switch (_current.State)
@@ -921,12 +927,16 @@ public sealed partial class Player : IPlayer
     private void Publish(PlayerSnapshot snapshot)
     {
         // Known from the moment that something plays there.
-        if (snapshot.State != PlayerState.Paused) _missingDevice = snapshot.State == PlayerState.Playing ? _engine.MissingDevice?.Name : null;
         if (snapshot.State != PlayerState.Paused)
-            _sharedFallback = snapshot.State == PlayerState.Playing && _engine.ExclusiveDenial is { } denial ? new SharedFallback(_engine.OutputDevice!.Name, denial) : null;
-        if (snapshot.State != PlayerState.Paused) _loss = null;
+        {
+            var plays = snapshot.State == PlayerState.Playing;
+            _missingDevice = plays ? _engine.MissingDevice?.Name : null;
+            _sharedFallback = plays && _engine.ExclusiveDenial is { } denial ? new SharedFallback(_engine.OutputDevice!.Name, denial) : null;
+            _loss = null;
+        }
+
         if (snapshot.State != PlayerState.Playing) _lost = null;
-        snapshot = snapshot with { OpenId = _openId, JoinCount = _joinCount, MissingDevice = _missingDevice, SharedFallback = _sharedFallback, OutputLoss = _loss };
+        snapshot = snapshot with { OpenId = _openId, JoinCount = _joinCount, MissingDevice = _missingDevice, SharedFallback = _sharedFallback, OutputLoss = _loss, OutputChoice = _outputChoice };
         _lastPositionUpdate = Stopwatch.GetTimestamp();
         Volatile.Write(ref _current, snapshot);
         Changed?.Invoke(this, snapshot);

@@ -15,6 +15,7 @@ public abstract class NativeAudioOutput : IAudioOutput
     private nint _handle;
     private int _disposed;
     private bool _isDisposedByHandler;
+    private int _channels; // of the sound that Reopen can go on with; 0 for none
 
     private protected NativeAudioOutput(int backend)
     {
@@ -92,8 +93,6 @@ public abstract class NativeAudioOutput : IAudioOutput
             ? new AudioOutputResult(AudioOutputError.NotOpen)
             : Open(new AudioFormat(sampleRate, _channels, isExclusive), device, isAgain: true);
     }
-
-    private int _channels; // of the sound that Reopen can go on with; 0 for none
 
     private AudioOutputResult Open(AudioFormat format, AudioDevice? device, bool isAgain)
     {

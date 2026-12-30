@@ -70,6 +70,9 @@ public sealed record PlayerSnapshot(PlayerState State, string? Path, TimeSpan Du
     /// <summary>Why the player paused by itself, for as long as it stays paused or until another output device is chosen; else null.</summary>
     public OutputLoss? OutputLoss { get; init; }
 
+    /// <summary>How often another output device or mode was chosen so far: what a snapshot with another number says about the device is about another choice.</summary>
+    public int OutputChoice { get; init; }
+
     /// <summary>Whether the player stopped because the file played to its end, not because it was told to stop or failed.</summary>
     public bool HasEnded { get; init; }
 

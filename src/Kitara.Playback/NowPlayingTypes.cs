@@ -131,6 +131,9 @@ public sealed record NowPlayingSnapshot(
     /// <summary>Why playback paused by itself, for as long as it stays paused or until another output device is chosen; else null. Each time is another object.</summary>
     public OutputLoss? OutputLoss { get; init; }
 
+    /// <summary>As <see cref="PlayerSnapshot.OutputChoice"/>.</summary>
+    public int OutputChoice { get; init; }
+
     /// <summary>What plays when the playing Entry or the list ends.</summary>
     public RepeatMode Repeat { get; init; }
 

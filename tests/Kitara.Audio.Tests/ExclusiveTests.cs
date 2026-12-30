@@ -10,6 +10,7 @@ public sealed class ExclusiveTests : IDisposable
     private readonly string _folder = TestMedia.TempFolder();
     private readonly CaptureAudioOutput _capture = new();
     private readonly ListenedOutput _output;
+    private readonly InstantTime _time = new();
     private readonly AudioEngine _engine;
     private readonly List<int> _heard = [];
     private readonly CaptureDevice _dac;
@@ -21,7 +22,7 @@ public sealed class ExclusiveTests : IDisposable
         _dac = new(new AudioDevice("id of dac", "dac"), 48000, Opening: () => _openedAt.Add(_heard.Count / 2)) { ExclusiveRates = [Cd, 48000, 96000] };
         _capture.Devices = [new(new AudioDevice("id of speakers", "speakers"), 48000), _dac];
         _output = new ListenedOutput(_capture);
-        _engine = new AudioEngine(_output, NullLogger<AudioEngine>.Instance) { OutputDevice = _dac.Device, OutputIsExclusive = true };
+        _engine = new AudioEngine(_output, NullLogger<AudioEngine>.Instance, _time) { OutputDevice = _dac.Device, OutputIsExclusive = true };
         _engine.Joined += (_, _) => Interlocked.Increment(ref _joins);
         _engine.Ended += (_, _) => Interlocked.Increment(ref _ends);
     }
@@ -534,7 +535,137 @@ public sealed class ExclusiveTests : IDisposable
         Assert.Equal(AudioError.NoOutputDevice, opens ? _engine.Open(path).Error : Reopen());
 
         Assert.Equal((default, null), (_capture.Format, _engine.ExclusiveDenial));
-        Assert.Equal(why is null ? 1 : 2, _openedAt.Count);
+        Assert.Equal(why is null ? 1 : opens ? 2 : 5, _openedAt.Count); // when it was Kitara's until now, three more tries
+    }
+
+    /// <summary>The device is in use from now on, and free again once it was asked so many times.</summary>
+    private void TriesUntilFree(int tries)
+    {
+        var denied = 0;
+        _capture.Devices = [_capture.Devices[0], _dac with
+        {
+            IsInUse = true,
+            Opening = () =>
+            {
+                if (++denied == tries) _capture.Devices = [_capture.Devices[0], _dac]; // this one is still denied
+            },
+        }];
+    }
+
+    /// <summary>Plays up to where Kitara lets go of the device in the way that is to be tested.</summary>
+    private async Task PlayUntilAsync(string how)
+    {
+        if (how != "rate") return;
+        await PrepareNextAsync(File("2.wav", 96000).Path);
+        TakeToEnd();
+        _output.Listen = () => Drain(48);
+    }
+
+    [Theory]
+    [InlineData("rate", 1, 10)]
+    [InlineData("rate", 3, 200)]
+    [InlineData("stop", 1, 10)]
+    [InlineData("stop", 3, 200)]
+    [InlineData("reopen", 2, 50)]
+    public async Task A_device_that_is_in_use_only_for_a_moment_after_it_was_let_go_is_still_had_exclusively(string how, int tries, int waited)
+    {
+        var path = File("1.wav", Cd).Path;
+        Start(path);
+        await PlayUntilAsync(how);
+        TriesUntilFree(tries);
+
+        var error = how switch
+        {
+            "rate" => _engine.SwitchToPrepared(),
+            "stop" => _engine.Open(path).Error,
+            _ => Reopen(),
+        };
+
+        Assert.Equal((AudioError.None, null, true), (error, _engine.ExclusiveDenial, _capture.Format.IsExclusive));
+        Assert.Equal(TimeSpan.FromMilliseconds(waited), _time.Waited);
+    }
+
+    [Theory]
+    [InlineData("rate")]
+    [InlineData("stop")]
+    [InlineData("reopen")]
+    public async Task One_that_stays_in_use_is_waited_for_once_and_then_plays_in_shared_mode(string how)
+    {
+        var path = File("1.wav", Cd).Path;
+        Start(path);
+        await PlayUntilAsync(how);
+        TriesUntilFree(int.MaxValue);
+
+        var error = how switch
+        {
+            "rate" => _engine.SwitchToPrepared(),
+            "stop" => _engine.Open(path).Error,
+            _ => Reopen(),
+        };
+
+        Assert.Equal((AudioError.None, ExclusiveDenial.InUse, new AudioFormat(48000, 2)), (error, _engine.ExclusiveDenial, _capture.Format));
+        Assert.Equal(TimeSpan.FromMilliseconds(200), _time.Waited);
+        _engine.TryExclusiveAgain();
+        _engine.Open(path); // as a command can that opens the output more than once
+        Assert.Equal((ExclusiveDenial.InUse, TimeSpan.FromMilliseconds(200)), (_engine.ExclusiveDenial, _time.Waited));
+    }
+
+    [Theory]
+    [InlineData("first")]
+    [InlineData("another")]
+    [InlineData("later")]
+    [InlineData("refused")]
+    public void There_is_no_wait_for_a_device_that_was_not_just_let_go_or_that_refuses(string why)
+    {
+        var path = File("1.wav", Cd).Path;
+        if (why == "another") _engine.OutputDevice = _capture.Devices[0].Device;
+        if (why != "first") Start(path);
+        _engine.OutputDevice = _dac.Device;
+        if (why == "later")
+        {
+            _engine.Close();
+            _time.Advance(TimeSpan.FromMilliseconds(200));
+        }
+
+        var before = _time.Waited;
+        _capture.Devices = [_capture.Devices[0], Denies(why == "refused" ? ExclusiveDenial.Refused : ExclusiveDenial.InUse)];
+        Assert.Equal(AudioError.None, _engine.Open(path).Error);
+
+        Assert.NotNull(_engine.ExclusiveDenial);
+        Assert.Equal(before, _time.Waited);
+    }
+
+    [Fact]
+    public async Task The_wait_is_over_at_once_when_the_engine_is_about_to_close()
+    {
+        var path = File("1.wav", Cd).Path;
+        Start(path);
+        TriesUntilFree(int.MaxValue);
+        using var waits = new ManualResetEventSlim();
+        _time.Holds = waits;
+
+        var opening = Task.Run(() => _engine.Open(path).Error, TestContext.Current.CancellationToken);
+        Assert.True(waits.Wait(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken));
+        Assert.False(opening.IsCompleted);
+        _engine.StopWaiting();
+
+        Assert.Equal(AudioError.None, await opening.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken));
+        Assert.Equal(ExclusiveDenial.InUse, _engine.ExclusiveDenial); // it was asked no more
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Another_choice_forgets_that_a_device_denied_it(bool isDevice)
+    {
+        _capture.Devices = [_capture.Devices[0], Denies(ExclusiveDenial.InUse)];
+        Start(File("1.wav", Cd).Path);
+        Assert.NotNull(_engine.ExclusiveDenial);
+
+        if (isDevice) _engine.OutputDevice = _capture.Devices[0].Device;
+        else _engine.OutputIsExclusive = false;
+
+        Assert.Null(_engine.ExclusiveDenial);
     }
 
     [Fact]

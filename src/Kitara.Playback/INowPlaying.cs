@@ -288,7 +288,7 @@ public interface INowPlaying : IDisposable
     /// <b>Exclusive mode</b>, as <see cref="IAudioEngine.OutputIsExclusive"/>. Other programs can't use the device from the start of playback until it stops, also not
     /// while it is paused. A <b>Track</b> for which the device has to change its rate starts after a short gap, and never overlaps the one before.
     /// When another program uses the device, or it doesn't allow this, it plays in shared mode (<see cref="NowPlayingSnapshot.SharedFallback"/>) until playback next
-    /// starts from stop, or another device or mode is chosen: that tries it again.
+    /// starts from stop, another device or mode is chosen, or the device was lost and is opened again: that tries it once more.
     /// </param>
     void SetOutputDevice(AudioDevice? device, bool isExclusive = false);
 

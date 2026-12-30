@@ -645,7 +645,7 @@ public sealed partial class NowPlaying : INowPlaying
             _playing?.Entry.Path,
             isSame ? _playerState.Duration : TimeSpan.Zero,
             TimeSpan.Zero,
-            playingFailed ?? (isSame ? _playerState.LastError : null));
+            playingFailed ?? (isSame ? _playerState.LastError : null)) { OutputChoice = _playerState.OutputChoice };
         _passedOver = passedOver;
     }
 
@@ -691,7 +691,15 @@ public sealed partial class NowPlaying : INowPlaying
     private void FollowPlayer(PlayerSnapshot snapshot)
     {
         // What the player raised before the last open came back is about another Entry, or already published.
-        if (_playing is null || snapshot.OpenId < _followFrom || ReferenceEquals(snapshot, _playerState)) return;
+        var isOver = _playing is null || snapshot.OpenId < _followFrom || ReferenceEquals(snapshot, _playerState);
+        if (snapshot.OutputChoice > _playerState.OutputChoice && (isOver || snapshot == _playerState with { OutputChoice = snapshot.OutputChoice }))
+        {
+            _playerState = _playerState with { OutputChoice = snapshot.OutputChoice }; // nothing else is new: an end or a failure has been dealt with
+            Publish();
+            return;
+        }
+
+        if (isOver) return;
         if (snapshot.JoinCount > _playerState.JoinCount && _next is { } next)
         {
             FollowJoin(next, snapshot);
@@ -710,7 +718,7 @@ public sealed partial class NowPlaying : INowPlaying
         }
         else if (_stopRequested || _isResumedPaused) Publish();
         else if (snapshot.HasEnded) GoOn(GoOnAfterEnd);
-        else if (snapshot.LastError is { IsOfOutput: false } error) GoOn(() => GoOnAfterBreak(_playing.Entry, error));
+        else if (snapshot.LastError is { IsOfOutput: false } error) GoOn(() => GoOnAfterBreak(_playing!.Entry, error));
         else Publish();
     }
 
@@ -757,6 +765,7 @@ public sealed partial class NowPlaying : INowPlaying
             MissingDevice = _playerState.MissingDevice,
             SharedFallback = _playerState.SharedFallback,
             OutputLoss = _playerState.OutputLoss,
+            OutputChoice = _playerState.OutputChoice,
             Repeat = _list.Repeat,
             IsShuffled = _list.IsShuffled,
             StopAfter = _list.StopAfter?.Id,

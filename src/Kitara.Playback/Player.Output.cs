@@ -47,20 +47,21 @@ public sealed partial class Player
     {
         if (_engine.OutputDevice == device && _engine.OutputIsExclusive == isExclusive) return;
         (_engine.OutputDevice, _engine.OutputIsExclusive) = (device, isExclusive);
-        _engine.TryExclusiveAgain();
+        _outputChoice++;
         (_missingDevice, _sharedFallback) = (null, null); // that was about another choice, as is the loss
         (_loss, _lost) = (null, null);
         if (!IsWithoutOutput) MoveOutput();
         else if (_current.State == PlayerState.Playing) GoOnWithOutput(Fades.Cut);
         else Publish(_current);
+        if (_current.State == PlayerState.Stopped) Publish(_current); // before any file nothing has been said about a device
     });
 
     /// <summary>
-    /// Playback starts from stop, if it does: a device that was denied may be had exclusively by now. A skip, a file after one that ended or broke, and
-    /// a resumed pause don't try that, as each time would be a gap and maybe a message.
+    /// Before anything starts: when that is a start from stop, a device that was denied may be had exclusively by now, so that is forgotten. A skip, a file after one
+    /// that ended or broke, and a resumed pause don't try it again, as each time would be a gap and maybe a message.
     /// </summary>
     /// <returns>The output is still open in shared mode instead, and has to be opened again.</returns>
-    private bool StartAnew()
+    private bool PrepareNewStart()
     {
         if (!_startsAnew) return false;
         _startsAnew = false;
@@ -134,6 +135,7 @@ public sealed partial class Player
     /// <param name="why">What was reported, which doesn't always tell a device that has gone from another failure; null when it only stopped taking sound.</param>
     private void LoseOutput(AudioFailedEventArgs? why)
     {
+        _engine.TryExclusiveAgain(); // the device has to be opened again anyway, and may not be denied any more
         KeepFromJoining();
         HoldCrossfade();
         if (!_current.IsPlayingOrPaused)
@@ -204,6 +206,8 @@ public sealed partial class Player
     {
         EndFade();
         _engine.Close();
+        _engine.TryExclusiveAgain();
+        _sharedFallback = null;
         _resumesAt = position;
         if (_next is { } next) (next.IsReady, next.Opening) = (false, null); // it is opened with the file
     }

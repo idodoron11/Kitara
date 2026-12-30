@@ -167,12 +167,19 @@ public interface IAudioEngine : IDisposable
 
     /// <summary>
     /// Why the chosen device plays in shared mode although <see cref="OutputIsExclusive"/>; null when it doesn't. Every <see cref="Open"/>, <see cref="ReopenOutput"/>
-    /// and <see cref="SwitchToPrepared"/> then stays in shared mode, until <see cref="TryExclusiveAgain"/>.
+    /// and <see cref="SwitchToPrepared"/> then stays in shared mode, until <see cref="TryExclusiveAgain"/> or until <see cref="OutputDevice"/> or
+    /// <see cref="OutputIsExclusive"/> is set.
     /// </summary>
     ExclusiveDenial? ExclusiveDenial { get; }
 
     /// <summary>The next time that the output is opened, <see cref="OutputIsExclusive"/> counts again, whatever the device said before.</summary>
     void TryExclusiveAgain();
+
+    /// <summary>
+    /// The engine is about to be closed for good. A device that is in use although only the engine itself had it a moment ago is asked again for up to 0.2 s: from here on
+    /// it isn't, so nothing holds the closing up. Any thread may call it, but not after Dispose.
+    /// </summary>
+    void StopWaiting();
 
     /// <summary>The chosen device when the output was opened last and it wasn't there, so that the default one plays; else null.</summary>
     AudioDevice? MissingDevice { get; }

@@ -53,6 +53,8 @@ internal abstract class ForwardingEngine(IAudioEngine inner) : IAudioEngine
 
     public void TryExclusiveAgain() => inner.TryExclusiveAgain();
 
+    public void StopWaiting() => inner.StopWaiting();
+
     /// <summary>How often the engine has gone on with another device, or found nothing open.</summary>
     public int Moves => Volatile.Read(ref _moves);
 

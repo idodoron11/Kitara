@@ -46,8 +46,10 @@ public sealed partial class AudioEngine : IAudioEngine
 
     private readonly Lock _positionLock = new();
 
-    public AudioEngine(IAudioOutput output, ILogger<AudioEngine> logger)
+    /// <param name="time">What times the waits for a device that is not free yet.</param>
+    public AudioEngine(IAudioOutput output, ILogger<AudioEngine> logger, TimeProvider? time = null)
     {
+        _time = time ?? TimeProvider.System;
         _output = output;
         _logger = logger;
         _output.DeviceLost += OnDeviceLost;
@@ -105,7 +107,7 @@ public sealed partial class AudioEngine : IAudioEngine
         var configured = ConfigureDecoder(path, decoder, output.Format.SampleRate);
         if (!configured.Succeeded)
         {
-            _output.Close();
+            CloseOutput();
             return OpenFailed(path, configured);
         }
 
@@ -118,7 +120,7 @@ public sealed partial class AudioEngine : IAudioEngine
         // A file that fails here (damaged from its first frames) fails the open rather than play.
         if (file.Producer.Prefill() is { } prefill)
         {
-            _output.Close();
+            CloseOutput();
             decoder.Dispose();
             _sampleRate = 0;
             return OpenFailed(path, prefill);
@@ -582,7 +584,7 @@ public sealed partial class AudioEngine : IAudioEngine
             CancelLengthCount(file);
             _isRunning = false;
             lock (_positionLock) (_file, _heldPosition) = (null, null);
-            _output.Close();
+            CloseOutput();
             _sampleRate = 0;
             _exclusiveDevice = null;
             CloseFile(file);
@@ -593,6 +595,7 @@ public sealed partial class AudioEngine : IAudioEngine
     public void Dispose()
     {
         Close();
+        _stopsWaiting.Dispose();
         _output.DeviceLost -= OnDeviceLost;
         _output.Error -= OnOutputError;
         _output.DefaultDeviceChanged -= OnDefaultDeviceChanged;

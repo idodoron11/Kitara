@@ -353,6 +353,33 @@ public sealed class OutputDeviceTests : MainWindowTestBase
         WaitForMessage("Headphones was not found. Playing on the default device.");
     }
 
+    [AvaloniaTheory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task Nothing_is_said_about_a_device_or_mode_any_more_once_another_is_chosen(bool isMissing, bool isStopped)
+    {
+        _capture.Devices = isMissing ? [Speakers] : [Speakers, Headphones with { IsInUse = true }];
+        _settings.Set(NowPlayingSettings.OutputDevice, Headphones.Device);
+        _settings.Set(NowPlayingSettings.OutputMode, OutputMode.Exclusive);
+        await PlayToneAsync();
+        WaitForMessage(isMissing ? "Headphones was not found. Playing on the default device." : "Headphones is in use by another program. Playing in shared mode.");
+        if (isStopped) _nowPlaying.Stop();
+        else _nowPlaying.Pause();
+        UiWaitUntil(() =>
+        {
+            _capture.Drain(new float[960]);
+            return _nowPlaying.Current.State == (isStopped ? PlayerState.Stopped : PlayerState.Paused) && (_capture.IsFadedOut || _capture.Format == default);
+        }, "it is silent");
+        Assert.True(_viewModel.Message.IsVisible);
+
+        if (isMissing) _settings.Set(NowPlayingSettings.OutputDevice, Speakers.Device);
+        else _settings.Set(NowPlayingSettings.OutputMode, OutputMode.Shared);
+
+        UiWaitUntil(() => !_viewModel.Message.IsVisible, "it is gone");
+    }
+
     [AvaloniaFact]
     public async Task When_shared_mode_instead_is_lost_too_only_the_failure_is_said()
     {
