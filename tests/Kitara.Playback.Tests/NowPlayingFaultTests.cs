@@ -246,15 +246,20 @@ public sealed class NowPlayingFaultTests : NowPlayingTestBase
         var tracks = await AddAsync("ABC");
         var engine = new FaultyEngine(_engine) { Throws = (FaultyEngine.Fault)fault };
         var log = new ListLogger<Player>();
+        bool IsBroken() => log.Entries.Any(entry => entry.Level == LogLevel.Error);
         using var player = new Player(engine, log);
         using var nowPlaying = new NowPlaying(player, _library, _log, new Random(1));
         using var recorder = new NowPlayingRecorder(nowPlaying);
         await nowPlaying.PlayNowAsync(tracks, 0);
+        // Else the first Track can be over before the next is prepared: B then opens after its end, and nothing is broken.
+        Assert.True(
+            SpinWait.SpinUntil(() => IsBroken() || (engine.Throws == FaultyEngine.Fault.Follow && Volatile.Read(ref engine.Joinable) > 0), TimeSpan.FromSeconds(20)),
+            "the next Track is prepared");
 
         _capture.PlayOut(() => nowPlaying.Current is { State: PlayerState.Stopped } now && NameOf(now) == "C", "the list has ended", () => $"{player.Current}; {nowPlaying.Current.State} {NameOf(nowPlaying.Current)}");
 
         Assert.Equal(["A", "B", "C"], recorder.Seen.Select(seen => NameOf(seen.Snapshot)).OfType<string>().Distinct());
-        Assert.Contains(log.Entries, entry => entry.Level == LogLevel.Error);
+        Assert.True(IsBroken());
         Assert.DoesNotContain(_log.Entries, entry => entry.Level == LogLevel.Error);
     }
 }
