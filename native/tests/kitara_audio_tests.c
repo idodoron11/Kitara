@@ -18,6 +18,7 @@
 #if defined(_WIN32)
 #define COBJMACROS
 #include <windows.h>
+#include <audioclient.h>
 #include <mmdeviceapi.h>
 #include <process.h>
 typedef HANDLE test_thread;
@@ -647,6 +648,13 @@ static void test_f32_to_s32_clamps_full_scale_and_beyond(void)
     CHECK(s[1] == INT32_MAX);
     CHECK(s[2] == INT32_MIN);
     CHECK(s[3] == INT32_MIN);
+    f[0] = NAN;
+    f[1] = 0.5f;
+    ka_f32_to_s32_exact(f, f, 4); /* in place, as the callback does it */
+    memcpy(s, f, sizeof s);
+    CHECK(s[0] == 0);
+    CHECK(s[1] == 1 << 30);
+    CHECK(s[2] == INT32_MIN);
 }
 
 static double now_seconds(void)
@@ -669,7 +677,7 @@ static void test_capture_output_hands_back_the_frames_written_and_counts_them(vo
     uint32_t rate = 0;
     static float in[2 * 1000], back[2 * 1000];
     CHECK(ka_output_create(KA_BACKEND_CAPTURE, &out) == KA_OK);
-    CHECK(ka_output_open(out, 2, 44100, NULL, &rate) == KA_OK);
+    CHECK(ka_output_open(out, 2, 44100, NULL, 0, &rate) == KA_OK);
     CHECK(rate == 44100);
     CHECK(ka_output_writable(out, 0) == 44100); /* about 1 s of ring */
     CHECK(ka_output_start(out) == KA_OK);
@@ -692,7 +700,7 @@ static void test_capture_output_drains_much_faster_than_real_time(void)
     uint64_t drained = 0;
     int ordered = 1;
     CHECK(ka_output_create(KA_BACKEND_CAPTURE, &out) == KA_OK);
-    CHECK(ka_output_open(out, 2, 0, NULL, &rate) == KA_OK);
+    CHECK(ka_output_open(out, 2, 0, NULL, 0, &rate) == KA_OK);
     CHECK(rate == 48000);
     CHECK(ka_output_start(out) == KA_OK);
 
@@ -719,7 +727,7 @@ static void test_stopped_capture_output_hands_back_nothing_and_flush_empties_it(
     uint32_t rate = 0;
     static float in[2 * 100], back[2 * 100];
     CHECK(ka_output_create(KA_BACKEND_CAPTURE, &out) == KA_OK);
-    CHECK(ka_output_open(out, 2, 48000, NULL, &rate) == KA_OK);
+    CHECK(ka_output_open(out, 2, 48000, NULL, 0, &rate) == KA_OK);
     fill_sequence(in, 0, 100, 2);
     CHECK(ka_output_write(out, 0, in, 100) == 100);
     CHECK(ka_output_capture_drain(out, back, 100) == 0); /* not started */
@@ -767,7 +775,7 @@ static void test_null_backend_opens_starts_stops_closes_and_reopens(void)
     CHECK(ka_output_create(KA_BACKEND_NULL, &out) == KA_OK);
     for (int round = 0; round < 2; round++) {
         uint32_t rate = 0;
-        CHECK(ka_output_open(out, 2, 0, NULL, &rate) == KA_OK);
+        CHECK(ka_output_open(out, 2, 0, NULL, 0, &rate) == KA_OK);
         CHECK(rate > 0);
         CHECK(ka_output_frames_consumed(out) == 0);
         CHECK(ka_output_write(out, 0, tone, 4800) == 4800);
@@ -789,9 +797,9 @@ static void test_null_backend_refuses_a_rate_other_than_the_devices(void)
     ka_output* out = NULL;
     uint32_t rate = 0;
     CHECK(ka_output_create(KA_BACKEND_NULL, &out) == KA_OK);
-    CHECK(ka_output_open(out, 2, 0, NULL, &rate) == KA_OK);
+    CHECK(ka_output_open(out, 2, 0, NULL, 0, &rate) == KA_OK);
     uint32_t other = rate == 44100 ? 48000 : 44100;
-    CHECK(ka_output_open(out, 2, other, NULL, &rate) == KA_ERROR_FORMAT_UNSUPPORTED);
+    CHECK(ka_output_open(out, 2, other, NULL, 0, &rate) == KA_ERROR_FORMAT_UNSUPPORTED);
     CHECK(ka_output_start(out) == KA_ERROR_NOT_OPEN);
     ka_output_destroy(out);
 }
@@ -805,7 +813,7 @@ static void test_null_backend_counts_underruns_only_while_frames_are_expected(vo
     CHECK(ka_output_create(KA_BACKEND_NULL, &out) == KA_OK);
 
     /* Started before anything was written: silence, but nothing was expected yet. */
-    CHECK(ka_output_open(out, 2, 0, NULL, &rate) == KA_OK);
+    CHECK(ka_output_open(out, 2, 0, NULL, 0, &rate) == KA_OK);
     CHECK(ka_output_start(out) == KA_OK);
     sleep_ms(100);
     CHECK(ka_output_underrun_frames(out) == 0);
@@ -817,7 +825,7 @@ static void test_null_backend_counts_underruns_only_while_frames_are_expected(vo
     CHECK(ka_output_underrun_frames(out) > 0);
 
     /* Reopening resets the count; after end of stream the trailing silence is not an underrun. */
-    CHECK(ka_output_open(out, 2, 0, NULL, &rate) == KA_OK);
+    CHECK(ka_output_open(out, 2, 0, NULL, 0, &rate) == KA_OK);
     CHECK(ka_output_underrun_frames(out) == 0);
     CHECK(ka_output_write(out, 0, tone, 480) == 480);
     ka_output_end_of_stream(out, 0, 1);
@@ -834,7 +842,7 @@ static void test_null_backend_refills_at_once_after_a_flush_and_counts_a_flush_g
     uint32_t rate = 0;
     static float tone[2 * 192000];
     CHECK(ka_output_create(KA_BACKEND_NULL, &out) == KA_OK);
-    CHECK(ka_output_open(out, 2, 0, NULL, &rate) == KA_OK);
+    CHECK(ka_output_open(out, 2, 0, NULL, 0, &rate) == KA_OK);
     CHECK(rate <= 192000);
     fill_sequence(tone, 0, rate, 2);
 
@@ -870,7 +878,7 @@ static ka_output* two_decks(uint32_t first, uint32_t second)
     uint32_t rate = 0;
     static float in[2 * 1000];
     CHECK(ka_output_create(KA_BACKEND_CAPTURE, &out) == KA_OK);
-    CHECK(ka_output_open(out, 2, 48000, NULL, &rate) == KA_OK);
+    CHECK(ka_output_open(out, 2, 48000, NULL, 0, &rate) == KA_OK);
     fill_sequence(in, 0, first, 2);
     CHECK(ka_output_write(out, 0, in, first) == first);
     fill_sequence(in, 5000, second, 2);
@@ -996,7 +1004,7 @@ static void test_joins_lose_no_frame_while_the_output_runs(void)
     uint32_t rate = 0;
     static float in[2 * JOIN_FRAMES];
     CHECK(ka_output_create(KA_BACKEND_CAPTURE, &out) == KA_OK);
-    CHECK(ka_output_open(out, 2, 48000, NULL, &rate) == KA_OK);
+    CHECK(ka_output_open(out, 2, 48000, NULL, 0, &rate) == KA_OK);
     CHECK(ka_output_start(out) == KA_OK);
     fill_sequence(in, 0, JOIN_FRAMES, 2);
     ka_output_flush(out, 0, in, JOIN_FRAMES);
@@ -1046,7 +1054,7 @@ static ka_output* two_levels(uint32_t first, uint32_t second)
     ka_output* out = NULL;
     uint32_t rate = 0;
     CHECK(ka_output_create(KA_BACKEND_CAPTURE, &out) == KA_OK);
-    CHECK(ka_output_open(out, 2, 48000, NULL, &rate) == KA_OK);
+    CHECK(ka_output_open(out, 2, 48000, NULL, 0, &rate) == KA_OK);
     write_level(out, 0, first);
     write_level(out, 1, second);
     CHECK(ka_output_start(out) == KA_OK);
@@ -1407,7 +1415,7 @@ static void test_a_flush_brings_100_ms_to_a_full_deck_at_any_rate(void)
     ka_output* out = NULL;
     uint32_t rate = 0;
     CHECK(ka_output_create(KA_BACKEND_CAPTURE, &out) == KA_OK);
-    CHECK(ka_output_open(out, 2, 192000, NULL, &rate) == KA_OK);
+    CHECK(ka_output_open(out, 2, 192000, NULL, 0, &rate) == KA_OK);
     CHECK(ka_output_start(out) == KA_OK);
     CHECK(ka_output_write(out, 0, in, 192000) == 192000);
     CHECK(ka_output_flush(out, 0, in, 19200) == 19200);
@@ -1426,7 +1434,7 @@ static void reopen_at_twice_the_rate(ka_output* out, float* fall, uint32_t first
     CHECK(ka_output_capture_drain(out, fall ? fall : back, 1000) == RAMP);
     CHECK(ka_output_is_silenced(out));
     CHECK(ka_output_capture_drain(out, back, 1000) == 0); /* and it holds there */
-    CHECK(ka_output_reopen(out, 96000, NULL, &rate) == KA_OK);
+    CHECK(ka_output_reopen(out, 96000, NULL, 0, &rate) == KA_OK);
     CHECK(rate == 96000);
     CHECK(!ka_output_is_silenced(out));
     CHECK(ka_output_read_position(out, 0) == 0 && ka_output_read_position(out, 1) == 0);
@@ -1482,7 +1490,7 @@ static void test_an_overlap_that_is_being_cut_is_over_on_another_device(void)
     ka_output_set_overlapping_join(out, START, FALL, 0);
     CHECK(ka_output_capture_drain(out, back, 500) == 500);
     ka_output_end_overlap(out);
-    CHECK(ka_output_reopen(out, 44100, NULL, &rate) == KA_OK);
+    CHECK(ka_output_reopen(out, 44100, NULL, 0, &rate) == KA_OK);
     CHECK(!ka_output_is_overlapping(out));
     CHECK(ka_output_playing_deck(out) == 1);
     write_level(out, 1, 1000);
@@ -1509,7 +1517,7 @@ static void test_a_fade_goes_on_at_another_rate_and_a_hold_stays(void)
     /* Held, it falls silent at once and is held on the next device too, until the fade in. */
     ka_output_silence(out);
     CHECK(ka_output_is_silenced(out));
-    CHECK(ka_output_reopen(out, 48000, NULL, &rate) == KA_OK);
+    CHECK(ka_output_reopen(out, 48000, NULL, 0, &rate) == KA_OK);
     CHECK(ka_output_is_faded_out(out));
     write_level(out, 0, 1000);
     CHECK(ka_output_start(out) == KA_OK);
@@ -1533,8 +1541,8 @@ static void test_null_backend_lists_its_device_and_opens_it_by_its_id(void)
     CHECK(ka_output_create(KA_BACKEND_NULL, &out) == KA_OK);
     CHECK(ka_output_list_devices(out, devices + 1, 1) == 1);
     CHECK(strcmp(devices[0].id, devices[1].id) == 0);
-    CHECK(ka_output_open(out, 2, 0, "another", &rate) == KA_ERROR_NO_DEVICE);
-    CHECK(ka_output_open(out, 2, 0, devices[0].id, &rate) == KA_OK);
+    CHECK(ka_output_open(out, 2, 0, "another", 0, &rate) == KA_ERROR_NO_DEVICE);
+    CHECK(ka_output_open(out, 2, 0, devices[0].id, 0, &rate) == KA_OK);
     CHECK(ka_output_start(out) == KA_OK);
     for (int i = 0; i < 3; i++) { /* while it runs */
         ka_output_silence(out);
@@ -1543,13 +1551,13 @@ static void test_null_backend_lists_its_device_and_opens_it_by_its_id(void)
             sleep_ms(5);
         }
         CHECK(ka_output_is_silenced(out));
-        CHECK(ka_output_reopen(out, 0, i == 1 ? NULL : devices[0].id, &rate) == KA_OK);
+        CHECK(ka_output_reopen(out, 0, i == 1 ? NULL : devices[0].id, 0, &rate) == KA_OK);
         CHECK(!ka_output_has_default_moved(out));
         CHECK(ka_output_write(out, 0, tone, 480) == 480);
         CHECK(ka_output_start(out) == KA_OK);
         CHECK(wait_consumed(out, 480));
     }
-    CHECK(ka_output_reopen(out, 0, "another", &rate) == KA_ERROR_NO_DEVICE);
+    CHECK(ka_output_reopen(out, 0, "another", 0, &rate) == KA_ERROR_NO_DEVICE);
     CHECK(ka_output_start(out) == KA_ERROR_NOT_OPEN);
     ka_output_destroy(out);
 }
@@ -1592,7 +1600,7 @@ static void test_a_stream_that_the_system_moves_says_so_and_is_silent_at_another
     static float frames[2 * 480], heard[2 * 480], silence[2 * 480];
     fill_sequence(frames, 1, 480, 2);
     CHECK(ka_output_create(KA_BACKEND_NULL, &out) == KA_OK);
-    CHECK(ka_output_open(out, 2, 0, NULL, &rate) == KA_OK);
+    CHECK(ka_output_open(out, 2, 0, NULL, 0, &rate) == KA_OK);
     CHECK(ka_output_write(out, 0, frames, 480) == 480);
     ma_device* device = ka_output_device(out); /* it is not started: the test is its thread */
     CHECK(!ka_output_has_default_moved(out));
@@ -1622,27 +1630,67 @@ static void test_a_device_is_opened_at_its_own_rate_and_never_moved_behind_the_h
 {
     ka_output* out = NULL;
     CHECK(ka_output_create(KA_BACKEND_NULL, &out) == KA_OK);
-    ma_device_config config = ka_output_device_config(out, 2, NULL);
+    ma_device_config config = ka_output_device_config(out, 2, NULL, 0, 44100);
     CHECK(config.sampleRate == 0);
     CHECK(config.playback.shareMode == ma_share_mode_shared);
     CHECK(config.wasapi.noAutoConvertSRC);
     CHECK(config.wasapi.noAutoStreamRouting);
+    ma_device_id id;
+    config = ka_output_device_config(out, 2, &id, 1, 44100);
+    CHECK(config.sampleRate == 44100);
+    CHECK(config.playback.format == ma_format_s32);
+    CHECK(config.playback.shareMode == ma_share_mode_exclusive);
     ka_output_destroy(out);
+}
+
+static void test_an_exclusive_output_plays_integers_and_a_shared_one_floats(void)
+{
+    ka_output* out = NULL;
+    uint32_t rate = 0;
+    static float samples[2 * 480];
+    static int32_t taken[2 * 480];
+    ka_device device;
+    for (int i = 0; i < 2 * 480; i++) samples[i] = (float)((i * 68 - 32768) / 32768.0);
+    for (int b = 0; b < 2; b++) {
+        CHECK(ka_output_create(b ? KA_BACKEND_NULL : KA_BACKEND_CAPTURE, &out) == KA_OK);
+        CHECK(ka_list_devices(KA_BACKEND_NULL, &device, 1) == 1);
+        CHECK(!b || ka_output_open(out, 2, 44100, NULL, 1, &rate) == KA_ERROR_INVALID_ARGUMENT); /* nobody named one */
+        CHECK(ka_output_open(out, 2, 44100, device.id, 1, &rate) == KA_OK);
+        CHECK(rate == 44100);
+        for (int exclusive = 1; exclusive >= 0; exclusive--) {
+            CHECK(ka_output_write(out, 0, samples, 480) == 480);
+            if (b) {
+                ma_device* opened = ka_output_device(out);
+                opened->onData(opened, taken, NULL, 480);
+            } else {
+                CHECK(ka_output_start(out) == KA_OK);
+                CHECK(ka_output_capture_drain_s32(out, taken, 480) == (exclusive ? 480u : 0u));
+                if (!exclusive) CHECK(ka_output_capture_drain(out, (float*)taken, 480) == 480);
+            }
+            int changed = 0;
+            for (int i = 0; exclusive && i < 2 * 480; i++) changed += taken[i] != (i * 68 - 32768) * 65536;
+            CHECK(changed == 0);
+            CHECK(exclusive || memcmp(taken, samples, sizeof samples) == 0);
+            CHECK(ka_output_reopen(out, 0, device.id, 0, &rate) == KA_OK);
+        }
+        ka_output_destroy(out);
+    }
 }
 
 /* On PulseAudio and ALSA closing a device drops what it has taken but not yet played. */
 static void test_an_output_is_silenced_once_the_device_has_played_what_it_took(void)
 {
-    CHECK(ka_devices_lost_on_close(ma_backend_wasapi, 480, 3) == 0);
-    CHECK(ka_devices_lost_on_close(ma_backend_coreaudio, 480, 3) == 0);
-    CHECK(ka_devices_lost_on_close(ma_backend_pulseaudio, 480, 3) == 480);
-    CHECK(ka_devices_lost_on_close(ma_backend_alsa, 480, 3) == 1440);
+    CHECK(ka_devices_lost_on_close(ma_backend_wasapi, 0, 480, 3) == 0);
+    CHECK(ka_devices_lost_on_close(ma_backend_wasapi, 1, 480, 3) == 2880);
+    CHECK(ka_devices_lost_on_close(ma_backend_coreaudio, 0, 480, 3) == 0);
+    CHECK(ka_devices_lost_on_close(ma_backend_pulseaudio, 0, 480, 3) == 480);
+    CHECK(ka_devices_lost_on_close(ma_backend_alsa, 0, 480, 3) == 1440);
 
     ka_output* out = NULL;
     uint32_t rate = 0;
     static float frames[2 * 48000], block[2 * 480];
     CHECK(ka_output_create(KA_BACKEND_NULL, &out) == KA_OK);
-    CHECK(ka_output_open(out, 2, 0, NULL, &rate) == KA_OK);
+    CHECK(ka_output_open(out, 2, 0, NULL, 0, &rate) == KA_OK);
     ma_device* device = ka_output_device(out);
     ma_context* context = ka_output_context(out);
     ma_uint32 period = device->playback.internalPeriodSizeInFrames;
@@ -1768,7 +1816,7 @@ static void test_windows_says_that_the_open_device_has_gone_and_an_error_waits_f
     /* It is watched from when it opens. The null device's name is empty. */
     g_isThere = 1;
     wcscpy_s(g_askedFor, 64, L"{none}");
-    CHECK(ka_output_open(out, 2, 0, NULL, &rate) == KA_OK);
+    CHECK(ka_output_open(out, 2, 0, NULL, 0, &rate) == KA_OK);
     memcpy(ka_output_device(out)->playback.id.wasapi, L"{open}", sizeof L"{open}");
     CHECK(events_so_far(out) == 0);
     CHECK(g_askedFor[0] == 0);
@@ -1789,18 +1837,18 @@ static void test_windows_says_that_the_open_device_has_gone_and_an_error_waits_f
 
     /* Removed; and one that went while it opened. */
     g_isThere = 1;
-    CHECK(ka_output_reopen(out, 0, NULL, &rate) == KA_OK);
+    CHECK(ka_output_reopen(out, 0, NULL, 0, &rate) == KA_OK);
     CHECK(events_so_far(out) == 0);
     g_isThere = 0;
     CHECK(IMMNotificationClient_OnDeviceRemoved(client, L"{open}") == S_OK);
     CHECK(events_so_far(out) == KA_EVENT_DEVICE_LOST);
-    CHECK(ka_output_reopen(out, 0, NULL, &rate) == KA_OK);
+    CHECK(ka_output_reopen(out, 0, NULL, 0, &rate) == KA_OK);
     CHECK(events_so_far(out) == KA_EVENT_DEVICE_LOST);
 
     /* An error waits for the news. */
     ma_log* log = ma_context_get_log(ka_output_context(out));
     g_isThere = 1;
-    CHECK(ka_output_reopen(out, 0, NULL, &rate) == KA_OK);
+    CHECK(ka_output_reopen(out, 0, NULL, 0, &rate) == KA_OK);
     CHECK(ka_output_start(out) == KA_OK);
     CHECK(events_so_far(out) == 0);
     thread_start start = { unplug_after_100_ms, NULL };
@@ -1811,7 +1859,7 @@ static void test_windows_says_that_the_open_device_has_gone_and_an_error_waits_f
 
     /* It stays one when the device is still there. */
     g_isThere = 1;
-    CHECK(ka_output_reopen(out, 0, NULL, &rate) == KA_OK);
+    CHECK(ka_output_reopen(out, 0, NULL, 0, &rate) == KA_OK);
     CHECK(ka_output_start(out) == KA_OK);
     CHECK(events_so_far(out) == 0);
     ma_log_post(log, MA_LOG_LEVEL_ERROR, "its format has changed");
@@ -1820,6 +1868,300 @@ static void test_windows_says_that_the_open_device_has_gone_and_an_error_waits_f
     *asked = real;
     ka_output_destroy(out);
     ka_output_destroy(com);
+}
+
+/* A Windows with one device, down to the bytes it is given, so exclusive mode can be tested without taking a real device from anybody. */
+static struct {
+    WAVEFORMATEXTENSIBLE own;                   /* its default format */
+    WORD container, valid;                      /* the deepest it takes */
+    DWORD rates[2];                             /* that it takes */
+    WORD channels;                              /* likewise */
+    HRESULT answer;                             /* to any format, unless S_OK */
+    HRESULT opens;                              /* the answer to an attempt to open it */
+    AUDCLNT_SHAREMODE mode;                     /* what it was opened with */
+    WAVEFORMATEXTENSIBLE format;
+    UINT32 bufferFrames;
+    int asked, clients, starts;                 /* formats asked for; clients not released */
+    HANDLE event, isFull;                       /* that it wants more; that all fits no more */
+    BYTE buffer[8 * 48000];
+    BYTE played[8 * 48000];
+    UINT32 playedFrames, wantedFrames;
+} g_win;
+
+static HRESULT STDMETHODCALLTYPE win_query(IUnknown* self, REFIID iid, void** object) { (void)self; (void)iid; *object = NULL; return E_NOINTERFACE; }
+static ULONG STDMETHODCALLTYPE win_count(IUnknown* self) { (void)self; return 1; }
+
+static HRESULT STDMETHODCALLTYPE client_release_fake(IAudioClient* self) { (void)self; g_win.clients--; return 0; }
+static HRESULT STDMETHODCALLTYPE client_supports(IAudioClient* self, AUDCLNT_SHAREMODE mode, const WAVEFORMATEX* format, WAVEFORMATEX** closest)
+{
+    const WAVEFORMATEXTENSIBLE* wf = (const WAVEFORMATEXTENSIBLE*)format;
+    (void)self;
+    CHECK(mode == AUDCLNT_SHAREMODE_EXCLUSIVE && closest == NULL);
+    g_win.asked++;
+    if (g_win.answer != S_OK) return g_win.answer;
+    int isRate = format->nSamplesPerSec == g_win.rates[0] || format->nSamplesPerSec == g_win.rates[1];
+    int isDepth = format->wBitsPerSample == 16 || (format->wBitsPerSample == g_win.container && wf->Samples.wValidBitsPerSample == g_win.valid);
+    return isRate && isDepth && wf->SubFormat.Data1 == WAVE_FORMAT_PCM && format->nChannels == g_win.channels ? S_OK : AUDCLNT_E_UNSUPPORTED_FORMAT;
+}
+static HRESULT STDMETHODCALLTYPE client_initialise(IAudioClient* self, AUDCLNT_SHAREMODE mode, DWORD flags, REFERENCE_TIME duration, REFERENCE_TIME period, const WAVEFORMATEX* format, LPCGUID session)
+{
+    (void)self; (void)flags; (void)period; (void)session;
+    if (g_win.opens != S_OK) return g_win.opens;
+    g_win.mode = mode;
+    g_win.format = *(const WAVEFORMATEXTENSIBLE*)format;
+    g_win.bufferFrames = (UINT32)(duration * format->nSamplesPerSec / 10000000);
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE client_mix_format(IAudioClient* self, WAVEFORMATEX** format)
+{
+    (void)self;
+    *format = (WAVEFORMATEX*)CoTaskMemAlloc(sizeof g_win.own);
+    memcpy(*format, &g_win.own, sizeof g_win.own);
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE client_buffer_size(IAudioClient* self, UINT32* frames) { (void)self; *frames = g_win.bufferFrames; return S_OK; }
+static HRESULT STDMETHODCALLTYPE client_padding(IAudioClient* self, UINT32* frames) { (void)self; *frames = 0; return S_OK; }
+static HRESULT STDMETHODCALLTYPE client_start(IAudioClient* self) { (void)self; g_win.starts++; return S_OK; }
+static HRESULT STDMETHODCALLTYPE client_stop(IAudioClient* self) { (void)self; return S_OK; }
+static HRESULT STDMETHODCALLTYPE client_set_event(IAudioClient* self, HANDLE event) { (void)self; g_win.event = event; return S_OK; }
+
+static HRESULT STDMETHODCALLTYPE render_get(IAudioRenderClient* self, UINT32 frames, BYTE** data)
+{
+    (void)self;
+    CHECK(frames * g_win.format.Format.nBlockAlign <= sizeof g_win.buffer);
+    *data = g_win.buffer;
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE render_release(IAudioRenderClient* self, UINT32 frames, DWORD flags)
+{
+    (void)self; (void)flags;
+    UINT32 size = g_win.format.Format.nBlockAlign, left = g_win.wantedFrames - g_win.playedFrames;
+    UINT32 taken = frames < left ? frames : left;
+    memcpy(g_win.played + (size_t)g_win.playedFrames * size, g_win.buffer, (size_t)taken * size);
+    g_win.playedFrames += taken;
+    SetEvent(g_win.playedFrames < g_win.wantedFrames ? g_win.event : g_win.isFull);
+    return S_OK;
+}
+static IAudioRenderClientVtbl g_renderCalls = {
+    .QueryInterface = (void*)win_query, .AddRef = (void*)win_count, .Release = (void*)win_count, .GetBuffer = render_get, .ReleaseBuffer = render_release
+};
+static IAudioRenderClient g_render = { &g_renderCalls };
+static HRESULT STDMETHODCALLTYPE client_service(IAudioClient* self, REFIID iid, void** service) { (void)self; (void)iid; *service = &g_render; return S_OK; }
+
+static IAudioClientVtbl g_clientCalls = {
+    .QueryInterface = (void*)win_query, .AddRef = (void*)win_count, .Release = (void*)client_release_fake,
+    .Initialize = client_initialise, .GetBufferSize = client_buffer_size, .GetCurrentPadding = client_padding,
+    .IsFormatSupported = client_supports, .GetMixFormat = client_mix_format, .Start = client_start, .Stop = client_stop, .Reset = client_stop,
+    .SetEventHandle = client_set_event, .GetService = client_service
+};
+static IAudioClient g_client = { &g_clientCalls };
+
+static HRESULT STDMETHODCALLTYPE store_get(IPropertyStore* self, const PROPERTYKEY* key, PROPVARIANT* value)
+{
+    (void)self;
+    if (key->pid == 0) { /* its default format; else its name */
+        value->vt = VT_BLOB;
+        value->blob.cbSize = sizeof g_win.own;
+        value->blob.pBlobData = (BYTE*)CoTaskMemAlloc(sizeof g_win.own);
+        memcpy(value->blob.pBlobData, &g_win.own, sizeof g_win.own);
+    } else {
+        value->vt = VT_LPWSTR;
+        value->pwszVal = (LPWSTR)CoTaskMemAlloc(sizeof L"Fake");
+        memcpy(value->pwszVal, L"Fake", sizeof L"Fake");
+    }
+    return S_OK;
+}
+static IPropertyStoreVtbl g_storeCalls = { .QueryInterface = (void*)win_query, .AddRef = (void*)win_count, .Release = (void*)win_count, .GetValue = store_get };
+static IPropertyStore g_store = { &g_storeCalls };
+
+static HRESULT STDMETHODCALLTYPE device_activate(IMMDevice* self, REFIID iid, DWORD context, PROPVARIANT* parameters, void** object)
+{
+    (void)self; (void)iid; (void)context; (void)parameters;
+    g_win.clients++;
+    *object = &g_client;
+    return S_OK;
+}
+static HRESULT STDMETHODCALLTYPE device_store(IMMDevice* self, DWORD access, IPropertyStore** store) { (void)self; (void)access; *store = &g_store; return S_OK; }
+static HRESULT STDMETHODCALLTYPE device_id(IMMDevice* self, LPWSTR* id)
+{
+    (void)self;
+    *id = (LPWSTR)CoTaskMemAlloc(sizeof L"{fake}");
+    memcpy(*id, L"{fake}", sizeof L"{fake}");
+    return S_OK;
+}
+static IMMDeviceVtbl g_winDeviceCalls = {
+    .QueryInterface = fake_query, .AddRef = fake_count, .Release = fake_count, .GetState = fake_state,
+    .Activate = device_activate, .OpenPropertyStore = device_store, .GetId = device_id
+};
+static IMMDevice g_winDevice = { &g_winDeviceCalls };
+static HRESULT STDMETHODCALLTYPE enumerator_get(IMMDeviceEnumerator* self, LPCWSTR id, IMMDevice** device) { (void)self; (void)id; *device = &g_winDevice; return S_OK; }
+static HRESULT STDMETHODCALLTYPE enumerator_default(IMMDeviceEnumerator* self, EDataFlow flow, ERole role, IMMDevice** device) { (void)self; (void)flow; (void)role; *device = &g_winDevice; return S_OK; }
+static HRESULT STDMETHODCALLTYPE enumerator_register(IMMDeviceEnumerator* self, IMMNotificationClient* client) { (void)self; (void)client; return S_OK; }
+static IMMDeviceEnumeratorVtbl g_winEnumeratorCalls = {
+    .QueryInterface = (void*)win_query, .AddRef = (void*)win_count, .Release = (void*)win_count, .GetDevice = enumerator_get, .GetDefaultAudioEndpoint = enumerator_default,
+    .RegisterEndpointNotificationCallback = enumerator_register, .UnregisterEndpointNotificationCallback = enumerator_register
+};
+static IMMDeviceEnumerator g_winEnumerator = { &g_winEnumeratorCalls };
+static HRESULT WINAPI create_fake(REFCLSID class, LPUNKNOWN outer, DWORD context, REFIID iid, LPVOID* object)
+{
+    (void)class; (void)outer; (void)context; (void)iid;
+    *object = &g_winEnumerator;
+    return S_OK;
+}
+
+static IMMDeviceEnumerator* g_realEnumerator;
+
+/* An output for which that is Windows. No call of it reaches a real device. */
+static ka_output* create_on_fake_windows(void)
+{
+    ka_output* out = NULL;
+    CHECK(ka_output_create(KA_BACKEND_DEVICE, &out) == KA_OK);
+    if (!out) return NULL;
+    if (ka_output_context(out)->backend != ma_backend_wasapi) { /* a computer without it */
+        ka_output_destroy(out);
+        return NULL;
+    }
+    ka_output_context(out)->win32.CoCreateInstance = (ma_proc)create_fake;
+    IMMDeviceEnumerator** asked = ka_device_watch_enumerator(ka_output_device_watch(out));
+    g_realEnumerator = *asked;
+    *asked = &g_winEnumerator;
+    memset(&g_win, 0, sizeof g_win);
+    g_isThere = 1;
+    g_win.isFull = CreateEventW(NULL, FALSE, FALSE, NULL);
+    g_win.own.Format.wFormatTag = WAVE_FORMAT_EXTENSIBLE;
+    g_win.own.Format.nChannels = 2;
+    g_win.own.Format.nSamplesPerSec = 48000;
+    g_win.own.Format.wBitsPerSample = 16;
+    g_win.own.Format.nBlockAlign = 4;
+    g_win.own.Format.nAvgBytesPerSec = 4 * 48000;
+    g_win.own.Format.cbSize = 22;
+    g_win.own.Samples.wValidBitsPerSample = 16;
+    g_win.own.dwChannelMask = 3;
+    g_win.own.SubFormat.Data1 = WAVE_FORMAT_PCM; /* {00000001-0000-0010-8000-00aa00389b71} */
+    g_win.own.SubFormat.Data3 = 0x10;
+    memcpy(g_win.own.SubFormat.Data4, "\x80\x00\x00\xaa\x00\x38\x9b\x71", 8);
+    g_win.container = 32;
+    g_win.valid = 24;
+    g_win.rates[0] = 48000;
+    g_win.rates[1] = 44100;
+    g_win.channels = 2;
+    return out;
+}
+
+static void destroy_on_fake_windows(ka_output* out)
+{
+    ka_output_close(out);
+    CHECK(g_win.clients == 0);
+    *ka_device_watch_enumerator(ka_output_device_watch(out)) = g_realEnumerator;
+    ka_output_destroy(out);
+    CloseHandle(g_win.isFull);
+}
+
+/* Sample i of what Windows was given, in units of its depth. */
+static int32_t win_sample(int i)
+{
+    const BYTE* at = g_win.played + (size_t)i * g_win.format.Format.wBitsPerSample / 8;
+    switch (g_win.format.Format.wBitsPerSample) {
+    case 16: return *(const int16_t*)at;
+    case 24: return (int32_t)((uint32_t)at[0] << 8 | (uint32_t)at[1] << 16 | (uint32_t)at[2] << 24) >> 8;
+    default: return *(const int32_t*)at >> 8;
+    }
+}
+
+static void test_windows_gets_every_sample_unchanged_in_exclusive_mode(void)
+{
+    enum { FRAMES = 6000 };
+    static float frames[2 * FRAMES];
+    static int32_t source[2 * FRAMES];
+    const struct { WORD container, valid; int bits; } depths[] = { { 32, 24, 24 }, { 32, 24, 16 }, { 24, 24, 24 }, { 16, 16, 16 } };
+    for (int d = 0; d < 4; d++) {
+        ka_output* out = create_on_fake_windows();
+        uint32_t rate = 0;
+        if (!out) return;
+        g_win.container = depths[d].container;
+        g_win.valid = depths[d].valid;
+        int32_t full = 1 << (depths[d].bits - 1);
+        uint32_t random = 5;
+        for (int i = 0; i < 2 * FRAMES; i++) {
+            source[i] = i % 7 == 0 ? full - 1 : i % 7 == 3 ? -full : (int32_t)(next_random(&random) % (2u * (uint32_t)full)) - full;
+            frames[i] = (float)((double)source[i] / full);
+        }
+        CHECK(ka_output_open(out, 2, 44100, "{fake}", 1, &rate) == KA_OK);
+        CHECK(rate == 44100);
+        CHECK(g_win.mode == AUDCLNT_SHAREMODE_EXCLUSIVE);
+        CHECK(g_win.format.Format.nSamplesPerSec == 44100);
+        CHECK(g_win.format.Format.wBitsPerSample == depths[d].container);
+        CHECK(g_win.format.Samples.wValidBitsPerSample == depths[d].valid);
+        CHECK(ka_output_write(out, 0, frames, FRAMES) == FRAMES);
+        g_win.wantedFrames = FRAMES;
+        CHECK(ka_output_start(out) == KA_OK);
+        CHECK(WaitForSingleObject(g_win.isFull, 5000) == WAIT_OBJECT_0);
+        int changed = 0, scale = depths[d].valid - depths[d].bits;
+        for (int i = 0; i < 2 * FRAMES; i++) changed += win_sample(i) != source[i] * (1 << scale);
+        CHECK(changed == 0);
+
+        /* The device stays this output's while it is stopped. */
+        CHECK(ka_output_stop(out) == KA_OK);
+        CHECK(g_win.clients == 1);
+        CHECK(ka_output_start(out) == KA_OK);
+        CHECK(g_win.starts == 2);
+        ka_output_close(out);
+        CHECK(g_win.clients == 0);
+        destroy_on_fake_windows(out);
+    }
+}
+
+static void test_windows_says_why_a_device_is_not_had_exclusively(void)
+{
+    ka_output* out = create_on_fake_windows();
+    uint32_t rate = 0;
+    if (!out) return;
+
+    /* Without the rate it runs at its own, still in the deepest format, and miniaudio converts nothing. */
+    CHECK(ka_output_open(out, 2, 96000, "{fake}", 1, &rate) == KA_OK);
+    CHECK(rate == 48000);
+    CHECK(g_win.format.Format.nSamplesPerSec == 48000);
+    CHECK(g_win.format.Format.wBitsPerSample == 32);
+    CHECK(ka_output_device(out)->playback.internalSampleRate == ka_output_device(out)->sampleRate);
+
+    /* More speakers than the sound has channels: stereo if the device takes that, else as it is. */
+    g_win.own.Format.nChannels = 6;
+    g_win.own.dwChannelMask = 0x3F;
+    CHECK(ka_output_reopen(out, 44100, "{fake}", 1, &rate) == KA_OK);
+    CHECK(g_win.format.Format.nChannels == 2 && g_win.format.dwChannelMask == 3);
+    g_win.channels = 6;
+    CHECK(ka_output_reopen(out, 44100, "{fake}", 1, &rate) == KA_OK);
+    CHECK(rate == 44100);
+    CHECK(g_win.format.Format.nChannels == 6 && g_win.format.dwChannelMask == 0x3F);
+
+    const struct { HRESULT answer, opens; int isThere; int result; } cases[] = {
+        { AUDCLNT_E_DEVICE_IN_USE, S_OK, 1, KA_ERROR_DEVICE_IN_USE },
+        { S_OK, AUDCLNT_E_DEVICE_IN_USE, 1, KA_ERROR_DEVICE_IN_USE },
+        { AUDCLNT_E_EXCLUSIVE_MODE_NOT_ALLOWED, S_OK, 1, KA_ERROR_EXCLUSIVE_REFUSED },
+        { S_OK, AUDCLNT_E_EXCLUSIVE_MODE_NOT_ALLOWED, 1, KA_ERROR_EXCLUSIVE_REFUSED },
+        { AUDCLNT_E_UNSUPPORTED_FORMAT, S_OK, 1, KA_ERROR_EXCLUSIVE_REFUSED },
+        { S_OK, E_ACCESSDENIED, 1, KA_ERROR_EXCLUSIVE_REFUSED },
+        { AUDCLNT_E_DEVICE_INVALIDATED, S_OK, 1, KA_ERROR_NO_DEVICE },
+        { AUDCLNT_E_UNSUPPORTED_FORMAT, S_OK, 0, KA_ERROR_NO_DEVICE },
+    };
+    for (int i = 0; i < 8; i++) {
+        g_win.answer = cases[i].answer;
+        g_win.opens = cases[i].opens;
+        g_isThere = cases[i].isThere;
+        CHECK(ka_output_open(out, 2, 44100, "{fake}", 1, &rate) == cases[i].result);
+        CHECK(g_win.clients == 0);
+    }
+
+    /* Shared mode never asks the device about exclusive mode, and takes the device as it is. */
+    g_win.answer = g_win.opens = S_OK;
+    g_isThere = 1;
+    g_win.asked = 0;
+    CHECK(ka_output_open(out, 2, 0, "{fake}", 0, &rate) == KA_OK);
+    CHECK(rate == 48000);
+    CHECK(g_win.asked == 0);
+    CHECK(g_win.mode == AUDCLNT_SHAREMODE_SHARED);
+    CHECK(memcmp(&g_win.format, &g_win.own, sizeof g_win.own) == 0);
+    destroy_on_fake_windows(out);
 }
 #endif
 
@@ -1830,7 +2172,7 @@ static void test_a_lost_device_takes_no_more_frames_and_holds_nobody_up(void)
     static float frames[2 * 4800], heard[2 * 480], silence[2 * 480];
     fill_sequence(frames, 1, 4800, 2);
     CHECK(ka_output_create(KA_BACKEND_NULL, &out) == KA_OK);
-    CHECK(ka_output_open(out, 2, 0, NULL, &rate) == KA_OK);
+    CHECK(ka_output_open(out, 2, 0, NULL, 0, &rate) == KA_OK);
     CHECK(ka_output_write(out, 0, frames, 4800) == 4800);
     ma_device* device = ka_output_device(out);
     int64_t ticks = ka_output_ticks(out);
@@ -1852,7 +2194,7 @@ static void test_a_lost_device_takes_no_more_frames_and_holds_nobody_up(void)
     CHECK(ka_output_read_position(out, 0) == position);
     ka_output_silence(out);
     CHECK(ka_output_is_silenced(out));
-    CHECK(ka_output_reopen(out, 0, NULL, &rate) == KA_OK);
+    CHECK(ka_output_reopen(out, 0, NULL, 0, &rate) == KA_OK);
     CHECK(!ka_output_has_failed(out));
     memset(heard, 1, sizeof heard);
     device->onData(device, heard, NULL, 480);
@@ -1866,7 +2208,7 @@ static void test_a_stream_that_does_not_start_on_the_new_default_device_is_lost(
     ka_output* out = NULL;
     uint32_t rate = 0;
     CHECK(ka_output_create(KA_BACKEND_NULL, &out) == KA_OK);
-    CHECK(ka_output_open(out, 2, 0, NULL, &rate) == KA_OK);
+    CHECK(ka_output_open(out, 2, 0, NULL, 0, &rate) == KA_OK);
     CHECK(ka_output_start(out) == KA_OK);
     ma_device* device = ka_output_device(out);
     ma_device_notification moved;
@@ -1892,7 +2234,7 @@ static void test_closing_a_running_device_wakes_its_thread(void)
     uint32_t rate = 0;
     CHECK(ka_output_create(KA_BACKEND_NULL, &out) == KA_OK);
     ka_output_context(out)->callbacks.onDeviceDataLoopWakeup = wake_up;
-    CHECK(ka_output_open(out, 2, 0, NULL, &rate) == KA_OK);
+    CHECK(ka_output_open(out, 2, 0, NULL, 0, &rate) == KA_OK);
     CHECK(ka_output_start(out) == KA_OK);
     ka_output_close(out);
     CHECK(g_wokenByStop == 1);
@@ -1905,7 +2247,7 @@ static void test_events_reach_the_waiting_thread_with_their_message(void)
     uint32_t rate = 0;
     char message[64];
     CHECK(ka_output_create(KA_BACKEND_CAPTURE, &out) == KA_OK);
-    CHECK(ka_output_open(out, 2, 48000, NULL, &rate) == KA_OK);
+    CHECK(ka_output_open(out, 2, 48000, NULL, 0, &rate) == KA_OK);
     CHECK(ka_output_start(out) == KA_OK);
     CHECK(ka_output_capture_raise(out, KA_EVENT_DEVICE_LOST, "gone") == KA_OK);
     CHECK(ka_output_wait_events(out) == KA_EVENT_DEVICE_LOST);
@@ -1914,7 +2256,7 @@ static void test_events_reach_the_waiting_thread_with_their_message(void)
     CHECK(ka_output_has_failed(out));
     CHECK(ka_output_capture_raise(out, KA_EVENT_DEFAULT_CHANGED, NULL) == KA_OK);
     CHECK(ka_output_wait_events(out) == KA_EVENT_DEFAULT_CHANGED);
-    CHECK(ka_output_reopen(out, 48000, NULL, &rate) == KA_OK);
+    CHECK(ka_output_reopen(out, 48000, NULL, 0, &rate) == KA_OK);
     CHECK(!ka_output_has_failed(out));
     ka_output_wake(out);
     CHECK(ka_output_wait_events(out) == KA_EVENT_WAKE);
@@ -1978,6 +2320,7 @@ int main(void)
     test_the_default_device_has_moved_when_another_one_or_another_rate_is_to_be_played();
     test_a_stream_that_the_system_moves_says_so_and_is_silent_at_another_rate();
     test_a_device_is_opened_at_its_own_rate_and_never_moved_behind_the_host();
+    test_an_exclusive_output_plays_integers_and_a_shared_one_floats();
     test_an_output_is_silenced_once_the_device_has_played_what_it_took();
     test_a_list_over_a_dead_connection_is_read_over_a_new_one();
     test_a_lost_device_takes_no_more_frames_and_holds_nobody_up();
@@ -1986,6 +2329,8 @@ int main(void)
 #if defined(_WIN32)
     test_windows_says_once_that_the_default_device_has_changed();
     test_windows_says_that_the_open_device_has_gone_and_an_error_waits_for_that();
+    test_windows_gets_every_sample_unchanged_in_exclusive_mode();
+    test_windows_says_why_a_device_is_not_had_exclusively();
 #endif
     test_events_reach_the_waiting_thread_with_their_message();
     if (g_failures) fprintf(stderr, "%d check(s) failed\n", g_failures);

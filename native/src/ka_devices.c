@@ -66,6 +66,7 @@ int ka_devices_list(ma_context* context, ka_device* devices, int capacity)
         ka_device device;
         if (write_id(context->backend, &infos[i].id, device.id, sizeof device.id)) continue;
         snprintf(device.name, sizeof device.name, "%s", infos[i].name);
+        device.isDefault = infos[i].isDefault != 0;
         if (count < capacity) devices[count] = device;
         count++;
     }
@@ -91,9 +92,10 @@ int ka_devices_has_default_moved(ma_backend backend, const ma_device_id* openedI
     }
 }
 
-uint32_t ka_devices_lost_on_close(ma_backend backend, uint32_t periodFrames, uint32_t periods)
+uint32_t ka_devices_lost_on_close(ma_backend backend, int isExclusive, uint32_t periodFrames, uint32_t periods)
 {
     switch (backend) {
+    case ma_backend_wasapi:     return isExclusive ? 2 * periodFrames * periods : 0; /* two whole buffers take turns, and a stop waits for part of one at most */
     case ma_backend_pulseaudio: return periodFrames; /* miniaudio has the server hold one, whatever the number is */
     case ma_backend_alsa:       return periodFrames * periods;
     default:                    return 0; /* the others play it out */
