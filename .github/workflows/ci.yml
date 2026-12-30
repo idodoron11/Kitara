@@ -87,9 +87,17 @@ jobs:
         run: build/fetch-ffmpeg.sh "$RID"
 
       # Takes about 90 seconds. A test that hangs ends the step at the limit, and the next step names it.
+      # A test process that crashes, as native code can make it, leaves a dump with all its stacks.
       - name: Test (JIT)
         timeout-minutes: 15
+        env:
+          DOTNET_DbgEnableMiniDump: 1
+          DOTNET_DbgMiniDumpType: 3 # triage: the smallest, without personal data
+          DOTNET_DbgMiniDumpName: ${{ runner.temp }}/dumps/%e.%p.dmp
+          DOTNET_EnableCrashReport: 1 # the stacks as JSON too; not on Windows
+          DOTNET_CreateDumpDiagnostics: 1
         run: >
+          mkdir -p "$RUNNER_TEMP/dumps" &&
           dotnet test --solution Kitara.slnx -c Release
           --long-running 120 --xunit-diagnostics on
           --diagnostic --diagnostic-verbosity Information --diagnostic-output-directory "$RUNNER_TEMP/test-logs"
@@ -97,6 +105,23 @@ jobs:
       - name: Name the tests that ran for over two minutes
         if: failure()
         run: grep -rhoE "\[Long Running Test\].*" "$RUNNER_TEMP/test-logs" | sort -u || echo "None did."
+
+      # The wrapper goes with them, to find the functions in the stacks. That step has no secrets in its environment.
+      - name: Gather crash dumps
+        if: failure()
+        run: |
+          if [ -z "$(ls -A "$RUNNER_TEMP/dumps")" ]; then echo "No process crashed."; exit 0; fi
+          cp native/build/default/bin/*kitara_audio.* "$RUNNER_TEMP/dumps/"
+          ls -l "$RUNNER_TEMP/dumps"
+
+      - name: Upload crash dumps
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: dumps-${{ matrix.rid }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dumps/
+          if-no-files-found: ignore
+          retention-days: 14
 
       # A failing UI snapshot test writes the image it rendered; upload it so the change can be seen
       # (and, if right, committed as the new baseline in tests/Kitara.App.Tests/Snapshots/).
