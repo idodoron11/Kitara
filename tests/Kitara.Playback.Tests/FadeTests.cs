@@ -116,9 +116,9 @@ public sealed class FadeTests(FadeTestBase.Files files) : FadeTestBase(files)
     {
         await PlayAsync();
 
-        _breaking.Break(error);
+        // An output that fails is opened once more.
+        _breaking.BreakUntil(error, () => _player.Current.State == PlayerState.Stopped);
 
-        WaitUntil(() => _player.Current.State == PlayerState.Stopped, "stopped");
         Assert.Equal(error, _player.Current.LastError?.Error);
         Assert.Empty(Listen(480));
     }

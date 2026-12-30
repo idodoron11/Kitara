@@ -216,7 +216,10 @@ public sealed class JoinTests : FadeTestBase, IClassFixture<FadeTestBase.Files>
             _breaking.Break(AudioError.OutputFailed); // before the player hears of the join
         }
 
-        var failed = _recorder.WaitFor(snapshot => snapshot.LastError is not null);
+        WaitUntil(() => _breaking.Moves == 1, "it is opened once more");
+        Assert.Equal((PlayerState.Playing, Next), (_player.Current.State, _player.Current.Path));
+        _breaking.BreakUntil(AudioError.OutputFailed, () => _player.Current.State == PlayerState.Stopped);
+        var failed = _player.Current;
         Assert.Equal((PlayerState.Stopped, AudioError.OutputFailed, Next), (failed.State, failed.LastError!.Error, failed.LastError.Path));
     }
 

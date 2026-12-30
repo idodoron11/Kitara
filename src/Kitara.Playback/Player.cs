@@ -414,8 +414,14 @@ public sealed partial class Player : IPlayer
     {
         DropNext();
         HoldCrossfade();
-        _lostSince = null;
         _equaliser = equaliser;
+        if (IsWithoutOutput && _current.State == PlayerState.Playing)
+        {
+            WaitToPlay(path);
+            return;
+        }
+
+        _lost = null;
         if (crossfade is not null && CanCrossfade)
         {
             CrossfadeAndPlay(path, crossfade);
@@ -438,6 +444,15 @@ public sealed partial class Player : IPlayer
         if (OpenFile(path) is not { } file || !StartOutput(path)) return;
         LogPlaying(_logger, path);
         Publish(new PlayerSnapshot(PlayerState.Playing, path, file.Duration, TimeSpan.Zero, null));
+    }
+
+    /// <summary>What was to play waits for an output, so this file waits in its place, for as long as that would have. Its length is known only then.</summary>
+    private void WaitToPlay(string path)
+    {
+        Volatile.Write(ref _current, new PlayerSnapshot(PlayerState.Playing, path, TimeSpan.Zero, TimeSpan.Zero, null) { OpenId = _openId });
+        _resumesAt = TimeSpan.Zero;
+        GoOnWithOutput(Fades.Cut);
+        if (IsWithoutOutput && _current.State == PlayerState.Playing) Publish(_current);
     }
 
     /// <summary>
@@ -800,7 +815,7 @@ public sealed partial class Player : IPlayer
         }
         else
         {
-            LoseOutput(isGone: false);
+            LoseOutput(null);
         }
     }
 
@@ -825,7 +840,7 @@ public sealed partial class Player : IPlayer
         // Known from the moment that something plays there.
         if (snapshot.State != PlayerState.Paused) _missingDevice = snapshot.State == PlayerState.Playing ? _engine.MissingDevice?.Name : null;
         if (snapshot.State != PlayerState.Paused) _loss = null;
-        if (snapshot.State != PlayerState.Playing) _lostSince = null;
+        if (snapshot.State != PlayerState.Playing) _lost = null;
         snapshot = snapshot with { OpenId = _openId, JoinCount = _joinCount, MissingDevice = _missingDevice, OutputLoss = _loss };
         _lastPositionUpdate = Stopwatch.GetTimestamp();
         Volatile.Write(ref _current, snapshot);
@@ -871,21 +886,15 @@ public sealed partial class Player : IPlayer
         var error = new PlayerError(e.Error, _current.Path ?? "", e.Message);
         // The output goes on from one file to the next, so when it fails the one that is heard by now does.
         if (error.IsOfOutput ? IsWithoutOutput || file < _firstOnOutput || !_engine.HasOutputFailed : file != _heardFile) return;
-        if (_fade is { Then: not AfterFade.Hold })
+        if (error.IsOfOutput)
         {
-            // That file was over: how it fails is of no interest, and what is buffered lasts for its fade.
-            if (error.IsOfOutput) LoseOutput(isGone: error.Error == AudioError.DeviceLost);
+            LoseOutput(e);
             return;
         }
 
-        if (error.Error == AudioError.DeviceLost)
-        {
-            LoseOutput(isGone: true);
-            return;
-        }
-
+        if (_fade is { Then: not AfterFade.Hold }) return; // that file was over: how it fails is of no interest, and what is buffered lasts for its fade
         if (!_current.IsPlayingOrPaused) return;
-        if (_current.State == PlayerState.Paused && !error.IsOfOutput)
+        if (_current.State == PlayerState.Paused)
         {
             // Nothing else starts by itself while paused.
             LogFailed(_logger, error.Path, error.Error, error.Message);

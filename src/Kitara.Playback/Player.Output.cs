@@ -18,14 +18,24 @@ public sealed partial class Player
     /// <summary>How long a started output may ask for no frames, which else it does about every 10 ms: from then on it is lost, though nobody said so.</summary>
     private static readonly TimeSpan StallLimit = TimeSpan.FromSeconds(3);
 
+    /// <summary>How long an output has to go on asking for frames before a loss is over. A device that then stands still first takes what fills its buffer, which is far less.</summary>
+    private static readonly TimeSpan SoundAfter = TimeSpan.FromSeconds(1);
+
     /// <summary>When the player looks at the output only after such a time, the computer slept or the player was busy, and it starts to watch anew.</summary>
     private static readonly TimeSpan LongestLook = TimeSpan.FromSeconds(1);
 
     private TimeSpan? _resumesAt; // where the file goes on that had to close, as there is no output
-    private long? _lostSince; // while it plays: a loss after which nothing has been heard yet
+    private LostOutput? _lost; // while it plays: a loss that is not over yet
     private long _triedAt; // to open an output, since then
-    private TimeSpan _wentOnAt; // after the loss; elsewhere once something is heard
+    private long _wentOnAt; // with an output, since then
     private long _ticks, _tickedAt, _lookedAt; // of the output
+
+    /// <param name="Since">When.</param>
+    /// <param name="Why">What was reported; null when it only stopped taking sound.</param>
+    private sealed record LostOutput(long Since, AudioFailedEventArgs? Why)
+    {
+        public bool IsReportedGone => Why?.Error == AudioError.DeviceLost;
+    }
 
     /// <summary>A file is played or paused, but closed: it is opened again once there is an output.</summary>
     private bool IsWithoutOutput => _resumesAt is not null;
@@ -38,7 +48,7 @@ public sealed partial class Player
         if (_engine.OutputDevice == device) return;
         _engine.OutputDevice = device;
         _missingDevice = null; // that was about another choice, as is the loss
-        _loss = null;
+        (_loss, _lost) = (null, null);
         if (!IsWithoutOutput) MoveOutput();
         else if (_current.State == PlayerState.Playing) GoOnWithOutput(Fades.Cut);
         else Publish(_current);
@@ -87,7 +97,7 @@ public sealed partial class Player
         }
 
         JoinWhenReady();
-        _wentOnAt = _engine.Position;
+        _wentOnAt = _tickedAt = _time.GetTimestamp();
         if (_current.IsPlayingOrPaused) Publish(_fade is null ? _current with { Position = _engine.Position } : _current);
         return true;
     }
@@ -103,10 +113,11 @@ public sealed partial class Player
     };
 
     /// <summary>
-    /// The output takes no more sound. What the default device played goes on with the one that takes its place; the loss of the chosen one pauses.
+    /// The output takes no more sound. When the chosen device has gone, playback pauses. One that is still there is opened once more, as Windows asks for
+    /// when the device's format was changed, for example; and what the default device played goes on with the one that takes its place.
     /// </summary>
-    /// <param name="isGone">The system says that the device was lost. Else a chosen one that is still there is tried once more.</param>
-    private void LoseOutput(bool isGone)
+    /// <param name="why">What was reported, which doesn't always tell a device that has gone from another failure; null when it only stopped taking sound.</param>
+    private void LoseOutput(AudioFailedEventArgs? why)
     {
         KeepFromJoining();
         HoldCrossfade();
@@ -117,7 +128,7 @@ public sealed partial class Player
             return;
         }
 
-        if (_fade is null && _next is null && _engine.HasEnded)
+        if (_current.State == PlayerState.Playing && _fade is null && _next is null && _engine.HasEnded)
         {
             DoStop(hasEnded: true); // nothing is lost
             return;
@@ -132,14 +143,15 @@ public sealed partial class Player
         }
 
         var isOnChosen = IsOnChosenDevice;
-        if (isOnChosen && (isGone || _engine.IsOutputDeviceGone))
+        var isReportedGone = why?.Error == AudioError.DeviceLost;
+        if (isOnChosen && (_engine.IsOutputDeviceGone || (isReportedGone && _lost is not null)))
         {
             LetGoOfOutput(PlaceToGoOn);
             PauseWithoutOutput(_engine.OutputDevice!.Name);
         }
-        else if (_lostSince is null)
+        else if (_lost is null)
         {
-            _lostSince = _time.GetTimestamp();
+            _lost = new LostOutput(_time.GetTimestamp(), why);
             if (_fade is null)
             {
                 MoveOutput(); // with both files of a crossfade
@@ -149,18 +161,26 @@ public sealed partial class Player
                 LetGoOfOutput(PlaceToGoOn);
                 GoOnWithOutput(Fades.Cut);
             }
+
+            if (isOnChosen && _current.State == PlayerState.Playing && _engine.MissingDevice is not null)
+            {
+                // It went just now: another device is not to play instead.
+                if (!IsWithoutOutput) LetGoOfOutput(PlaceToGoOn);
+                _missingDevice = null;
+                PauseWithoutOutput(_engine.OutputDevice!.Name);
+            }
         }
-        else if (isOnChosen)
+        else if (isOnChosen || (why is not null && !isReportedGone && !_lost.IsReportedGone))
         {
             EndFade();
             _engine.Close();
-            Fail(new PlayerError(AudioError.OutputFailed, _current.Path!, "The output device takes no sound."));
+            Fail(new PlayerError(why?.Error ?? AudioError.OutputFailed, _current.Path!, why?.Message ?? "The output device takes no sound."));
         }
         else
         {
-            LetGoOfOutput(PlaceToGoOn); // that one was lost before anything was heard: not at once again
+            LetGoOfOutput(PlaceToGoOn); // that one was lost at once: not at once again
             _triedAt = _time.GetTimestamp();
-            if (_time.GetElapsedTime(_lostSince.Value) >= DeviceLimit) PauseWithoutOutput(null);
+            if (_time.GetElapsedTime(_lost.Since) >= DeviceLimit) PauseWithoutOutput(null);
         }
     }
 
@@ -188,8 +208,8 @@ public sealed partial class Player
 
         if (position > TimeSpan.Zero) _engine.Seek(position);
         OpenNext();
-        _wentOnAt = _engine.Position;
-        var started = _engine.Play(_wentOnAt == TimeSpan.Zero ? TimeSpan.Zero : fadeIn); // as in ResumeFromSilence
+        var from = _engine.Position;
+        var started = _engine.Play(from == TimeSpan.Zero ? TimeSpan.Zero : fadeIn); // as in ResumeFromSilence
         if (started != AudioError.None)
         {
             LetGoOfOutput(position);
@@ -197,13 +217,15 @@ public sealed partial class Player
             return;
         }
 
-        Publish(_current with { State = PlayerState.Playing, Position = _wentOnAt });
+        _wentOnAt = _tickedAt = _time.GetTimestamp();
+        var duration = _current.Duration > TimeSpan.Zero ? _current.Duration : opened.File!.Duration;
+        Publish(_current with { State = PlayerState.Playing, Position = from, Duration = duration });
     }
 
     /// <summary>No output could be opened or started for the file, which is closed. A chosen device that is there but doesn't work is an error; else playback waits for one or stays paused.</summary>
     private void DoWithoutOutput(AudioError why)
     {
-        if (IsOnChosenDevice && !_engine.IsOutputDeviceGone)
+        if (IsOnChosenDevice && _lost is not { IsReportedGone: true } && !_engine.IsOutputDeviceGone)
         {
             Fail(new PlayerError(why, _current.Path!, "The output device could not be opened."));
         }
@@ -218,7 +240,7 @@ public sealed partial class Player
         else
         {
             _triedAt = _time.GetTimestamp();
-            _lostSince ??= _triedAt;
+            _lost ??= new LostOutput(_triedAt, null);
         }
     }
 
@@ -241,21 +263,22 @@ public sealed partial class Player
         if (IsWithoutOutput)
         {
             if (_time.GetElapsedTime(_triedAt) < RetryInterval) return;
-            var since = _lostSince ?? _triedAt;
+            var since = _lost?.Since ?? _triedAt;
             GoOnWithOutput(Fades.Cut);
             if (IsWithoutOutput && _current.State == PlayerState.Playing && _time.GetElapsedTime(since) >= DeviceLimit) PauseWithoutOutput(null);
             return;
         }
 
-        if (_lostSince is not null && _fade is null && _engine.Position != _wentOnAt) _lostSince = null;
-        if (HasStalled()) LoseOutput(isGone: false);
+        if (HasStalled()) LoseOutput(null);
+        else if (_time.GetElapsedTime(_wentOnAt, _tickedAt) >= SoundAfter) _lost = null;
     }
 
     private bool HasStalled()
     {
         var ticks = _engine.OutputTicks;
         var now = _time.GetTimestamp();
-        if (ticks != _ticks || _time.GetElapsedTime(_lookedAt, now) > LongestLook) (_ticks, _tickedAt) = (ticks, now);
+        if (_time.GetElapsedTime(_lookedAt, now) > LongestLook) _wentOnAt = _tickedAt = now;
+        if (ticks != _ticks || ticks < 0) (_ticks, _tickedAt) = (ticks, now);
         _lookedAt = now;
         if (ticks < 0 || _time.GetElapsedTime(_tickedAt, now) < StallLimit) return false;
         _tickedAt = now;

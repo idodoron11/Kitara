@@ -288,8 +288,12 @@ public sealed class OutputDeviceTests : MainWindowTestBase
     {
         _settings.Set(NowPlayingSettings.OutputDevice, Headphones.Device);
         await PlayToneAsync();
-        _capture.SimulateError("the driver gave up");
-        WaitForMessage("The output device failed. Check your output device.");
+        UiWaitUntil(() =>
+        {
+            if (!_capture.HasFailed) _capture.SimulateError("the driver gave up"); // also when it is opened once more
+            return _viewModel.Message.IsVisible;
+        }, "the message shows");
+        Assert.Equal("The output device failed. Check your output device.", _viewModel.Message.Text);
         Assert.Equal(PlayerState.Stopped, _nowPlaying.Current.State);
     }
 }

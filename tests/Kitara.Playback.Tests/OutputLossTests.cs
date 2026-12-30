@@ -52,6 +52,28 @@ public sealed class OutputLossTests(FadeTestBase.Files files) : FadeTestBase(fil
 
     // ------------------------------------------------------------------ the chosen device
 
+    /// <summary>The output goes on for long enough that a loss before this is over.</summary>
+    private async Task PlayOnAsync()
+    {
+        for (var i = 0; i < 3; i++)
+        {
+            _time.Advance(TimeSpan.FromMilliseconds(500)); // each is short enough not to be a sleep of the computer
+            await SettleAsync();
+        }
+    }
+
+    /// <summary>The system has another default device, and the player has heard of that.</summary>
+    private async Task ChangeDefaultAndSettleAsync(CaptureDevice device)
+    {
+        var isTold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void OnChanged(object? sender, EventArgs e) => isTold.TrySetResult(); // after the player's own handler
+        _engine.DefaultDeviceChanged += OnChanged;
+        _capture.SimulateDefaultDevice(device);
+        await isTold.Task.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+        _engine.DefaultDeviceChanged -= OnChanged;
+        await SettleAsync();
+    }
+
     [Fact]
     public async Task The_chosen_device_pauses_where_it_was_heard_last_and_stays_paused_when_it_returns()
     {
@@ -61,7 +83,7 @@ public sealed class OutputLossTests(FadeTestBase.Files files) : FadeTestBase(fil
         AssertPosition(1); // not what was decoded ahead
 
         _capture.Devices = [_speakers, _headphones];
-        _capture.SimulateDefaultDevice(_headphones);
+        await ChangeDefaultAndSettleAsync(_headphones);
         _time.Advance(TimeSpan.FromMinutes(1));
         await SettleAsync();
         Assert.Equal((PlayerState.Paused, default), (_player.Current.State, _capture.Format));
@@ -269,15 +291,122 @@ public sealed class OutputLossTests(FadeTestBase.Files files) : FadeTestBase(fil
         AssertPlaysFrom(Rate);
     }
 
-    [Theory]
-    [InlineData(AudioError.OutputFailed)]
-    [InlineData(AudioError.NoOutputDevice)]
-    public async Task Another_failure_of_the_output_stops_with_its_error(AudioError error)
+    [Fact]
+    public async Task A_chosen_device_that_has_gone_pauses_also_when_only_an_error_says_so()
     {
         await PlayOnHeadphonesAsync();
-        _breaking.Break(error);
+        _capture.Devices = [_speakers];
+
+        _capture.SimulateError("It takes no more.");
+
+        WaitForPause("Headphones");
+        AssertPosition(1);
+    }
+
+    /// <summary>PulseAudio suspends an idle device, which looks like a loss; the system can also still list one that has gone.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_loss_of_a_chosen_device_that_is_still_listed_goes_on_there_if_it_opens(bool opens)
+    {
+        await PlayOnHeadphonesAsync();
+        var moves = _breaking.Moves;
+        if (!opens) _capture.Devices = [_speakers, _headphones with { FailsToOpen = true }];
+
+        _capture.SimulateDeviceLost("It stopped.");
+        _last = Heard.Nothing;
+
+        if (!opens)
+        {
+            WaitForPause("Headphones");
+            AssertPosition(1);
+            return;
+        }
+
+        WaitUntil(() => _breaking.Moves == moves + 1, "it is opened again");
+        ListenUntil(() => _heard.Count >= 3 * Rate / 2, "it plays on");
+        for (var i = Rate; i < _heard.Count; i++) Assert.Equal(i % Files.Period, _heard[i].Frame);
+        Assert.Equal((PlayerState.Playing, null, null), (_player.Current.State, _player.Current.OutputLoss, _player.Current.MissingDevice));
+        await SettleAsync();
+        _capture.SimulateDeviceLost("It stopped again."); // at once: then it has gone, whatever the list says
+        WaitForPause("Headphones");
+    }
+
+    [Fact]
+    public async Task A_chosen_device_that_goes_just_as_it_is_opened_again_does_not_play_on_another()
+    {
+        await PlayOnHeadphonesAsync();
+        _breaking.Reopening = () => _capture.Devices = [_speakers];
+
+        _capture.SimulateDeviceLost("It stopped.");
+
+        WaitForPause("Headphones");
+        Assert.InRange(_player.Current.Position.TotalSeconds, 0.9999, 1.01);
+        Assert.Null(_player.Current.MissingDevice);
+    }
+
+    [Fact]
+    public async Task A_loss_while_paused_at_the_end_of_the_file_keeps_that_place()
+    {
+        MoveTo(_headphones);
+        await PlayBriefAsync(Files.BriefFrames - 480);
+        Do(player => player.Pause(), PlayerState.Paused); // the file ends within its fade
+        WaitUntil(() => Listen(480).Length == 0 && _engine is { HasEnded: true, IsFadedOut: true } && _player.Current.Position == _engine.Position, "it has ended, and is silent");
+        await SettleAsync();
+
+        await UnplugAndSettleAsync(_headphones);
+
+        Assert.Equal((PlayerState.Paused, false, null), (_player.Current.State, _player.Current.HasEnded, _player.Current.OutputLoss));
+        AssertPosition(Files.BriefFrames / (double)Rate);
+        _player.Play();
+        ListenUntil(() => _player.Current.HasEnded, "it ends when it goes on");
+    }
+
+    // ------------------------------------------------------------------ another failure
+
+    /// <summary>As when the user changes the format of the device in Windows while it plays.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_device_that_fails_but_is_still_there_is_opened_once_more_and_goes_on(bool isChosen)
+    {
+        if (isChosen) MoveTo(_headphones);
+        await PlayAsync();
+        var moves = _breaking.Moves;
+
+        for (var i = 1; i <= 3; i++)
+        {
+            _capture.SimulateError("Its format has changed.");
+            _last = Heard.Nothing;
+            WaitUntil(() => _breaking.Moves == moves + i, "it is opened again");
+            var until = _heard.Count + (Rate / 2);
+            ListenUntil(() => _heard.Count >= until, "it plays on");
+            await PlayOnAsync(); // so the next is another failure
+        }
+
+        for (var i = Rate; i < _heard.Count; i++) Assert.Equal(i % Files.Period, _heard[i].Frame);
+        Assert.Equal((PlayerState.Playing, null, null), (_player.Current.State, _player.Current.LastError, _player.Current.OutputLoss));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task One_that_then_fails_again_stops_with_its_error(bool isChosen)
+    {
+        if (isChosen) MoveTo(_headphones);
+        await PlayAsync();
+        var moves = _breaking.Moves;
+        _capture.SimulateError("It takes no more.");
+        WaitUntil(() => _breaking.Moves == moves + 1, "it is opened again");
+        _last = Heard.Nothing;
+        Listen(1440); // what fills its buffer
+        await SettleAsync();
+
+        _capture.SimulateError("Not now either.");
+
         WaitUntil(() => _player.Current.State == PlayerState.Stopped, "it stops");
-        Assert.Equal((error, null), (_player.Current.LastError!.Error, _player.Current.OutputLoss));
+        Assert.Equal((AudioError.OutputFailed, "Not now either.", null), (_player.Current.LastError!.Error, _player.Current.LastError.Message, _player.Current.OutputLoss));
+        Assert.Equal(moves + 1, _breaking.Moves);
     }
 
     // ------------------------------------------------------------------ the default device
@@ -294,8 +423,7 @@ public sealed class OutputLossTests(FadeTestBase.Files files) : FadeTestBase(fil
         ListenUntil(() => _heard.Count >= 2 * Rate, "it plays on");
         Assert.Equal(_headphones, _capture.OpenDevice);
         for (var i = Rate; i < _heard.Count; i++) Assert.Equal(i % Files.Period, _heard[i].Frame);
-        _capture.SimulateDefaultDevice(_headphones); // the system says it only now
-        await SettleAsync();
+        await ChangeDefaultAndSettleAsync(_headphones); // the system says it only now
         Assert.Equal(1, _breaking.Moves);
         Assert.All(recorder.Seen, seen => Assert.Equal((PlayerState.Playing, null), (seen.Snapshot.State, seen.Snapshot.OutputLoss)));
     }
@@ -343,7 +471,7 @@ public sealed class OutputLossTests(FadeTestBase.Files files) : FadeTestBase(fil
         AssertPosition(1);
 
         _capture.Devices = [_headphones];
-        _capture.SimulateDefaultDevice(_headphones);
+        await ChangeDefaultAndSettleAsync(_headphones);
         _time.Advance(TimeSpan.FromMinutes(1));
         await SettleAsync();
         Assert.Equal((PlayerState.Paused, default), (_player.Current.State, _capture.Format));
@@ -390,6 +518,44 @@ public sealed class OutputLossTests(FadeTestBase.Files files) : FadeTestBase(fil
         Assert.Equal((PlayerState.Stopped, default), (_player.Current.State, _capture.Format));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Another_file_asked_for_while_it_waits_waits_in_its_place(bool comes)
+    {
+        await PlayAsync();
+        await UnplugAndSettleAsync(_speakers);
+        _time.Advance(LongEnough / 2);
+
+        var opened = await _player.OpenAsync(_files.Paths[1]);
+        Assert.Equal((PlayerState.Playing, _files.Paths[1], TimeSpan.Zero, null), (opened.State, opened.Path, opened.Position, opened.LastError));
+
+        if (!comes)
+        {
+            _time.Advance(LongEnough / 2); // the wait doesn't begin again
+            WaitForPause(null);
+            Assert.Equal((_files.Paths[1], TimeSpan.Zero), (_player.Current.Path, _player.Current.Position));
+        }
+
+        _capture.Devices = [_headphones];
+        if (comes) _time.Advance(TimeSpan.FromMilliseconds(200));
+        else Do(player => player.Play(), PlayerState.Playing);
+        ListenUntil(() => _last.File == 1, "it plays");
+        Assert.Equal(new Heard(1, 0, 1), _heard.First(heard => heard.File == 1));
+        Assert.Equal((PlayerState.Playing, TimeSpan.FromSeconds(30)), (_player.Current.State, _player.Current.Duration));
+    }
+
+    [Fact]
+    public async Task A_file_that_cannot_open_while_it_waits_is_an_error()
+    {
+        await PlayAsync();
+        await UnplugAndSettleAsync(_speakers);
+
+        var opened = await _player.OpenAsync(_files.Brief + ".gone");
+
+        Assert.Equal((PlayerState.Stopped, AudioError.UnreadableFile), (opened.State, opened.LastError?.Error));
+    }
+
     [Fact]
     public async Task Another_device_chosen_while_it_waits_plays_at_once()
     {
@@ -430,8 +596,7 @@ public sealed class OutputLossTests(FadeTestBase.Files files) : FadeTestBase(fil
         WaitUntil(() => _breaking.Moves == 1, "it has moved");
         ListenUntil(() => _last.Gain == 1, "it plays on");
         _capture.Devices = [_speakers, _headphones];
-        await SettleAsync();
-        _time.Advance(LongEnough * 10);
+        await PlayOnAsync();
 
         Unplug(_headphones, nextDefault: _speakers);
 
@@ -484,6 +649,17 @@ public sealed class OutputLossTests(FadeTestBase.Files files) : FadeTestBase(fil
 
     // ------------------------------------------------------------------ an output that stops without a word
 
+    /// <summary>A device that is started takes what fills its buffer, also when it then stands still.</summary>
+    private void FillItsBuffer()
+    {
+        _last = Heard.Nothing;
+        _capture.SimulatedTicks++;
+        Assert.Equal(BufferFrames, Listen(BufferFrames).Length);
+        SettleAsync().GetAwaiter().GetResult();
+    }
+
+    private const int BufferFrames = Rate * 30 / 1000;
+
     private void LetItStall()
     {
         for (var i = 0; i < 7; i++)
@@ -531,6 +707,7 @@ public sealed class OutputLossTests(FadeTestBase.Files files) : FadeTestBase(fil
 
         LetItStall();
         Assert.Equal((moves + 1, PlayerState.Playing), (_breaking.Moves, _player.Current.State));
+        FillItsBuffer();
         LetItStall();
 
         WaitUntil(() => _player.Current.State == PlayerState.Stopped, "it fails");
@@ -546,10 +723,11 @@ public sealed class OutputLossTests(FadeTestBase.Files files) : FadeTestBase(fil
 
         LetItStall();
         Assert.Equal((1, PlayerState.Playing), (_breaking.Moves, _player.Current.State));
+        FillItsBuffer();
         LetItStall();
 
         WaitForPause(null);
-        AssertPosition(1);
+        AssertPosition(1 + (BufferFrames / (double)Rate));
     }
 
     [Fact]

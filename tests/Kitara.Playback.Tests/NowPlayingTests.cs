@@ -448,7 +448,7 @@ public sealed partial class NowPlayingTests : NowPlayingTestBase
         Assert.Equal(240, _capture.Drain(new float[240 * 2])); // Two, going silent
         Assert.True(SpinWait.SpinUntil(() => _capture.Drain(new float[240 * 2]) > 0, TimeSpan.FromSeconds(10)), "One did not start");
         recorder.Clear();
-        engine.Break(AudioError.OutputFailed);
+        engine.BreakUntil(AudioError.OutputFailed, () => nowPlaying.Current.State == PlayerState.Stopped); // it is opened once more first
         var lost = recorder.WaitFor(s => s.State == PlayerState.Stopped);
         Assert.Equal("One", Title(lost));
         Assert.Equal(AudioError.OutputFailed, lost.LastError!.Error);

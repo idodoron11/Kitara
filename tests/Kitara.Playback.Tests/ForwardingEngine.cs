@@ -50,8 +50,12 @@ internal abstract class ForwardingEngine(IAudioEngine inner) : IAudioEngine
 
     private int _moves;
 
+    /// <summary>Runs before the output is opened again, on the player's thread.</summary>
+    public Action? Reopening { get; set; }
+
     public AudioError ReopenOutput()
     {
+        Reopening?.Invoke();
         var error = inner.ReopenOutput();
         Interlocked.Increment(ref _moves);
         return error;
@@ -141,5 +145,17 @@ internal sealed class BreakingEngine(IAudioEngine inner) : ForwardingEngine(inne
     {
         _isBroken = true; // for good: only the output that it broke reports it
         _broke?.Invoke(this, new AudioFailedEventArgs(error, "broke"));
+    }
+
+    /// <summary>Breaks again whenever it goes on with an output opened anew, until <paramref name="isOver"/>.</summary>
+    public void BreakUntil(AudioError error, Func<bool> isOver)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(20);
+        do
+        {
+            Assert.True(DateTime.UtcNow < deadline, "timed out while it breaks again and again");
+            Break(error);
+        }
+        while (!SpinWait.SpinUntil(isOver, TimeSpan.FromMilliseconds(20)));
     }
 }
