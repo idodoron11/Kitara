@@ -39,8 +39,8 @@ public sealed class JoinTests : FadeTestBase, IClassFixture<FadeTestBase.Files>
         await PlayBriefWithNextAsync(0);
         var before = _player.Current;
 
-        ListenUntil(() => _player.Current.Path == Next, "it follows");
-        Listen(4800);
+        ListenUntil(() => _heard.Count >= Brief + 4800, "it is heard"); // not until the player says so, which can be late: it would play on
+        WaitUntil(() => _player.Current.Path == Next, "it follows");
 
         AssertJoined();
         var joined = _recorder.Seen.Select(seen => seen.Snapshot).First(snapshot => snapshot.Path == Next);

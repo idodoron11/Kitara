@@ -40,6 +40,7 @@ public sealed class OutputDeviceOverlapTests : OverlapTestBase
 
         MoveTo(_headphones);
         ListenTo(4 * Rate);
+        WaitUntil(() => _player.Current.Path == _new, "the new one is the open one");
 
         var start = overlaps ? Start : Length;
         AssertGains(_heard[start - 1], 1, 0);
