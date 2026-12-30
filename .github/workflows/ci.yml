@@ -204,6 +204,7 @@ jobs:
 
       - name: Smoke test the packaged app (Linux)
         if: runner.os == 'Linux'
+        timeout-minutes: 3
         run: |
           dir=$(mktemp -d)
           tar -xzf "${{ steps.package.outputs.path }}" -C "$dir"
@@ -227,15 +228,19 @@ jobs:
               lldb=$(compgen -c lldb | grep -xE 'lldb(-[0-9]+)?' | sort -V | tail -n 1 || true)
               symbols="out/publish/$RID/Kitara.dbg" # which the package leaves out
               [ -e "$symbols" ] || symbols=
-              for pid in $(pgrep -x Kitara); do
+              pids=$(pgrep -x Kitara) || failure='Kitara was not started within 10 s: xvfb-run still waits for the X server'
+              for pid in $pids; do
                 ps -L -o tid,stat,wchan:32,time,comm -p "$pid" || true
                 [ -z "$lldb" ] || sudo timeout -k 5 60 "$lldb" --batch -p "$pid" ${symbols:+-o "target symbols add $symbols"} -o 'thread backtrace all' || true
               done
             fi
-            pkill -KILL -x Kitara || true
-            wait "$run" || true # it ends the X server
           fi
-          if [ -n "$failure" ]; then echo "::error::$failure"; exit 1; fi
+          [ -z "$failure" ] || echo "::error::$failure"
+          pkill -KILL -x Kitara || true
+          for _ in $(seq 10); do kill -0 "$run" 2>/dev/null || break; sleep 0.5; done # xvfb-run ends the X server
+          kill -KILL "$run" 2>/dev/null || true # unless that never got ready
+          pkill -KILL -x Xvfb || true
+          [ -z "$failure" ]
 
       - name: Upload (Windows, zip)
         if: runner.os == 'Windows'
