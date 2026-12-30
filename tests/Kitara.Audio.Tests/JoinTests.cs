@@ -390,11 +390,11 @@ public sealed class JoinTests : IDisposable
     {
         string[] paths = [.. Enumerable.Range(0, 5).Select(i => TestMedia.WriteToneWav(_folder, $"{i}.wav", i % 2 == 0 ? 48000 : 44100, 24_000))];
         using var output = new NullAudioOutput();
-        using var engine = new AudioEngine(output, NullLogger<AudioEngine>.Instance);
+        var ended = new EndedFiles();
+        using var engine = new AudioEngine(output, ended);
+        ended.Listen(engine);
         using var joined = new SemaphoreSlim(0);
-        using var ended = new ManualResetEventSlim();
         engine.Joined += (_, _) => joined.Release();
-        engine.Ended += (_, _) => ended.Set();
         Assert.Equal(AudioError.None, engine.Open(paths[0]).Error);
         Assert.Equal(AudioError.None, engine.Play());
 
@@ -406,7 +406,10 @@ public sealed class JoinTests : IDisposable
             Assert.Equal(path, engine.FollowJoin()!.Path);
         }
 
-        Assert.True(ended.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        Assert.True(
+            SpinWait.SpinUntil(() => ended.Paths.Contains(paths[^1]), TimeSpan.FromSeconds(10)),
+            $"ended: [{string.Join(", ", ended.Paths.Select(Path.GetFileName))}]; the last file is at {engine.Position}, has ended: {engine.HasEnded}, overlaps: {output.IsOverlapping}, the output has failed: {output.HasFailed}");
+        Assert.Equal(ended.Paths.Distinct(), ended.Paths); // none more than once
         Assert.Equal(0, output.UnderrunFrames);
     }
 }

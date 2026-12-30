@@ -652,20 +652,23 @@ public sealed class CrossfadeTests : IDisposable
     {
         using var output = new NullAudioOutput();
         _engine.Dispose();
-        _engine = StartEngine(output);
-        Start(Left(0.6, 44100));
+        var ended = new EndedFiles();
+        _engine = StartEngine(output, ended);
+        ended.Listen(_engine);
+        var path = Left(0.6, 44100);
+        Start(path);
         for (var i = 1; i < 5; i++)
         {
-            var path = Left(0.6, i % 2 == 0 ? 44100 : 48000, $"{i}.wav");
+            path = Left(0.6, i % 2 == 0 ? 44100 : 48000, $"{i}.wav");
             await FollowWithAsync(path, Of(0.25, 0.1));
             Assert.True(SpinWait.SpinUntil(() => _engine.HasJoined, TimeSpan.FromSeconds(10)));
             Assert.Equal(path, _engine.FollowJoin()!.Path);
         }
 
-        var before = Volatile.Read(ref _ends); // a file that is over before the next one is ready has an end of its own
         Assert.True(
-            SpinWait.SpinUntil(() => Volatile.Read(ref _ends) == 1, TimeSpan.FromSeconds(10)),
-            $"{_ends} ends were raised, {before} of them before the last file was the open one; that is at {_engine.Position}, has ended: {_engine.HasEnded}, overlaps: {output.IsOverlapping}, the output has failed: {output.HasFailed}");
+            SpinWait.SpinUntil(() => ended.Paths.Contains(path), TimeSpan.FromSeconds(10)),
+            $"ended: [{string.Join(", ", ended.Paths.Select(Path.GetFileName))}]; the last file is at {_engine.Position}, has ended: {_engine.HasEnded}, overlaps: {output.IsOverlapping}, the output has failed: {output.HasFailed}");
+        Assert.Equal(ended.Paths.Distinct(), ended.Paths); // none more than once
         Assert.Equal(0, output.UnderrunFrames);
     }
 }
