@@ -111,7 +111,7 @@ public sealed class FadeTests(FadeTestBase.Files files) : FadeTestBase(files)
 
     [Theory]
     [InlineData(AudioError.CorruptFile)]
-    [InlineData(AudioError.DeviceLost)]
+    [InlineData(AudioError.OutputFailed)]
     public async Task An_error_stops_without_a_fade(AudioError error)
     {
         await PlayAsync();
@@ -390,7 +390,9 @@ public sealed class FadeTests(FadeTestBase.Files files) : FadeTestBase(files)
 
         LetTheFadeTakeTooLong();
 
-        WaitUntil(() => _engine.Position == TimeSpan.FromSeconds(7), "it is at the position");
+        // The output is given up: what plays goes on there on another; what is paused opens one when it resumes.
+        WaitUntil(() => state == PlayerState.Playing ? _engine.Position == TimeSpan.FromSeconds(7) : _capture.Format == default, "the fade is given up");
+        Assert.Equal((state, TimeSpan.FromSeconds(7)), (_player.Current.State, _player.Current.Position));
         Do(player => player.Play(), PlayerState.Playing);
         var from = _heard.Count;
         ListenUntil(() => _last.Gain == 1, "it plays");

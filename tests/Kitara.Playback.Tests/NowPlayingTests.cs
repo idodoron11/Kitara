@@ -448,10 +448,10 @@ public sealed partial class NowPlayingTests : NowPlayingTestBase
         Assert.Equal(240, _capture.Drain(new float[240 * 2])); // Two, going silent
         Assert.True(SpinWait.SpinUntil(() => _capture.Drain(new float[240 * 2]) > 0, TimeSpan.FromSeconds(10)), "One did not start");
         recorder.Clear();
-        engine.Break(AudioError.DeviceLost);
+        engine.Break(AudioError.OutputFailed);
         var lost = recorder.WaitFor(s => s.State == PlayerState.Stopped);
         Assert.Equal("One", Title(lost));
-        Assert.Equal(AudioError.DeviceLost, lost.LastError!.Error);
+        Assert.Equal(AudioError.OutputFailed, lost.LastError!.Error);
         Assert.Null(lost.PassedOver);
     }
 

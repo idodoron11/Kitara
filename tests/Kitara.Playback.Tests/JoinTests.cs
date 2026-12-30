@@ -207,17 +207,17 @@ public sealed class JoinTests : FadeTestBase, IClassFixture<FadeTestBase.Files>
     }
 
     [Fact]
-    public async Task A_lost_device_fails_the_file_that_is_heard_also_right_after_the_join()
+    public async Task A_failed_output_fails_the_file_that_is_heard_also_right_after_the_join()
     {
         await PlayBriefWithNextAsync(0);
         using (WhileThePlayerWaits())
         {
             ListenUntil(() => _last.File == 1, "it has joined", step: 48);
-            _breaking.Break(AudioError.DeviceLost); // before the player hears of the join
+            _breaking.Break(AudioError.OutputFailed); // before the player hears of the join
         }
 
         var failed = _recorder.WaitFor(snapshot => snapshot.LastError is not null);
-        Assert.Equal((PlayerState.Stopped, AudioError.DeviceLost, Next), (failed.State, failed.LastError!.Error, failed.LastError.Path));
+        Assert.Equal((PlayerState.Stopped, AudioError.OutputFailed, Next), (failed.State, failed.LastError!.Error, failed.LastError.Path));
     }
 
     /// <summary>Has the open file's length found just as the player goes on to the next one, and it alone knows of that.</summary>

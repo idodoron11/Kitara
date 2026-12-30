@@ -754,6 +754,7 @@ public sealed partial class NowPlaying : INowPlaying
             Upcoming = UpcomingNow(),
             PassedOver = _passedOver,
             MissingDevice = _playerState.MissingDevice,
+            OutputLoss = _playerState.OutputLoss,
             Repeat = _list.Repeat,
             IsShuffled = _list.IsShuffled,
             StopAfter = _list.StopAfter?.Id,
