@@ -106,6 +106,28 @@ jobs:
         if: failure()
         run: grep -rhoE "\[Long Running Test\].*" "$RUNNER_TEMP/test-logs" | sort -u || echo "None did."
 
+      # TEMPORARY: looks for a crash that comes seldom.
+      - name: Playback tests, ten times (temporary)
+        if: ${{ !cancelled() && runner.os == 'macOS' }}
+        timeout-minutes: 45
+        env:
+          DOTNET_DbgEnableMiniDump: 1
+          DOTNET_DbgMiniDumpType: 3
+          DOTNET_DbgMiniDumpName: ${{ runner.temp }}/dumps/%e.%p.dmp
+          DOTNET_EnableCrashReport: 1
+          DOTNET_CreateDumpDiagnostics: 1
+        run: |
+          echo "Names in this environment:"; compgen -e | sort | tr '\n' ' '; echo
+          failed=0
+          for i in 1 2 3 4 5 6 7 8 9 10; do
+            code=0
+            dotnet test --no-build -c Release --project tests/Kitara.Playback.Tests/Kitara.Playback.Tests.csproj > "$RUNNER_TEMP/round.log" 2>&1 || code=$?
+            echo "Round $i: exit code $code, $(grep -E '^ *(total|failed):' "$RUNNER_TEMP/round.log" | tr -s ' \n' ' ')"
+            if [ "$code" -ne 0 ]; then failed=$((failed + 1)); cat "$RUNNER_TEMP/round.log"; fi
+          done
+          echo "$failed of 10 rounds failed"
+          [ "$failed" -eq 0 ]
+
       # The wrapper goes with them, to find the functions in the stacks. That step has no secrets in its environment.
       - name: Gather crash dumps
         if: failure()
