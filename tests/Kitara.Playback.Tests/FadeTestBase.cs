@@ -198,18 +198,21 @@ public abstract class FadeTestBase : IClassFixture<FadeTestBase.Files>, IDisposa
     }
 
     /// <summary>Takes what plays on a thread of its own, as a device does whatever the player is doing, until disposed; then it has been heard.</summary>
-    private protected Device StartDevice() => new(this);
+    /// <param name="until">It takes nothing more once this holds. It is so much faster than a real one that a whole file can else be over before the test goes on.</param>
+    private protected Device StartDevice(Func<bool>? until = null) => new(this, until);
 
     private protected sealed class Device : IDisposable
     {
         private readonly FadeTestBase _test;
+        private readonly Func<bool>? _until;
         private readonly List<float> _played = [];
         private readonly Thread _thread;
         private volatile bool _stops;
 
-        public Device(FadeTestBase test)
+        public Device(FadeTestBase test, Func<bool>? until)
         {
             _test = test;
+            _until = until;
             _thread = new Thread(Run) { IsBackground = true };
             _thread.Start();
         }
@@ -217,7 +220,7 @@ public abstract class FadeTestBase : IClassFixture<FadeTestBase.Files>, IDisposa
         private void Run()
         {
             var period = new float[48 * 2];
-            while (!_stops)
+            while (!_stops && _until?.Invoke() != true)
             {
                 var got = _test._capture.Drain(period);
                 _played.AddRange(period.AsSpan(0, got * 2));

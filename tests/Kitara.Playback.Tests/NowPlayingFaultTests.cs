@@ -56,7 +56,7 @@ public sealed class NowPlayingFaultTests : NowPlayingTestBase
         using var nowPlaying = new NowPlaying(player, library, _log, new Random(1));
         await nowPlaying.PlayNowAsync(tracks, 0);
         player.Seek(TimeSpan.FromSeconds(99));
-        await nowPlaying.QueueLastAsync([]);
+        await SettleAsync(player, nowPlaying);
         Assert.Equal(Mp3("B"), player.Next);
         var fails = !cannotRead;
         nowPlaying.Changed += (_, snapshot) =>
@@ -93,7 +93,7 @@ public sealed class NowPlayingFaultTests : NowPlayingTestBase
         nowPlaying.SetCrossfade(new CrossfadeSettings(TimeSpan.FromSeconds(5), TimeSpan.Zero, ExceptAlbums: false, WhenSkipping: false));
         await nowPlaying.PlayNowAsync(tracks, 0);
         player.Seek(TimeSpan.FromSeconds(95));
-        await nowPlaying.QueueLastAsync([]);
+        await SettleAsync(player, nowPlaying);
         Assert.Equal(Mp3("B"), player.Next);
 
         ((FaultyLibrary)library).Throws = true;
@@ -101,10 +101,10 @@ public sealed class NowPlayingFaultTests : NowPlayingTestBase
         await nowPlaying.QueueLastAsync([]).WaitAsync(Limit, TestContext.Current.CancellationToken);
 
         AssertLogged();
-        await nowPlaying.QueueLastAsync([]).WaitAsync(Limit, TestContext.Current.CancellationToken);
+        await SettleAsync(player, nowPlaying);
         ((FaultyLibrary)library).Throws = false;
         player.End();
-        await nowPlaying.QueueLastAsync([]).WaitAsync(Limit, TestContext.Current.CancellationToken);
+        await SettleAsync(player, nowPlaying);
         Assert.Equal((PlayerState.Playing, "B"), (nowPlaying.Current.State, NameOf(nowPlaying.Current)));
     }
 
@@ -122,14 +122,19 @@ public sealed class NowPlayingFaultTests : NowPlayingTestBase
 
         ((FaultyLibrary)library).Throws = true;
         nowPlaying.Next();
-        await SettleAsync(nowPlaying);
+        await SettleAsync(player, nowPlaying);
 
         Assert.Equal((PlayerState.Playing, "B"), (nowPlaying.Current.State, NameOf(nowPlaying.Current)));
         Assert.Equal([null], overlaps);
         AssertLogged();
     }
 
-    private static Task SettleAsync(NowPlaying nowPlaying) => nowPlaying.QueueLastAsync([]).WaitAsync(Limit, TestContext.Current.CancellationToken);
+    /// <summary>Waits until all that was asked has run, and what follows may start by itself again: a command keeps it from that, until a moment after it has run.</summary>
+    private static async Task SettleAsync(ScriptedPlayer player, NowPlaying nowPlaying)
+    {
+        for (var i = 0; i < 2; i++) await nowPlaying.QueueLastAsync([]).WaitAsync(Limit, TestContext.Current.CancellationToken);
+        Assert.True(SpinWait.SpinUntil(() => !player.IsNextHeld, Limit), "what follows is no longer held");
+    }
 
     private int Errors => _log.Entries.Count(entry => entry.Level == LogLevel.Error);
 
@@ -139,7 +144,7 @@ public sealed class NowPlayingFaultTests : NowPlayingTestBase
         for (var second = from; second <= to; second++)
         {
             player.Seek(TimeSpan.FromSeconds(second));
-            await SettleAsync(nowPlaying);
+            await SettleAsync(player, nowPlaying);
         }
     }
 
@@ -163,7 +168,7 @@ public sealed class NowPlayingFaultTests : NowPlayingTestBase
         Assert.Equal((Mp3(next), null, 1), (player.Next, player.NextOverlaps, Errors));
         ((FaultyLibrary)library).Throws = false;
         player.End();
-        await SettleAsync(nowPlaying);
+        await SettleAsync(player, nowPlaying);
         Assert.Equal((PlayerState.Playing, next, 1), (nowPlaying.Current.State, NameOf(nowPlaying.Current), Errors));
 
         await PlayFromToAsync(player, nowPlaying, 90, 92);
@@ -181,7 +186,7 @@ public sealed class NowPlayingFaultTests : NowPlayingTestBase
         ((FaultyLibrary)library).Throws = true;
 
         player.End(); // nothing is prepared yet
-        await SettleAsync(nowPlaying);
+        await SettleAsync(player, nowPlaying);
 
         Assert.Equal((PlayerState.Playing, "B", 1), (nowPlaying.Current.State, NameOf(nowPlaying.Current), Errors));
         Assert.Equal((PlayerState.Playing, Mp3("B")), (player.Current.State, player.Current.Path));
@@ -227,12 +232,12 @@ public sealed class NowPlayingFaultTests : NowPlayingTestBase
         player.OpenThrows = new InvalidOperationException("It is broken.");
 
         player.End();
-        await SettleAsync(nowPlaying);
+        await SettleAsync(player, nowPlaying);
 
         Assert.Equal((PlayerState.Stopped, "A", 1), (nowPlaying.Current.State, NameOf(nowPlaying.Current), Errors));
         player.OpenThrows = null;
         nowPlaying.Next();
-        await SettleAsync(nowPlaying);
+        await SettleAsync(player, nowPlaying);
         Assert.Equal((PlayerState.Playing, "B"), (nowPlaying.Current.State, NameOf(nowPlaying.Current)));
     }
 
@@ -246,15 +251,20 @@ public sealed class NowPlayingFaultTests : NowPlayingTestBase
         var tracks = await AddAsync("ABC");
         var engine = new FaultyEngine(_engine) { Throws = (FaultyEngine.Fault)fault };
         var log = new ListLogger<Player>();
+        bool IsBroken() => log.Entries.Any(entry => entry.Level == LogLevel.Error);
         using var player = new Player(engine, log);
         using var nowPlaying = new NowPlaying(player, _library, _log, new Random(1));
         using var recorder = new NowPlayingRecorder(nowPlaying);
         await nowPlaying.PlayNowAsync(tracks, 0);
+        // Else the first Track can be over before the next is prepared: B then opens after its end, and nothing is broken.
+        Assert.True(
+            SpinWait.SpinUntil(() => IsBroken() || (engine.Throws == FaultyEngine.Fault.Follow && Volatile.Read(ref engine.Joinable) > 0), TimeSpan.FromSeconds(20)),
+            "the next Track is prepared");
 
         _capture.PlayOut(() => nowPlaying.Current is { State: PlayerState.Stopped } now && NameOf(now) == "C", "the list has ended", () => $"{player.Current}; {nowPlaying.Current.State} {NameOf(nowPlaying.Current)}");
 
         Assert.Equal(["A", "B", "C"], recorder.Seen.Select(seen => NameOf(seen.Snapshot)).OfType<string>().Distinct());
-        Assert.Contains(log.Entries, entry => entry.Level == LogLevel.Error);
+        Assert.True(IsBroken());
         Assert.DoesNotContain(_log.Entries, entry => entry.Level == LogLevel.Error);
     }
 }

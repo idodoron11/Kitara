@@ -13,6 +13,9 @@ internal sealed class FaultyEngine(IAudioEngine inner) : ForwardingEngine(inner)
     /// <summary>What throws, from now on.</summary>
     public volatile Fault Throws;
 
+    /// <summary>How often a prepared file was let start by itself.</summary>
+    public int Joinable;
+
     private void Check(Fault fault)
     {
         if (Throws == fault) throw new InvalidOperationException($"{fault} is broken.");
@@ -40,6 +43,7 @@ internal sealed class FaultyEngine(IAudioEngine inner) : ForwardingEngine(inner)
     {
         Check(Fault.Join);
         base.JoinPrepared(crossfade);
+        Interlocked.Increment(ref Joinable);
     }
 
     public override AudioFileInfo? FollowJoin()

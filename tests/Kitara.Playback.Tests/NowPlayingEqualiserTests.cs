@@ -218,6 +218,7 @@ public sealed class NowPlayingEqualiserTests : NowPlayingTestBase
         nowPlaying.Settle(player);
         WaitUntil(() => GainOf(engine.Next) == following, "the change is known");
         nowPlaying.Settle(player);
+        WaitUntil(() => engine.CanJoin, "B may start"); // a command keeps it from that, until a moment after it has run
 
         HearGlide();
         Hear(Length - (2 * Rate) - Glide, playing, "A alone");
@@ -443,10 +444,26 @@ public sealed class NowPlayingEqualiserTests : NowPlayingTestBase
     {
         public volatile IFileEqualiser? Next;
 
+        /// <summary>The next file is ready, and starts by itself when it is time.</summary>
+        public volatile bool CanJoin;
+
         public override Task<AudioOpenResult> PrepareNextAsync(string path, IFileEqualiser? equaliser)
         {
+            CanJoin = false;
             Next = equaliser;
             return base.PrepareNextAsync(path, equaliser);
+        }
+
+        public override bool HoldJoin()
+        {
+            CanJoin = false;
+            return base.HoldJoin();
+        }
+
+        public override void JoinPrepared(Crossfade? crossfade)
+        {
+            base.JoinPrepared(crossfade);
+            CanJoin = true;
         }
     }
 

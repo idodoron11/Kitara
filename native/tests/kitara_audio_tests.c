@@ -1698,7 +1698,7 @@ static void test_windows_says_once_that_the_default_device_has_changed(void)
     ka_output* out = NULL;
     CHECK(ka_output_create(KA_BACKEND_DEVICE, &out) == KA_OK);
     if (!out) return;
-    IMMNotificationClient* client = (IMMNotificationClient*)ka_output_default_watch(out);
+    IMMNotificationClient* client = (IMMNotificationClient*)ka_output_device_watch(out);
     CHECK(client != NULL);
     if (client) {
         EDataFlow flows[] = { eRender, eCapture, eAll };
@@ -1712,7 +1712,192 @@ static void test_windows_says_once_that_the_default_device_has_changed(void)
     }
     ka_output_destroy(out);
 }
+
+/* A Windows with one device, which is there or not. Nobody owns it, so nothing is counted. */
+static volatile LONG g_isThere;
+static wchar_t g_askedFor[64];
+static HRESULT STDMETHODCALLTYPE fake_query(IMMDevice* self, REFIID iid, void** object) { (void)self; (void)iid; *object = NULL; return E_NOINTERFACE; }
+static ULONG STDMETHODCALLTYPE fake_count(IMMDevice* self) { (void)self; return 1; }
+static HRESULT STDMETHODCALLTYPE fake_state(IMMDevice* self, DWORD* state)
+{
+    (void)self;
+    *state = g_isThere ? DEVICE_STATE_ACTIVE : DEVICE_STATE_UNPLUGGED;
+    return S_OK;
+}
+static IMMDeviceVtbl g_fakeDeviceCalls = { .QueryInterface = fake_query, .AddRef = fake_count, .Release = fake_count, .GetState = fake_state };
+static IMMDevice g_fakeDevice = { &g_fakeDeviceCalls };
+static HRESULT STDMETHODCALLTYPE fake_get_device(IMMDeviceEnumerator* self, LPCWSTR id, IMMDevice** device)
+{
+    (void)self;
+    wcsncpy_s(g_askedFor, 64, id, _TRUNCATE);
+    *device = &g_fakeDevice;
+    return S_OK;
+}
+static IMMDeviceEnumeratorVtbl g_fakeEnumeratorCalls = { .GetDevice = fake_get_device };
+static IMMDeviceEnumerator g_fakeEnumerator = { &g_fakeEnumeratorCalls };
+
+static uint32_t events_so_far(ka_output* out)
+{
+    ka_output_wake(out);
+    return ka_output_wait_events(out) & ~(uint32_t)KA_EVENT_WAKE;
+}
+
+static void unplug_after_100_ms(void* user)
+{
+    (void)user;
+    Sleep(100);
+    InterlockedExchange(&g_isThere, 0);
+}
+
+/* What Windows and miniaudio call when a device goes. The device that is open is miniaudio's null one, whose name is asked for as Windows's would be. */
+static void test_windows_says_that_the_open_device_has_gone_and_an_error_waits_for_that(void)
+{
+    ka_output *com = NULL, *out = NULL; /* the first only keeps COM there */
+    uint32_t rate = 0;
+    CHECK(ka_output_create(KA_BACKEND_DEVICE, &com) == KA_OK);
+    CHECK(ka_output_create(KA_BACKEND_NULL, &out) == KA_OK);
+    if (!com || !out) return;
+    ka_output_watch_devices(out, ma_backend_wasapi);
+    IMMNotificationClient* client = (IMMNotificationClient*)ka_output_device_watch(out);
+    CHECK(client != NULL);
+    if (!client) return;
+    IMMDeviceEnumerator** asked = ka_device_watch_enumerator(ka_output_device_watch(out));
+    IMMDeviceEnumerator* real = *asked;
+    *asked = &g_fakeEnumerator;
+
+    /* It is watched from when it opens. The null device's name is empty. */
+    g_isThere = 1;
+    wcscpy_s(g_askedFor, 64, L"{none}");
+    CHECK(ka_output_open(out, 2, 0, NULL, &rate) == KA_OK);
+    memcpy(ka_output_device(out)->playback.id.wasapi, L"{open}", sizeof L"{open}");
+    CHECK(events_so_far(out) == 0);
+    CHECK(g_askedFor[0] == 0);
+    ka_output_watch_for(out, &ka_output_device(out)->playback.id);
+    CHECK(events_so_far(out) == 0);
+    CHECK(wcscmp(g_askedFor, L"{open}") == 0);
+
+    /* Only the news makes anybody look, and only the open one's own loss counts. */
+    CHECK(IMMNotificationClient_OnDeviceStateChanged(client, L"{another}", DEVICE_STATE_UNPLUGGED) == S_OK);
+    CHECK(events_so_far(out) == 0);
+    g_isThere = 0;
+    CHECK(events_so_far(out) == 0);
+    CHECK(IMMNotificationClient_OnDeviceStateChanged(client, L"{open}", DEVICE_STATE_UNPLUGGED) == S_OK);
+    CHECK(events_so_far(out) == KA_EVENT_DEVICE_LOST);
+    CHECK(ka_output_has_failed(out));
+    CHECK(IMMNotificationClient_OnDeviceRemoved(client, L"{open}") == S_OK);
+    CHECK(events_so_far(out) == 0); /* once */
+
+    /* Removed; and one that went while it opened. */
+    g_isThere = 1;
+    CHECK(ka_output_reopen(out, 0, NULL, &rate) == KA_OK);
+    CHECK(events_so_far(out) == 0);
+    g_isThere = 0;
+    CHECK(IMMNotificationClient_OnDeviceRemoved(client, L"{open}") == S_OK);
+    CHECK(events_so_far(out) == KA_EVENT_DEVICE_LOST);
+    CHECK(ka_output_reopen(out, 0, NULL, &rate) == KA_OK);
+    CHECK(events_so_far(out) == KA_EVENT_DEVICE_LOST);
+
+    /* An error waits for the news. */
+    ma_log* log = ma_context_get_log(ka_output_context(out));
+    g_isThere = 1;
+    CHECK(ka_output_reopen(out, 0, NULL, &rate) == KA_OK);
+    CHECK(ka_output_start(out) == KA_OK);
+    CHECK(events_so_far(out) == 0);
+    thread_start start = { unplug_after_100_ms, NULL };
+    ma_log_post(log, MA_LOG_LEVEL_ERROR, "it takes no more");
+    test_thread thread = thread_run(&start);
+    CHECK(ka_output_wait_events(out) == KA_EVENT_DEVICE_LOST);
+    thread_join(thread);
+
+    /* It stays one when the device is still there. */
+    g_isThere = 1;
+    CHECK(ka_output_reopen(out, 0, NULL, &rate) == KA_OK);
+    CHECK(ka_output_start(out) == KA_OK);
+    CHECK(events_so_far(out) == 0);
+    ma_log_post(log, MA_LOG_LEVEL_ERROR, "its format has changed");
+    CHECK(ka_output_wait_events(out) == KA_EVENT_ERROR);
+
+    *asked = real;
+    ka_output_destroy(out);
+    ka_output_destroy(com);
+}
 #endif
+
+static void test_a_lost_device_takes_no_more_frames_and_holds_nobody_up(void)
+{
+    ka_output* out = NULL;
+    uint32_t rate = 0;
+    static float frames[2 * 4800], heard[2 * 480], silence[2 * 480];
+    fill_sequence(frames, 1, 4800, 2);
+    CHECK(ka_output_create(KA_BACKEND_NULL, &out) == KA_OK);
+    CHECK(ka_output_open(out, 2, 0, NULL, &rate) == KA_OK);
+    CHECK(ka_output_write(out, 0, frames, 4800) == 4800);
+    ma_device* device = ka_output_device(out);
+    int64_t ticks = ka_output_ticks(out);
+    device->onData(device, heard, NULL, 480);
+    CHECK(ka_output_ticks(out) == ticks + 1);
+
+    CHECK(ka_output_start(out) == KA_OK);
+    ma_device_notification stopped;
+    memset(&stopped, 0, sizeof stopped);
+    stopped.pDevice = device;
+    stopped.type = ma_device_notification_type_stopped;
+    device->onNotification(&stopped);
+    CHECK(ka_output_wait_events(out) == KA_EVENT_DEVICE_LOST);
+    sleep_ms(50); /* a callback under way may still have taken some */
+    uint64_t position = ka_output_read_position(out, 0);
+    ticks = ka_output_ticks(out);
+    for (int ms = 0; ms < 5000 && ka_output_ticks(out) == ticks; ms += 5) sleep_ms(5); /* the device goes on asking */
+    CHECK(ka_output_ticks(out) != ticks);
+    CHECK(ka_output_read_position(out, 0) == position);
+    ka_output_silence(out);
+    CHECK(ka_output_is_silenced(out));
+    CHECK(ka_output_reopen(out, 0, NULL, &rate) == KA_OK);
+    CHECK(!ka_output_has_failed(out));
+    memset(heard, 1, sizeof heard);
+    device->onData(device, heard, NULL, 480);
+    CHECK(memcmp(heard, silence, sizeof heard) == 0); /* nothing was written yet */
+    ka_output_destroy(out);
+}
+
+/* Core Audio: miniaudio reroutes, and only its state says that the stream did not start again. */
+static void test_a_stream_that_does_not_start_on_the_new_default_device_is_lost(void)
+{
+    ka_output* out = NULL;
+    uint32_t rate = 0;
+    CHECK(ka_output_create(KA_BACKEND_NULL, &out) == KA_OK);
+    CHECK(ka_output_open(out, 2, 0, NULL, &rate) == KA_OK);
+    CHECK(ka_output_start(out) == KA_OK);
+    ma_device* device = ka_output_device(out);
+    ma_device_notification moved;
+    memset(&moved, 0, sizeof moved);
+    moved.pDevice = device;
+    moved.type = ma_device_notification_type_rerouted;
+    device->onNotification(&moved);
+    CHECK(ka_output_wait_events(out) == KA_EVENT_DEFAULT_CHANGED);
+    device->state.value = ma_device_state_stopped;
+    device->onNotification(&moved);
+    CHECK(ka_output_wait_events(out) == KA_EVENT_DEVICE_LOST);
+    device->state.value = ma_device_state_started;
+    ka_output_destroy(out);
+}
+
+static int g_wokenByStop;
+static ma_result wake_up(ma_device* device) { (void)device; g_wokenByStop++; return MA_SUCCESS; }
+
+/* A thread that waits for a device that has gone is woken by a stop only. */
+static void test_closing_a_running_device_wakes_its_thread(void)
+{
+    ka_output* out = NULL;
+    uint32_t rate = 0;
+    CHECK(ka_output_create(KA_BACKEND_NULL, &out) == KA_OK);
+    ka_output_context(out)->callbacks.onDeviceDataLoopWakeup = wake_up;
+    CHECK(ka_output_open(out, 2, 0, NULL, &rate) == KA_OK);
+    CHECK(ka_output_start(out) == KA_OK);
+    ka_output_close(out);
+    CHECK(g_wokenByStop == 1);
+    ka_output_destroy(out);
+}
 
 static void test_events_reach_the_waiting_thread_with_their_message(void)
 {
@@ -1795,8 +1980,12 @@ int main(void)
     test_a_device_is_opened_at_its_own_rate_and_never_moved_behind_the_host();
     test_an_output_is_silenced_once_the_device_has_played_what_it_took();
     test_a_list_over_a_dead_connection_is_read_over_a_new_one();
+    test_a_lost_device_takes_no_more_frames_and_holds_nobody_up();
+    test_a_stream_that_does_not_start_on_the_new_default_device_is_lost();
+    test_closing_a_running_device_wakes_its_thread();
 #if defined(_WIN32)
     test_windows_says_once_that_the_default_device_has_changed();
+    test_windows_says_that_the_open_device_has_gone_and_an_error_waits_for_that();
 #endif
     test_events_reach_the_waiting_thread_with_their_message();
     if (g_failures) fprintf(stderr, "%d check(s) failed\n", g_failures);

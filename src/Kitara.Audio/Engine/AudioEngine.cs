@@ -568,7 +568,6 @@ public sealed partial class AudioEngine : IAudioEngine
             _fading = null;
             file.StopProducer();
             CancelLengthCount(file);
-            _output.Stop();
             _isRunning = false;
             lock (_positionLock) (_file, _heldPosition) = (null, null);
             _output.Close();
@@ -609,7 +608,7 @@ public sealed partial class AudioEngine : IAudioEngine
         RaiseFailed(AudioError.OutputFailed, e.Message);
     }
 
-    private void RaiseFailed(AudioError error, string message) => Failed?.Invoke(this, new AudioFailedEventArgs(error, message));
+    private void RaiseFailed(AudioError error, string message, string? path = null) => Failed?.Invoke(this, new AudioFailedEventArgs(error, message, path));
 
     /// <summary>Another place in the open file, whose first frames are decoded.</summary>
     /// <param name="Producer">What plays from there on.</param>

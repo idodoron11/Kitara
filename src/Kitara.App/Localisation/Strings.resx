@@ -179,8 +179,12 @@
     <comment>Message bar: no sound device (speakers, headphones) could be opened for playback.</comment>
   </data>
   <data name="OutputDeviceLost" xml:space="preserve">
-    <value>The output device was lost. Check your output device.</value>
-    <comment>Message bar: the sound device went away during playback (unplugged, for example).</comment>
+    <value>{device} was disconnected. Playback is paused.</value>
+    <comment>Message bar: the sound device that the user chose went away during playback (unplugged, for example). {device} is its name, for example "Headphones (USB Audio)".</comment>
+  </data>
+  <data name="NoOutputDeviceLeft" xml:space="preserve">
+    <value>No output device is available. Playback is paused.</value>
+    <comment>Message bar: the computer's last sound device went away during playback, or it still has none when the user resumes.</comment>
   </data>
   <data name="OutputDeviceFailed" xml:space="preserve">
     <value>The output device failed. Check your output device.</value>

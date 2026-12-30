@@ -31,7 +31,7 @@ internal abstract class ForwardingEngine(IAudioEngine inner) : IAudioEngine
 
     public void SwitchToPrepared() => inner.SwitchToPrepared();
 
-    public AudioError Play(TimeSpan fadeIn) => inner.Play(fadeIn);
+    public virtual AudioError Play(TimeSpan fadeIn) => inner.Play(fadeIn);
 
     public void FadeOut(TimeSpan length) => inner.FadeOut(length);
 
@@ -50,8 +50,12 @@ internal abstract class ForwardingEngine(IAudioEngine inner) : IAudioEngine
 
     private int _moves;
 
+    /// <summary>Runs before the output is opened again, on the player's thread.</summary>
+    public Action? Reopening { get; set; }
+
     public AudioError ReopenOutput()
     {
+        Reopening?.Invoke();
         var error = inner.ReopenOutput();
         Interlocked.Increment(ref _moves);
         return error;
@@ -62,6 +66,10 @@ internal abstract class ForwardingEngine(IAudioEngine inner) : IAudioEngine
     public bool HasMissingDeviceReturned => inner.HasMissingDeviceReturned;
 
     public virtual bool HasOutputFailed => inner.HasOutputFailed;
+
+    public bool IsOutputDeviceGone => inner.IsOutputDeviceGone;
+
+    public long OutputTicks => inner.OutputTicks;
 
     public event EventHandler? DefaultDeviceChanged { add => inner.DefaultDeviceChanged += value; remove => inner.DefaultDeviceChanged -= value; }
 
@@ -111,9 +119,55 @@ internal sealed class BreakingEngine(IAudioEngine inner) : ForwardingEngine(inne
 
     public override bool HasOutputFailed => _isBroken || base.HasOutputFailed;
 
+    /// <summary>Runs just before the player's thread makes the file that has started the open one.</summary>
+    public Action? Following { get; set; }
+
+    public override AudioFileInfo? FollowJoin()
+    {
+        Following?.Invoke();
+        return base.FollowJoin();
+    }
+
+    /// <summary>Reports that a file failed, which has nothing to do with the output.</summary>
+    public void BreakFile(string path) => _broke?.Invoke(this, new AudioFailedEventArgs(AudioError.CorruptFile, "broke", path));
+
+    private volatile bool _failsToPlayOnce;
+    private int _lets;
+
+    /// <summary>How often a prepared file was let start by itself.</summary>
+    public int Lets => Volatile.Read(ref _lets);
+
+    public override void JoinPrepared(Crossfade? crossfade)
+    {
+        base.JoinPrepared(crossfade);
+        Interlocked.Increment(ref _lets);
+    }
+
+    /// <summary>The next time that the output is to start, it doesn't.</summary>
+    public bool FailsToPlayOnce { set => _failsToPlayOnce = value; }
+
+    public override AudioError Play(TimeSpan fadeIn)
+    {
+        if (!_failsToPlayOnce) return base.Play(fadeIn);
+        _failsToPlayOnce = false;
+        return AudioError.OutputFailed;
+    }
+
     public void Break(AudioError error)
     {
         _isBroken = true; // for good: only the output that it broke reports it
         _broke?.Invoke(this, new AudioFailedEventArgs(error, "broke"));
+    }
+
+    /// <summary>Breaks again whenever it goes on with an output opened anew, until <paramref name="isOver"/>.</summary>
+    public void BreakUntil(AudioError error, Func<bool> isOver)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(20);
+        do
+        {
+            Assert.True(DateTime.UtcNow < deadline, "timed out while it breaks again and again");
+            Break(error);
+        }
+        while (!SpinWait.SpinUntil(isOver, TimeSpan.FromMilliseconds(20)));
     }
 }

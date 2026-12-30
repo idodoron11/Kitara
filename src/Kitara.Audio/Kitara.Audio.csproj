@@ -8,6 +8,9 @@
     <PackageReference Include="FFmpeg.AutoGen" />
     <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Kitara.Audio.Tests" />
+  </ItemGroup>
 
   <!-- Kitara's own FFmpeg libraries land next to the app (and every test), and are loaded
        from there, never from the system. Its licences go to licenses/. -->

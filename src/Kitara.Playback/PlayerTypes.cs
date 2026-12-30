@@ -26,6 +26,10 @@ public sealed record PlayerError(AudioError Error, string Path, string Message)
     public bool IsOfOutput => Error is AudioError.NoOutputDevice or AudioError.DeviceLost or AudioError.OutputFailed;
 }
 
+/// <summary>Why the player paused by itself: there was no output any more. Each time is another object.</summary>
+/// <param name="Device">The name of the chosen output device, which was lost; null when that isn't it, and no device could be opened.</param>
+public sealed record OutputLoss(string? Device);
+
 /// <summary>An immutable picture of the player at one moment.</summary>
 /// <param name="State">What the player is doing.</param>
 /// <param name="Path">The open file; null with no file.</param>
@@ -51,6 +55,9 @@ public sealed record PlayerSnapshot(PlayerState State, string? Path, TimeSpan Du
     /// one plays. It stays until the player stops, also while paused; null when what is chosen plays.
     /// </summary>
     public string? MissingDevice { get; init; }
+
+    /// <summary>Why the player paused by itself, for as long as it stays paused or until another output device is chosen; else null.</summary>
+    public OutputLoss? OutputLoss { get; init; }
 
     /// <summary>Whether the player stopped because the file played to its end, not because it was told to stop or failed.</summary>
     public bool HasEnded { get; init; }

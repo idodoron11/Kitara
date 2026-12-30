@@ -39,8 +39,8 @@ public sealed class JoinTests : FadeTestBase, IClassFixture<FadeTestBase.Files>
         await PlayBriefWithNextAsync(0);
         var before = _player.Current;
 
-        ListenUntil(() => _player.Current.Path == Next, "it follows");
-        Listen(4800);
+        ListenUntil(() => _heard.Count >= Brief + 4800, "it is heard"); // not until the player says so, which can be late: it would play on
+        WaitUntil(() => _player.Current.Path == Next, "it follows");
 
         AssertJoined();
         var joined = _recorder.Seen.Select(seen => seen.Snapshot).First(snapshot => snapshot.Path == Next);
@@ -206,18 +206,38 @@ public sealed class JoinTests : FadeTestBase, IClassFixture<FadeTestBase.Files>
         Assert.Equal(_files.Paths[1], _player.Current.Path);
     }
 
+    /// <summary>What was found out about the old file reaches the player when that already counts the next one as heard.</summary>
     [Fact]
-    public async Task A_lost_device_fails_the_file_that_is_heard_also_right_after_the_join()
+    public async Task A_failure_of_the_old_file_just_as_the_next_takes_over_is_not_taken_for_that_ones()
+    {
+        await PlayBriefWithNextAsync(0);
+        _breaking.Following = () => _breaking.BreakFile(_files.Brief);
+
+        ListenUntil(() => _heard.Count >= Brief + 4800, "the next is heard");
+        WaitUntil(() => _player.Current.Path == Next, "it is the open one");
+        await _player.HoldNextAsync(); // behind the failure
+        Assert.Equal((PlayerState.Playing, Next, null), (_player.Current.State, _player.Current.Path, _player.Current.LastError));
+
+        _breaking.BreakFile(Next);
+        WaitUntil(() => _player.Current.State == PlayerState.Stopped, "it stops when that one fails");
+        Assert.Equal((AudioError.CorruptFile, Next), (_player.Current.LastError!.Error, _player.Current.LastError.Path));
+    }
+
+    [Fact]
+    public async Task A_failed_output_fails_the_file_that_is_heard_also_right_after_the_join()
     {
         await PlayBriefWithNextAsync(0);
         using (WhileThePlayerWaits())
         {
             ListenUntil(() => _last.File == 1, "it has joined", step: 48);
-            _breaking.Break(AudioError.DeviceLost); // before the player hears of the join
+            _breaking.Break(AudioError.OutputFailed); // before the player hears of the join
         }
 
-        var failed = _recorder.WaitFor(snapshot => snapshot.LastError is not null);
-        Assert.Equal((PlayerState.Stopped, AudioError.DeviceLost, Next), (failed.State, failed.LastError!.Error, failed.LastError.Path));
+        WaitUntil(() => _breaking.Moves == 1, "it is opened once more");
+        Assert.Equal((PlayerState.Playing, Next), (_player.Current.State, _player.Current.Path));
+        _breaking.BreakUntil(AudioError.OutputFailed, () => _player.Current.State == PlayerState.Stopped);
+        var failed = _player.Current;
+        Assert.Equal((PlayerState.Stopped, AudioError.OutputFailed, Next), (failed.State, failed.LastError!.Error, failed.LastError.Path));
     }
 
     /// <summary>Has the open file's length found just as the player goes on to the next one, and it alone knows of that.</summary>

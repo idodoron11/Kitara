@@ -111,7 +111,10 @@ public interface IPlayer : IDisposable
     /// Chooses the output device; null, as at first, for the system's default one, which is then followed when it changes. What plays goes on there
     /// from the same position after a short gap, and what is paused stays paused. Every start of playback looks for the
     /// device by its identifier, then by its name, and plays on the default one while it is missing
-    /// (<see cref="PlayerSnapshot.MissingDevice"/>). The choice stays. Any thread may call it, but not during Dispose.
+    /// (<see cref="PlayerSnapshot.MissingDevice"/>).
+    /// The choice stays. When the chosen device is lost while it plays, playback pauses where it is (<see cref="PlayerSnapshot.OutputLoss"/>) and stays paused; Play
+    /// then tries that device first. When the default one is lost, playback goes on with the one that takes its place, and pauses only if there is none within
+    /// two seconds. Any thread may call it, but not during Dispose.
     /// </summary>
     void SetOutputDevice(AudioDevice? device);
 }

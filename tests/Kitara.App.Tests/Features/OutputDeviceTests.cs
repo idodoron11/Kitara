@@ -226,4 +226,74 @@ public sealed class OutputDeviceTests : MainWindowTestBase
         _viewModel.Message.ShowNote("a scan has ended");
         Assert.Equal("a scan has ended", _viewModel.Message.Text);
     }
+
+    private const string Lost = "Headphones was disconnected. Playback is paused.";
+
+    private void WaitForMessage(string text) => UiWaitUntil(() => _viewModel.Message is { IsVisible: true } message && message.Text == text, text);
+
+    [AvaloniaFact]
+    public async Task A_lost_device_is_said_until_it_plays_again_and_then_that_it_was_not_found()
+    {
+        _settings.Set(NowPlayingSettings.OutputDevice, Headphones.Device);
+        await PlayToneAsync();
+        _capture.SimulateUnplugged(Headphones);
+        WaitForMessage(Lost);
+        Assert.Equal(PlayerState.Paused, _nowPlaying.Current.State);
+        _viewModel.Message.ShowNote("a scan has ended");
+        Assert.Equal(Lost, _viewModel.Message.Text);
+
+        _nowPlaying.Play();
+        WaitForMessage("Headphones was not found. Playing on the default device.");
+
+        _capture.SimulateUnplugged(Speakers); // now there is none
+        _nowPlaying.Pause();
+        UiWaitUntil(() => _capture.Format == default && _nowPlaying.Current.State == PlayerState.Paused, "it is paused");
+        _nowPlaying.Play();
+        WaitForMessage("No output device is available. Playback is paused.");
+
+        _capture.Devices = [Speakers, Headphones];
+        _nowPlaying.Play();
+        UiWaitUntil(() => !_viewModel.Message.IsVisible, "it plays where it should");
+        Assert.Equal(PlayerState.Playing, _nowPlaying.Current.State);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_message_about_a_lost_device_goes_away_when_it_is_dismissed_or_playback_stops(bool isDismissed)
+    {
+        _settings.Set(NowPlayingSettings.OutputDevice, Headphones.Device);
+        await PlayToneAsync();
+        _capture.SimulateUnplugged(Headphones);
+        WaitForMessage(Lost);
+
+        if (isDismissed)
+        {
+            _viewModel.Message.DismissCommand.Execute(null);
+            _nowPlaying.Seek(TimeSpan.FromSeconds(12)); // it is still paused, and lost
+            UiWaitUntil(() => _nowPlaying.Current.Position == TimeSpan.FromSeconds(12), "it is at the position");
+        }
+        else
+        {
+            _nowPlaying.Stop();
+            UiWaitUntil(() => _nowPlaying.Current.State == PlayerState.Stopped, "it has stopped");
+        }
+
+        Dispatcher.UIThread.RunJobs();
+        Assert.False(_viewModel.Message.IsVisible);
+    }
+
+    [AvaloniaFact]
+    public async Task Another_failure_of_the_output_keeps_its_own_message()
+    {
+        _settings.Set(NowPlayingSettings.OutputDevice, Headphones.Device);
+        await PlayToneAsync();
+        UiWaitUntil(() =>
+        {
+            if (!_capture.HasFailed) _capture.SimulateError("the driver gave up"); // also when it is opened once more
+            return _viewModel.Message.IsVisible;
+        }, "the message shows");
+        Assert.Equal("The output device failed. Check your output device.", _viewModel.Message.Text);
+        Assert.Equal(PlayerState.Stopped, _nowPlaying.Current.State);
+    }
 }

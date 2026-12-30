@@ -1,5 +1,5 @@
 /* The playback devices of the system: listing them, their ids as text, and hearing that another one has
- * become the default. */
+ * become the default or that one has gone. */
 #ifndef KA_DEVICES_H
 #define KA_DEVICES_H
 
@@ -23,12 +23,22 @@ int ka_devices_has_default_moved(ma_backend backend, const ma_device_id* openedI
 /* How many frames that a device has taken are not heard any more when it is closed. */
 uint32_t ka_devices_lost_on_close(ma_backend backend, uint32_t periodFrames, uint32_t periods);
 
-/* Tells when the default device changes, where miniaudio does not do so itself: on Windows. `changed` is called on
- * a thread of the system's, where a device must not be stopped or closed. NULL elsewhere, or without memory. When
- * Windows refuses, it never calls. */
-typedef struct ka_default_watch ka_default_watch;
-ka_default_watch* ka_default_watch_start(ma_backend backend, void (*changed)(void* user), void* user);
-/* When it returns, `changed` is not called any more. NULL is fine. */
-void ka_default_watch_stop(ka_default_watch* watch);
+/* Tells what happens to the devices where miniaudio does not do so itself: on Windows. `default_changed` is called when
+ * another device is the default one, and `one_left` when any device may have gone. That is on a thread of the
+ * system's, which must not be held up, and where a device must not be stopped or closed. NULL elsewhere, or
+ * without memory. When Windows refuses, it never calls. */
+typedef struct ka_device_watch ka_device_watch;
+ka_device_watch* ka_device_watch_start(ma_backend backend, void (*default_changed)(void* user), void (*one_left)(void* user), void* user);
+/* When it returns, nothing is called any more. NULL is fine. */
+void ka_device_watch_stop(ka_device_watch* watch);
+/* Whether the system no longer has this device ready to play: unplugged, disabled or removed. Any thread. It asks the system. */
+int ka_device_watch_is_gone(ka_device_watch* watch, const ma_device_id* id);
+/* Gives the system a moment, before asking again. */
+void ka_device_watch_wait(uint32_t milliseconds);
+
+#if defined(_WIN32)
+/* What it asks about the devices. A test puts its own there, and the first one back before the watch stops. */
+struct IMMDeviceEnumerator** ka_device_watch_enumerator(ka_device_watch* watch);
+#endif
 
 #endif

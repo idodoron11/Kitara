@@ -17,6 +17,8 @@ internal abstract class ForwardingOutput(IAudioOutput inner) : IAudioOutput
 
     public bool HasFailed => inner.HasFailed;
 
+    public long Ticks => inner.Ticks;
+
     public AudioFormat Format => inner.Format;
 
     public AudioOutputResult Start() => inner.Start();

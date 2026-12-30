@@ -17,6 +17,8 @@ public sealed class NoDeviceOutput : IAudioOutput
 
     public bool HasFailed => false;
 
+    public long Ticks => -1;
+
     public AudioFormat Format => default;
 
     public AudioOutputResult Start() => new(AudioOutputError.NotOpen, default);

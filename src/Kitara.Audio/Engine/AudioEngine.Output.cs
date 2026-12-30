@@ -21,6 +21,10 @@ public sealed partial class AudioEngine
 
     public bool HasOutputFailed => _output.HasFailed;
 
+    public bool IsOutputDeviceGone => OutputDevice is { } chosen && (_output.ListDevices() is not { } devices || chosen.FindIn(devices) is null);
+
+    public long OutputTicks => _output.Ticks;
+
     /// <summary>The chosen device as the system has it now; null for the default one, also when the chosen one is missing.</summary>
     private AudioDevice? FindOutputDevice()
     {
