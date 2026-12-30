@@ -14,6 +14,7 @@ public abstract class NativeAudioOutput : IAudioOutput
     private readonly Thread? _notifications;
     private nint _handle;
     private int _disposed;
+    private bool _isDisposedByHandler;
 
     private protected NativeAudioOutput(int backend)
     {
@@ -204,7 +205,8 @@ public abstract class NativeAudioOutput : IAudioOutput
 
     /// <summary>
     /// Stops and frees the output. Safe to call from a <see cref="DeviceLost"/> or <see cref="Error"/>
-    /// handler. The native object is freed by the notification thread once it has left the wrapper.
+    /// handler: then the notification thread frees the native object, once it has left the wrapper. Else that is done here, after that
+    /// thread has ended, as it can end before the call that wakes it has returned.
     /// </summary>
     public void Dispose()
     {
@@ -212,8 +214,19 @@ public abstract class NativeAudioOutput : IAudioOutput
         GC.SuppressFinalize(this);
         Format = default;
         if (_notifications is null) return;
-        NativeMethods.ka_output_wake(_handle);
-        if (Thread.CurrentThread != _notifications) _notifications.Join();
+        _isDisposedByHandler = Thread.CurrentThread == _notifications;
+        Wake();
+        if (_isDisposedByHandler) return;
+        _notifications.Join();
+        Destroy();
+    }
+
+    private protected virtual void Wake() => NativeMethods.ka_output_wake(_handle);
+
+    private protected virtual void Destroy()
+    {
+        NativeMethods.ka_output_destroy(_handle);
+        _handle = 0;
     }
 
     private void DeliverNotifications()
@@ -229,10 +242,8 @@ public abstract class NativeAudioOutput : IAudioOutput
             if ((events & NativeMethods.EventDefaultChanged) != 0)
                 DefaultDeviceChanged?.Invoke(this, EventArgs.Empty);
         }
-        // Dispose has been called (possibly from a handler above); nobody else is inside the wrapper now.
-        while (Volatile.Read(ref _disposed) == 0) NativeMethods.ka_output_wait_events(_handle);
-        NativeMethods.ka_output_destroy(_handle);
-        _handle = 0;
+
+        if (_isDisposedByHandler) Destroy(); // by one of the handlers above; nobody else is inside the wrapper then
     }
 
     private unsafe string ErrorMessage()

@@ -165,4 +165,59 @@ public sealed class AudioOutputTests
         await disposed.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
         output.Dispose(); // a second dispose is harmless
     }
+
+    /// <summary>An output whose notification thread ends before the call that wakes it has returned.</summary>
+    private sealed class LateToWake() : NativeAudioOutput(NativeMethods.BackendCapture)
+    {
+        private int _frees;
+
+        public int Frees => Volatile.Read(ref _frees);
+
+        public bool WasFreedTooEarly { get; private set; }
+
+        private protected override void Wake()
+        {
+            base.Wake();
+            WasFreedTooEarly = SpinWait.SpinUntil(() => Frees > 0, TimeSpan.FromMilliseconds(300));
+        }
+
+        private protected override void Destroy()
+        {
+            Interlocked.Increment(ref _frees);
+            base.Destroy();
+        }
+    }
+
+    [Fact]
+    public void An_output_is_freed_only_when_the_call_that_wakes_its_thread_has_returned()
+    {
+        var output = new LateToWake();
+        output.Dispose();
+        output.Dispose();
+        Assert.False(output.WasFreedTooEarly);
+        Assert.Equal(1, output.Frees);
+    }
+
+    /// <summary>Whatever goes wrong here ends the process, on any system: a native object used after it was freed, or a thread that outlives it.</summary>
+    [Fact]
+    public void Many_outputs_can_be_made_used_and_disposed_at_the_same_time()
+    {
+        var failures = 0;
+        var threads = Enumerable.Range(0, 4).Select(worker => new Thread(() =>
+        {
+            for (var round = 0; round < 60; round++)
+            {
+                using NativeAudioOutput output = (worker + round) % 2 == 0 ? new NullAudioOutput() : new CaptureAudioOutput();
+                if (round % 3 == 0) continue; // disposed right after it was made
+                var isRunning = output.Open(new AudioFormat(0, Channels)).Succeeded;
+                output.Write(new float[480 * Channels], deck: 0);
+                isRunning &= output.Start().Succeeded;
+                if (output is CaptureAudioOutput capture) capture.SimulateDeviceLost("gone"); // its thread is busy with that when it is to end
+                if (!isRunning) Interlocked.Increment(ref failures);
+            }
+        })).ToArray();
+        foreach (var thread in threads) thread.Start();
+        foreach (var thread in threads) thread.Join();
+        Assert.Equal(0, failures);
+    }
 }
