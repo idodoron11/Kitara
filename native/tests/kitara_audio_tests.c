@@ -1889,7 +1889,7 @@ static struct {
     UINT32 playedFrames, wantedFrames;
     int goesOn;                                 /* it takes frames also after all it keeps, at the pace of a device */
     int isStuck;                                /* it takes none */
-    UINT32 takenFrames, heardFrames;            /* it plays one buffer while the next one waits: heard is what is before both */
+    _Atomic UINT32 takenFrames, heardFrames;    /* it plays one buffer while the next one waits: heard is what is before both */
 } g_win;
 
 static HRESULT STDMETHODCALLTYPE win_query(IUnknown* self, REFIID iid, void** object) { (void)self; (void)iid; *object = NULL; return E_NOINTERFACE; }
@@ -1933,7 +1933,6 @@ static HRESULT STDMETHODCALLTYPE render_get(IAudioRenderClient* self, UINT32 fra
 {
     (void)self;
     CHECK(frames * g_win.format.Format.nBlockAlign <= sizeof g_win.buffer);
-    if (g_win.takenFrames >= frames) g_win.heardFrames = g_win.takenFrames - frames; /* of the two before, one is over */
     *data = g_win.buffer;
     return S_OK;
 }
@@ -1948,7 +1947,10 @@ static HRESULT STDMETHODCALLTYPE render_release(IAudioRenderClient* self, UINT32
     if (g_win.playedFrames == g_win.wantedFrames) SetEvent(g_win.isFull);
     if (g_win.isStuck) return S_OK;
     if (g_win.goesOn) sleep_ms(1);
-    if (g_win.goesOn || g_win.playedFrames < g_win.wantedFrames) SetEvent(g_win.event);
+    if (g_win.goesOn || g_win.playedFrames < g_win.wantedFrames) {
+        g_win.heardFrames = g_win.takenFrames - frames; /* the event says so: the buffer before this one is over */
+        SetEvent(g_win.event);
+    }
     return S_OK;
 }
 static IAudioRenderClientVtbl g_renderCalls = {
@@ -2130,7 +2132,8 @@ static void test_windows_gets_every_sample_unchanged_in_exclusive_mode(void)
 
 static int wait_until_silenced(ka_output* out, int ms)
 {
-    for (; ms > 0 && !ka_output_is_silenced(out); ms--) sleep_ms(1);
+    ULONGLONG until = GetTickCount64() + (ULONGLONG)ms;
+    while (GetTickCount64() < until && !ka_output_is_silenced(out)) sleep_ms(1);
     return ka_output_is_silenced(out);
 }
 
@@ -2157,6 +2160,10 @@ static void test_windows_has_played_the_end_of_the_sound_when_an_exclusive_devic
             for (int ms = 0; ms < 5000 && !atEnd && !ka_output_is_faded_out(out); ms++) sleep_ms(1);
             ka_output_silence(out);
             CHECK(wait_until_silenced(out, 5000));
+            uint32_t heard = g_win.heardFrames; /* before the stop, which may give the device another buffer */
+            int unsaid = 0;
+            for (int64_t ticks = ka_output_ticks(out); ka_output_ticks(out) < ticks + 30; ) unsaid += !ka_output_is_silenced(out);
+            CHECK(unsaid == 0); /* it stays so, also while the device takes more */
             if (closes) ka_output_close(out);
             else CHECK(ka_output_stop(out) == KA_OK);
 
@@ -2164,7 +2171,7 @@ static void test_windows_has_played_the_end_of_the_sound_when_an_exclusive_devic
             for (uint32_t i = 0; i < g_win.playedFrames; i++) if (win_sample((int)(2 * i)) != 0) sounding = i + 1;
             CHECK(g_win.playedFrames < g_win.wantedFrames);
             CHECK(sounding >= 5000 || !atEnd);
-            CHECK(sounding > 0 && sounding <= g_win.heardFrames);
+            CHECK(sounding > 0 && sounding <= heard);
             destroy_on_fake_windows(out);
         }
     }
@@ -2177,8 +2184,10 @@ static void test_windows_has_played_the_end_of_the_sound_when_an_exclusive_devic
     CHECK(ka_output_open(out, 2, 44100, "{fake}", 1, &rate) == KA_OK);
     CHECK(ka_output_write(out, 0, frames, FRAMES) == FRAMES);
     CHECK(ka_output_start(out) == KA_OK);
+    for (int ms = 0; ms < 5000 && ka_output_frames_consumed(out) == 0; ms++) sleep_ms(1); /* else all it has is silence */
     ka_output_silence(out);
     CHECK(!wait_until_silenced(out, 200));
+    CHECK(ka_output_ticks(out) == 6 && g_win.takenFrames == 2 * g_win.bufferFrames); /* three calls for each buffer: miniaudio keeps none back */
     g_isThere = 0;
     ka_output_watch_for(out, &ka_output_device(out)->playback.id);
     CHECK(ka_output_wait_events(out) & KA_EVENT_DEVICE_LOST);

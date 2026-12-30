@@ -331,6 +331,7 @@ static void apply_fades(ka_output* o, float* frames, uint32_t frameCount)
 static uint32_t render(ka_output* o, float* dst, uint32_t frameCount, uint32_t* wanted)
 {
     *wanted = ka_fade_begin(&o->fade, ka_fade_begin(&o->cut, frameCount));
+    if (*wanted != 0) atomic_store(&o->heldFrames, 0); /* before a fade can end: the hold after it starts at 0 */
     o->equalised = 0;
     uint32_t got = read_decks(o, dst, *wanted);
     ka_gain_apply(&o->volume, dst, got, o->channels);
@@ -351,10 +352,12 @@ static void play(ka_output* o, ma_device* device, float* dst, uint32_t frameCoun
         memset(dst, 0, (size_t)frameCount * o->channels * sizeof(float));
         return;
     }
-    uint32_t held = atomic_exchange(&o->heldFrames, 0);
     uint32_t wanted;
     uint32_t got = render(o, dst, frameCount, &wanted);
-    if (wanted == 0) atomic_store(&o->heldFrames, held > UINT32_MAX - frameCount ? held : held + frameCount);
+    if (wanted == 0) { /* added in one step, as somebody may be waiting for the number to be reached */
+        uint32_t held = atomic_load(&o->heldFrames);
+        if (held <= UINT32_MAX - frameCount) atomic_store(&o->heldFrames, held + frameCount);
+    }
     if (got == frameCount) return;
     float* missing = dst + (size_t)got * o->channels;
     memset(missing, 0, (size_t)(frameCount - got) * o->channels * sizeof(float));
@@ -517,6 +520,8 @@ ma_device_config ka_output_device_config(ka_output* o, uint32_t channels, const 
     cfg.pUserData = o;
     cfg.noPreSilencedOutputBuffer = MA_TRUE;    /* on_data writes every sample */
     cfg.noClip = MA_TRUE;
+    /* Else miniaudio asks for a period more than it has written, and a stop loses that: has_played_out counts only what the device holds. */
+    cfg.noFixedSizedCallback = exclusive != 0;
     cfg.wasapi.noAutoConvertSRC = MA_TRUE;      /* the Windows mixer never resamples behind Kitara's back */
     cfg.wasapi.noAutoStreamRouting = MA_TRUE;   /* nor does miniaudio, moving to another default device: the host reopens */
     return cfg;
