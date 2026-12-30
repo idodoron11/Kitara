@@ -24,6 +24,8 @@ typedef struct fake_alsa_state {
     const unsigned int* map;             /* the positions of the channels, as many as are open; NULL when it doesn't say */
     int opens;                           /* the error of opening it, as errno has it; 0 for none */
     int setsUp;                          /* likewise of taking the format */
+    unsigned int periods;                /* the parts of its buffer; 0 for as many as asked for */
+    int hasNoMixer;                      /* it can't be shared: there is no dmix for it */
     int isLost;                          /* it takes nothing, and reports no more than an error for each write */
     uint32_t wantedFrames;               /* it takes so many frames, or a few more, and then none */
 
@@ -33,7 +35,8 @@ typedef struct fake_alsa_state {
     char name[64];                       /* what was opened last */
     int format;
     unsigned int openChannels, rate;
-    uint32_t bufferFrames, startsAt;
+    uint32_t bufferFrames, startsAt, leastRoom, openPeriods;
+    int isWrittenWithoutWaiting;         /* it was written to while its writes don't wait */
     int startedEmpty;                    /* it was started with nothing to play */
     int drops;                           /* it was stopped, and lost what it had not played */
     _Atomic uint32_t writtenFrames, heardFrames;

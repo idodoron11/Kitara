@@ -30,7 +30,7 @@ public sealed record AudioDevice(string Id, string Name)
         if (!OperatingSystem.IsLinux()) return list;
         return list with
         {
-            ForExclusive = [.. List(isExclusive: true).Select(each => new ExclusiveDevice(each.Device, list.Devices.FirstOrDefault(device => device.Id == each.SharedId)))],
+            ForExclusive = [.. List(isExclusive: true).Select(each => new ExclusiveDevice(each.Device, [.. shared.Where(other => other.CardId == each.Device.Id).Select(other => other.Device)]))],
         };
     }
 
@@ -39,8 +39,8 @@ public sealed record AudioDevice(string Id, string Name)
 }
 
 /// <summary>A device as it is listed for exclusive mode.</summary>
-/// <param name="Shared">The same one as it is listed for shared mode; null when it isn't there, or nobody says which it is.</param>
-public sealed record ExclusiveDevice(AudioDevice Device, AudioDevice? Shared);
+/// <param name="Shared">The same one as it is listed for shared mode: more than once if it has several outputs there; empty when it isn't there, or nobody says which it is.</param>
+public sealed record ExclusiveDevice(AudioDevice Device, IReadOnlyList<AudioDevice> Shared);
 
 /// <summary>The output devices the system has, as they are listed for shared mode.</summary>
 /// <param name="Default">The one of them that is the system's default one; null when there is none or the system doesn't say.</param>
@@ -52,7 +52,7 @@ public sealed record AudioDeviceList(IReadOnlyList<AudioDevice> Devices, AudioDe
     /// Those for exclusive mode. They are the same, except on Linux: there they are the outputs of the sound cards, while shared mode
     /// has those of the sound server.
     /// </summary>
-    public IReadOnlyList<ExclusiveDevice> ForExclusive { get; init; } = [.. Devices.Select(device => new ExclusiveDevice(device, device))];
+    public IReadOnlyList<ExclusiveDevice> ForExclusive { get; init; } = [.. Devices.Select(device => new ExclusiveDevice(device, [device]))];
 
     /// <summary>The devices to choose from in this mode.</summary>
     public IReadOnlyList<AudioDevice> In(bool isExclusive) => isExclusive ? [.. ForExclusive.Select(each => each.Device)] : Devices;
@@ -66,11 +66,16 @@ public sealed record AudioDeviceList(IReadOnlyList<AudioDevice> Devices, AudioDe
     {
         if (chosen?.FindIn(In(isExclusive)) is not null) return chosen;
         if (!isExclusive)
-            return chosen?.FindIn(In(isExclusive: true)) is { } card ? ForExclusive.First(each => each.Device == card).Shared : chosen;
+        {
+            if (chosen?.FindIn(In(isExclusive: true)) is not { } card) return chosen;
+            var outputs = ForExclusive.First(each => each.Device == card).Shared;
+            return Default is not null && outputs.Contains(Default) ? Default : outputs.FirstOrDefault();
+        }
+
         var shared = chosen?.FindIn(Devices);
         if (chosen is not null && shared is null) return chosen;
-        return ((shared is null ? null : ForExclusive.FirstOrDefault(each => each.Shared == shared))
-            ?? ForExclusive.FirstOrDefault(each => each.Shared is not null && each.Shared == Default)
+        return ((shared is null ? null : ForExclusive.FirstOrDefault(each => each.Shared.Contains(shared)))
+            ?? (Default is null ? null : ForExclusive.FirstOrDefault(each => each.Shared.Contains(Default)))
             ?? ForExclusive.FirstOrDefault())?.Device;
     }
 }
@@ -88,6 +93,9 @@ public enum AudioOutputError
 
     /// <summary>It is there, but can't be opened exclusively: that is not allowed, it takes no format that Kitara has, or it failed. Shared mode may work.</summary>
     ExclusiveRefused,
+
+    /// <summary>It is there for exclusive mode, but shared mode has no device that is known to be the same.</summary>
+    NotShared,
 
     NotOpen,
 }

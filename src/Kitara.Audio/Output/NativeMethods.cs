@@ -20,6 +20,7 @@ internal static unsafe partial class NativeMethods
     internal const int ErrorNotOpen = -6;
     internal const int ErrorDeviceInUse = -7;
     internal const int ErrorExclusiveRefused = -8;
+    internal const int ErrorNotShared = -9;
 
     internal const uint EventDeviceLost = 1;
     internal const uint EventError = 2;
@@ -33,7 +34,7 @@ internal static unsafe partial class NativeMethods
     {
         internal fixed byte Id[DeviceTextSize];
         internal fixed byte Name[DeviceTextSize];
-        internal fixed byte SharedId[DeviceTextSize];
+        internal fixed byte CardId[DeviceTextSize];
         internal int IsDefault;
     }
 

@@ -66,7 +66,8 @@ enum ka_result {
     KA_ERROR_FORMAT_UNSUPPORTED = -5, /* the device does not run at the requested rate */
     KA_ERROR_NOT_OPEN = -6,
     KA_ERROR_DEVICE_IN_USE = -7,      /* exclusive mode: another program uses the device */
-    KA_ERROR_EXCLUSIVE_REFUSED = -8   /* the device is there, but not for exclusive mode */
+    KA_ERROR_EXCLUSIVE_REFUSED = -8,  /* the device is there, but not for exclusive mode */
+    KA_ERROR_NOT_SHARED = -9          /* the device is only there for exclusive mode: nothing in shared mode is known to be the same */
 };
 
 /* Bits returned by ka_output_wait_events. */
@@ -82,7 +83,7 @@ enum ka_event {
 typedef struct ka_device {
     char id[256];       /* the system's own; another backend has other ones */
     char name[256];     /* what the system shows the user */
-    char sharedId[256]; /* the id of the same device in shared mode; empty when that has none, or nobody says */
+    char cardId[256];   /* the id of the same device in exclusive mode, only from ka_list_devices on Linux; else, or when it is no card's or nobody says, empty */
     int isDefault;      /* the system's default one */
 } ka_device;
 
@@ -108,8 +109,8 @@ KA_API int ka_output_list_devices(ka_output* output, ka_device* devices, int cap
  * runs at sampleRate in the deepest integer format it has. If it refuses that rate, it runs at its own one: the host
  * compares, and resamples. The frames must be stereo. A device that takes only more channels gets them on its front left
  * and right ones, and silence on the others; if it doesn't say which those are, it is refused.
- * A device listed for the other mode stands for the same one in this mode. One that has none is refused exclusively, and
- * the default device is opened for it in shared mode.
+ * A device listed for the other mode stands for the same one in this mode. One that has none is refused exclusively
+ * (KA_ERROR_EXCLUSIVE_REFUSED), and in shared mode gives KA_ERROR_NOT_SHARED.
  * KA_ERROR_DEVICE_IN_USE and KA_ERROR_EXCLUSIVE_REFUSED say that it could not be had like that, but maybe in shared
  * mode: not when the other program has it exclusively, which is KA_ERROR_NO_DEVICE there. */
 KA_API int ka_output_open(ka_output* output, uint32_t channels, uint32_t sampleRate, const char* deviceId, int exclusive, uint32_t* actualSampleRate);

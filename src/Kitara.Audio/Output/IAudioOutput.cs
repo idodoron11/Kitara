@@ -31,7 +31,7 @@ public interface IAudioOutput : IDisposable
     /// </summary>
     /// <param name="device">
     /// One of <see cref="ListDevices"/>, or as saved from there; null for the system's default device. Where the modes have devices of
-    /// their own, one of the other mode stands for the same one in this mode. In shared mode that is the default device if there is none.
+    /// their own, one of the other mode stands for the same one in this mode, if there is one.
     /// </param>
     /// <returns>The format the output actually runs at, or why it could not open.</returns>
     AudioOutputResult Open(AudioFormat format, AudioDevice? device = null);
@@ -49,8 +49,8 @@ public interface IAudioOutput : IDisposable
     /// Goes on with another device, or the same again, at a rate as for <see cref="Open"/>: stopped, and with empty decks whose positions start at 0, which the host fills
     /// from where each was. The rest stays as it was: which deck plays, an overlap with the gains reached, a fade or
     /// a hold. Only a join that was set is taken back, and an overlap that was being cut short is over. After
-    /// <see cref="Silence"/> the sound comes back over 5 ms. When this fails the output is closed. Only after <see cref="AudioOutputError.DeviceInUse"/> and
-    /// <see cref="AudioOutputError.ExclusiveRefused"/> it can still go on from where it was, with another call.
+    /// <see cref="Silence"/> the sound comes back over 5 ms. When this fails the output is closed. Only after <see cref="AudioOutputError.DeviceInUse"/>,
+    /// <see cref="AudioOutputError.ExclusiveRefused"/> and <see cref="AudioOutputError.NotShared"/> it can still go on from where it was, with another call.
     /// </summary>
     AudioOutputResult Reopen(AudioDevice? device = null, int sampleRate = 0, bool isExclusive = false);
 

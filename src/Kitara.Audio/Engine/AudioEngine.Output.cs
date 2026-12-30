@@ -31,6 +31,7 @@ public sealed partial class AudioEngine
 
     private volatile AudioDevice? _exclusiveDevice; // the one that is open exclusively
     private ExclusiveDenial? _denial; // of the chosen device, since when it is only opened in shared mode
+    private bool _isOnlyExclusive; // the missing device is there, but not for shared mode
     private readonly ConcurrentDictionary<(string DeviceId, int FileRate), int> _ratesInstead = new(); // where a device refused that of the file
 
     public AudioDevice? OutputDevice
@@ -63,7 +64,7 @@ public sealed partial class AudioEngine
 
     public bool HasDefaultDeviceMoved => _file is not null && _output.HasDefaultMoved;
 
-    public bool HasMissingDeviceReturned => MissingDevice is { } missing && _output.ListDevices() is { } devices && missing.FindIn(devices) is not null;
+    public bool HasMissingDeviceReturned => MissingDevice is { } missing && !(_isOnlyExclusive && _denial is not null) && _output.ListDevices() is { } devices && missing.FindIn(devices) is not null;
 
     public bool HasOutputFailed => _output.HasFailed;
 
@@ -74,7 +75,7 @@ public sealed partial class AudioEngine
     /// <summary>The chosen device as the system has it now; null for the default one, also when the chosen one is missing.</summary>
     private AudioDevice? FindOutputDevice()
     {
-        MissingDevice = null;
+        (MissingDevice, _isOnlyExclusive) = (null, false);
         if (OutputDevice is not { } chosen) return null;
         // Without a list nobody can say that it is missing: opening it tells.
         if (_output.ListDevices() is not { } devices) return chosen;
@@ -97,16 +98,16 @@ public sealed partial class AudioEngine
     /// <summary>The file can play without the output being opened again.</summary>
     private bool HasRateFor(OpenedFile file) => RateForFiles()(file.Info.SampleRate) == _sampleRate;
 
-    /// <summary>Opens the output for a file: exclusively at its rate, if that is wished and possible, else in shared mode, also when the device only turns out to deny it.</summary>
+    /// <summary>Opens the output for a file: exclusively at its rate, if that is wished and possible, else in shared mode, also when the device only turns out to deny it. One that shared mode doesn't have is then missing.</summary>
     private AudioOutputResult OpenOutput(AudioDevice? device, int fileRate, Func<AudioDevice?, int, bool, AudioOutputResult> open)
     {
         var exclusiveDevice = OutputIsExclusive && _output.SupportsExclusive && _denial is null ? device : null;
-        var output = exclusiveDevice is null ? open(device, 0, false) : OpenOnceFree(exclusiveDevice, () => open(device, ExclusiveRateFor(exclusiveDevice, fileRate), true));
+        var output = exclusiveDevice is null ? OpenShared(ref device, open) : OpenOnceFree(exclusiveDevice, () => open(exclusiveDevice, ExclusiveRateFor(exclusiveDevice, fileRate), true));
         if (exclusiveDevice is not null && DenialIn(output) is { } denial)
         {
             LogExclusiveDenied(_logger, exclusiveDevice.Name, denial);
             exclusiveDevice = null;
-            output = open(device, 0, false);
+            output = OpenShared(ref device, open);
             if (output.Succeeded) _denial = denial;
         }
 
@@ -118,6 +119,16 @@ public sealed partial class AudioEngine
         if (exclusiveDevice is not null && rate != fileRate && _ratesInstead.TryAdd((exclusiveDevice.Id, fileRate), rate))
             LogRateRefused(_logger, exclusiveDevice.Name, fileRate, rate);
         return output;
+    }
+
+    /// <param name="device">Becomes null, the default device, when shared mode doesn't have this one.</param>
+    private AudioOutputResult OpenShared(ref AudioDevice? device, Func<AudioDevice?, int, bool, AudioOutputResult> open)
+    {
+        var output = open(device, 0, false);
+        if (device is null || output.Error != AudioOutputError.NotShared) return output;
+        LogNotShared(_logger, device.Name, device.Id);
+        (MissingDevice, _isOnlyExclusive, device) = (OutputDevice, true, null);
+        return open(null, 0, false);
     }
 
     /// <summary>Opens a device exclusively, and again a few times if it is in use just after Kitara itself had it.</summary>
@@ -308,6 +319,9 @@ public sealed partial class AudioEngine
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The output device {Name} ({Id}) was not found; the default device is used")]
     private static partial void LogDeviceMissing(ILogger logger, string name, string id);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Shared mode has no device that is known to be {Name} ({Id}); the default device is used")]
+    private static partial void LogNotShared(ILogger logger, string name, string id);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "{Name} refuses {FileRate} Hz; files of that rate are resampled to {Rate} Hz")]
     private static partial void LogRateRefused(ILogger logger, string name, int fileRate, int rate);

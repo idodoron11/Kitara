@@ -1,9 +1,24 @@
 /* How a sound card is opened with ALSA in exclusive mode. miniaudio itself takes the nearest format, rate and number
- * of channels, and converts to those. cmake/patch_miniaudio.cmake puts this in its implementation, just before the
- * function that opens a device; nothing else includes it. */
+ * of channels, and converts to those. cmake/patch_miniaudio.cmake puts this in its implementation, before the
+ * functions that open a device; nothing else includes it. */
 
 /* SND_PCM_NONBLOCK, which miniaudio has no name for: a card that is in use says so. Else opening it waits until it is free. */
 #define KA_SND_PCM_NONBLOCK 1
+
+/* Whether a device is opened like that: also one that shared mode names by its card (":0,0"), as miniaudio opens the card itself
+ * when it can't be shared. */
+static ma_bool32 ka_opens_without_waiting(ma_share_mode shareMode, const ma_device_id* id)
+{
+    return shareMode == ma_share_mode_exclusive || (id != NULL && id->alsa[0] == ':');
+}
+
+/* How much has to be written before a card starts by itself: two periods, as in shared mode, but no more than there surely is room for. With only two
+ * periods in its buffer, miniaudio waits for that room (availMin) before the buffer is full. */
+static ma_snd_pcm_uframes_t ka_start_threshold(ma_snd_pcm_uframes_t period, ma_uint32 periods, ma_snd_pcm_uframes_t availMin)
+{
+    ma_snd_pcm_uframes_t reachable = period * periods - availMin;
+    return reachable < period * 2 ? reachable : period * 2;
+}
 
 /* Narrows params, which describe what the card can do, down to one format. Returns 0, or an error of ALSA's. */
 static int ka_try_alsa_format(ma_context* context, ma_snd_pcm_t* pcm, ma_snd_pcm_hw_params_t* params, ma_snd_pcm_format_t format, unsigned int channels, unsigned int rate)

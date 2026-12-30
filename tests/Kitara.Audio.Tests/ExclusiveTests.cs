@@ -691,6 +691,37 @@ public sealed class ExclusiveTests : IDisposable
         Assert.Null(_engine.ExclusiveDenial);
     }
 
+    [Theory]
+    [InlineData(ExclusiveDenial.InUse, false)]
+    [InlineData(ExclusiveDenial.InUse, true)]
+    [InlineData(ExclusiveDenial.Refused, false)]
+    public void One_that_is_denied_and_not_there_for_shared_mode_counts_as_missing_until_it_is_to_be_tried_again(ExclusiveDenial why, bool whilePlaying)
+    {
+        var speakers = _capture.Devices[0];
+        var path = File("1.wav", Cd, frames: Cd).Path;
+        if (whilePlaying)
+        {
+            _engine.OutputIsExclusive = false;
+            Start(path);
+            _engine.OutputIsExclusive = true;
+        }
+
+        _capture.Devices = [speakers, Denies(why) with { IsNotShared = true }];
+        if (whilePlaying) Assert.Equal(AudioError.None, Reopen());
+        else Start(path);
+        Assert.Equal((speakers, new AudioFormat(48000, 2)), (_capture.OpenDevice, _capture.Format));
+        Assert.Equal((_dac.Device, null, false), (_engine.MissingDevice, _engine.ExclusiveDenial, _engine.HasMissingDeviceReturned));
+
+        _capture.Devices = [speakers, _dac with { IsNotShared = true }];
+        Start(path); // it is not tried in between
+        Assert.Equal((speakers, _dac.Device), (_capture.OpenDevice, _engine.MissingDevice));
+
+        _engine.TryExclusiveAgain();
+        Assert.True(_engine.HasMissingDeviceReturned);
+        Start(path);
+        Assert.Equal((new AudioFormat(Cd, 2, IsExclusive: true), null), (_capture.Format, _engine.MissingDevice));
+    }
+
     [Fact]
     public void A_missing_device_says_only_that()
     {

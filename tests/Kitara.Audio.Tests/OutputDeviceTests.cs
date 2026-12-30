@@ -710,7 +710,7 @@ public sealed class OutputDeviceTests : IDisposable
     private static readonly AudioDevice Hdmi = new("hw:CARD=PCH,DEV=3", "PCH, HDMI 0"), Analog = new("hw:CARD=PCH,DEV=0", "PCH, Analog"), UsbCard = new("hw:CARD=DAC,DEV=0", "USB DAC, Audio");
 
     private static AudioDeviceList ServerAndCards(AudioDevice? defaultDevice) =>
-        new([BuiltIn, Usb, Headset], defaultDevice) { ForExclusive = [new(Hdmi, null), new(Analog, BuiltIn), new(UsbCard, Usb)] };
+        new([BuiltIn, Usb, Headset], defaultDevice) { ForExclusive = [new(Hdmi, []), new(Analog, [BuiltIn]), new(UsbCard, [Usb])] };
 
     [Fact]
     public void The_same_device_is_chosen_in_the_other_mode_under_its_own_identifier_there()
@@ -729,6 +729,18 @@ public sealed class OutputDeviceTests : IDisposable
         var gone = new AudioDevice("hw:CARD=Gone,DEV=0", "Gone");
         Assert.Equal(gone, list.Counterpart(gone, isExclusive: true));
         Assert.Equal(gone, list.Counterpart(gone, isExclusive: false));
+    }
+
+    [Fact]
+    public void Each_of_several_outputs_of_one_card_leads_to_it_and_it_leads_to_the_default_one()
+    {
+        AudioDevice second = new("sink-4", "USB DAC Line 2");
+        AudioDeviceList List(AudioDevice? defaultDevice) => new([BuiltIn, Usb, second], defaultDevice) { ForExclusive = [new(Hdmi, []), new(Analog, [BuiltIn]), new(UsbCard, [Usb, second])] };
+
+        Assert.All(new[] { Usb, second }, line => Assert.Equal(UsbCard, List(BuiltIn).Counterpart(line, isExclusive: true)));
+        Assert.All(new[] { Usb, second }, line => Assert.Equal(UsbCard, List(line).Counterpart(null, isExclusive: true)));
+        Assert.All(new[] { Usb, second }, line => Assert.Equal(line, List(line).Counterpart(UsbCard, isExclusive: false)));
+        Assert.Equal(Usb, List(BuiltIn).Counterpart(UsbCard, isExclusive: false));
     }
 
     [Fact]

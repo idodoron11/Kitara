@@ -1538,7 +1538,7 @@ static void test_null_backend_lists_its_device_and_opens_it_by_its_id(void)
     CHECK(ka_list_devices(KA_BACKEND_CAPTURE, 0, devices, 2) == KA_ERROR_INVALID_ARGUMENT);
     CHECK(devices[0].name[0] != 0);
     CHECK(ka_list_devices(KA_BACKEND_NULL, 1, devices + 1, 1) == 1);
-    CHECK(strcmp(devices[1].id, devices[0].id) == 0 && strcmp(devices[1].sharedId, devices[0].id) == 0); /* it is the same in both modes */
+    CHECK(strcmp(devices[1].id, devices[0].id) == 0 && !devices[0].cardId[0]); /* it is the same in both modes */
 
     CHECK(ka_output_create(KA_BACKEND_NULL, &out) == KA_OK);
     CHECK(ka_output_list_devices(out, devices + 1, 1) == 1);

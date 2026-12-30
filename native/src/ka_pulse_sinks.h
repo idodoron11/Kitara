@@ -1,7 +1,6 @@
-/* Which outputs of PulseAudio are which devices of the sound cards. miniaudio reads only their names, though PulseAudio,
- * and PipeWire in its place, also says that. miniaudio_impl.c includes this behind miniaudio's implementation, whose
- * declarations of PulseAudio it needs; nothing else does. */
-#include "ka_cards.h"
+/* The implementation of ka_sinks.h. It needs declarations of PulseAudio that miniaudio has only within its own implementation,
+ * so miniaudio_impl.c includes this behind that, and nothing else does. miniaudio itself reads only the names of the outputs. */
+#include "ka_sinks.h"
 
 #include <limits.h>
 #include <stdlib.h>
@@ -38,7 +37,7 @@ static void ka_on_sink(ma_pa_context* context, const ma_pa_sink_info* sink, int 
     if (card >= 0 && device >= 0) reader->found(reader->user, sink->name, card, device);
 }
 
-int ka_cards_read_sinks(ma_context* pulse, ka_sink_found found, void* user)
+int ka_sinks_read(ma_context* pulse, ka_sink_found found, void* user)
 {
     ka_sink_reader reader;
     reader.gets = (ka_pa_proplist_gets_proc)ma_dlsym(ma_context_get_log(pulse), pulse->pulse.pulseSO, "pa_proplist_gets");
@@ -51,7 +50,7 @@ int ka_cards_read_sinks(ma_context* pulse, ka_sink_found found, void* user)
 
 #else
 
-int ka_cards_read_sinks(ma_context* pulse, ka_sink_found found, void* user)
+int ka_sinks_read(ma_context* pulse, ka_sink_found found, void* user)
 {
     (void)pulse; (void)found; (void)user;
     return 1;

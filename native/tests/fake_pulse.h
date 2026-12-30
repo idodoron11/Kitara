@@ -6,8 +6,9 @@ typedef struct fake_pulse_sink { const char* name; const char* description; cons
 
 typedef struct fake_pulse_state {
     int isRunning;                /* else it can't be reached */
-    fake_pulse_sink sinks[4];     /* the first is the default one */
+    fake_pulse_sink sinks[4];     
     int sinkCount;
+    int defaultSink;              /* which of them */
     char opened[64];              /* what the last stream was opened on; "(default)" when no output was named */
     int streams;
 } fake_pulse_state;

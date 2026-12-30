@@ -250,7 +250,7 @@ public sealed class OutputDeviceTests : MainWindowTestBase
 
     // As on Linux: the cards have other identifiers and names than the outputs of the sound server.
     private static readonly AudioDevice HeadphonesCard = new("hw:CARD=DAC,DEV=0", "USB DAC, USB Audio"), Hdmi = new("hw:CARD=PCH,DEV=3", "HDA Intel PCH, HDMI 0");
-    private static readonly ExclusiveDevice[] Cards = [new(Hdmi, null), new(HeadphonesCard, Headphones.Device)];
+    private static readonly ExclusiveDevice[] Cards = [new(Hdmi, []), new(HeadphonesCard, [Headphones.Device])];
 
     [AvaloniaFact]
     public void Where_exclusive_mode_has_other_devices_the_same_one_stays_chosen_and_comes_back()
@@ -385,6 +385,22 @@ public sealed class OutputDeviceTests : MainWindowTestBase
         _nowPlaying.Play();
         UiWaitUntil(() => !_viewModel.Message.IsVisible, "it plays as chosen");
         Assert.True(_capture.Format.IsExclusive);
+    }
+
+    [AvaloniaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task One_that_shared_mode_does_not_have_was_not_found_and_the_default_device_plays(bool isInUse)
+    {
+        _capture.Devices = [Speakers, Headphones with { IsInUse = isInUse, RefusesExclusive = !isInUse, IsNotShared = true }];
+        _settings.Set(NowPlayingSettings.OutputDevice, Headphones.Device);
+        _settings.Set(NowPlayingSettings.OutputMode, OutputMode.Exclusive);
+
+        await PlayToneAsync();
+
+        WaitForMessage("Headphones was not found. Playing on the default device.");
+        Assert.Equal((Speakers, new AudioFormat(48000, 2)), (_capture.OpenDevice, _capture.Format));
+        Assert.Equal((OutputMode.Exclusive, Headphones.Device), (_settings.Get(NowPlayingSettings.OutputMode), _settings.Get(NowPlayingSettings.OutputDevice)));
     }
 
     [AvaloniaFact]

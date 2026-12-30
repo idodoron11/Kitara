@@ -11,11 +11,14 @@ int ka_devices_list(ma_context* context, ka_device* devices, int capacity);
 
 /* On Linux exclusive mode has devices of its own: those of the sound cards, which ALSA opens, while shared mode has those of
  * the sound server. `cards` is the context for the first and `shared` the one for the second; they can be the same. This
- * lists the first, each with the id that the same device has in shared mode, as far as anybody says. No device is opened. */
+ * lists the first. No device is opened. */
 int ka_devices_list_cards(ma_context* shared, ma_context* cards, ka_device* devices, int capacity);
+/* Fills in cardId for devices of shared mode, as far as anybody says. */
+void ka_devices_find_cards(ma_context* shared, ma_context* cards, ka_device* devices, int count);
 /* Whether it is the id of one of those. */
 int ka_devices_is_card(const char* id);
-/* Turns the id that a device has in one mode into that in the other. They return 0, or nonzero when there is none. */
+/* Turns the id that a device has in one mode into that in the other. In shared mode a device of a card can
+ * be there more than once: that is the default one, or else the first. They return 0, or nonzero when there is none. */
 int ka_devices_find_shared(ma_context* shared, ma_context* cards, const char* cardId, char* id, size_t size);
 int ka_devices_find_card(ma_context* shared, ma_context* cards, const char* sharedId, char* id, size_t size);
 

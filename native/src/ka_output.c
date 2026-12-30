@@ -447,6 +447,10 @@ static int list_devices(int backend, int exclusive, ka_device* devices, int capa
         if (!context) result = 0;
         else if (exclusive && context->backend == ma_backend_alsa) result = ka_devices_list_cards(contexts, context, devices, capacity);
         else result = ka_devices_list(context, devices, capacity);
+        if (!exclusive && result > 0) {
+            ma_context* cards = find_exclusive_context(backend, contexts, contexts + 1, &cardsReady);
+            if (cards && cards->backend == ma_backend_alsa) ka_devices_find_cards(contexts, cards, devices, result < capacity ? result : capacity);
+        }
         if (cardsReady) ma_context_uninit(contexts + 1);
         ma_context_uninit(contexts);
     }
@@ -602,20 +606,20 @@ static int open_exclusively(ka_output* o, uint32_t channels, uint32_t sampleRate
 }
 
 /* Puts the id that the device has in the mode it is to be opened in, which is another one on Linux, in the place of *deviceId,
- * with `text` to hold it; NULL is the default one, for a card's device that shared mode doesn't have. */
+ * with `text` to hold it. */
 static int find_in_mode(ka_output* o, const char** deviceId, char* text, size_t size, int exclusive)
 {
     int isCard = *deviceId && ka_devices_is_card(*deviceId);
     if (!*deviceId || isCard == (exclusive != 0)) return exclusive && !exclusive_context(o) ? KA_ERROR_NO_DEVICE : KA_OK;
     ma_context* cards = exclusive_context(o);
-    if (!cards) return exclusive ? KA_ERROR_EXCLUSIVE_REFUSED : KA_OK;
+    if (!cards) return exclusive ? KA_ERROR_EXCLUSIVE_REFUSED : KA_ERROR_NOT_SHARED;
     if (cards->backend != ma_backend_alsa) return KA_OK;
     if (exclusive) {
         if (ka_devices_find_card(&o->context, cards, *deviceId, text, size)) return KA_ERROR_EXCLUSIVE_REFUSED;
-        *deviceId = text;
-    } else {
-        *deviceId = ka_devices_find_shared(&o->context, cards, *deviceId, text, size) ? NULL : text;
+    } else if (ka_devices_find_shared(&o->context, cards, *deviceId, text, size)) {
+        return KA_ERROR_NOT_SHARED;
     }
+    *deviceId = text;
     return KA_OK;
 }
 

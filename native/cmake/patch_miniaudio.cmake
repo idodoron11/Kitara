@@ -67,21 +67,29 @@ function(kitara_patch_miniaudio source target)
         } alsa;
 ")
 
-  set(opens "static ma_result ma_device_init_by_type__alsa(ma_device* pDevice, const ma_device_config* pConfig, ma_device_descriptor* pDescriptor, ma_device_type deviceType)\n{\n")
-  change("add the search for a card's format" "${opens}" "#include \"ka_alsa_exclusive.h\"\n\n${opens}")
+  set(opens "static ma_result ma_context_open_pcm__alsa(ma_context* pContext, ma_share_mode shareMode, ma_device_type deviceType, const ma_device_id* pDeviceID, int openMode, ma_snd_pcm_t** ppPCM)
+{
+    ma_snd_pcm_t* pPCM;
+    ma_snd_pcm_stream_t stream;
+
+    MA_ASSERT(pContext != NULL);
+    MA_ASSERT(ppPCM != NULL);
+")
+  change("open a card without waiting for it" "${opens}" "#include \"ka_alsa_exclusive.h\"
+
+${opens}
+    if (ka_opens_without_waiting(shareMode, pDeviceID)) {
+        openMode |= KA_SND_PCM_NONBLOCK;
+    }
+")
 
   # Once it is open, miniaudio's thread writes to it as to any other.
-  change("open a card without waiting for it"
-"    result = ma_context_open_pcm__alsa(pDevice->pContext, pDescriptor->shareMode, deviceType, pDescriptor->pDeviceID, openMode, &pPCM);
+  set(opened "    result = ma_context_open_pcm__alsa(pDevice->pContext, pDescriptor->shareMode, deviceType, pDescriptor->pDeviceID, openMode, &pPCM);
     if (result != MA_SUCCESS) {
         return result;
     }
-"
-"    result = ma_context_open_pcm__alsa(pDevice->pContext, pDescriptor->shareMode, deviceType, pDescriptor->pDeviceID, pDescriptor->shareMode == ma_share_mode_exclusive ? openMode | KA_SND_PCM_NONBLOCK : openMode, &pPCM);
-    if (result != MA_SUCCESS) {
-        return result;
-    }
-    if (pDescriptor->shareMode == ma_share_mode_exclusive) {
+")
+  change("wait for a card that is open" "${opened}" "${opened}    if (ka_opens_without_waiting(pDescriptor->shareMode, pDescriptor->pDeviceID)) {
         ((ma_snd_pcm_nonblock_proc)pDevice->pContext->alsa.snd_pcm_nonblock)(pPCM, 0);
     }
 ")
@@ -128,7 +136,11 @@ function(kitara_patch_miniaudio source target)
         }
 ")
 
-  # Started with nothing to play, a card is past the first frames by the time they are written. By itself it starts with the second period.
+  change("let a card with two periods start"
+"snd_pcm_sw_params_set_start_threshold)(pPCM, pSWParams, internalPeriodSizeInFrames*2);"
+"snd_pcm_sw_params_set_start_threshold)(pPCM, pSWParams, pDescriptor->shareMode == ma_share_mode_exclusive ? ka_start_threshold(internalPeriodSizeInFrames, internalPeriods, ma_prev_power_of_2(internalPeriodSizeInFrames)) : internalPeriodSizeInFrames*2);")
+
+  # Started with nothing to play, a card is past the first frames by the time they are written. By itself it starts when enough is written.
   change("let a card start with the first frames"
 "        issue as documented inside ma_device_write__alsa().
         */

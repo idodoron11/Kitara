@@ -89,7 +89,7 @@ void* pa_context_get_sink_info_by_name(void* context, const char* name, sink_cal
 {
     if (!g_fake.isRunning) return NULL;
     for (int i = 0; i < g_fake.sinkCount; i++) {
-        if (name && strcmp(name, g_fake.sinks[i].name) != 0) continue;
+        if (name ? strcmp(name, g_fake.sinks[i].name) != 0 : i != g_fake.defaultSink) continue;
         tell(i, context, callback, user);
         break;
     }

@@ -45,6 +45,7 @@ static void destroy(ka_output* out)
     CHECK(fake_alsa()->open == 0);
     CHECK(fake_pulse()->streams == 0);
     CHECK(!fake_alsa()->waited);
+    CHECK(!fake_alsa()->isWrittenWithoutWaiting);
 }
 
 static uint32_t next_random(uint32_t* state) { *state = *state * 1664525u + 1013904223u; return *state >> 8; }
@@ -76,11 +77,11 @@ static void test_the_devices_of_the_cards_that_play_are_listed_by_name_without_o
         { SINK, "Built-in Audio Analog Stereo", "0", "0" },
         { "bluez_output.1", "Headset", NULL, NULL },
     };
-    static const struct { const char *id, *name, *sharedId; } expected[] = {
-        { "hw:CARD=PCH,DEV=0", "HDA Intel PCH, ALC897 Analog", SINK },
-        { "hw:CARD=PCH,DEV=3", "HDA Intel PCH, HDMI 0", "" },
-        { "hw:CARD=Device,DEV=0", "USB Audio Device, USB Audio", "alsa_output.usb" },
-        { "hw:CARD=Plain,DEV=0", "Plain Card", "" },
+    static const struct { const char *id, *name; } expected[] = {
+        { "hw:CARD=PCH,DEV=0", "HDA Intel PCH, ALC897 Analog" },
+        { "hw:CARD=PCH,DEV=3", "HDA Intel PCH, HDMI 0" },
+        { "hw:CARD=Device,DEV=0", "USB Audio Device, USB Audio" },
+        { "hw:CARD=Plain,DEV=0", "Plain Card" },
     };
     ka_device devices[8];
     ka_output* out = create(1);
@@ -93,15 +94,15 @@ static void test_the_devices_of_the_cards_that_play_are_listed_by_name_without_o
     for (int i = 0; i < 4; i++) {
         CHECK(strcmp(devices[i].id, expected[i].id) == 0);
         CHECK(strcmp(devices[i].name, expected[i].name) == 0);
-        CHECK(strcmp(devices[i].sharedId, expected[i].sharedId) == 0);
         CHECK(devices[i].isDefault == (i == 2)); /* what the server's default output is */
     }
     CHECK(ka_list_devices(KA_BACKEND_DEVICE, 1, devices, 1) == 4);
     CHECK(ka_list_devices(KA_BACKEND_DEVICE, 1, NULL, 0) == 4);
 
-    /* Shared mode has the server's. */
+    /* Shared mode has the server's, each with the card it is of. */
     CHECK(ka_list_devices(KA_BACKEND_DEVICE, 0, devices, 8) == 3);
-    CHECK(strcmp(devices[2].id, "bluez_output.1") == 0);
+    CHECK(strcmp(devices[0].cardId, "hw:CARD=Device,DEV=0") == 0 && strcmp(devices[1].cardId, CARD) == 0);
+    CHECK(strcmp(devices[2].id, "bluez_output.1") == 0 && devices[2].cardId[0] == 0);
 
     /* An output says of all whether they are there. */
     CHECK(ka_output_list_devices(out, devices, 8) == 7);
@@ -119,9 +120,10 @@ static void test_the_devices_of_the_cards_that_play_are_listed_by_name_without_o
     /* Without a server ALSA shares the devices itself. Its default one can be anything. */
     out = create(0);
     CHECK(ka_list_devices(KA_BACKEND_DEVICE, 1, devices, 8) == 1);
-    CHECK(strcmp(devices[0].id, CARD) == 0 && strcmp(devices[0].sharedId, ":0,0") == 0 && !devices[0].isDefault);
+    CHECK(strcmp(devices[0].id, CARD) == 0 && !devices[0].isDefault);
     CHECK(ka_list_devices(KA_BACKEND_DEVICE, 0, devices, 8) == 2);
     CHECK(strcmp(devices[0].id, "default") == 0 && devices[0].isDefault && strcmp(devices[1].id, ":0,0") == 0);
+    CHECK(devices[0].cardId[0] == 0 && strcmp(devices[1].cardId, CARD) == 0);
     CHECK(fake_alsa()->opened == 0);
     destroy(out);
 }
@@ -288,24 +290,96 @@ static void test_the_same_device_goes_on_in_shared_mode(void)
     CHECK(rate == 48000 && strcmp(fake_pulse()->opened, SINK) == 0);
     CHECK(ka_output_playing_deck(out) == 1);
 
-    /* Nobody says which output of the server it is: the default one. */
+    /* No output of the server is known to be it. The host then chooses, and the sound can still go on. */
     fake_pulse()->sinks[0].card = "1";
-    CHECK(ka_output_reopen(out, 0, CARD, 0, &rate) == KA_OK);
-    CHECK(strcmp(fake_pulse()->opened, "(default)") == 0);
+    CHECK(ka_output_reopen(out, 0, CARD, 0, &rate) == KA_ERROR_NOT_SHARED);
     fake_pulse()->sinks[0].card = NULL;
-    CHECK(ka_output_reopen(out, 0, CARD, 0, &rate) == KA_OK);
-    CHECK(strcmp(fake_pulse()->opened, "(default)") == 0);
+    CHECK(ka_output_reopen(out, 0, CARD, 0, &rate) == KA_ERROR_NOT_SHARED);
+    CHECK(ka_output_reopen(out, 0, NULL, 0, &rate) == KA_OK);
+    CHECK(strcmp(fake_pulse()->opened, "(default)") == 0 && ka_output_playing_deck(out) == 1);
     CHECK(fake_alsa()->opened == opened); /* no card is opened for it */
     destroy(out);
 
-    /* Without a server the card is shared by ALSA. */
+    /* Without a server the card is shared by ALSA, unless another program has it for itself: nobody waits for that. */
     out = create(0);
     fake_alsa()->opens = EBUSY;
     CHECK(ka_output_open(out, 2, 44100, CARD, 1, &rate) == KA_ERROR_DEVICE_IN_USE);
+    CHECK(ka_output_open(out, 2, 0, CARD, 0, &rate) == KA_ERROR_NO_DEVICE);
+    CHECK(ka_output_open(out, 2, 0, ":0,0", 0, &rate) == KA_ERROR_NO_DEVICE);
+    CHECK(strcmp(fake_alsa()->name, "hw:0,0") == 0 && !fake_alsa()->waited);
+    fake_alsa()->opens = 0;
+    fake_alsa()->setsUp = EINVAL;
+    CHECK(ka_output_open(out, 2, 44100, CARD, 1, &rate) == KA_ERROR_EXCLUSIVE_REFUSED);
     CHECK(ka_output_open(out, 2, 0, CARD, 0, &rate) == KA_OK);
     CHECK(rate == 48000 && strcmp(fake_alsa()->name, "dmix:0,0") == 0);
     CHECK(fake_alsa()->format == FAKE_FLOAT);
+
+    /* One that ALSA can't share is opened itself, and asked once more to describe it. That doesn't wait either, and the sound plays. */
+    static float frames[2 * 4800];
+    fake_alsa()->setsUp = 0;
+    fake_alsa()->hasNoMixer = 1;
+    CHECK(ka_output_open(out, 2, 0, CARD, 0, &rate) == KA_OK);
+    CHECK(rate == 48000 && strcmp(fake_alsa()->name, "hw:0,0") == 0);
+    CHECK(ka_output_write(out, 0, frames, 4800) == 4800);
+    CHECK(ka_output_start(out) == KA_OK);
+    for (int ms = 0; ms < 5000 && fake_alsa()->writtenFrames < 4800; ms++) sleep_ms(1);
+    CHECK(fake_alsa()->writtenFrames >= 4800);
     destroy(out);
+}
+
+static void test_of_several_outputs_of_one_device_the_default_one_is_shared(void)
+{
+    static const fake_pulse_sink sinks[] = { { "line_1", "Line 1", "0", "0" }, { "line_2", "Line 2", "0", "0" }, { "other", "Other", "1", "0" } };
+    static const fake_alsa_card first = { 0, "First", "First Card", { { 0, "Out", 1 } }, 1 };
+    ka_device devices[4];
+    uint32_t rate = 0;
+    ka_output* out = create(1);
+    fake_alsa()->cards[1] = fake_alsa()->cards[0];
+    fake_alsa()->cards[1].number = 1;
+    fake_alsa()->cards[0] = first;
+    fake_alsa()->cardCount = 2;
+    memcpy(fake_pulse()->sinks, sinks, sizeof sinks);
+    fake_pulse()->sinkCount = 3;
+    fake_pulse()->sinks[0].card = fake_pulse()->sinks[1].card = "1";
+    fake_pulse()->sinks[2].card = "0";
+
+    CHECK(ka_list_devices(KA_BACKEND_DEVICE, 0, devices, 4) == 3);
+    CHECK(strcmp(devices[0].cardId, CARD) == 0 && strcmp(devices[1].cardId, CARD) == 0 && strcmp(devices[2].cardId, "hw:CARD=First,DEV=0") == 0);
+    for (int i = 0; i < 2; i++) {
+        fake_pulse()->defaultSink = i;
+        CHECK(ka_list_devices(KA_BACKEND_DEVICE, 1, devices, 4) == 2);
+        CHECK(!devices[0].isDefault && devices[1].isDefault && strcmp(devices[1].id, CARD) == 0);
+        CHECK(ka_output_open(out, 2, 44100, sinks[1].name, 1, &rate) == KA_OK);
+        CHECK(strcmp(fake_alsa()->name, CARD) == 0);
+        CHECK(ka_output_open(out, 2, 0, CARD, 0, &rate) == KA_OK);
+        CHECK(strcmp(fake_pulse()->opened, sinks[i].name) == 0);
+    }
+    fake_pulse()->defaultSink = 2;
+    CHECK(ka_output_open(out, 2, 0, CARD, 0, &rate) == KA_OK);
+    CHECK(strcmp(fake_pulse()->opened, sinks[0].name) == 0);
+    destroy(out);
+}
+
+static void test_a_card_with_two_periods_starts_at_every_rate(void)
+{
+    static const unsigned int rates[] = { 44100, 48000, 96000, 192000 };
+    static float frames[2 * 24000];
+    for (int periods = 2; periods <= 4; periods++) {
+        for (int i = 0; i < 4; i++) {
+            ka_output* out = create(1);
+            uint32_t rate = 0;
+            memcpy(fake_alsa()->rates, rates, sizeof rates);
+            fake_alsa()->periods = (unsigned int)periods;
+            CHECK(ka_output_open(out, 2, rates[i], CARD, 1, &rate) == KA_OK && rate == rates[i]);
+            CHECK(ka_output_write(out, 0, frames, 24000) == 24000);
+            CHECK(ka_output_start(out) == KA_OK);
+            for (int ms = 0; ms < 2000 && ka_output_frames_consumed(out) < 24000; ms++) sleep_ms(1);
+            CHECK(ka_output_frames_consumed(out) == 24000);
+            CHECK(fake_alsa()->heardFrames > 0 && !fake_alsa()->startedEmpty);
+            if (periods > 2) CHECK(fake_alsa()->startsAt == 2 * (fake_alsa()->bufferFrames / fake_alsa()->openPeriods));
+            destroy(out);
+        }
+    }
 }
 
 static void test_a_device_of_shared_mode_is_opened_exclusively_on_its_card(void)
@@ -364,7 +438,8 @@ static void test_a_card_that_was_unplugged_holds_nobody_up(void)
     time_t before = time(NULL);
     CHECK(ka_output_reopen(out, 44100, CARD, 1, &rate) == KA_ERROR_NO_DEVICE);
     CHECK(time(NULL) - before < 3);
-    CHECK(ka_output_reopen(out, 0, NULL, 0, &rate) == KA_ERROR_NOT_OPEN || strcmp(fake_pulse()->opened, "(default)") == 0);
+    CHECK(ka_output_reopen(out, 0, NULL, 0, &rate) == KA_OK);
+    CHECK(strcmp(fake_pulse()->opened, "(default)") == 0);
     destroy(out);
 }
 
@@ -376,6 +451,8 @@ int main(void)
     test_a_card_without_the_rate_runs_at_another_and_miniaudio_converts_nothing();
     test_a_card_that_is_not_had_exclusively_says_why_at_once();
     test_the_same_device_goes_on_in_shared_mode();
+    test_of_several_outputs_of_one_device_the_default_one_is_shared();
+    test_a_card_with_two_periods_starts_at_every_rate();
     test_a_device_of_shared_mode_is_opened_exclusively_on_its_card();
     test_shared_mode_beside_a_server_never_comes_near_a_card();
     test_a_card_that_was_unplugged_holds_nobody_up();

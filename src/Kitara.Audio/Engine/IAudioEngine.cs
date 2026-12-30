@@ -181,7 +181,8 @@ public interface IAudioEngine : IDisposable
     /// </summary>
     void StopWaiting();
 
-    /// <summary>The chosen device when the output was opened last and it wasn't there, so that the default one plays; else null.</summary>
+    /// <summary>The chosen device when the output was opened last and it wasn't there, so that the default one plays; else null. So it is also
+    /// for one that can't be had exclusively now, when shared mode has no device that is known to be the same: the reason (<see cref="ExclusiveDenial"/>) is then not given.</summary>
     AudioDevice? MissingDevice { get; }
 
     /// <summary>
@@ -195,7 +196,7 @@ public interface IAudioEngine : IDisposable
     /// <summary>The default device plays, and the system has another one now: <see cref="ReopenOutput"/> is due.</summary>
     bool HasDefaultDeviceMoved { get; }
 
-    /// <summary>The <see cref="MissingDevice"/> is there again. It asks the system, which can take a while.</summary>
+    /// <summary>The <see cref="MissingDevice"/> is there again. One that only shared mode doesn't have counts as such after <see cref="TryExclusiveAgain"/>. It asks the system, which can take a while.</summary>
     bool HasMissingDeviceReturned { get; }
 
     /// <summary>The open output device was lost or has failed. Lets a handler of <see cref="Failed"/> that runs later tell whether that is still current.</summary>

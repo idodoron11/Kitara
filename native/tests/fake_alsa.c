@@ -150,8 +150,8 @@ int snd_config_update_free_global(void) { return 0; }
 
 /* ---------------------------------------------------------------- a PCM */
 
-typedef struct { uint64_t formats; uint32_t channels; unsigned int rates[4]; unsigned long bufferFrames; } snd_pcm_hw_params_t;
-typedef struct { unsigned long startsAt; } snd_pcm_sw_params_t;
+typedef struct { uint64_t formats; uint32_t channels; unsigned int rates[4], periods; unsigned long bufferFrames; } snd_pcm_hw_params_t;
+typedef struct { unsigned long startsAt, leastRoom; } snd_pcm_sw_params_t;
 typedef struct { unsigned int channels; unsigned int pos[32]; } snd_pcm_chmap_t;
 typedef struct { int isHardware, mode, ready, isRunning; } snd_pcm_t; /* ready: a descriptor that is readable while it takes frames */
 
@@ -175,6 +175,7 @@ int snd_pcm_open(snd_pcm_t** pcm, const char* name, int stream, int mode)
     snprintf(g_fake.name, sizeof g_fake.name, "%s", name);
     int error = strcmp(name, "default") == 0 ? 0 : find_device(name);
     if (error) return error;
+    if (strncmp(name, "dmix:", 5) == 0 && (g_fake.hasNoMixer || g_fake.opens == EBUSY)) return g_fake.hasNoMixer ? -ENOENT : -EBUSY; /* it never waits */
     if (isHardware && (g_fake.opens == EBUSY || g_fake.open) && !(mode & 1)) g_fake.waited = 1;
     if (isHardware && g_fake.open) return -EBUSY;
     if (isHardware && g_fake.opens) return -g_fake.opens;
@@ -298,7 +299,14 @@ static int rate_beyond(const snd_pcm_hw_params_t* params, unsigned int* rate, in
 int snd_pcm_hw_params_get_rate_min(const snd_pcm_hw_params_t* params, unsigned int* rate, int* direction) { (void)direction; return rate_beyond(params, rate, 0); }
 int snd_pcm_hw_params_get_rate_max(const snd_pcm_hw_params_t* params, unsigned int* rate, int* direction) { (void)direction; return rate_beyond(params, rate, 1); }
 
-int snd_pcm_hw_params_set_periods_near(snd_pcm_t* pcm, snd_pcm_hw_params_t* params, unsigned int* periods, int* direction) { (void)pcm; (void)params; (void)periods; (void)direction; return 0; }
+int snd_pcm_hw_params_set_periods_near(snd_pcm_t* pcm, snd_pcm_hw_params_t* params, unsigned int* periods, int* direction)
+{
+    (void)direction;
+    if (pcm->isHardware && g_fake.periods != 0) *periods = g_fake.periods;
+    params->periods = *periods;
+    return 0;
+}
+
 int snd_pcm_hw_params_set_buffer_size_near(snd_pcm_t* pcm, snd_pcm_hw_params_t* params, unsigned long* frames) { (void)pcm; params->bufferFrames = *frames; return 0; }
 
 int snd_pcm_hw_params(snd_pcm_t* pcm, snd_pcm_hw_params_t* params)
@@ -308,16 +316,17 @@ int snd_pcm_hw_params(snd_pcm_t* pcm, snd_pcm_hw_params_t* params)
     snd_pcm_hw_params_get_channels_min(params, &g_fake.openChannels);
     g_fake.rate = params->rates[0];
     g_fake.bufferFrames = (uint32_t)params->bufferFrames;
+    g_fake.openPeriods = params->periods;
     return 0;
 }
 
 size_t snd_pcm_sw_params_sizeof(void) { return sizeof(snd_pcm_sw_params_t); }
 int snd_pcm_sw_params_current(snd_pcm_t* pcm, snd_pcm_sw_params_t* params) { (void)pcm; params->startsAt = 1; return 0; }
 int snd_pcm_sw_params_get_boundary(const snd_pcm_sw_params_t* params, unsigned long* frames) { (void)params; *frames = 1ul << 30; return 0; }
-int snd_pcm_sw_params_set_avail_min(snd_pcm_t* pcm, snd_pcm_sw_params_t* params, unsigned long frames) { (void)pcm; (void)params; (void)frames; return 0; }
+int snd_pcm_sw_params_set_avail_min(snd_pcm_t* pcm, snd_pcm_sw_params_t* params, unsigned long frames) { (void)pcm; params->leastRoom = frames; return 0; }
 int snd_pcm_sw_params_set_start_threshold(snd_pcm_t* pcm, snd_pcm_sw_params_t* params, unsigned long frames) { (void)pcm; params->startsAt = frames; return 0; }
 int snd_pcm_sw_params_set_stop_threshold(snd_pcm_t* pcm, snd_pcm_sw_params_t* params, unsigned long frames) { (void)pcm; (void)params; (void)frames; return 0; }
-int snd_pcm_sw_params(snd_pcm_t* pcm, snd_pcm_sw_params_t* params) { (void)pcm; g_fake.startsAt = (uint32_t)params->startsAt; return 0; }
+int snd_pcm_sw_params(snd_pcm_t* pcm, snd_pcm_sw_params_t* params) { (void)pcm; g_fake.startsAt = (uint32_t)params->startsAt; g_fake.leastRoom = (uint32_t)params->leastRoom; return 0; }
 
 snd_pcm_chmap_t* snd_pcm_get_chmap(snd_pcm_t* pcm)
 {
@@ -352,6 +361,7 @@ static size_t frame_size(void) { return g_fake.openChannels * (g_fake.format == 
 long snd_pcm_writei(snd_pcm_t* pcm, const void* frames, unsigned long count)
 {
     if (g_fake.isLost) return -ENODEV;
+    if (pcm->mode & 1) g_fake.isWrittenWithoutWaiting = 1;
     uint32_t at = g_fake.writtenFrames;
     if ((at + count) * frame_size() <= sizeof g_fake.written) memcpy(g_fake.written + at * frame_size(), frames, count * frame_size());
     g_fake.writtenFrames = at + (uint32_t)count;
@@ -370,18 +380,19 @@ int snd_pcm_poll_descriptors(snd_pcm_t* pcm, struct pollfd* descriptors, unsigne
     return 1;
 }
 
-/* Time passes here: whenever it is asked for room and has none, it plays a third of its buffer. */
+/* Time passes here: whenever it is asked for room and has none, it plays a period of its buffer, if it runs. */
 int snd_pcm_poll_descriptors_revents(snd_pcm_t* pcm, struct pollfd* descriptors, unsigned int count, unsigned short* events)
 {
     (void)descriptors; (void)count;
     *events = 0;
-    if (!g_fake.isLost && g_fake.writtenFrames >= g_fake.wantedFrames) {
+    uint32_t queued = g_fake.writtenFrames - g_fake.heardFrames, period = g_fake.bufferFrames / g_fake.openPeriods;
+    int isStuck = !pcm->isRunning && queued < g_fake.startsAt && g_fake.bufferFrames - queued < g_fake.leastRoom; /* it plays nothing that would make room */
+    if (!g_fake.isLost && (isStuck || g_fake.writtenFrames >= g_fake.wantedFrames)) {
         uint64_t taken;
         if (read(pcm->ready, &taken, sizeof taken) < 0) return -errno; /* no longer readable: whoever waits for it now waits */
         return 0;
     }
-    uint32_t period = g_fake.bufferFrames / 3;
-    if (pcm->isRunning && g_fake.writtenFrames - g_fake.heardFrames + period > g_fake.bufferFrames) g_fake.heardFrames += period;
+    if (pcm->isRunning && queued + period > g_fake.bufferFrames) g_fake.heardFrames += period;
     *events = POLLOUT;
     return 0;
 }
