@@ -38,7 +38,9 @@ public sealed class OutputDeviceSection(Func<AudioDeviceList> listDevices, bool 
         AudioDevice?[] shown = [];
         var known = AudioDeviceList.Empty;
         var isFilling = false;
-        var isPickedForUser = false; // the device, as exclusive mode needs one
+        var chosenIn = offersExclusive && edit.Get(NowPlayingSettings.OutputMode) == OutputMode.Exclusive; // the mode that the device was chosen in
+        (AudioDevice? Device, bool IsThere) before = default; // what was chosen in the other mode, until the user picks a device
+        var isRead = false;
         var reads = 0;
 
         bool IsExclusive() => offersExclusive && edit.Get(NowPlayingSettings.OutputMode) == OutputMode.Exclusive;
@@ -50,19 +52,18 @@ public sealed class OutputDeviceSection(Func<AudioDeviceList> listDevices, bool 
         {
             var isExclusive = IsExclusive();
             warning.IsVisible = isExclusive;
-            var devices = known.Devices;
+            var devices = known.In(isExclusive);
             var chosen = Chosen();
-            if (isExclusive && chosen is null && (known.Default ?? devices.FirstOrDefault()) is { } inUse)
+            if (isRead && (isExclusive != chosenIn || (isExclusive && chosen is null)))
             {
-                chosen = inUse;
-                isPickedForUser = true;
-                edit.Set(NowPlayingSettings.OutputDevice, chosen);
-            }
-            else if (!isExclusive && isPickedForUser)
-            {
-                chosen = null;
-                isPickedForUser = false;
-                edit.Set(NowPlayingSettings.OutputDevice, null);
+                var instead = before.IsThere ? before.Device : known.Counterpart(chosen, isExclusive);
+                if (instead is not null || !isExclusive)
+                {
+                    before = (chosen, true);
+                    chosenIn = isExclusive;
+                    if (instead != chosen) edit.Set(NowPlayingSettings.OutputDevice, instead);
+                    chosen = instead;
+                }
             }
 
             warning.Text = chosen is null ? Strings.ExclusiveNeedsDevice : Strings.ExclusiveWarning;
@@ -86,6 +87,7 @@ public sealed class OutputDeviceSection(Func<AudioDeviceList> listDevices, bool 
                 {
                     if (read != reads) return; // a later one can be sooner
                     known = devices;
+                    isRead = true;
                     Show();
                 });
             });
@@ -95,7 +97,8 @@ public sealed class OutputDeviceSection(Func<AudioDeviceList> listDevices, bool 
         picker.SelectionChanged += (_, _) =>
         {
             if (isFilling || picker.SelectedItem is not Line line) return;
-            isPickedForUser = false;
+            before = default;
+            chosenIn = IsExclusive();
             edit.Set(NowPlayingSettings.OutputDevice, line.Device);
         };
         picker.DropDownOpened += (_, _) => Read();
