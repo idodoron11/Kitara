@@ -31,7 +31,7 @@ internal abstract class ForwardingEngine(IAudioEngine inner) : IAudioEngine
 
     public void SwitchToPrepared() => inner.SwitchToPrepared();
 
-    public AudioError Play(TimeSpan fadeIn) => inner.Play(fadeIn);
+    public virtual AudioError Play(TimeSpan fadeIn) => inner.Play(fadeIn);
 
     public void FadeOut(TimeSpan length) => inner.FadeOut(length);
 
@@ -62,6 +62,10 @@ internal abstract class ForwardingEngine(IAudioEngine inner) : IAudioEngine
     public bool HasMissingDeviceReturned => inner.HasMissingDeviceReturned;
 
     public virtual bool HasOutputFailed => inner.HasOutputFailed;
+
+    public bool IsOutputDeviceGone => inner.IsOutputDeviceGone;
+
+    public long OutputTicks => inner.OutputTicks;
 
     public event EventHandler? DefaultDeviceChanged { add => inner.DefaultDeviceChanged += value; remove => inner.DefaultDeviceChanged -= value; }
 
@@ -110,6 +114,28 @@ internal sealed class BreakingEngine(IAudioEngine inner) : ForwardingEngine(inne
     }
 
     public override bool HasOutputFailed => _isBroken || base.HasOutputFailed;
+
+    private volatile bool _failsToPlayOnce;
+    private int _lets;
+
+    /// <summary>How often a prepared file was let start by itself.</summary>
+    public int Lets => Volatile.Read(ref _lets);
+
+    public override void JoinPrepared(Crossfade? crossfade)
+    {
+        base.JoinPrepared(crossfade);
+        Interlocked.Increment(ref _lets);
+    }
+
+    /// <summary>The next time that the output is to start, it doesn't.</summary>
+    public bool FailsToPlayOnce { set => _failsToPlayOnce = value; }
+
+    public override AudioError Play(TimeSpan fadeIn)
+    {
+        if (!_failsToPlayOnce) return base.Play(fadeIn);
+        _failsToPlayOnce = false;
+        return AudioError.OutputFailed;
+    }
 
     public void Break(AudioError error)
     {

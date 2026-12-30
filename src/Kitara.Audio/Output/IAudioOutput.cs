@@ -13,7 +13,7 @@ namespace Kitara.Audio;
 /// One producer thread for each deck calls <see cref="Write"/>, <see cref="Flush"/> and <see cref="MarkEndOfStream"/>.
 /// The control calls (list devices, open, silence, reopen, ask whether the default device has moved, start, stop, join, play a deck,
 /// fade, close, dispose) must not overlap each other nor, for open, reopen, start, stop, close and dispose, a producer.
-/// <see cref="HasFailed"/>, <see cref="IsFadedOut"/>, <see cref="PlayingDeck"/>, <see cref="IsOverlapping"/>,
+/// <see cref="HasFailed"/>, <see cref="Ticks"/>, <see cref="IsFadedOut"/>, <see cref="PlayingDeck"/>, <see cref="IsOverlapping"/>,
 /// <see cref="ReadPosition"/>, <see cref="FramesConsumed"/> and <see cref="UnderrunFrames"/> may be read from any thread. <see cref="DeviceLost"/>,
 /// <see cref="Error"/> and <see cref="DefaultDeviceChanged"/> are raised on the output's own notification thread.
 /// </remarks>
@@ -29,11 +29,11 @@ public interface IAudioOutput : IDisposable
 
     /// <summary>
     /// Has everything the output plays fall silent within 5 ms, without a click, beside any fade under way, and holds it
-    /// there until <see cref="Reopen"/>. A device that has stopped by itself never says that it <see cref="IsSilenced"/>.
+    /// there until <see cref="Reopen"/>. A device that takes no more frames without saying so never <see cref="IsSilenced"/>.
     /// </summary>
     void Silence();
 
-    /// <summary><see cref="Silence"/> has been reached. At once for an output that is stopped or held.</summary>
+    /// <summary><see cref="Silence"/> has been reached. At once for an output that is stopped, held or has failed.</summary>
     bool IsSilenced { get; }
 
     /// <summary>
@@ -50,8 +50,17 @@ public interface IAudioOutput : IDisposable
     /// </summary>
     bool HasDefaultMoved { get; }
 
-    /// <summary>The open device was lost or has failed. Lets a handler of <see cref="DeviceLost"/> or <see cref="Error"/> that runs later tell whether that is still current.</summary>
+    /// <summary>
+    /// The open device was lost or has failed, and takes no more frames. Lets a handler of <see cref="DeviceLost"/> or <see cref="Error"/>
+    /// that runs later tell whether that is still current.
+    /// </summary>
     bool HasFailed { get; }
+
+    /// <summary>
+    /// Changes as long as a started device asks for frames, also while it holds: a device for which this stands still is as good as lost,
+    /// which not every system reports. Negative for an output that has no time of its own.
+    /// </summary>
+    long Ticks { get; }
 
     /// <summary>The format of the open output; default while closed.</summary>
     AudioFormat Format { get; }

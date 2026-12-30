@@ -113,6 +113,8 @@ public abstract class NativeAudioOutput : IAudioOutput
 
     public bool HasFailed => Handle != 0 && NativeMethods.ka_output_has_failed(Handle) != 0;
 
+    public virtual long Ticks => Handle == 0 ? -1 : NativeMethods.ka_output_ticks(Handle);
+
     public AudioOutputResult Start() => Result(Handle == 0 ? NativeMethods.ErrorNotOpen : NativeMethods.ka_output_start(Handle));
 
     public AudioOutputResult Stop() => Result(Handle == 0 ? NativeMethods.ErrorNotOpen : NativeMethods.ka_output_stop(Handle));

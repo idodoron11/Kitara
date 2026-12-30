@@ -64,6 +64,9 @@ internal static unsafe partial class NativeMethods
     internal static partial int ka_output_has_failed(nint output);
 
     [LibraryImport(Library)]
+    internal static partial long ka_output_ticks(nint output);
+
+    [LibraryImport(Library)]
     internal static partial int ka_output_start(nint output);
 
     [LibraryImport(Library)]

@@ -51,6 +51,28 @@ public sealed class CaptureAudioOutput() : NativeAudioOutput(NativeMethods.Backe
         }
     }
 
+    /// <summary>What a device that asks for frames counts up; negative, as at first, while nobody is to look at that.</summary>
+    public long SimulatedTicks { get; set; } = -1;
+
+    public override long Ticks => SimulatedTicks;
+
+    /// <summary>
+    /// Behaves as if the user unplugged one of <see cref="Devices"/>: it isn't there any more, and an output that is open on it is lost. If it was the
+    /// default one, that is <paramref name="nextDefault"/> from then on, but nobody is told; null for none.
+    /// </summary>
+    public void SimulateUnplugged(CaptureDevice device, CaptureDevice? nextDefault = null)
+    {
+        bool isOpen;
+        lock (_devicesLock)
+        {
+            _devices = [.. Devices.Where(other => other != device)];
+            if (_default == device) _default = nextDefault;
+            isOpen = Format.Channels != 0 && _open == device;
+        }
+
+        if (isOpen) SimulateDeviceLost("It was unplugged.");
+    }
+
     /// <summary>Behaves as if the user made another of <see cref="Devices"/> the system's default one.</summary>
     public void SimulateDefaultDevice(CaptureDevice device)
     {

@@ -568,7 +568,6 @@ public sealed partial class AudioEngine : IAudioEngine
             _fading = null;
             file.StopProducer();
             CancelLengthCount(file);
-            _output.Stop();
             _isRunning = false;
             lock (_positionLock) (_file, _heldPosition) = (null, null);
             _output.Close();

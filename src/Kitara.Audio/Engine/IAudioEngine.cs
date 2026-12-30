@@ -14,7 +14,7 @@ namespace Kitara.Audio;
 /// <see cref="OutputDevice"/>, <see cref="ReopenOutput"/>, <see cref="HasDefaultDeviceMoved"/>,
 /// <see cref="Play"/>, <see cref="FadeOut"/>, <see cref="Pause"/>, <see cref="Seek"/>, <see cref="Close"/>, <see cref="IDisposable.Dispose"/>)
 /// come from one thread at a time (Playback's own thread).
-/// <see cref="Position"/> may be read, and <see cref="SetVolume"/> and <see cref="UpdateEqualiser"/> called, from any thread. <see cref="Ended"/>, <see cref="Joined"/>, <see cref="FadedOut"/> and <see cref="Failed"/>
+/// <see cref="Position"/>, <see cref="HasOutputFailed"/> and <see cref="OutputTicks"/> may be read, and <see cref="SetVolume"/> and <see cref="UpdateEqualiser"/> called, from any thread. <see cref="Ended"/>, <see cref="Joined"/>, <see cref="FadedOut"/> and <see cref="Failed"/>
 /// are raised on Audio's own threads (a producer or the output's notification thread).
 /// </remarks>
 public interface IAudioEngine : IDisposable
@@ -169,6 +169,18 @@ public interface IAudioEngine : IDisposable
 
     /// <summary>The open output device was lost or has failed. Lets a handler of <see cref="Failed"/> that runs later tell whether that is still current.</summary>
     bool HasOutputFailed { get; }
+
+    /// <summary>
+    /// The chosen <see cref="OutputDevice"/> isn't there, or the system doesn't say which devices are. False for the default one. It asks the
+    /// system, which can take a while.
+    /// </summary>
+    bool IsOutputDeviceGone { get; }
+
+    /// <summary>
+    /// Changes about every 10 ms as long as a started output asks for frames, also while it is faded out: when this stands still, the output is as good as
+    /// lost, which not every system reports. Negative for an output that has no time of its own.
+    /// </summary>
+    long OutputTicks { get; }
 
     /// <summary>
     /// Sets the gain on everything that plays, 0 (silent) to 1 (unchanged, as at first), for this file
