@@ -78,23 +78,26 @@ enum ka_event {
     KA_EVENT_DEFAULT_CHANGED = 8 /* the system has another default device; see ka_output_has_default_moved */
 };
 
-/* A playback device. Both texts are UTF-8 and NUL-terminated. */
+/* A playback device. The texts are UTF-8 and NUL-terminated. */
 typedef struct ka_device {
-    char id[256];   /* the system's own; another backend has other ones */
-    char name[256]; /* what the system shows the user */
-    int isDefault;  /* the system's default one */
+    char id[256];       /* the system's own; another backend has other ones */
+    char name[256];     /* what the system shows the user */
+    char sharedId[256]; /* the id of the same device in shared mode; empty when that has none, or nobody says */
+    int isDefault;      /* the system's default one */
 } ka_device;
 
-/* Lists the playback devices there are now, over a connection of its own to the system, so that nothing
+/* Lists the playback devices there are now for shared or for exclusive mode, over a connection of its own to the system, so that nothing
  * that plays is disturbed. Fills up to capacity of them and returns how many there are, or a ka_result
- * below 0. It can take a while. Any thread. */
-KA_API int ka_list_devices(int backend, ka_device* devices, int capacity);
+ * below 0. It can take a while. Any thread. Only on Linux the modes have different devices: exclusive mode has those of
+ * the sound cards (ALSA's hw:), and a sound server, as most desktops have, has its own for shared mode. */
+KA_API int ka_list_devices(int backend, int exclusive, ka_device* devices, int capacity);
 
 KA_API int ka_output_create(int backend, ka_output** output);
 /* Closes the output if open and frees it. No thread may be inside ka_output_wait_events. */
 KA_API void ka_output_destroy(ka_output* output);
 
-/* As ka_list_devices, over the output's own connection as long as that works. A control call. A capture output has none. */
+/* As ka_list_devices, over the output's own connection as long as that works: the devices for shared mode, and behind them those
+ * for exclusive mode where they are others. A control call. A capture output has none. */
 KA_API int ka_output_list_devices(ka_output* output, ka_device* devices, int capacity);
 
 /* Opens the output for interleaved f32 frames, on the device with this id (as listed), or on the system's
@@ -105,6 +108,8 @@ KA_API int ka_output_list_devices(ka_output* output, ka_device* devices, int cap
  * runs at sampleRate in the deepest integer format it has. If it refuses that rate, it runs at its own one: the host
  * compares, and resamples. The frames must be stereo. A device that takes only more channels gets them on its front left
  * and right ones, and silence on the others; if it doesn't say which those are, it is refused.
+ * A device listed for the other mode stands for the same one in this mode. One that has none is refused exclusively, and
+ * the default device is opened for it in shared mode.
  * KA_ERROR_DEVICE_IN_USE and KA_ERROR_EXCLUSIVE_REFUSED say that it could not be had like that, but maybe in shared
  * mode: not when the other program has it exclusively, which is KA_ERROR_NO_DEVICE there. */
 KA_API int ka_output_open(ka_output* output, uint32_t channels, uint32_t sampleRate, const char* deviceId, int exclusive, uint32_t* actualSampleRate);

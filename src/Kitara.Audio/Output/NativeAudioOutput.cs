@@ -41,7 +41,10 @@ public abstract class NativeAudioOutput : IAudioOutput
     /// <summary>As <c>ka_list_devices</c>: fills an array of so many devices and returns how many there are, or an error.</summary>
     internal delegate int DeviceList(nint devices, int capacity);
 
-    internal static unsafe AudioDeviceList? ListDevices(DeviceList list)
+    /// <summary>A device as listed, with the identifier it has in shared mode; empty when it has none there.</summary>
+    internal readonly record struct ListedDevice(AudioDevice Device, string SharedId, bool IsDefault);
+
+    internal static unsafe IReadOnlyList<ListedDevice>? ListDevices(DeviceList list)
     {
         var devices = new NativeMethods.Device[32];
         int count;
@@ -53,16 +56,14 @@ public abstract class NativeAudioOutput : IAudioOutput
         }
 
         if (count < 0) return null;
-        var found = new List<AudioDevice>();
-        AudioDevice? defaultDevice = null;
+        var found = new List<ListedDevice>();
         for (var i = 0; i < count; i++)
         {
-            fixed (byte* id = devices[i].Id, name = devices[i].Name)
-                found.Add(new AudioDevice(Text(id), Text(name)));
-            if (devices[i].IsDefault != 0) defaultDevice = found[^1];
+            fixed (byte* id = devices[i].Id, name = devices[i].Name, sharedId = devices[i].SharedId)
+                found.Add(new ListedDevice(new AudioDevice(Text(id), Text(name)), Text(sharedId), devices[i].IsDefault != 0));
         }
 
-        return new AudioDeviceList(found, defaultDevice);
+        return found;
 
         static string Text(byte* text) => Encoding.UTF8.GetString(MemoryMarshal.CreateReadOnlySpanFromNullTerminated(text));
     }
@@ -70,7 +71,7 @@ public abstract class NativeAudioOutput : IAudioOutput
     public virtual IReadOnlyList<AudioDevice>? ListDevices()
     {
         var handle = Handle;
-        return handle == 0 ? [] : ListDevices((devices, capacity) => { unsafe { return NativeMethods.ka_output_list_devices(handle, (NativeMethods.Device*)devices, capacity); } })?.Devices;
+        return handle == 0 ? [] : ListDevices((devices, capacity) => { unsafe { return NativeMethods.ka_output_list_devices(handle, (NativeMethods.Device*)devices, capacity); } })?.Select(each => each.Device).ToList();
     }
 
     public bool SupportsExclusive { get; private protected set; } = true;

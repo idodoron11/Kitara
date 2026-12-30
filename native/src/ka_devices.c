@@ -1,4 +1,5 @@
 #include "ka_devices.h"
+#include "ka_cards.h"
 
 #include <stdio.h>
 #include <stdlib.h>
@@ -66,11 +67,96 @@ int ka_devices_list(ma_context* context, ka_device* devices, int capacity)
         ka_device device;
         if (write_id(context->backend, &infos[i].id, device.id, sizeof device.id)) continue;
         snprintf(device.name, sizeof device.name, "%s", infos[i].name);
+        snprintf(device.sharedId, sizeof device.sharedId, "%s", device.id);
         device.isDefault = infos[i].isDefault != 0;
         if (count < capacity) devices[count] = device;
         count++;
     }
     return count;
+}
+
+/* ---------------------------------------------------------------- the same device in both modes */
+
+#define CARD_PREFIX "hw:CARD="
+
+/* The devices of the cards, for which the ids in shared mode are looked up. */
+typedef struct card_ids { const ka_card_device* cards; ka_device* devices; int count; } card_ids;
+
+static void on_sink(void* user, const char* sink, int card, int device)
+{
+    card_ids* ids = (card_ids*)user;
+    for (int i = 0; i < ids->count; i++) {
+        /* A server can have several outputs for one device; the first will do. */
+        if (ids->cards[i].card == card && ids->cards[i].device == device && ids->devices[i].sharedId[0] == 0)
+            snprintf(ids->devices[i].sharedId, sizeof ids->devices[i].sharedId, "%s", sink);
+    }
+}
+
+static void find_shared_ids(ma_context* shared, card_ids* ids)
+{
+    if (shared->backend == ma_backend_pulseaudio) {
+        ka_cards_read_sinks(shared, on_sink, ids);
+    } else if (shared->backend == ma_backend_alsa) { /* miniaudio's own form: it finds the way to share the device */
+        for (int i = 0; i < ids->count; i++)
+            snprintf(ids->devices[i].sharedId, sizeof ids->devices[i].sharedId, ":%d,%d", ids->cards[i].card, ids->cards[i].device);
+    }
+}
+
+/* All of them, for the caller to free. */
+static int read_cards(ma_context* shared, ma_context* cards, ka_device** devices)
+{
+    ka_card_device* found;
+    int count = ka_cards_read(cards, &found);
+    *devices = count > 0 ? (ka_device*)calloc((size_t)count, sizeof **devices) : NULL;
+    if (*devices) {
+        card_ids ids = { found, *devices, count };
+        for (int i = 0; i < count; i++) {
+            snprintf((*devices)[i].id, sizeof (*devices)[i].id, "%s", found[i].id);
+            snprintf((*devices)[i].name, sizeof (*devices)[i].name, "%s", found[i].name);
+        }
+        find_shared_ids(shared, &ids);
+    }
+    free(found);
+    return *devices ? count : 0;
+}
+
+int ka_devices_is_card(const char* id) { return strncmp(id, CARD_PREFIX, sizeof CARD_PREFIX - 1) == 0; }
+
+int ka_devices_list_cards(ma_context* shared, ma_context* cards, ka_device* devices, int capacity)
+{
+    ka_device* found;
+    ma_device_info* infos;
+    ma_uint32 infoCount = 0;
+    char defaultId[sizeof found->id] = "";
+    int count = read_cards(shared, cards, &found);
+    if (count > 0 && ma_context_get_devices(shared, &infos, &infoCount, NULL, NULL) == MA_SUCCESS)
+        for (ma_uint32 i = 0; i < infoCount; i++) if (infos[i].isDefault) write_id(shared->backend, &infos[i].id, defaultId, sizeof defaultId);
+    for (int i = 0; i < count; i++) {
+        found[i].isDefault = defaultId[0] != 0 && strcmp(found[i].sharedId, defaultId) == 0;
+        if (i < capacity) devices[i] = found[i];
+    }
+    free(found);
+    return count;
+}
+
+int ka_devices_find_shared(ma_context* shared, ma_context* cards, const char* cardId, char* id, size_t size)
+{
+    ka_device* found;
+    int isFound = 0, count = read_cards(shared, cards, &found);
+    for (int i = 0; i < count && !isFound; i++)
+        if (strcmp(found[i].id, cardId) == 0 && found[i].sharedId[0] != 0) isFound = !copy_id(id, size, found[i].sharedId);
+    free(found);
+    return !isFound;
+}
+
+int ka_devices_find_card(ma_context* shared, ma_context* cards, const char* sharedId, char* id, size_t size)
+{
+    ka_device* found;
+    int isFound = 0, count = read_cards(shared, cards, &found);
+    for (int i = 0; i < count && !isFound; i++)
+        if (strcmp(found[i].sharedId, sharedId) == 0 && *sharedId != 0) isFound = !copy_id(id, size, found[i].id);
+    free(found);
+    return !isFound;
 }
 
 int ka_devices_get_default(ma_context* context, ma_device_info* info)

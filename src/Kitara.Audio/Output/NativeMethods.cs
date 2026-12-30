@@ -28,16 +28,17 @@ internal static unsafe partial class NativeMethods
 
     internal const int DeviceTextSize = 256;
 
-    /// <summary>ka_device: two UTF-8 texts that end at their first zero, and whether it is the default one.</summary>
+    /// <summary>ka_device: UTF-8 texts that end at their first zero, and whether it is the default one.</summary>
     internal struct Device
     {
         internal fixed byte Id[DeviceTextSize];
         internal fixed byte Name[DeviceTextSize];
+        internal fixed byte SharedId[DeviceTextSize];
         internal int IsDefault;
     }
 
     [LibraryImport(Library)]
-    internal static partial int ka_list_devices(int backend, Device* devices, int capacity);
+    internal static partial int ka_list_devices(int backend, int exclusive, Device* devices, int capacity);
 
     [LibraryImport(Library)]
     internal static partial int ka_output_list_devices(nint output, Device* devices, int capacity);
