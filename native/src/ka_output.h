@@ -7,8 +7,8 @@
 #include "kitara_audio.h"
 #include "miniaudio.h"
 
-/* How a device is opened: NULL for the default one. */
-ma_device_config ka_output_device_config(ka_output* output, uint32_t channels, const ma_device_id* id);
+/* How a device is opened: NULL for the default one. The rate is for exclusive mode only; 0 is the device's own. */
+ma_device_config ka_output_device_config(ka_output* output, uint32_t channels, const ma_device_id* id, int exclusive, uint32_t sampleRate);
 /* The open device. */
 ma_device* ka_output_device(ka_output* output);
 ma_context* ka_output_context(ka_output* output);

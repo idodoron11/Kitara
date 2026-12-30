@@ -2,7 +2,7 @@
  *
  * An output owns two decks, each a ring of interleaved f32 frames (about 1 s at the output's rate)
  * for the stream of one file, and one consumer of them:
- *   KA_BACKEND_DEVICE   miniaudio, shared mode, a playback device or the OS default one (the product);
+ *   KA_BACKEND_DEVICE   miniaudio, a playback device or the OS default one (the product);
  *   KA_BACKEND_CAPTURE  no device: whoever calls ka_output_capture_drain is the consumer (tests);
  *   KA_BACKEND_NULL     miniaudio's null backend, a real device thread with no sound (CI lifecycle tests).
  *
@@ -19,8 +19,10 @@
  * blocking in ka_output_wait_events. They only say that something happened: what follows from it, such as
  * opening another device, is for the host's control thread.
  *
- * Shared mode only. The wrapper never changes a device's sample rate, exclusive state or the
- * system's default device: it opens a device as it is, at its own rate.
+ * In shared mode a device is opened as it is, at its own rate: its rate, exclusive state and the system's
+ * default device are never changed. In exclusive mode, only when the host asks for it and names the device, it has the
+ * device to itself, at the rate asked for and with integer samples: while the volume is 1, no equaliser acts and
+ * nothing fades, samples of up to 24 bits reach the device as they were in a mono or stereo file.
  *
  * Threads: one producer thread for each deck calls ka_output_write / ka_output_writable /
  * ka_output_flush / ka_output_end_of_stream; the control calls (list_devices, open, silence, reopen,
@@ -62,7 +64,9 @@ enum ka_result {
     KA_ERROR_NO_DEVICE = -3,          /* no backend or no output device could be opened */
     KA_ERROR_DEVICE_FAILED = -4,      /* the device opened but failed to start or stop */
     KA_ERROR_FORMAT_UNSUPPORTED = -5, /* the device does not run at the requested rate */
-    KA_ERROR_NOT_OPEN = -6
+    KA_ERROR_NOT_OPEN = -6,
+    KA_ERROR_DEVICE_IN_USE = -7,      /* exclusive mode: another program uses the device */
+    KA_ERROR_EXCLUSIVE_REFUSED = -8   /* the device is there, but not for exclusive mode */
 };
 
 /* Bits returned by ka_output_wait_events. */
@@ -78,6 +82,7 @@ enum ka_event {
 typedef struct ka_device {
     char id[256];   /* the system's own; another backend has other ones */
     char name[256]; /* what the system shows the user */
+    int isDefault;  /* the system's default one */
 } ka_device;
 
 /* Lists the playback devices there are now, over a connection of its own to the system, so that nothing
@@ -95,12 +100,18 @@ KA_API int ka_output_list_devices(ka_output* output, ka_device* devices, int cap
 /* Opens the output for interleaved f32 frames, on the device with this id (as listed), or on the system's
  * default device for NULL. sampleRate 0 means the device's own rate. A device
  * or null output refuses any other rate than the device's (miniaudio's resampler is never used).
- * A capture output with sampleRate 0 runs at 48000. *actualSampleRate receives the rate. */
-KA_API int ka_output_open(ka_output* output, uint32_t channels, uint32_t sampleRate, const char* deviceId, uint32_t* actualSampleRate);
+ * A capture output with sampleRate 0 runs at 48000. *actualSampleRate receives the rate.
+ * Exclusive: the device, which must be named, is this output's alone until it closes, also while it is stopped, and
+ * runs at sampleRate in the deepest integer format it has. If it refuses that rate, it runs at its own one: the host
+ * compares, and resamples. The frames must be stereo. A device that takes only more channels gets them on its front left
+ * and right ones, and silence on the others; if it doesn't say which those are, it is refused.
+ * KA_ERROR_DEVICE_IN_USE and KA_ERROR_EXCLUSIVE_REFUSED say that it could not be had like that. */
+KA_API int ka_output_open(ka_output* output, uint32_t channels, uint32_t sampleRate, const char* deviceId, int exclusive, uint32_t* actualSampleRate);
 /* Has everything the output plays fall silent within 5 ms, without a click, whatever fades are under way,
  * and hold there: no more frames are taken until ka_output_reopen. ka_output_is_silenced says when it does, and when
- * closing the device takes nothing away that is still to be heard (up to 30 ms later on PulseAudio and ALSA). A
- * device that takes no more frames without saying so never gets there; one that has failed, or is not started, holds already. */
+ * stopping or closing the device takes nothing away that is still to be heard (up to 30 ms later on PulseAudio and
+ * ALSA, and two buffers of the device in exclusive mode). A device that takes no more frames without saying so never
+ * gets there; one that has failed, or is not started, holds already. */
 KA_API void ka_output_silence(ka_output* output);
 KA_API int ka_output_is_silenced(ka_output* output);
 /* Closes the open device and opens another one, or the same again, with empty decks whose positions start
@@ -108,7 +119,7 @@ KA_API int ka_output_is_silenced(ka_output* output);
  * reached, a fade or a hold. Only a join that was asked for is taken back, and an overlap that was being cut is
  * over. The host fills the decks from where each was. The sound comes back over 5 ms if it was silenced. When
  * this fails the output is closed. */
-KA_API int ka_output_reopen(ka_output* output, uint32_t sampleRate, const char* deviceId, uint32_t* actualSampleRate);
+KA_API int ka_output_reopen(ka_output* output, uint32_t sampleRate, const char* deviceId, int exclusive, uint32_t* actualSampleRate);
 /* Whether the output was opened on the default device and does not play as that wants any more: another
  * device is the default one now, or the stream was moved to one with another rate. Then it is to be reopened.
  * Until then Windows plays on on the old device, and PulseAudio's server on the new one, resampling by itself;
@@ -216,6 +227,9 @@ KA_API uint64_t ka_output_underrun_frames(ka_output* output);
  * Returns 0 while the output is stopped, like a stopped device. One thread, which may be another than the
  * control calls': closing the output waits for a drain under way. */
 KA_API uint32_t ka_output_capture_drain(ka_output* output, float* dst, uint32_t frameCount);
+/* The same for one that was opened exclusively, as the integers that such a device takes: a sample of 16 or 24 bits is at the
+ * top of the 32. 0 for one that wasn't. */
+KA_API uint32_t ka_output_capture_drain_s32(ka_output* output, int32_t* dst, uint32_t frameCount);
 /* Capture outputs only: raise notifications as a device would (for tests of the host's handling). */
 KA_API int ka_output_capture_raise(ka_output* output, uint32_t events, const char* message);
 

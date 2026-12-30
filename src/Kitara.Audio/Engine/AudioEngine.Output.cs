@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
 
 namespace Kitara.Audio;
@@ -5,13 +6,18 @@ namespace Kitara.Audio;
 /// <summary>Which device plays, and going on with another one.</summary>
 public sealed partial class AudioEngine
 {
-    /// <summary>What the 5 ms to silence may take: a device that is gone never gets there, and must not hold anybody up.</summary>
-    private static readonly TimeSpan SilenceLimit = TimeSpan.FromMilliseconds(100);
+    /// <summary>What the 5 ms to silence may take, with up to 90 ms until an exclusive device has played it: one that is gone never gets there, and must not hold anybody up.</summary>
+    private static readonly TimeSpan SilenceLimit = TimeSpan.FromMilliseconds(200);
 
     /// <summary>How long a producer may wait for the disk with a file that only fades out, before that file isn't worth it.</summary>
     private static readonly TimeSpan FadingFileLimit = TimeSpan.FromMilliseconds(200);
 
+    private volatile AudioDevice? _exclusiveDevice; // the one that is open exclusively
+    private readonly ConcurrentDictionary<(string DeviceId, int FileRate), int> _ratesInstead = new(); // where a device refused that of the file
+
     public AudioDevice? OutputDevice { get; set; }
+
+    public bool OutputIsExclusive { get; set; }
 
     public AudioDevice? MissingDevice { get; private set; }
 
@@ -38,6 +44,84 @@ public sealed partial class AudioEngine
         return null;
     }
 
+    /// <summary>The rate that a device runs at for a file, when it is open exclusively.</summary>
+    private int ExclusiveRateFor(AudioDevice device, int fileRate) => _ratesInstead.GetValueOrDefault((device.Id, fileRate), fileRate);
+
+    /// <summary>Gives the rate at which the output, as it is open now, is to run for a file of a rate. For any thread.</summary>
+    private Func<int, int> RateForFiles()
+    {
+        var (device, rate) = (_exclusiveDevice, _sampleRate);
+        return device is null ? _ => rate : fileRate => ExclusiveRateFor(device, fileRate);
+    }
+
+    /// <summary>The file can play without the output being opened again.</summary>
+    private bool HasRateFor(OpenedFile file) => RateForFiles()(file.Info.SampleRate) == _sampleRate;
+
+    /// <summary>Opens the output for a file: exclusively at its rate, if that is wished and possible, else in shared mode.</summary>
+    private AudioOutputResult OpenOutput(AudioDevice? device, int fileRate, Func<AudioDevice?, int, bool, AudioOutputResult> open)
+    {
+        var exclusiveDevice = OutputIsExclusive && _output.SupportsExclusive ? device : null;
+        var output = open(device, exclusiveDevice is null ? 0 : ExclusiveRateFor(exclusiveDevice, fileRate), exclusiveDevice is not null);
+        if (!output.Succeeded) return output;
+        _exclusiveDevice = exclusiveDevice;
+        var rate = output.Format.SampleRate;
+        LogOutputOpened(_logger, rate, output.Format.Channels, exclusiveDevice is null ? "shared" : "exclusive");
+        if (exclusiveDevice is not null && rate != fileRate && _ratesInstead.TryAdd((exclusiveDevice.Id, fileRate), rate))
+            LogRateRefused(_logger, exclusiveDevice.Name, fileRate, rate);
+        return output;
+    }
+
+    private void WaitForSilence()
+    {
+        _output.Silence();
+        SpinWait.SpinUntil(() => _output.IsSilenced, SilenceLimit);
+    }
+
+    /// <summary>
+    /// Waits, before the output stops or closes, until an exclusive device has played what it holds, which else is lost: the end of
+    /// a fade, so that it clicks, or of a file. In shared mode the output itself plays that out.
+    /// </summary>
+    private void LetExclusiveDevicePlayOut()
+    {
+        if (_isRunning && _exclusiveDevice is not null) WaitForSilence();
+    }
+
+    /// <summary>Opens the output again at the rate of the prepared file and puts that in the place of the open one. What the output took of this is heard to its end.</summary>
+    private AudioError SwitchAtItsRate()
+    {
+        var (old, next) = (_file!, _loading!.Take()!);
+        _loading = null;
+        DropFading();
+        old.StopProducer();
+        lock (_positionLock) _heldPosition = PositionIn(old);
+        WaitForSilence();
+        _isRunning = false;
+        var output = OpenOutput(_exclusiveDevice, next.Info.SampleRate, (device, rate, isExclusive) => _output.Reopen(device, rate, isExclusive));
+        if (!output.Succeeded)
+        {
+            LogReopenFailed(_logger, output.Error);
+            next.StopProducer();
+            CloseFile(next);
+            Close();
+            return ErrorOf(output);
+        }
+
+        _sampleRate = output.Format.SampleRate;
+        Array.Clear(_written);
+        PutInDeck(next, isUrgent: true);
+        MakeNextTheOpenFile(playNow: true);
+        lock (_positionLock) _heldPosition = null;
+        CloseFile(old);
+        lock (_lengthLock)
+        {
+            // It was to join once, and nobody was told what was counted meanwhile.
+            if (next.WaitsToJoin && next.IsLengthCounted && !next.Info.DurationEstimated) DurationChanged?.Invoke(this, next.Info);
+            next.WaitsToJoin = false;
+        }
+
+        return AudioError.None;
+    }
+
     public AudioError ReopenOutput()
     {
         if (_file is null) return AudioError.None;
@@ -51,13 +135,12 @@ public sealed partial class AudioEngine
         file.Producer.StopAndJoin();
         var fading = TakeOverFading();
 
-        _output.Silence();
-        SpinWait.SpinUntil(() => _output.IsSilenced, SilenceLimit);
+        WaitForSilence();
         lock (_positionLock) _heldPosition = PositionIn(file); // of every frame that the device has taken; nobody waits for the next one
         var fadingPosition = fading is null ? default : PositionIn(fading);
         var place = _place is null ? default : TimeAt(_place.Frame);
 
-        var output = _output.Reopen(device);
+        var output = OpenOutput(device, file.Info.SampleRate, (found, rate, isExclusive) => _output.Reopen(found, rate, isExclusive));
         if (!output.Succeeded)
         {
             LogReopenFailed(_logger, output.Error);
@@ -71,7 +154,6 @@ public sealed partial class AudioEngine
             return ErrorOf(output);
         }
 
-        LogOutputOpened(_logger, output.Format.SampleRate, output.Format.Channels);
         _sampleRate = output.Format.SampleRate;
         Array.Clear(_written);
         GoOnAtNewRate(file, _heldPosition.Value);
@@ -95,7 +177,16 @@ public sealed partial class AudioEngine
             // It has time until it is heard, so its disk holds up nobody.
             (next.StartFrame, next.StartWritten) = (0, 0);
             next.ReadAgain(_sampleRate);
-            next.Producer.Start(opensAgain: true);
+            if (HasRateFor(next))
+            {
+                next.Producer.Start(opensAgain: true);
+            }
+            else
+            {
+                // It waits until the output changes its rate for it.
+                (_next, _loading) = (null, new Loading());
+                _loading.Finish(next);
+            }
         }
 
         return wasRunning ? Transport(_output.Start, LogStarted) : AudioError.None;
@@ -129,6 +220,9 @@ public sealed partial class AudioEngine
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "The output device {Name} ({Id}) was not found; the default device is used")]
     private static partial void LogDeviceMissing(ILogger logger, string name, string id);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "{Name} refuses {FileRate} Hz; files of that rate are resampled to {Rate} Hz")]
+    private static partial void LogRateRefused(ILogger logger, string name, int fileRate, int rate);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The output could not go on with another device: {Error}")]
     private static partial void LogReopenFailed(ILogger logger, AudioOutputError error);

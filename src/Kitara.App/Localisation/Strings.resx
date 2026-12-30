@@ -418,6 +418,26 @@
     <value>Audio player</value>
     <comment>Preferences dialog, Player tab: heading over settings of how the sound leaves the computer.</comment>
   </data>
+  <data name="OutputModeLabel" xml:space="preserve">
+    <value>Output mode:</value>
+    <comment>Preferences dialog, Player tab: label of the drop-down list with the two ways to use the sound device, "Shared" and "Exclusive".</comment>
+  </data>
+  <data name="OutputModeShared" xml:space="preserve">
+    <value>Shared</value>
+    <comment>Preferences dialog, Player tab, output mode: Kitara uses the sound device together with other programs.</comment>
+  </data>
+  <data name="OutputModeExclusive" xml:space="preserve">
+    <value>Exclusive</value>
+    <comment>Preferences dialog, Player tab, output mode: only Kitara can use the sound device while it plays.</comment>
+  </data>
+  <data name="ExclusiveNeedsDevice" xml:space="preserve">
+    <value>Choose a sound device: exclusive mode needs one.</value>
+    <comment>Preferences dialog, Player tab: note below the list of sound devices, in the place of ExclusiveWarning, while the output mode "Exclusive" is chosen and no device is. It can't be saved then.</comment>
+  </data>
+  <data name="ExclusiveWarning" xml:space="preserve">
+    <value>Other programs can't use this device while Kitara is playing or paused.</value>
+    <comment>Preferences dialog, Player tab: note below the list of sound devices, shown while the output mode "Exclusive" is chosen.</comment>
+  </data>
   <data name="SoundDeviceLabel" xml:space="preserve">
     <value>Sound device:</value>
     <comment>Preferences dialog, Player tab: label of the drop-down list of sound devices (speakers, headphones) to play on.</comment>

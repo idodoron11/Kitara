@@ -353,6 +353,13 @@ internal sealed unsafe class FFmpegDecoder : IDisposable
         SwrContext* swr = null;
         var r = ffmpeg.swr_alloc_set_opts2(&swr, &outLayout, AVSampleFormat.AV_SAMPLE_FMT_FLT, _codec->sample_rate,
                                            &inLayout, _codec->sample_fmt, _codec->sample_rate, 0, null);
+        if (r >= 0 && inLayout.nb_channels == 1)
+        {
+            // Every channel gets the samples as they are; swresample itself would make them quieter, by a factor of 0.7071.
+            var whole = stackalloc double[channels];
+            new Span<double>(whole, channels).Fill(1);
+            r = ffmpeg.swr_set_matrix(swr, whole, 1);
+        }
         if (r >= 0) r = ffmpeg.swr_init(swr);
         var resampler = sampleRate == _codec->sample_rate ? "none" : KitaraFFmpeg.Describe().HasSoxr ? "soxr" : "swr";
         if (r >= 0 && resampler != "none") _resampler = Resampler.Create(_codec->sample_rate, sampleRate, channels, resampler == "soxr", out r);

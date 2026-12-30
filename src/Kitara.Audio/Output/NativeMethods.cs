@@ -18,6 +18,8 @@ internal static unsafe partial class NativeMethods
     internal const int ErrorDeviceFailed = -4;
     internal const int ErrorFormatUnsupported = -5;
     internal const int ErrorNotOpen = -6;
+    internal const int ErrorDeviceInUse = -7;
+    internal const int ErrorExclusiveRefused = -8;
 
     internal const uint EventDeviceLost = 1;
     internal const uint EventError = 2;
@@ -26,11 +28,12 @@ internal static unsafe partial class NativeMethods
 
     internal const int DeviceTextSize = 256;
 
-    /// <summary>ka_device: two UTF-8 texts that end at their first zero.</summary>
+    /// <summary>ka_device: two UTF-8 texts that end at their first zero, and whether it is the default one.</summary>
     internal struct Device
     {
         internal fixed byte Id[DeviceTextSize];
         internal fixed byte Name[DeviceTextSize];
+        internal int IsDefault;
     }
 
     [LibraryImport(Library)]
@@ -46,7 +49,7 @@ internal static unsafe partial class NativeMethods
     internal static partial void ka_output_destroy(nint output);
 
     [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial int ka_output_open(nint output, uint channels, uint sampleRate, string? deviceId, out uint actualSampleRate);
+    internal static partial int ka_output_open(nint output, uint channels, uint sampleRate, string? deviceId, int exclusive, out uint actualSampleRate);
 
     [LibraryImport(Library)]
     internal static partial void ka_output_silence(nint output);
@@ -55,7 +58,7 @@ internal static unsafe partial class NativeMethods
     internal static partial int ka_output_is_silenced(nint output);
 
     [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
-    internal static partial int ka_output_reopen(nint output, uint sampleRate, string? deviceId, out uint actualSampleRate);
+    internal static partial int ka_output_reopen(nint output, uint sampleRate, string? deviceId, int exclusive, out uint actualSampleRate);
 
     [LibraryImport(Library)]
     internal static partial int ka_output_has_default_moved(nint output);
@@ -128,6 +131,9 @@ internal static unsafe partial class NativeMethods
 
     [LibraryImport(Library)]
     internal static partial uint ka_output_capture_drain(nint output, float* destination, uint frameCount);
+
+    [LibraryImport(Library)]
+    internal static partial uint ka_output_capture_drain_s32(nint output, int* destination, uint frameCount);
 
     [LibraryImport(Library, StringMarshalling = StringMarshalling.Utf8)]
     internal static partial int ka_output_capture_raise(nint output, uint events, string? message);

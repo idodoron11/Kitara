@@ -1,6 +1,7 @@
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Kitara.App.Features.NowPlaying;
 using Kitara.Audio;
 using Kitara.Audio.Tests;
@@ -21,7 +22,7 @@ public sealed class OutputDeviceTests : MainWindowTestBase
 
     private Task PlayToneAsync(string name = "tone.wav") => _viewModel.OpenCommand.ExecuteAsync(TestMedia.WriteToneWav(_folder, name, 48000, 30 * 48000));
 
-    private (Window Preferences, ComboBox Picker) OpenPlayerTab(Func<IReadOnlyList<AudioDevice>>? listDevices = null)
+    private (Window Preferences, ComboBox Picker) OpenPlayerTab(Func<IReadOnlyList<AudioDevice>>? listDevices = null, bool? offersExclusive = null)
     {
         var window = ShowWindow(sections: w => AllSections(w, English, listDevices ?? (() =>
         {
@@ -29,7 +30,7 @@ public sealed class OutputDeviceTests : MainWindowTestBase
             var devices = _devices;
             Interlocked.Increment(ref _reads);
             return devices;
-        })));
+        }), offersExclusive));
         var preferences = OpenPreferences(window);
         Part<TabControl>(preferences, "Tabs").SelectedIndex = 3;
         Dispatcher.UIThread.RunJobs();
@@ -165,6 +166,133 @@ public sealed class OutputDeviceTests : MainWindowTestBase
         Assert.Equal(Speakers, _capture.OpenDevice);
         WaitForLines(picker, "Default device", "Speakers", "Headphones");
         Assert.Equal(0, picker.SelectedIndex);
+    }
+
+    // ------------------------------------------------------------------ exclusive mode
+
+    private const int Shared = 0, Exclusive = 1; // the lines of the mode
+
+    private static ComboBox ModeOf(Window preferences) => Part<ComboBox>(preferences, "OutputMode");
+
+    private static bool Warns(Window preferences) => Part<TextBlock>(preferences, "ExclusiveWarning").IsVisible;
+
+    [AvaloniaFact]
+    public async Task Exclusive_mode_lists_only_devices_starts_on_the_default_one_and_is_used_once_applied()
+    {
+        await PlayToneAsync();
+        var (preferences, picker) = OpenPlayerTab(offersExclusive: true);
+        WaitForLines(picker, "Default device", "Speakers", "Headphones");
+        var mode = ModeOf(preferences);
+        Assert.Equal(["Shared", "Exclusive"], LinesOf(mode));
+        Assert.Equal((Shared, false), (mode.SelectedIndex, Warns(preferences)));
+
+        mode.SelectedIndex = Exclusive;
+
+        Assert.Equal(["Speakers", "Headphones"], LinesOf(picker));
+        Assert.Equal((0, true), (picker.SelectedIndex, Warns(preferences)));
+        await _player.HoldNextAsync();
+        Assert.False(_capture.Format.IsExclusive); // not before it is applied
+        Click(Part<Button>(preferences, "ApplyButton"));
+        UiWaitUntil(() =>
+        {
+            _capture.Drain(new float[96]); // what plays is silenced before it moves
+            return _capture.Format == new AudioFormat(48000, 2, IsExclusive: true);
+        }, "it is open exclusively");
+        Assert.Equal(Speakers, _capture.OpenDevice);
+        Assert.Equal((OutputMode.Exclusive, Speakers.Device), (_settings.Get(NowPlayingSettings.OutputMode), _settings.Get(NowPlayingSettings.OutputDevice)));
+    }
+
+    [AvaloniaFact]
+    public void Exclusive_mode_is_not_saved_before_there_is_a_device_for_it()
+    {
+        _devices = [];
+        var (preferences, picker) = OpenPlayerTab(offersExclusive: true);
+        UiWaitUntil(() => Volatile.Read(ref _reads) > 0, "the list is read");
+        ModeOf(preferences).SelectedIndex = Exclusive;
+        var note = Part<TextBlock>(preferences, "ExclusiveWarning");
+        Assert.Equal((-1, true, "Choose a sound device: exclusive mode needs one."), (picker.SelectedIndex, note.IsVisible, note.Text));
+        Part<TabControl>(preferences, "Tabs").SelectedIndex = 0;
+
+        Click(Part<Button>(preferences, "SaveButton"));
+
+        Assert.True(preferences.IsVisible); // and back on the tab with the note
+        Assert.Equal(3, Part<TabControl>(preferences, "Tabs").SelectedIndex);
+        Assert.Equal(OutputMode.Shared, _settings.Get(NowPlayingSettings.OutputMode));
+
+        _devices = [Speakers.Device, Headphones.Device];
+        picker.IsDropDownOpen = true; // which reads the list again
+        WaitForLines(picker, "Speakers", "Headphones");
+        Assert.Equal("Other programs can't use this device while Kitara is playing or paused.", note.Text);
+        Click(Part<Button>(preferences, "SaveButton"));
+
+        Assert.Equal((OutputMode.Exclusive, Speakers.Device), (_settings.Get(NowPlayingSettings.OutputMode), _settings.Get(NowPlayingSettings.OutputDevice)));
+    }
+
+    [AvaloniaFact]
+    public void Back_in_shared_mode_the_default_device_is_chosen_again_unless_the_user_picked_one()
+    {
+        var (preferences, picker) = OpenPlayerTab(offersExclusive: true);
+        WaitForLines(picker, "Default device", "Speakers", "Headphones");
+        var mode = ModeOf(preferences);
+        mode.SelectedIndex = Exclusive;
+        mode.SelectedIndex = Shared;
+        Assert.Equal(["Default device", "Speakers", "Headphones"], LinesOf(picker));
+        Assert.Equal((0, false), (picker.SelectedIndex, Warns(preferences)));
+
+        mode.SelectedIndex = Exclusive;
+        picker.SelectedIndex = 1;
+        mode.SelectedIndex = Shared;
+        Assert.Equal(2, picker.SelectedIndex);
+
+        Click(Part<Button>(preferences, "ApplyButton"));
+        Assert.Equal(Headphones.Device, _settings.Get(NowPlayingSettings.OutputDevice));
+    }
+
+    [AvaloniaFact]
+    public async Task What_is_saved_of_exclusive_mode_holds_at_the_next_start()
+    {
+        _settings.Set(NowPlayingSettings.OutputDevice, Headphones.Device);
+        _settings.Set(NowPlayingSettings.OutputMode, OutputMode.Exclusive);
+        ReopenSettings();
+
+        await PlayToneAsync();
+        var (preferences, picker) = OpenPlayerTab(offersExclusive: true);
+
+        Assert.Equal((Headphones, new AudioFormat(48000, 2, IsExclusive: true)), (_capture.OpenDevice, _capture.Format));
+        WaitForLines(picker, "Speakers", "Headphones");
+        Assert.Equal((Exclusive, 1, true), (ModeOf(preferences).SelectedIndex, picker.SelectedIndex, Warns(preferences)));
+    }
+
+    [AvaloniaFact]
+    public async Task Where_exclusive_mode_is_not_offered_a_saved_one_plays_in_shared_mode_and_is_kept()
+    {
+        _capture.ActAsSystemWithoutExclusive();
+        _settings.Set(NowPlayingSettings.OutputDevice, Headphones.Device);
+        _settings.Set(NowPlayingSettings.OutputMode, OutputMode.Exclusive);
+
+        await PlayToneAsync();
+        var (preferences, picker) = OpenPlayerTab(offersExclusive: false);
+
+        Assert.Equal((Headphones, new AudioFormat(44100, 2)), (_capture.OpenDevice, _capture.Format));
+        WaitForLines(picker, "Default device", "Speakers", "Headphones");
+        Assert.DoesNotContain(preferences.GetVisualDescendants().OfType<ComboBox>(), box => box.Name == "OutputMode");
+        Assert.False(Warns(preferences));
+        picker.SelectedIndex = 1;
+        Click(Part<Button>(preferences, "ApplyButton"));
+        Assert.Equal(OutputMode.Exclusive, _settings.Get(NowPlayingSettings.OutputMode));
+    }
+
+    [AvaloniaFact]
+    public async Task A_device_that_cannot_be_had_exclusively_stops_playback_with_the_message()
+    {
+        _capture.Devices = [Speakers, Headphones with { IsInUse = true }];
+        _settings.Set(NowPlayingSettings.OutputDevice, Headphones.Device);
+        _settings.Set(NowPlayingSettings.OutputMode, OutputMode.Exclusive);
+
+        await PlayToneAsync();
+
+        WaitForMessage("No output device could be opened. Check your output device.");
+        Assert.Equal(PlayerState.Stopped, _nowPlaying.Current.State);
     }
 
     private static bool Replace(System.Text.Json.Nodes.JsonNode node, string key, string json)

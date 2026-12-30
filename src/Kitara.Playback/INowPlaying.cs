@@ -284,7 +284,11 @@ public interface INowPlaying : IDisposable
     /// then tries that device first. When the default one is lost, playback goes on with the one that takes its place, and pauses only if there is none within
     /// two seconds. Any thread may call it, but not during Dispose.
     /// </summary>
-    void SetOutputDevice(AudioDevice? device);
+    /// <param name="isExclusive">
+    /// <b>Exclusive mode</b>, as <see cref="IAudioEngine.OutputIsExclusive"/>. Other programs can't use the device from the start of playback until it stops, also not
+    /// while it is paused. A <b>Track</b> for which the device has to change its rate starts after a short gap, and never overlaps the one before.
+    /// </param>
+    void SetOutputDevice(AudioDevice? device, bool isExclusive = false);
 
     /// <summary>
     /// Sets how an <b>Entry</b> that follows by itself overlaps the end of the one before; null, as at first, for not at

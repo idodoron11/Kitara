@@ -133,7 +133,7 @@ public sealed partial class AudioEngine
         public Producer Again(int rate)
         {
             LeaveDeck();
-            return new(engine, file, rate) { _before = this };
+            return new(engine, file, rate) { _before = Thread is null && _before is not null ? _before : this };
         }
 
         private Producer? _before; // which may still use the decoder
@@ -184,6 +184,7 @@ public sealed partial class AudioEngine
         {
             RequestStop();
             Thread?.Join();
+            _before?.Thread?.Join(); // when this one never began
         }
 
         private void Run(bool opensAgain)

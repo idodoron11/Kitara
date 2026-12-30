@@ -75,6 +75,9 @@ public sealed partial class Player : IPlayer
         /// <summary>Whether the engine can start it.</summary>
         public bool IsReady { get; set; }
 
+        /// <summary>What the engine found when it opened it.</summary>
+        public AudioFileInfo? File { get; set; }
+
         /// <summary>Whether it is still to be found out if it is the one to follow.</summary>
         public bool IsHeld { get; set; }
 
@@ -311,6 +314,7 @@ public sealed partial class Player : IPlayer
         }
 
         next.IsReady = true;
+        next.File = opened.Result.File;
         JoinWhenReady();
         next.Done.TrySetResult(null); // unless it could not
     }
@@ -329,6 +333,12 @@ public sealed partial class Player : IPlayer
     private void JoinWhenReady()
     {
         if (_next is not { IsReady: true, IsHeld: false } next || _fade is not (null or { Then: AfterFade.Hold, SeekTo: null })) return;
+        if (!_engine.CanJoinPrepared)
+        {
+            StartNextAfterEnd();
+            return;
+        }
+
         try
         {
             _engine.JoinPrepared(next.Crossfade);
@@ -337,6 +347,47 @@ public sealed partial class Player : IPlayer
         {
             GiveUpNext(next, ex);
         }
+    }
+
+    /// <summary>
+    /// Goes on with a next file that can't start by itself, as the output has to change its rate for it, once the open one has
+    /// ended. For all the rest it is as if it had joined.
+    /// </summary>
+    private void StartNextAfterEnd()
+    {
+        if (_next is not { IsReady: true, IsHeld: false } next || _fade is not null || _current.State != PlayerState.Playing || IsWithoutOutput) return;
+        if (!_engine.HasEnded || _engine.CanJoinPrepared) return;
+        // Before the engine reports anything about it.
+        Interlocked.Increment(ref _openId);
+        _firstOnOutput = Interlocked.Increment(ref _heardFile);
+        AudioError error;
+        try
+        {
+            error = _engine.SwitchToPrepared();
+        }
+        catch (Exception ex)
+        {
+            GiveUpNext(next, ex);
+            return;
+        }
+
+        _next = null;
+        _equaliser = next.Equaliser;
+        next.Done.TrySetResult(null);
+        _joinCount++;
+        _brokenOnPause = null;
+        if (error == AudioError.None) error = _engine.Play();
+        LogPlaying(_logger, next.Path);
+        Publish(new PlayerSnapshot(PlayerState.Playing, next.Path, next.File?.Duration ?? TimeSpan.Zero, TimeSpan.Zero, null));
+        if (error != AudioError.None) LoseOutputOfSwitch(TimeSpan.Zero, error);
+        else _wentOnAt = _tickedAt = _time.GetTimestamp();
+    }
+
+    /// <summary>The output that was opened again at another rate for a file is not there.</summary>
+    private void LoseOutputOfSwitch(TimeSpan position, AudioError why)
+    {
+        LetGoOfOutput(position);
+        DoWithoutOutput(why);
     }
 
     /// <summary>From here on the open file stays the open one, until <see cref="JoinWhenReady"/>.</summary>
@@ -503,6 +554,15 @@ public sealed partial class Player : IPlayer
         }
 
         _brokenOnPause = null;
+        if (!_engine.CanJoinPrepared)
+        {
+            // The output can't play both at their rates, so this is as without a crossfade.
+            FadeOut(_fades.Replace, new Fade(AfterFade.Switch));
+            LogPlaying(_logger, path);
+            Publish(new PlayerSnapshot(PlayerState.Playing, path, file.Duration, TimeSpan.Zero, null));
+            return;
+        }
+
         var isSilent = _fade is { WaitsForAnother: true } && _engine.IsFadedOut; // for one that could not open: there is nothing left to overlap
         if (_fade is { WaitsForAnother: true } && !isSilent)
         {
@@ -640,6 +700,7 @@ public sealed partial class Player : IPlayer
         if (_engine.Play(fadeIn) == AudioError.None)
         {
             Publish(_current with { State = PlayerState.Playing, Position = _engine.Position });
+            StartNextAfterEnd(); // when it was paused there
             return;
         }
 
@@ -767,12 +828,17 @@ public sealed partial class Player : IPlayer
                 return;
             case AfterFade.Switch:
                 Interlocked.Increment(ref _heardFile); // before it can fail
-                _engine.SwitchToPrepared();
+                if (_engine.SwitchToPrepared() is var error and not AudioError.None)
+                {
+                    LoseOutputOfSwitch(fade.SeekTo ?? TimeSpan.Zero, error);
+                    return;
+                }
+
                 if (fade.SeekTo is { } position) _engine.Seek(position);
                 OpenNext();
                 break;
             case AfterFade.Hold when fade.SeekTo is not null:
-                _engine.SwitchToPrepared();
+                _engine.SwitchToPrepared(); // to a place in the open file: only another file can fail
                 break;
         }
 
@@ -856,6 +922,7 @@ public sealed partial class Player : IPlayer
         if (_fade is not { } fade)
         {
             StopIfEnded(); // else the next file starts when it is ready
+            StartNextAfterEnd();
             return;
         }
 

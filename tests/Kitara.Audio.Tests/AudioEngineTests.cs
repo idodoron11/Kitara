@@ -351,7 +351,7 @@ public sealed class AudioEngineTests : IDisposable
         capture.Drain(new float[480 * 2]);
         Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref reports) == 1, TimeSpan.FromSeconds(10)));
 
-        foreach (var follow in new Action[] { engine.SwitchToPrepared, () => engine.Seek(TimeSpan.FromSeconds(1)) })
+        foreach (var follow in new Action[] { () => engine.SwitchToPrepared(), () => engine.Seek(TimeSpan.FromSeconds(1)) })
         {
             follow();
             // The ring is full, so the producer tries to write each time it has looked for what to report.
@@ -476,7 +476,7 @@ public sealed class AudioEngineTests : IDisposable
 
         Assert.Equal(AudioError.UnreadableFile, engine.Prepare(Path.Combine(_folder, "missing.wav")).Error);
 
-        Assert.Throws<InvalidOperationException>(engine.SwitchToPrepared);
+        Assert.Throws<InvalidOperationException>(() => engine.SwitchToPrepared());
         Assert.Equal(48000 * 2, PlayToEnd(engine, capture).Length);
     }
 

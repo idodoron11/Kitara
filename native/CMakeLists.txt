@@ -33,6 +33,12 @@ FetchContent_Declare(libebur128
   SOURCE_SUBDIR kitara-no-cmake)
 FetchContent_MakeAvailable(miniaudio libebur128)
 
+# Everything includes the changed copy.
+include(cmake/patch_miniaudio.cmake)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS cmake/patch_miniaudio.cmake)
+set(KITARA_MINIAUDIO_DIR "${CMAKE_BINARY_DIR}/miniaudio")
+kitara_patch_miniaudio("${miniaudio_SOURCE_DIR}/miniaudio.h" "${KITARA_MINIAUDIO_DIR}/miniaudio.h")
+
 # Everything except the exported entry points is compiled once and shared by the library and the
 # test program, so the tests exercise the same objects that ship.
 add_library(kitara_audio_objects OBJECT
@@ -46,7 +52,7 @@ add_library(kitara_audio_objects OBJECT
   src/ka_devices.c
   src/ka_output.c
   src/miniaudio_impl.c)
-target_include_directories(kitara_audio_objects PUBLIC include src "${miniaudio_SOURCE_DIR}")
+target_include_directories(kitara_audio_objects PUBLIC include src "${KITARA_MINIAUDIO_DIR}")
 target_compile_definitions(kitara_audio_objects PRIVATE KA_BUILDING)
 
 # libebur128 (unused until milestone 06), compiled into the same library.
@@ -79,7 +85,7 @@ target_link_libraries(kitara_audio PRIVATE ${KITARA_SYSTEM_LIBS})
 
 enable_testing()
 add_executable(kitara_audio_tests tests/kitara_audio_tests.c tests/ring_with_steps.c $<TARGET_OBJECTS:kitara_audio_objects>)
-target_include_directories(kitara_audio_tests PRIVATE include src "${miniaudio_SOURCE_DIR}")
+target_include_directories(kitara_audio_tests PRIVATE include src "${KITARA_MINIAUDIO_DIR}")
 # The test program links the wrapper's objects directly, not the DLL: no dllimport.
 target_compile_definitions(kitara_audio_tests PRIVATE KA_BUILDING)
 target_link_libraries(kitara_audio_tests PRIVATE ${KITARA_SYSTEM_LIBS})

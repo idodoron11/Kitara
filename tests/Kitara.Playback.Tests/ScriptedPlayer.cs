@@ -156,7 +156,7 @@ public sealed class ScriptedPlayer : IPlayer
     /// <summary>The name of the chosen device when it is missing: what plays from now on plays on the default one.</summary>
     public string? MissingDevice { get; set; }
 
-    public void SetOutputDevice(AudioDevice? device) => OutputDevice = device;
+    public void SetOutputDevice(AudioDevice? device, bool isExclusive) => OutputDevice = device;
 
     /// <summary>The playing file reaches its end: the next one starts, if there is one and it is not held.</summary>
     public void End()

@@ -43,10 +43,10 @@ public sealed partial class Player
     /// <summary>The chosen device plays, or is to; not the default one in its place.</summary>
     private bool IsOnChosenDevice => _engine.OutputDevice is not null && _engine.MissingDevice is null;
 
-    public void SetOutputDevice(AudioDevice? device) => TryPost(() =>
+    public void SetOutputDevice(AudioDevice? device, bool isExclusive = false) => TryPost(() =>
     {
-        if (_engine.OutputDevice == device) return;
-        _engine.OutputDevice = device;
+        if (_engine.OutputDevice == device && _engine.OutputIsExclusive == isExclusive) return;
+        (_engine.OutputDevice, _engine.OutputIsExclusive) = (device, isExclusive);
         _missingDevice = null; // that was about another choice, as is the loss
         (_loss, _lost) = (null, null);
         if (!IsWithoutOutput) MoveOutput();

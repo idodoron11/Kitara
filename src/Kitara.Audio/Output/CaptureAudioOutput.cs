@@ -38,6 +38,9 @@ public sealed class CaptureAudioOutput() : NativeAudioOutput(NativeMethods.Backe
         }
     }
 
+    /// <summary>From here on it is a system on which no device can be opened exclusively.</summary>
+    public void ActAsSystemWithoutExclusive() => SupportsExclusive = false;
+
     /// <summary>Whether the system fails to say which devices it has. They can be opened all the same.</summary>
     public bool FailsToList { get; set; }
 
@@ -80,7 +83,7 @@ public sealed class CaptureAudioOutput() : NativeAudioOutput(NativeMethods.Backe
         Raise(NativeMethods.EventDefaultChanged, null);
     }
 
-    private protected override AudioOutputError FindDevice(AudioDevice? device, ref int sampleRate)
+    private protected override AudioOutputError FindDevice(AudioDevice? device, bool isExclusive, ref int sampleRate)
     {
         CaptureDevice? found;
         lock (_devicesLock)
@@ -88,12 +91,14 @@ public sealed class CaptureAudioOutput() : NativeAudioOutput(NativeMethods.Backe
             if (_devices is null && device is null) return AudioOutputError.None;
             found = device is null ? _default : _devices?.FirstOrDefault(other => other.Device.Id == device.Id);
             if (found is null) return AudioOutputError.NoOutputDevice;
-            if (sampleRate != 0 && sampleRate != found.SampleRate) return AudioOutputError.FormatUnsupported;
+            if (!isExclusive && sampleRate != 0 && sampleRate != found.SampleRate) return AudioOutputError.FormatUnsupported;
         }
 
         found.Opening?.Invoke();
         if (found.FailsToOpen) return AudioOutputError.NoOutputDevice;
-        sampleRate = found.SampleRate;
+        if (isExclusive && found.IsInUse) return AudioOutputError.DeviceInUse;
+        if (isExclusive && found.RefusesExclusive) return AudioOutputError.ExclusiveRefused;
+        if (!isExclusive || sampleRate == 0 || found.ExclusiveRates?.Contains(sampleRate) == false) sampleRate = found.SampleRate;
         lock (_devicesLock) (_open, _isOpenedAsDefault) = (found, device is null);
         return AudioOutputError.None;
     }
@@ -106,6 +111,15 @@ public sealed class CaptureAudioOutput() : NativeAudioOutput(NativeMethods.Backe
         if (Handle == 0 || channels == 0) return 0;
         fixed (float* frames = destination)
             return (int)NativeMethods.ka_output_capture_drain(Handle, frames, (uint)(destination.Length / channels));
+    }
+
+    /// <summary>As <see cref="Drain(Span{float})"/>, for an output that is open exclusively: the integers that the device gets.</summary>
+    public unsafe int Drain(Span<int> destination)
+    {
+        var channels = Format.Channels;
+        if (Handle == 0 || channels == 0) return 0;
+        fixed (int* frames = destination)
+            return (int)NativeMethods.ka_output_capture_drain_s32(Handle, frames, (uint)(destination.Length / channels));
     }
 
     /// <summary>Behaves as if the device disappeared: stops consuming and raises <see cref="NativeAudioOutput.DeviceLost"/>.</summary>
@@ -121,7 +135,17 @@ public sealed class CaptureAudioOutput() : NativeAudioOutput(NativeMethods.Backe
 }
 
 /// <summary>A device that <see cref="CaptureAudioOutput"/> acts as.</summary>
-/// <param name="SampleRate">Its own, which it always runs at.</param>
+/// <param name="SampleRate">Its own, which it always runs at in shared mode.</param>
 /// <param name="FailsToOpen">It is there, but cannot be opened.</param>
 /// <param name="Opening">Runs while it opens, on the thread that opens it: a slow device takes its time here.</param>
-public sealed record CaptureDevice(AudioDevice Device, int SampleRate, bool FailsToOpen = false, Action? Opening = null);
+public sealed record CaptureDevice(AudioDevice Device, int SampleRate, bool FailsToOpen = false, Action? Opening = null)
+{
+    /// <summary>What it takes when it is opened exclusively; null for every rate.</summary>
+    public IReadOnlyCollection<int>? ExclusiveRates { get; init; }
+
+    /// <summary>Another program uses it, so it can't be opened exclusively.</summary>
+    public bool IsInUse { get; init; }
+
+    /// <summary>It can't be opened exclusively at all.</summary>
+    public bool RefusesExclusive { get; init; }
+}

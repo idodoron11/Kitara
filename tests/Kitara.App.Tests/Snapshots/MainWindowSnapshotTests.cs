@@ -16,6 +16,7 @@ using Avalonia.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Kitara.Audio.Tests;
+using Kitara.Audio;
 using Kitara.Fields;
 using Kitara.Library;
 using Kitara.Platform;
@@ -233,6 +234,12 @@ public sealed class MainWindowSnapshotTests : MainWindowTestBase
         tabs.SelectedIndex = 3;
         Dispatcher.UIThread.RunJobs();
         CheckAtEveryScaling(preferences, "preferences-player");
+        if (AudioDevice.SupportsExclusive) // on the other systems the tab has no choice of the mode, as the images above show, so there is no such image of them
+        {
+            preferences.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "OutputMode").SelectedIndex = 1; // shows its warning
+            Check(preferences, "preferences-player-exclusive");
+        }
+
         tabs.SelectedIndex = 4;
         Dispatcher.UIThread.RunJobs();
         preferences.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "DoubleClickWhenPlaying").SelectedIndex = 1; // shows its note

@@ -1,4 +1,5 @@
 #include "ka_output.h"
+#include "ka_convert.h"
 #include "ka_crossfade.h"
 #include "ka_deck.h"
 #include "ka_equaliser.h"
@@ -61,6 +62,7 @@ struct ka_output {
     _Atomic uint32_t heldFrames;     /* silent ones the device has taken since a hold began */
     uint32_t channels;
     uint32_t sampleRate;
+    int isExclusive;                 /* the open consumer takes s32, and nobody else has the device */
     _Atomic uint64_t framesConsumed;
     _Atomic uint64_t underrunFrames; /* silence played while frames were expected */
     _Atomic int captureRunning;   /* capture: the consumer may read */
@@ -329,6 +331,7 @@ static void apply_fades(ka_output* o, float* frames, uint32_t frameCount)
 static uint32_t render(ka_output* o, float* dst, uint32_t frameCount, uint32_t* wanted)
 {
     *wanted = ka_fade_begin(&o->fade, ka_fade_begin(&o->cut, frameCount));
+    if (*wanted != 0) atomic_store(&o->heldFrames, 0); /* before a fade can end: the hold after it starts at 0 */
     o->equalised = 0;
     uint32_t got = read_decks(o, dst, *wanted);
     ka_gain_apply(&o->volume, dst, got, o->channels);
@@ -339,12 +342,9 @@ static uint32_t render(ka_output* o, float* dst, uint32_t frameCount, uint32_t* 
     return got;
 }
 
-/* The device's callback: renders, zeroes what is missing, and counts what the decks should have had. */
-static void on_data(ma_device* device, void* output, const void* input, ma_uint32 frameCount)
+/* What the device plays next: renders, zeroes what is missing, and counts what the decks should have had. */
+static void play(ka_output* o, ma_device* device, float* dst, uint32_t frameCount)
 {
-    ka_output* o = (ka_output*)device->pUserData;
-    float* dst = (float*)output;
-    (void)input;
     atomic_fetch_add_explicit(&o->ticks, 1, memory_order_relaxed);
     if (device->playback.internalSampleRate != o->sampleRate || atomic_load(&o->failed)) {
         /* The system has moved the stream to a device with another rate, which miniaudio would resample to; or the
@@ -352,10 +352,12 @@ static void on_data(ma_device* device, void* output, const void* input, ma_uint3
         memset(dst, 0, (size_t)frameCount * o->channels * sizeof(float));
         return;
     }
-    uint32_t held = atomic_exchange(&o->heldFrames, 0);
     uint32_t wanted;
     uint32_t got = render(o, dst, frameCount, &wanted);
-    if (wanted == 0) atomic_store(&o->heldFrames, held > UINT32_MAX - frameCount ? held : held + frameCount);
+    if (wanted == 0) { /* added in one step, as somebody may be waiting for the number to be reached */
+        uint32_t held = atomic_load(&o->heldFrames);
+        if (held <= UINT32_MAX - frameCount) atomic_store(&o->heldFrames, held + frameCount);
+    }
     if (got == frameCount) return;
     float* missing = dst + (size_t)got * o->channels;
     memset(missing, 0, (size_t)(frameCount - got) * o->channels * sizeof(float));
@@ -364,6 +366,34 @@ static void on_data(ma_device* device, void* output, const void* input, ma_uint3
     apply_fades(o, missing, wanted - got); /* a fade goes on, and so ends, without frames */
     if (expects_data(o))
         atomic_fetch_add_explicit(&o->underrunFrames, wanted - got, memory_order_relaxed);
+}
+
+/* In exclusive mode a device takes integers, which miniaudio would not make exactly. */
+static void to_device_format(const ka_output* o, void* frames, uint32_t frameCount)
+{
+    if (o->isExclusive) ka_f32_to_s32_exact(frames, frames, (size_t)frameCount * o->channels);
+}
+
+/* Frames of an exclusive device that has more channels than the sound: that is on the first ones, and the others are
+ * silent. miniaudio would mix it for all of them, and not exactly. */
+static void spread(const ka_output* o, int32_t* frames, uint32_t frameCount, uint32_t channels)
+{
+    if (channels == o->channels) return;
+    while (frameCount-- > 0) { /* from the last one on, as they are in the same place */
+        int32_t* to = frames + (size_t)frameCount * channels;
+        memmove(to, frames + (size_t)frameCount * o->channels, o->channels * sizeof *to);
+        memset(to + o->channels, 0, (channels - o->channels) * sizeof *to);
+    }
+}
+
+/* The device's callback. */
+static void on_data(ma_device* device, void* output, const void* input, ma_uint32 frameCount)
+{
+    ka_output* o = (ka_output*)device->pUserData;
+    (void)input;
+    play(o, device, (float*)output, frameCount);
+    to_device_format(o, output, frameCount);
+    spread(o, (int32_t*)output, frameCount, device->playback.channels);
 }
 
 /* ---------------------------------------------------------------- lifecycle */
@@ -476,19 +506,22 @@ KA_API int ka_output_list_devices(ka_output* o, ka_device* devices, int capacity
     return count < 0 ? list_devices(o->backend, devices, capacity) : count;
 }
 
-ma_device_config ka_output_device_config(ka_output* o, uint32_t channels, const ma_device_id* id)
+ma_device_config ka_output_device_config(ka_output* o, uint32_t channels, const ma_device_id* id, int exclusive, uint32_t sampleRate)
 {
     ma_device_config cfg = ma_device_config_init(ma_device_type_playback);
     cfg.playback.pDeviceID = id;                /* NULL: the default device, which Core Audio and PulseAudio follow by themselves */
-    cfg.playback.format = ma_format_f32;
-    cfg.playback.channels = channels;
-    cfg.playback.shareMode = ma_share_mode_shared;
-    cfg.sampleRate = 0;                         /* the device's own rate: Kitara resamples, not miniaudio */
+    /* From s32 with the device's own channels (0) miniaudio only cuts off bits. The search for a format then takes stereo if it can. */
+    cfg.playback.format = exclusive ? ma_format_s32 : ma_format_f32;
+    cfg.playback.channels = exclusive && o->context.backend == ma_backend_wasapi ? 0 : channels;
+    cfg.playback.shareMode = exclusive ? ma_share_mode_exclusive : ma_share_mode_shared;
+    cfg.sampleRate = exclusive ? sampleRate : 0; /* the device's own rate: Kitara resamples, not miniaudio */
     cfg.dataCallback = on_data;
     cfg.notificationCallback = on_notification;
     cfg.pUserData = o;
     cfg.noPreSilencedOutputBuffer = MA_TRUE;    /* on_data writes every sample */
     cfg.noClip = MA_TRUE;
+    /* Else miniaudio asks for a period more than it has written, and a stop loses that: has_played_out counts only what the device holds. */
+    cfg.noFixedSizedCallback = exclusive != 0;
     cfg.wasapi.noAutoConvertSRC = MA_TRUE;      /* the Windows mixer never resamples behind Kitara's back */
     cfg.wasapi.noAutoStreamRouting = MA_TRUE;   /* nor does miniaudio, moving to another default device: the host reopens */
     return cfg;
@@ -498,10 +531,31 @@ ma_device* ka_output_device(ka_output* o) { return &o->device; }
 ma_context* ka_output_context(ka_output* o) { return &o->context; }
 ka_device_watch* ka_output_device_watch(ka_output* o) { return o->deviceWatch; }
 
+static ma_result init_device(ka_output* o, uint32_t channels, const ma_device_id* id, int exclusive, uint32_t sampleRate)
+{
+    ma_device_config cfg = ka_output_device_config(o, channels, id, exclusive, sampleRate);
+    ma_result result = ma_device_init(&o->context, &cfg, &o->device);
+    if (result != MA_SUCCESS || o->device.sampleRate == o->device.playback.internalSampleRate) return result;
+    ma_device_uninit(&o->device); /* not every system refuses a rate: miniaudio would resample */
+    return MA_FORMAT_NOT_SUPPORTED;
+}
+
+/* Exclusively, at the rate or, if the device says that it doesn't have that, at its own one. */
+static int open_exclusively(ka_output* o, uint32_t channels, uint32_t sampleRate, const ma_device_id* id)
+{
+    ma_result result = init_device(o, channels, id, 1, sampleRate);
+    if (result == MA_FORMAT_NOT_SUPPORTED && sampleRate != 0) result = init_device(o, channels, id, 1, 0);
+    if (result == MA_SUCCESS) return KA_OK;
+    if (result == MA_BUSY) return KA_ERROR_DEVICE_IN_USE;
+    return result == MA_UNAVAILABLE || ka_device_watch_is_gone(o->deviceWatch, id) ? KA_ERROR_NO_DEVICE : KA_ERROR_EXCLUSIVE_REFUSED;
+}
+
 /* Opens the consumer and empty decks for it. What happens to the sound on the way (the route, the fades) is the caller's. */
-static int open_consumer(ka_output* o, uint32_t channels, uint32_t sampleRate, const char* deviceId)
+static int open_consumer(ka_output* o, uint32_t channels, uint32_t sampleRate, const char* deviceId, int exclusive)
 {
     uint32_t rate = sampleRate;
+    if (exclusive && channels != 2) return KA_ERROR_INVALID_ARGUMENT;
+    if (exclusive && !deviceId && o->backend != KA_BACKEND_CAPTURE) return KA_ERROR_INVALID_ARGUMENT; /* nobody loses a device that wasn't named */
     atomic_store(&o->failed, 0);
     if (o->backend == KA_BACKEND_CAPTURE) {
         if (rate == 0) rate = CAPTURE_DEFAULT_RATE;
@@ -513,12 +567,13 @@ static int open_consumer(ka_output* o, uint32_t channels, uint32_t sampleRate, c
         /* Before it opens: a change in between is then only noticed twice. */
         if (o->followsDefault && o->deviceWatch && ka_devices_get_default(&o->context, &info) == 0) o->defaultId = info.id;
 
-        ma_device_config cfg = ka_output_device_config(o, channels, deviceId ? &id : NULL);
-        if (ma_device_init(&o->context, &cfg, &o->device) != MA_SUCCESS) return KA_ERROR_NO_DEVICE;
+        int opened = exclusive ? open_exclusively(o, channels, sampleRate, &id)
+            : init_device(o, channels, deviceId ? &id : NULL, 0, 0) == MA_SUCCESS ? KA_OK : KA_ERROR_NO_DEVICE;
+        if (opened != KA_OK) return opened;
         o->deviceOpen = 1;
         ka_output_watch_for(o, &o->device.playback.id); /* the default one's too */
         rate = o->device.sampleRate;
-        if (sampleRate != 0 && sampleRate != rate) {
+        if (!exclusive && sampleRate != 0 && sampleRate != rate) {
             ka_output_close(o);
             return KA_ERROR_FORMAT_UNSUPPORTED;
         }
@@ -533,6 +588,7 @@ static int open_consumer(ka_output* o, uint32_t channels, uint32_t sampleRate, c
     o->decksReady = 1;
     o->channels = channels;
     o->sampleRate = rate;
+    o->isExclusive = exclusive != 0;
     ma_mutex_lock(&o->equaliserLock);
     for (int i = 0; i < DECKS; i++) ka_equaliser_open(&o->equalisers[i], rate, rate / RAMPS_PER_SECOND);
     ma_mutex_unlock(&o->equaliserLock);
@@ -541,11 +597,11 @@ static int open_consumer(ka_output* o, uint32_t channels, uint32_t sampleRate, c
     return KA_OK;
 }
 
-KA_API int ka_output_open(ka_output* o, uint32_t channels, uint32_t sampleRate, const char* deviceId, uint32_t* actualSampleRate)
+KA_API int ka_output_open(ka_output* o, uint32_t channels, uint32_t sampleRate, const char* deviceId, int exclusive, uint32_t* actualSampleRate)
 {
     if (!o || channels == 0 || channels > MAX_CHANNELS) return KA_ERROR_INVALID_ARGUMENT;
     ka_output_close(o);
-    int result = open_consumer(o, channels, sampleRate, deviceId);
+    int result = open_consumer(o, channels, sampleRate, deviceId, exclusive);
     if (result != KA_OK) return result;
     uint32_t ramp = o->sampleRate / RAMPS_PER_SECOND;
     ka_fade_init(&o->fade, ramp);
@@ -557,12 +613,12 @@ KA_API int ka_output_open(ka_output* o, uint32_t channels, uint32_t sampleRate, 
     return KA_OK;
 }
 
-KA_API int ka_output_reopen(ka_output* o, uint32_t sampleRate, const char* deviceId, uint32_t* actualSampleRate)
+KA_API int ka_output_reopen(ka_output* o, uint32_t sampleRate, const char* deviceId, int exclusive, uint32_t* actualSampleRate)
 {
     if (!o || !o->decksReady) return KA_ERROR_NOT_OPEN;
     uint32_t channels = o->channels, from = o->sampleRate;
     ka_output_close(o);
-    int result = open_consumer(o, channels, sampleRate, deviceId);
+    int result = open_consumer(o, channels, sampleRate, deviceId, exclusive);
     if (result != KA_OK) return result;
     uint32_t to = o->sampleRate, ramp = to / RAMPS_PER_SECOND;
     ka_fade_change_rate(&o->fade, ramp, from, to);
@@ -658,6 +714,7 @@ KA_API void ka_output_close(ka_output* o)
         ma_mutex_unlock(&o->equaliserLock);
     }
     o->channels = o->sampleRate = 0;
+    o->isExclusive = 0;
 }
 
 /* ---------------------------------------------------------------- producer side */
@@ -795,7 +852,7 @@ KA_API void ka_output_silence(ka_output* o)
 static int has_played_out(ka_output* o)
 {
     if (!o->deviceOpen) return 1;
-    return atomic_load(&o->heldFrames) >= ka_devices_lost_on_close(o->context.backend, o->device.playback.internalPeriodSizeInFrames, o->device.playback.internalPeriods);
+    return atomic_load(&o->heldFrames) >= ka_devices_lost_on_close(o->context.backend, o->isExclusive, o->device.playback.internalPeriodSizeInFrames, o->device.playback.internalPeriods);
 }
 
 KA_API int ka_output_is_silenced(ka_output* o)
@@ -846,6 +903,14 @@ KA_API uint32_t ka_output_capture_drain(ka_output* o, float* dst, uint32_t frame
     atomic_store(&o->draining, 1);
     uint32_t got = atomic_load(&o->captureRunning) ? drain(o, dst, frameCount) : 0;
     atomic_store(&o->draining, 0);
+    return got;
+}
+
+KA_API uint32_t ka_output_capture_drain_s32(ka_output* o, int32_t* dst, uint32_t frameCount)
+{
+    if (!o || !o->isExclusive) return 0;
+    uint32_t got = ka_output_capture_drain(o, (float*)dst, frameCount);
+    to_device_format(o, dst, got);
     return got;
 }
 
