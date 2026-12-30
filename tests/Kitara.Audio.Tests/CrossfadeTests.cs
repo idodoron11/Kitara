@@ -647,6 +647,63 @@ public sealed class CrossfadeTests : IDisposable
         }
     }
 
+    /// <summary>Its producer had noticed that it failed while it was the open one, and was then held up until it was left.</summary>
+    [Fact]
+    public async Task A_file_that_was_left_has_no_failure_however_late_that_is_looked_at()
+    {
+        var output = new BreaksOnce(_capture);
+        _engine.Dispose();
+        _engine = StartEngine(output);
+        var failures = 0;
+        _engine.Failed += (_, _) => Interlocked.Increment(ref failures);
+        Start(Left(4));
+        await FollowWithAsync(Right(5), Of(2));
+        Take(Rate * 9 / 4);
+        Assert.True(_capture.IsOverlapping);
+        output.Breaks = true;
+        Take(Rate / 4); // which makes room to write
+        Assert.True(output.IsInWrite.Wait(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken), "the first is being written");
+
+        lock (EndLockOf(_engine))
+        {
+            output.GoesOn.Set();
+            Assert.True(output.IsBroken.Wait(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken), "the first has failed");
+            Thread.Sleep(100); // it reports that at once, and now waits for the lock
+            _engine.FollowJoin();
+        }
+
+        _engine.Close(); // waits for it
+        Assert.Equal(0, failures);
+    }
+
+    /// <summary>Fails one write to the first deck, once the test lets it.</summary>
+    private sealed class BreaksOnce(IAudioOutput inner) : ForwardingOutput(inner)
+    {
+        public volatile bool Breaks;
+
+        public ManualResetEventSlim IsInWrite { get; } = new();
+
+        public ManualResetEventSlim GoesOn { get; } = new();
+
+        /// <summary>The producer of the first file has noticed it.</summary>
+        public ManualResetEventSlim IsBroken { get; } = new();
+
+        public override int Write(ReadOnlySpan<float> frames, int deck)
+        {
+            if (!Breaks || deck != 0) return base.Write(frames, deck);
+            Breaks = false;
+            IsInWrite.Set();
+            GoesOn.Wait(TimeSpan.FromSeconds(20));
+            throw new IOException("It is broken.");
+        }
+
+        public override void MarkEndOfStream(int deck, bool isComplete)
+        {
+            base.MarkEndOfStream(deck, isComplete);
+            if (deck == 0 && !isComplete) IsBroken.Set();
+        }
+    }
+
     [Fact]
     public async Task Files_crossfade_on_a_device_that_runs_in_real_time_without_an_underrun()
     {

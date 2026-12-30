@@ -9,17 +9,17 @@ namespace Kitara.Audio.Tests;
 internal sealed class EndedFiles : ILogger<AudioEngine>
 {
     private readonly ThreadLocal<string?> _logged = new();
-    private readonly List<string?> _paths = [];
+    private readonly List<string> _paths = [];
 
-    /// <summary>In the order in which <see cref="AudioEngine.Ended"/> was raised.</summary>
-    public string?[] Paths
+    /// <summary>In the order in which <see cref="AudioEngine.Ended"/> was raised; "?" for an end that no path was logged for.</summary>
+    public string[] Paths
     {
         get { lock (_paths) return [.. _paths]; }
     }
 
     public void Listen(AudioEngine engine) => engine.Ended += (_, _) =>
     {
-        lock (_paths) _paths.Add(_logged.Value);
+        lock (_paths) _paths.Add(_logged.Value ?? "?");
     };
 
     public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
@@ -28,6 +28,8 @@ internal sealed class EndedFiles : ILogger<AudioEngine>
 
     public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
     {
-        if (state is IReadOnlyList<KeyValuePair<string, object?>> values && values.FirstOrDefault(value => value.Key == "Path").Value is string path) _logged.Value = path;
+        _logged.Value = eventId.Name == "LogEnded" && state is IReadOnlyList<KeyValuePair<string, object?>> values
+            ? values.FirstOrDefault(value => value.Key == "Path").Value as string
+            : null; // other lines have a path too
     }
 }
