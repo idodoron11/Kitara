@@ -11,7 +11,9 @@ public sealed class NoDeviceOutput : IAudioOutput
 
     public bool IsSilenced => false;
 
-    public AudioOutputResult Reopen(AudioDevice? device) => new(AudioOutputError.NotOpen, default);
+    public bool SupportsExclusive => true;
+
+    public AudioOutputResult Reopen(AudioDevice? device, int sampleRate, bool isExclusive) => new(AudioOutputError.NotOpen, default);
 
     public bool HasDefaultMoved => false;
 

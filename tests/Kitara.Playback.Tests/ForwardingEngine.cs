@@ -29,7 +29,9 @@ internal abstract class ForwardingEngine(IAudioEngine inner) : IAudioEngine
 
     public void PrepareSeek(TimeSpan position) => inner.PrepareSeek(position);
 
-    public void SwitchToPrepared() => inner.SwitchToPrepared();
+    public virtual bool CanJoinPrepared => inner.CanJoinPrepared;
+
+    public AudioError SwitchToPrepared() => inner.SwitchToPrepared();
 
     public virtual AudioError Play(TimeSpan fadeIn) => inner.Play(fadeIn);
 
@@ -42,6 +44,8 @@ internal abstract class ForwardingEngine(IAudioEngine inner) : IAudioEngine
     public void Seek(TimeSpan position) => inner.Seek(position);
 
     public AudioDevice? OutputDevice { get => inner.OutputDevice; set => inner.OutputDevice = value; }
+
+    public bool OutputIsExclusive { get => inner.OutputIsExclusive; set => inner.OutputIsExclusive = value; }
 
     public AudioDevice? MissingDevice => inner.MissingDevice;
 

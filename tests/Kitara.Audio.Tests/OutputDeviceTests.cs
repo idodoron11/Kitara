@@ -696,7 +696,7 @@ public sealed class OutputDeviceTests : IDisposable
     public void Listing_the_devices_of_this_computer_opens_none()
     {
         // There may be none, as in CI; each that there is can be told apart and shown.
-        var devices = AudioDevice.List();
+        var devices = AudioDevice.List().Devices;
 
         Assert.All(devices, device => Assert.False(string.IsNullOrWhiteSpace(device.Id) || string.IsNullOrWhiteSpace(device.Name)));
         Assert.Equal(devices.Count, devices.Select(device => device.Id).Distinct().Count());

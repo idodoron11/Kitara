@@ -5,8 +5,8 @@ namespace Kitara.Audio;
 /// <summary>
 /// The product <see cref="IAudioEngine"/>: each file has a deck of the output, and a producer thread
 /// ("kitara-producer") that decodes it with Kitara's FFmpeg and keeps that deck full. Two files can be
-/// open: the one that plays, and beside it the one prepared to follow it or the one that still fades out. Shared mode: the output opens at
-/// the device's own rate and Kitara resamples to it.
+/// open: the one that plays, and beside it the one prepared to follow it or the one that still fades out. In shared mode the output opens at
+/// the device's own rate and Kitara resamples to it; exclusively it opens at that of the file.
 /// </summary>
 public sealed partial class AudioEngine : IAudioEngine
 {
@@ -95,15 +95,14 @@ public sealed partial class AudioEngine : IAudioEngine
         var opened = FFmpegDecoder.Open(path, reading.Token, out var decoder);
         if (!opened.Succeeded) return OpenFailed(path, opened);
 
-        var output = _output.Open(new AudioFormat(0, Channels), FindOutputDevice());
+        var output = OpenOutput(FindOutputDevice(), decoder!.Info.SampleRate, (device, rate, isExclusive) => _output.Open(new AudioFormat(rate, Channels, isExclusive), device));
         if (!output.Succeeded)
         {
-            decoder!.Dispose();
+            decoder.Dispose();
             return OpenFailed(path, AudioOpenResult.Failed(ErrorOf(output), $"The output device could not be opened ({output.Error})."));
         }
-        LogOutputOpened(_logger, output.Format.SampleRate, output.Format.Channels);
 
-        var configured = ConfigureDecoder(path, decoder!, output.Format.SampleRate);
+        var configured = ConfigureDecoder(path, decoder, output.Format.SampleRate);
         if (!configured.Succeeded)
         {
             _output.Close();
@@ -112,7 +111,7 @@ public sealed partial class AudioEngine : IAudioEngine
 
         _sampleRate = output.Format.SampleRate;
         Array.Clear(_written);
-        var file = new OpenedFile(this, path, opened.File!, decoder!, deck: 0, _sampleRate, reading, equaliser);
+        var file = new OpenedFile(this, path, opened.File!, decoder, deck: 0, _sampleRate, reading, equaliser);
         GiveDeckEqualiser(file);
 
         // Fill the deck before returning, so the first frame is ready the moment Play starts the output.
@@ -120,7 +119,7 @@ public sealed partial class AudioEngine : IAudioEngine
         if (file.Producer.Prefill() is { } prefill)
         {
             _output.Close();
-            decoder!.Dispose();
+            decoder.Dispose();
             _sampleRate = 0;
             return OpenFailed(path, prefill);
         }
@@ -147,17 +146,18 @@ public sealed partial class AudioEngine : IAudioEngine
     }
 
     /// <summary>Opens <paramref name="path"/> for an output that is open and decodes its first frames, touching nothing that plays. Any thread.</summary>
-    private AudioOpenResult Load(string path, IFileEqualiser? equaliser, int deck, int outputRate, CancellationTokenSource reading, out OpenedFile? file)
+    private AudioOpenResult Load(string path, IFileEqualiser? equaliser, int deck, Func<int, int> rateFor, CancellationTokenSource reading, out OpenedFile? file)
     {
         file = null;
         var opened = FFmpegDecoder.Open(path, reading.Token, out var decoder);
         if (!opened.Succeeded) return OpenFailed(path, opened);
-        var configured = ConfigureDecoder(path, decoder!, outputRate);
+        var outputRate = rateFor(decoder!.Info.SampleRate);
+        var configured = ConfigureDecoder(path, decoder, outputRate);
         if (!configured.Succeeded) return OpenFailed(path, configured);
-        var loaded = new OpenedFile(this, path, opened.File!, decoder!, deck, outputRate, reading, equaliser);
+        var loaded = new OpenedFile(this, path, opened.File!, decoder, deck, outputRate, reading, equaliser);
         if (loaded.Producer.DecodeFirst() is { } failed)
         {
-            decoder!.Dispose();
+            decoder.Dispose();
             return OpenFailed(path, failed);
         }
 
@@ -171,7 +171,7 @@ public sealed partial class AudioEngine : IAudioEngine
     {
         file.StartWritten = _written[file.Deck];
         GiveDeckEqualiser(file); // before its frames, so the first has it
-        if (file.Producer.OutputRate == _sampleRate)
+        if (file.Producer.OutputRate == _sampleRate && !file.WaitsToBeOpened)
         {
             file.Producer.FlushOutput();
             file.Producer.Start();
@@ -195,11 +195,11 @@ public sealed partial class AudioEngine : IAudioEngine
         _place = null;
         CancelLengthCount(open); // from here on a length is of the prepared file
         var loading = new Loading();
-        var opened = Load(path, equaliser, 1 - open.Deck, _sampleRate, loading.Reading, out var file);
+        var opened = Load(path, equaliser, 1 - open.Deck, RateForFiles(), loading.Reading, out var file);
         if (file is null) return opened;
-        if (_fading is { HasLeftDeck: false })
+        if (_fading is { HasLeftDeck: false } || !HasRateFor(file))
         {
-            loading.Finish(file); // its deck is still heard, until the switch
+            loading.Finish(file); // its deck is still heard, or the output runs at another rate, until the switch
             _loading = loading;
         }
         else
@@ -213,7 +213,7 @@ public sealed partial class AudioEngine : IAudioEngine
     public Task<AudioOpenResult> PrepareNextAsync(string path, IFileEqualiser? equaliser = null)
     {
         var open = OpenFileToFollow();
-        var (deck, rate, fading) = (1 - open.Deck, _sampleRate, _fading);
+        var (deck, rate, fading) = (1 - open.Deck, RateForFiles(), _fading);
         var loading = _loading = new Loading();
         var done = new TaskCompletionSource<AudioOpenResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         StartFileThread("kitara-prepare", () =>
@@ -249,9 +249,12 @@ public sealed partial class AudioEngine : IAudioEngine
         return _file;
     }
 
+    public bool CanJoinPrepared => (_next ?? _loading?.File) is not { } file || HasRateFor(file);
+
     public void JoinPrepared(Crossfade? crossfade = null)
     {
         if (_file is not { } open) throw new InvalidOperationException("Nothing is prepared.");
+        if (!CanJoinPrepared) throw new InvalidOperationException("The output has to change its rate first.");
         if (_next is null)
         {
             var file = _loading?.Take() ?? throw new InvalidOperationException("Nothing is prepared.");
@@ -308,6 +311,7 @@ public sealed partial class AudioEngine : IAudioEngine
     public void CrossfadeToPrepared(Crossfade crossfade)
     {
         if (_fading is { HasLeftDeck: false }) throw new InvalidOperationException("The file before the open one is still heard.");
+        if (!CanJoinPrepared) throw new InvalidOperationException("The output has to change its rate first.");
         if (_next is null && _loading?.Take() is { } waiting)
         {
             _loading = null;
@@ -386,7 +390,7 @@ public sealed partial class AudioEngine : IAudioEngine
         _output.MarkEndOfStream(file.Deck, isComplete: false); // of the old place
     }
 
-    public void SwitchToPrepared()
+    public AudioError SwitchToPrepared()
     {
         if (_place is { } place)
         {
@@ -400,9 +404,10 @@ public sealed partial class AudioEngine : IAudioEngine
             // finds the new frames. The rest is left to the producer, so a slow disk doesn't hold up Play.
             file.Producer.FlushOutput();
             file.Producer.Start();
-            return;
+            return AudioError.None;
         }
 
+        if (!CanJoinPrepared) return SwitchAtItsRate();
         if (_next is null && _loading?.Take() is { } waiting)
         {
             _loading = null;
@@ -414,6 +419,7 @@ public sealed partial class AudioEngine : IAudioEngine
         old.StopProducer();
         MakeNextTheOpenFile(playNow: true);
         CloseFile(old);
+        return AudioError.None;
     }
 
     /// <summary>Takes the file that is still heard beside the open one away, at once: no click only when nothing sounds.</summary>
@@ -457,7 +463,9 @@ public sealed partial class AudioEngine : IAudioEngine
 
     private void CountLengthIfEstimated(OpenedFile file)
     {
-        if (file.Info.DurationEstimated) StartLengthCount(file);
+        if (!file.Info.DurationEstimated || file.IsLengthCounted) return;
+        file.IsLengthCounted = true;
+        StartLengthCount(file);
     }
 
     private void CancelLengthCount(OpenedFile file)
@@ -564,6 +572,8 @@ public sealed partial class AudioEngine : IAudioEngine
         _place = null;
         if (_file is { } file)
         {
+            // Else the end of a file would be lost with what an exclusive device has not played yet. In shared mode closing waits for that.
+            if (_isRunning && _exclusiveDevice is not null && file.Producer.HasEnded) WaitForSilence();
             _fading?.LeaveDeck();
             _fading = null;
             file.StopProducer();
@@ -572,6 +582,7 @@ public sealed partial class AudioEngine : IAudioEngine
             lock (_positionLock) (_file, _heldPosition) = (null, null);
             _output.Close();
             _sampleRate = 0;
+            _exclusiveDevice = null;
             CloseFile(file);
         }
         JoinFileThreads(); // last: the sound has stopped by now, also when a slow disk holds one up
@@ -586,7 +597,9 @@ public sealed partial class AudioEngine : IAudioEngine
     }
 
     private static AudioError ErrorOf(AudioOutputResult failed) =>
-        failed.Error == AudioOutputError.NoOutputDevice ? AudioError.NoOutputDevice : AudioError.OutputFailed;
+        failed.Error is AudioOutputError.NoOutputDevice or AudioOutputError.DeviceInUse or AudioOutputError.ExclusiveRefused
+            ? AudioError.NoOutputDevice
+            : AudioError.OutputFailed;
 
     private AudioOpenResult OpenFailed(string path, AudioOpenResult result)
     {
@@ -660,6 +673,9 @@ public sealed partial class AudioEngine : IAudioEngine
 
         /// <summary>Cancelled when its exact length is of no interest any more.</summary>
         public CancellationTokenSource LengthCount { get; } = new();
+
+        /// <summary>That has begun.</summary>
+        public bool IsLengthCounted { get; set; }
 
         /// <summary>Another file is the open one now, and this only fades out: its own producer closes it once the output is done with it.</summary>
         public bool IsLeft
@@ -735,6 +751,15 @@ public sealed partial class AudioEngine : IAudioEngine
 
         public CancellationTokenSource Reading { get; } = new();
 
+        /// <summary>The file, once it is open and as long as nobody has taken it.</summary>
+        public OpenedFile? File
+        {
+            get
+            {
+                lock (_lock) return _file;
+            }
+        }
+
         public void Finish(OpenedFile? file)
         {
             lock (_lock)
@@ -760,14 +785,15 @@ public sealed partial class AudioEngine : IAudioEngine
             lock (_lock)
             {
                 _isDropped = true;
+                _file?.StopProducer(); // one that was in the deck before
                 _file?.Decoder.Dispose();
                 _file = null;
             }
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Information, Message = "Output opened: {SampleRate} Hz, {Channels} ch, f32, shared mode")]
-    private static partial void LogOutputOpened(ILogger logger, int sampleRate, int channels);
+    [LoggerMessage(Level = LogLevel.Information, Message = "Output opened: {SampleRate} Hz, {Channels} ch, {Mode}")]
+    private static partial void LogOutputOpened(ILogger logger, int sampleRate, int channels, string mode);
 
     [LoggerMessage(Level = LogLevel.Information, Message = "Opened {Path}: {Codec}, {SampleRate} Hz, {Channels} ch, {Duration}; output {OutputRate} Hz, resampler {Resampler}")]
     private static partial void LogFileOpened(ILogger logger, string path, string codec, int sampleRate, int channels, TimeSpan duration, int outputRate, string resampler);

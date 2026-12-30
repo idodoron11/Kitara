@@ -11,7 +11,7 @@ namespace Kitara.Audio;
 /// The control calls (<see cref="Open"/>, <see cref="Prepare"/>, <see cref="PrepareNextAsync"/>, <see cref="JoinPrepared"/>,
 /// <see cref="HoldJoin"/>, <see cref="FollowJoin"/>, <see cref="DropPrepared"/>, <see cref="PrepareSeek"/>, <see cref="SwitchToPrepared"/>,
 /// <see cref="EndCrossfadeAsync"/>, <see cref="CrossfadeToPrepared"/>,
-/// <see cref="OutputDevice"/>, <see cref="ReopenOutput"/>, <see cref="HasDefaultDeviceMoved"/>,
+/// <see cref="CanJoinPrepared"/>, <see cref="OutputDevice"/>, <see cref="OutputIsExclusive"/>, <see cref="ReopenOutput"/>, <see cref="HasDefaultDeviceMoved"/>,
 /// <see cref="Play"/>, <see cref="FadeOut"/>, <see cref="Pause"/>, <see cref="Seek"/>, <see cref="Close"/>, <see cref="IDisposable.Dispose"/>)
 /// come from one thread at a time (Playback's own thread).
 /// <see cref="Position"/>, <see cref="HasOutputFailed"/> and <see cref="OutputTicks"/> may be read, and <see cref="SetVolume"/> and <see cref="UpdateEqualiser"/> called, from any thread. <see cref="Ended"/>, <see cref="Joined"/>, <see cref="FadedOut"/> and <see cref="Failed"/>
@@ -20,8 +20,7 @@ namespace Kitara.Audio;
 public interface IAudioEngine : IDisposable
 {
     /// <summary>
-    /// Closes any open file, then opens <paramref name="path"/> and the output at the output's own
-    /// rate, and fills its deck. Does not start: call <see cref="Play"/>. Never throws for a bad file.
+    /// Closes any open file, then opens <paramref name="path"/> and the output, and fills its deck. Does not start: call <see cref="Play"/>. Never throws for a bad file.
     /// </summary>
     /// <param name="equaliser">The file's own, which it has from its first frame, whatever plays beside it; null for none.</param>
     AudioOpenResult Open(string path, IFileEqualiser? equaliser = null);
@@ -55,8 +54,14 @@ public interface IAudioEngine : IDisposable
     /// Without a length, or when the file is over before, it follows at the end. Asked for again, the last way counts.
     /// </summary>
     /// <param name="crossfade">How the two overlap; null for not at all.</param>
-    /// <exception cref="InvalidOperationException">Nothing is prepared.</exception>
+    /// <exception cref="InvalidOperationException">Nothing is prepared, or not <see cref="CanJoinPrepared"/>.</exception>
     void JoinPrepared(Crossfade? crossfade = null);
+
+    /// <summary>
+    /// False when the prepared file can't start beside or directly after the open one, since the output, open exclusively, has to change its rate for it:
+    /// then the open one ends (<see cref="Ended"/>), and <see cref="SwitchToPrepared"/> goes on with it after a short gap.
+    /// </summary>
+    bool CanJoinPrepared { get; }
 
     /// <summary>
     /// Keeps the prepared file from starting by itself, until <see cref="JoinPrepared"/>. True as well when
@@ -88,10 +93,12 @@ public interface IAudioEngine : IDisposable
     /// <summary>
     /// Ends a crossfade under way, without the rest of the file before. Goes to the prepared position; or without one puts the prepared file, at its start, in the place of
     /// the open one, which it closes, whatever is left of that. The output goes on as it was: playing, faded
-    /// out, or stopped.
+    /// out, or stopped. Only when the prepared file needs another rate (<see cref="CanJoinPrepared"/>) is it stopped then: what it took before is played
+    /// to its end, it is opened again at that rate, and <see cref="Play"/> starts the file.
     /// </summary>
+    /// <returns>Why there is no output now; every file is closed then.</returns>
     /// <exception cref="InvalidOperationException">Nothing is prepared.</exception>
-    void SwitchToPrepared();
+    AudioError SwitchToPrepared();
 
     /// <summary>
     /// Cuts a crossfade under way short: the file before the open one falls silent within 5 ms, without a click, also when the disk
@@ -112,7 +119,7 @@ public interface IAudioEngine : IDisposable
     /// what is left of it if that is less: <see cref="Joined"/> follows, and <see cref="FollowJoin"/> is due then. When the open one is over it starts whole.
     /// Until it has started, <see cref="HoldJoin"/> takes this back.
     /// </summary>
-    /// <exception cref="InvalidOperationException">Nothing is prepared, or a file before the open one is still heard: <see cref="EndCrossfadeAsync"/> comes first.</exception>
+    /// <exception cref="InvalidOperationException">Nothing is prepared, not <see cref="CanJoinPrepared"/>, or a file before the open one is still heard: <see cref="EndCrossfadeAsync"/> comes first.</exception>
     void CrossfadeToPrepared(Crossfade crossfade);
 
     /// <summary>
@@ -150,11 +157,18 @@ public interface IAudioEngine : IDisposable
     /// </summary>
     AudioDevice? OutputDevice { get; set; }
 
+    /// <summary>
+    /// Whether the chosen device is to be opened exclusively: at the rate of the file, so that nothing is resampled, unless the device refuses that rate. Off, as
+    /// at first, the default device, one that plays in place of a missing one, and a system that doesn't offer it: shared mode. Holds from the next
+    /// <see cref="Open"/> or <see cref="ReopenOutput"/> on.
+    /// </summary>
+    bool OutputIsExclusive { get; set; }
+
     /// <summary>The chosen device when the output was opened last and it wasn't there, so that the default one plays; else null.</summary>
     AudioDevice? MissingDevice { get; }
 
     /// <summary>
-    /// Goes on with the device that <see cref="OutputDevice"/> now says, at its own rate, from the same position, with a short gap: playing, paused,
+    /// Goes on with the device that <see cref="OutputDevice"/> now says, as <see cref="OutputIsExclusive"/> says, from the same position, with a short gap: playing, paused,
     /// or in the middle of a fade or a crossfade. A file that waits to follow stays prepared, but is held back
     /// (<see cref="HoldJoin"/>), and so is one that was to fade in now. Does nothing while no file is open.
     /// </summary>

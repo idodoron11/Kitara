@@ -5,7 +5,7 @@ namespace Kitara.Audio;
 /// decks, 0 and 1, each with the frames of one file: one plays while the next file waits in the other,
 /// and where the stream of the first ends, the second can follow without a gap (<see cref="SetJoin"/>), or
 /// begin before that so that both are heard together (<see cref="SetOverlappingJoin"/>).
-/// Implementations: <see cref="DeviceAudioOutput"/> (a device of the system, shared mode),
+/// Implementations: <see cref="DeviceAudioOutput"/> (a device of the system),
 /// <see cref="CaptureAudioOutput"/> (tests drain it on demand) and <see cref="NullAudioOutput"/>
 /// (miniaudio's null backend, for lifecycle tests).
 /// </summary>
@@ -22,7 +22,13 @@ public interface IAudioOutput : IDisposable
     /// <summary>The devices it can be opened on now. It can take a while. Empty when there are none; null when the system doesn't say.</summary>
     IReadOnlyList<AudioDevice>? ListDevices();
 
-    /// <summary>Opens the output. A sample rate of 0 asks for the device's own rate.</summary>
+    /// <summary>Whether a device can be opened exclusively.</summary>
+    bool SupportsExclusive { get; }
+
+    /// <summary>
+    /// Opens the output. A sample rate of 0 asks for the device's own rate. In shared mode a device has only that one. Exclusively it runs at
+    /// the rate asked for, or at its own when it refuses that. Only a named device can be had exclusively.
+    /// </summary>
     /// <param name="device">One of <see cref="ListDevices"/>, or as saved from there; null for the system's default device.</param>
     /// <returns>The format the output actually runs at, or why it could not open.</returns>
     AudioOutputResult Open(AudioFormat format, AudioDevice? device = null);
@@ -37,12 +43,12 @@ public interface IAudioOutput : IDisposable
     bool IsSilenced { get; }
 
     /// <summary>
-    /// Goes on with another device, or the same again, at its own rate: stopped, and with empty decks whose positions start at 0, which the host fills
+    /// Goes on with another device, or the same again, at a rate as for <see cref="Open"/>: stopped, and with empty decks whose positions start at 0, which the host fills
     /// from where each was. The rest stays as it was: which deck plays, an overlap with the gains reached, a fade or
     /// a hold. Only a join that was set is taken back, and an overlap that was being cut short is over. After
     /// <see cref="Silence"/> the sound comes back over 5 ms. When this fails the output is closed.
     /// </summary>
-    AudioOutputResult Reopen(AudioDevice? device = null);
+    AudioOutputResult Reopen(AudioDevice? device = null, int sampleRate = 0, bool isExclusive = false);
 
     /// <summary>
     /// It was opened on the default device, but the system has another one now, or has moved the stream to a device with

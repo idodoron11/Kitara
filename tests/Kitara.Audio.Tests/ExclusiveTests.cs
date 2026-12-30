@@ -1,0 +1,419 @@
+using Microsoft.Extensions.Logging.Abstractions;
+
+namespace Kitara.Audio.Tests;
+
+/// <summary>An output that is open exclusively: the integers a device gets, and the rate it runs at, from a capture output that acts as such devices.</summary>
+public sealed class ExclusiveTests : IDisposable
+{
+    private const int Cd = 44100;
+
+    private readonly string _folder = TestMedia.TempFolder();
+    private readonly CaptureAudioOutput _capture = new();
+    private readonly ListenedOutput _output;
+    private readonly AudioEngine _engine;
+    private readonly List<int> _heard = [];
+    private readonly CaptureDevice _dac;
+    private readonly List<int> _openedAt = []; // the frames heard at each opening of the device
+    private int _joins, _ends;
+
+    public ExclusiveTests()
+    {
+        _dac = new(new AudioDevice("id of dac", "dac"), 48000, Opening: () => _openedAt.Add(_heard.Count / 2)) { ExclusiveRates = [Cd, 48000, 96000] };
+        _capture.Devices = [new(new AudioDevice("id of speakers", "speakers"), 48000), _dac];
+        _output = new ListenedOutput(_capture);
+        _engine = new AudioEngine(_output, NullLogger<AudioEngine>.Instance) { OutputDevice = _dac.Device, OutputIsExclusive = true };
+        _engine.Joined += (_, _) => Interlocked.Increment(ref _joins);
+        _engine.Ended += (_, _) => Interlocked.Increment(ref _ends);
+    }
+
+    public void Dispose()
+    {
+        _engine.Dispose();
+        _capture.Dispose();
+        Directory.Delete(_folder, recursive: true);
+    }
+
+    // ------------------------------------------------------------------ listening
+
+    private int Drain(int frames)
+    {
+        var buffer = new int[frames * 2];
+        var got = _capture.Drain(buffer);
+        _heard.AddRange(buffer.AsSpan(0, got * 2));
+        return got;
+    }
+
+    private void TakeUntil(Func<bool> condition, string what, int most = int.MaxValue)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(20);
+        var until = most == int.MaxValue ? most : (_heard.Count / 2) + most;
+        while (!condition())
+        {
+            Assert.True(DateTime.UtcNow < deadline, $"timed out waiting until {what}");
+            if (Drain(Math.Min(480, until - (_heard.Count / 2))) == 0) Thread.Sleep(1);
+        }
+    }
+
+    private void Take(int frames)
+    {
+        var until = (_heard.Count / 2) + frames;
+        TakeUntil(() => _heard.Count / 2 == until, "the frames are there", frames);
+    }
+
+    private void TakeToEnd(int ends = 1) => TakeUntil(() => Volatile.Read(ref _ends) == ends, "it has ended");
+
+    private void Start(string path, IFileEqualiser? equaliser = null)
+    {
+        Assert.Equal(AudioError.None, _engine.Open(path, equaliser).Error);
+        Assert.Equal(AudioError.None, _engine.Play());
+    }
+
+    private async Task PrepareNextAsync(string path) => Assert.Equal(AudioError.None, (await _engine.PrepareNextAsync(path)).Error);
+
+    private AudioError Reopen()
+    {
+        Assert.True(SpinWait.SpinUntil(() => _output.HasFrames(960), TimeSpan.FromSeconds(20)), "there is enough to fall silent with");
+        _output.Listen = () => _capture.Format.IsExclusive ? Drain(48) : _capture.Drain(new float[96]);
+        var error = _engine.ReopenOutput();
+        _output.Listen = null;
+        return error;
+    }
+
+    // ------------------------------------------------------------------ files
+
+    /// <summary>Noise over the whole range, with the highest and the lowest value again and again.</summary>
+    private static int[] Noise(int frames, int bits, int seed)
+    {
+        var random = new Random(seed);
+        var full = 1 << (bits - 1);
+        var samples = new int[frames * 2];
+        for (var i = 0; i < samples.Length; i++)
+            samples[i] = (i % 11) switch { 2 => full - 1, 7 => -full, _ => random.Next(-full, full) };
+        return samples;
+    }
+
+    /// <summary>A file of noise, and what a device gets of it.</summary>
+    private (string Path, int[] Samples) File(string name, int rate, int bits = 16, int frames = 12000, int seed = 1)
+    {
+        var samples = Noise(frames, bits, seed);
+        return (TestMedia.WritePcm(_folder, name, rate, bits, samples), [.. samples.Select(sample => sample << (32 - bits))]);
+    }
+
+    /// <summary>What was heard from a frame on is exactly these samples, one after another.</summary>
+    private void AssertHeard(int fromFrame, params int[][] samples)
+    {
+        var expected = samples.SelectMany(part => part).ToArray();
+        var heard = _heard.Skip(fromFrame * 2).Take(expected.Length).ToArray();
+        Assert.Equal(expected.Length, heard.Length);
+        var differs = Enumerable.Range(0, expected.Length).FirstOrDefault(i => heard[i] != expected[i], -1);
+        Assert.True(differs < 0, differs < 0 ? "" : $"sample {differs} of {expected.Length} is {heard[differs]}, not {expected[differs]}");
+    }
+
+    // ------------------------------------------------------------------ what the device gets
+
+    [Theory]
+    [InlineData(16, false)]
+    [InlineData(16, true)]
+    [InlineData(24, false)]
+    [InlineData(24, true)]
+    public void Every_sample_arrives_unchanged_without_an_equaliser_or_with_a_flat_one(int bits, bool isFlat)
+    {
+        var (path, samples) = File("noise.wav", Cd, bits, frames: Cd * 3 / 2); // more than a deck holds
+
+        Start(path, isFlat ? new FileEqualiser { Curve = EqualiserCurve.Flat } : null);
+        TakeToEnd();
+
+        Assert.Equal(new AudioFormat(Cd, 2, IsExclusive: true), _capture.Format);
+        Assert.Equal(samples.Length, _heard.Count);
+        AssertHeard(0, samples);
+    }
+
+    [Fact]
+    public void The_device_runs_at_the_rate_of_the_file()
+    {
+        foreach (var rate in (int[])[96000, Cd, 48000])
+        {
+            Start(File($"{rate}.wav", rate).Path);
+            Assert.Equal(rate, _capture.Format.SampleRate);
+        }
+    }
+
+    [Fact]
+    public void What_is_above_full_scale_is_cut_off_there()
+    {
+        Start(File("noise.wav", Cd).Path, new FileEqualiser { Curve = new EqualiserCurve(12, new double[10]) });
+
+        TakeToEnd();
+
+        Assert.Contains(int.MaxValue, _heard);
+        Assert.Contains(int.MinValue, _heard);
+        Assert.InRange(_heard.Zip(File("same.wav", Cd).Samples).Count(pair => Math.Sign(pair.First) != Math.Sign(pair.Second)), 0, 5); // and doesn't turn around
+    }
+
+    // ------------------------------------------------------------------ a refused rate
+
+    [Fact]
+    public void A_file_whose_rate_the_device_refuses_is_resampled_to_its_own_and_that_is_not_tried_again()
+    {
+        var odd = File("odd.wav", 32000, frames: 32000).Path;
+        Start(odd);
+        Assert.Equal(48000, _capture.Format.SampleRate);
+        TakeToEnd();
+        Assert.InRange(_heard.Count / 2, 48000 - 2, 48000 + 2);
+
+        var asked = new AskedRates(_capture);
+        using var engine = new AudioEngine(asked, NullLogger<AudioEngine>.Instance) { OutputDevice = _dac.Device, OutputIsExclusive = true };
+        engine.Open(odd);
+        engine.Open(odd);
+        engine.Open(File("cd.wav", Cd).Path);
+
+        Assert.Equal([32000, 48000, Cd], asked.Rates);
+    }
+
+    private sealed class AskedRates(IAudioOutput inner) : ForwardingOutput(inner)
+    {
+        public List<int> Rates { get; } = [];
+
+        public override AudioOutputResult Open(AudioFormat format, AudioDevice? device)
+        {
+            Rates.Add(format.SampleRate);
+            return base.Open(format, device);
+        }
+    }
+
+    [Theory]
+    [InlineData(32000, 32000)]
+    [InlineData(32000, 48000)]
+    [InlineData(48000, 32000)]
+    public async Task A_resampled_file_joins_one_at_the_rate_that_is_used(int first, int second)
+    {
+        _engine.Open(File("learns.wav", 32000).Path); // that it is refused
+        _openedAt.Clear();
+        Start(File("1.wav", first, frames: first).Path);
+        await PrepareNextAsync(File("2.wav", second, frames: second, seed: 2).Path);
+
+        Assert.True(_engine.CanJoinPrepared);
+        _engine.JoinPrepared();
+        TakeUntil(() => Volatile.Read(ref _joins) == 1, "it has joined");
+        _engine.FollowJoin();
+        TakeToEnd();
+
+        Assert.Single(_openedAt);
+        Assert.InRange(_heard.Count / 2, 96000 - 4, 96000 + 4);
+    }
+
+    // ------------------------------------------------------------------ one file after another
+
+    [Fact]
+    public async Task Two_files_of_one_rate_join_without_a_gap_and_unchanged()
+    {
+        var (first, second) = (File("1.wav", Cd), File("2.wav", Cd, bits: 24, seed: 2));
+        Start(first.Path);
+        await PrepareNextAsync(second.Path);
+        _engine.JoinPrepared();
+        TakeUntil(() => Volatile.Read(ref _joins) == 1, "it has joined");
+        _engine.FollowJoin();
+        TakeToEnd();
+
+        Assert.Single(_openedAt);
+        Assert.Equal(first.Samples.Length + second.Samples.Length, _heard.Count);
+        AssertHeard(0, first.Samples, second.Samples);
+    }
+
+    [Fact]
+    public async Task Two_files_of_one_rate_overlap_in_a_crossfade()
+    {
+        Start(File("1.wav", Cd, frames: Cd).Path);
+        await PrepareNextAsync(File("2.wav", Cd, frames: Cd, seed: 2).Path);
+        _engine.JoinPrepared(new Crossfade(TimeSpan.FromSeconds(0.5), TimeSpan.Zero));
+        TakeUntil(() => Volatile.Read(ref _joins) == 1, "it has joined");
+        _engine.FollowJoin();
+        TakeToEnd();
+
+        Assert.Single(_openedAt);
+        Assert.InRange(_heard.Count / 2, (Cd * 3 / 2) - 2, (Cd * 3 / 2) + 2);
+    }
+
+    [Theory]
+    [InlineData(96000)]
+    [InlineData(32000)] // refused, which nobody knows yet
+    public async Task Before_a_file_of_another_rate_the_first_plays_to_its_end_and_the_device_is_opened_again(int rate)
+    {
+        var (first, second) = (File("1.wav", Cd), File("2.wav", rate, seed: 2));
+        Start(first.Path);
+        await PrepareNextAsync(second.Path);
+
+        Assert.False(_engine.CanJoinPrepared);
+        Assert.Throws<InvalidOperationException>(() => _engine.JoinPrepared());
+        TakeToEnd();
+        Assert.Equal(0, _joins);
+        Assert.Equal(first.Samples.Length, _heard.Count);
+        AssertHeard(0, first.Samples);
+
+        _output.Listen = () => Drain(48);
+        Assert.Equal(AudioError.None, _engine.SwitchToPrepared());
+        _output.Listen = null;
+        var start = _heard.Count / 2;
+        Assert.Equal([0, start], _openedAt);
+        Assert.Equal(TimeSpan.Zero, _engine.Position);
+        Assert.Equal(0, Drain(480)); // it waits for Play
+        Assert.Equal(AudioError.None, _engine.Play());
+        TakeToEnd(2);
+
+        Assert.All(_heard.Skip(first.Samples.Length).Take((start * 2) - first.Samples.Length), sample => Assert.Equal(0, sample));
+        if (rate == 96000)
+        {
+            Assert.Equal(second.Samples.Length, _heard.Count - (start * 2));
+            AssertHeard(start, second.Samples); // from its first sample, and without a fade
+        }
+        else
+        {
+            Assert.InRange((_heard.Count / 2) - start, 18000 - 2, 18000 + 2);
+        }
+    }
+
+    [Fact]
+    public async Task A_file_of_another_rate_that_waits_can_be_dropped_or_replaced()
+    {
+        var first = File("1.wav", Cd);
+        var same = File("3.wav", Cd, seed: 3);
+        Start(first.Path);
+        await PrepareNextAsync(File("2.wav", 96000).Path);
+        _engine.DropPrepared();
+        await PrepareNextAsync(File("2.wav", 96000).Path);
+        await PrepareNextAsync(same.Path);
+        Assert.True(_engine.CanJoinPrepared);
+        _engine.JoinPrepared();
+        TakeUntil(() => Volatile.Read(ref _joins) == 1, "it has joined");
+        _engine.FollowJoin();
+        TakeToEnd();
+
+        AssertHeard(0, first.Samples, same.Samples);
+    }
+
+    [Fact]
+    public async Task When_the_device_is_taken_meanwhile_the_file_of_another_rate_closes_with_an_error()
+    {
+        Start(File("1.wav", Cd).Path);
+        await PrepareNextAsync(File("2.wav", 96000).Path);
+        TakeToEnd();
+        _capture.Devices = [_dac with { IsInUse = true }];
+
+        Assert.Equal(AudioError.NoOutputDevice, _engine.SwitchToPrepared());
+
+        Assert.Equal(default, _capture.Format);
+        Assert.Equal(AudioError.OutputFailed, _engine.Play());
+        System.IO.File.Delete(Path.Combine(_folder, "1.wav")); // both are closed
+        System.IO.File.Delete(Path.Combine(_folder, "2.wav"));
+    }
+
+    // ------------------------------------------------------------------ why it isn't had, and shared mode
+
+    [Fact]
+    public void The_output_says_whether_a_device_is_in_use_or_refuses()
+    {
+        CaptureDevice With(CaptureDevice device)
+        {
+            _capture.Devices = [device];
+            return device;
+        }
+
+        var exclusive = new AudioFormat(Cd, 2, IsExclusive: true);
+        Assert.Equal(AudioOutputError.DeviceInUse, _capture.Open(exclusive, With(_dac with { IsInUse = true }).Device).Error);
+        Assert.Equal(AudioOutputError.ExclusiveRefused, _capture.Open(exclusive, With(_dac with { RefusesExclusive = true }).Device).Error);
+        Assert.Equal(AudioError.NoOutputDevice, _engine.Open(File("1.wav", Cd).Path).Error);
+        Assert.Equal(AudioOutputError.None, _capture.Open(new AudioFormat(0, 2), _dac.Device).Error);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void The_sound_goes_on_at_the_same_position_when_the_mode_changes(bool toExclusive)
+    {
+        var (path, samples) = File("noise.wav", Cd, frames: 2 * Cd);
+        _engine.OutputIsExclusive = !toExclusive;
+        Start(path);
+        if (toExclusive) TakeShared(24000);
+        else Take(22050);
+        var before = _engine.Position;
+
+        _engine.OutputIsExclusive = toExclusive;
+        Assert.Equal(AudioError.None, Reopen());
+
+        Assert.Equal(new AudioFormat(toExclusive ? Cd : 48000, 2, toExclusive), _capture.Format);
+        Assert.InRange(_engine.Position - before, TimeSpan.Zero, TimeSpan.FromMilliseconds(20));
+        if (!toExclusive) return;
+        var frame = (int)Math.Round(_engine.Position.TotalSeconds * Cd);
+        _heard.Clear();
+        TakeToEnd();
+        Assert.Equal(samples.Length - (frame * 2), _heard.Count);
+        const int ramp = Cd / 200; // the sound comes back over 5 ms
+        AssertHeard(ramp + 1, samples[((frame + ramp + 1) * 2)..]);
+    }
+
+    private void TakeShared(int frames)
+    {
+        var deadline = DateTime.UtcNow.AddSeconds(20);
+        while (frames > 0)
+        {
+            Assert.True(DateTime.UtcNow < deadline, "timed out");
+            var got = _capture.Drain(new float[Math.Min(480, frames) * 2]);
+            frames -= got;
+            if (got == 0) Thread.Sleep(1);
+        }
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_file_that_waits_to_follow_still_does_when_the_mode_changes(bool toExclusive)
+    {
+        var (first, second) = (File("1.wav", Cd, frames: Cd), File("2.wav", 96000, seed: 2));
+        _engine.OutputIsExclusive = !toExclusive;
+        Start(first.Path);
+        await PrepareNextAsync(second.Path);
+        if (toExclusive) _engine.JoinPrepared();
+        Assert.Equal(!toExclusive, !_engine.CanJoinPrepared);
+
+        _engine.OutputIsExclusive = toExclusive;
+        Assert.Equal(AudioError.None, Reopen());
+
+        Assert.Equal(!toExclusive, _engine.CanJoinPrepared);
+        if (toExclusive)
+        {
+            TakeToEnd();
+            Assert.Equal(AudioError.None, _engine.SwitchToPrepared());
+            var start = _heard.Count / 2;
+            _engine.Play();
+            TakeToEnd(2);
+            AssertHeard(start, second.Samples);
+        }
+        else
+        {
+            _engine.JoinPrepared();
+            var deadline = DateTime.UtcNow.AddSeconds(20);
+            while (!_engine.HasJoined)
+            {
+                Assert.True(DateTime.UtcNow < deadline, "timed out");
+                if (_capture.Drain(new float[960]) == 0) Thread.Sleep(1);
+            }
+
+            _engine.FollowJoin();
+        }
+    }
+
+    [Theory]
+    [InlineData("default")] // nobody has chosen a device
+    [InlineData("missing")] // the default one plays in its place
+    [InlineData("system")] // which doesn't offer it
+    public void Shared_mode_is_used_where_exclusive_mode_cannot_be(string why)
+    {
+        if (why == "default") _engine.OutputDevice = null;
+        if (why == "missing") _capture.Devices = [_capture.Devices[0]];
+        if (why == "system") _capture.OffersExclusive = false;
+
+        Start(File("1.wav", Cd).Path);
+
+        Assert.Equal(new AudioFormat(48000, 2), _capture.Format);
+    }
+}

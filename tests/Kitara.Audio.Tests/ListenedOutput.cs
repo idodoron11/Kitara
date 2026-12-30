@@ -32,10 +32,10 @@ internal class ListenedOutput(IAudioOutput inner) : ForwardingOutput(inner)
         return base.Open(format, device);
     }
 
-    public override AudioOutputResult Reopen(AudioDevice? device)
+    public override AudioOutputResult Reopen(AudioDevice? device, int sampleRate, bool isExclusive)
     {
         Clear();
-        return base.Reopen(device);
+        return base.Reopen(device, sampleRate, isExclusive);
     }
 
     private void Clear()

@@ -11,7 +11,9 @@ internal abstract class ForwardingOutput(IAudioOutput inner) : IAudioOutput
 
     public bool IsSilenced => inner.IsSilenced;
 
-    public virtual AudioOutputResult Reopen(AudioDevice? device) => inner.Reopen(device);
+    public virtual AudioOutputResult Reopen(AudioDevice? device, int sampleRate, bool isExclusive) => inner.Reopen(device, sampleRate, isExclusive);
+
+    public bool SupportsExclusive => inner.SupportsExclusive;
 
     public bool HasDefaultMoved => inner.HasDefaultMoved;
 
