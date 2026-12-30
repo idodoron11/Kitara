@@ -619,6 +619,27 @@ public sealed class NowPlayingExclusiveTests : LibraryTestBase
     }
 
     [Fact]
+    public async Task Another_choice_that_finds_the_file_broken_stops_after_the_current_track_as_asked()
+    {
+        _nowPlaying.SetOutputDevice(null);
+        await _nowPlaying.PlayNowAsync(await AddAsync(('A', Cd, 9), ('B', Cd, 9)), 0);
+        HearUntilPlaying('A', 4800);
+        _nowPlaying.SetStopAfter(_nowPlaying.Current.Playing!.Entry.Id);
+        _nowPlaying.Settle(_player);
+        _capture.SimulateUnplugged(_capture.Devices[0]);
+        WaitUntil(() => _capture.Format == default, "it is lost");
+        Assert.Equal(PlayerState.Playing, (await _player.HoldNextAsync()).State); // it waits for another device
+        File.WriteAllText(Path.Combine(_music, "A.wav"), "broken");
+
+        _nowPlaying.SetOutputDevice(_dac.Device);
+        await _player.HoldNextAsync();
+        await _nowPlaying.QueueLastAsync([]); // after all that the player said
+
+        Assert.Equal((PlayerState.Stopped, 'A'), (_nowPlaying.Current.State, TitleOf(_nowPlaying.Current)));
+        Assert.NotNull(_nowPlaying.Current.LastError);
+    }
+
+    [Fact]
     public async Task Another_choice_is_told_apart_also_when_nothing_plays_and_starts_nothing()
     {
         await _nowPlaying.PlayNowAsync(await AddAsync(('A', Cd, 1), ('B', Cd, 1)), 0);

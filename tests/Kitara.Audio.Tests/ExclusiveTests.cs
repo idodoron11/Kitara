@@ -585,6 +585,29 @@ public sealed class ExclusiveTests : IDisposable
         Assert.Equal(TimeSpan.FromMilliseconds(waited), _time.Waited);
     }
 
+    [Fact]
+    public void A_device_that_takes_long_to_close_is_still_asked_again()
+    {
+        var path = File("1.wav", Cd).Path;
+        using var engine = new AudioEngine(new SlowToClose(_output, _time), NullLogger<AudioEngine>.Instance, _time) { OutputDevice = _dac.Device, OutputIsExclusive = true };
+        Assert.Equal(AudioError.None, engine.Open(path).Error);
+        engine.Close();
+        TriesUntilFree(1);
+
+        Assert.Equal(AudioError.None, engine.Open(path).Error);
+
+        Assert.Equal((null, true), (engine.ExclusiveDenial, _capture.Format.IsExclusive));
+    }
+
+    private sealed class SlowToClose(IAudioOutput inner, InstantTime time) : ForwardingOutput(inner)
+    {
+        public override void Close()
+        {
+            time.Advance(TimeSpan.FromMilliseconds(250));
+            base.Close();
+        }
+    }
+
     [Theory]
     [InlineData("rate")]
     [InlineData("stop")]

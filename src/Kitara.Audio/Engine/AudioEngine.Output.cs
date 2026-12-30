@@ -147,8 +147,9 @@ public sealed partial class AudioEngine
 
     private void CloseOutput()
     {
-        if (_output.Format != default) _releasedAt = _time.GetTimestamp();
+        var wasOpen = _output.Format != default;
         _output.Close();
+        if (wasOpen) _releasedAt = _time.GetTimestamp(); // closing can take long itself
     }
 
     private static ExclusiveDenial? DenialIn(AudioOutputResult opened) => opened.Error switch

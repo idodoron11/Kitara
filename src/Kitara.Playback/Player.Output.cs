@@ -48,12 +48,13 @@ public sealed partial class Player
         if (_engine.OutputDevice == device && _engine.OutputIsExclusive == isExclusive) return;
         (_engine.OutputDevice, _engine.OutputIsExclusive) = (device, isExclusive);
         _outputChoice++;
+        var wasStopped = _current.State == PlayerState.Stopped;
         (_missingDevice, _sharedFallback) = (null, null); // that was about another choice, as is the loss
         (_loss, _lost) = (null, null);
         if (!IsWithoutOutput) MoveOutput();
         else if (_current.State == PlayerState.Playing) GoOnWithOutput(Fades.Cut);
         else Publish(_current);
-        if (_current.State == PlayerState.Stopped) Publish(_current); // before any file nothing has been said about a device
+        if (wasStopped) Publish(_current); // else that has been done, and a failure must not be told twice; before any file nothing was said about a device
     });
 
     /// <summary>
