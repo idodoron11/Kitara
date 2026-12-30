@@ -1,8 +1,8 @@
 # Writes miniaudio.h with Kitara's changes for WASAPI's exclusive mode: the device is opened at the rate that is
 # asked for, in its deepest format, or not at all, and a failure says why (src/ka_wasapi_exclusive.h). And no device is
 # asked about exclusive mode unless it is to be opened in it: miniaudio does so to describe a device, whenever it opens
-# one. Otherwise shared mode and the other systems get miniaudio as it is. Each change must fit exactly once: with a miniaudio that it doesn't fit, the
-# build stops here.
+# one. Otherwise shared mode and the other systems get miniaudio as it is. Each change must fit exactly once: with a
+# miniaudio that it doesn't fit, the build stops here. docs/adr/0006 says why miniaudio is changed at all.
 function(kitara_patch_miniaudio source target)
   file(READ "${source}" text)
 

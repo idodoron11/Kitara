@@ -22,7 +22,7 @@
  * In shared mode a device is opened as it is, at its own rate: its rate, exclusive state and the system's
  * default device are never changed. In exclusive mode, only when the host asks for it and names the device, it has the
  * device to itself, at the rate asked for and with integer samples: while the volume is 1, no equaliser acts and
- * nothing fades, samples of up to 24 bits reach the device as they were in the file.
+ * nothing fades, samples of up to 24 bits reach the device as they were in a mono or stereo file.
  *
  * Threads: one producer thread for each deck calls ka_output_write / ka_output_writable /
  * ka_output_flush / ka_output_end_of_stream; the control calls (list_devices, open, silence, reopen,
@@ -103,13 +103,15 @@ KA_API int ka_output_list_devices(ka_output* output, ka_device* devices, int cap
  * A capture output with sampleRate 0 runs at 48000. *actualSampleRate receives the rate.
  * Exclusive: the device, which must be named, is this output's alone until it closes, also while it is stopped, and
  * runs at sampleRate in the deepest integer format it has. If it refuses that rate, it runs at its own one: the host
- * compares, and resamples. KA_ERROR_DEVICE_IN_USE and KA_ERROR_EXCLUSIVE_REFUSED say that it could not be had like that. */
+ * compares, and resamples. The frames must be stereo. A device that takes only more channels gets them on its front left
+ * and right ones, and silence on the others; if it doesn't say which those are, it is refused.
+ * KA_ERROR_DEVICE_IN_USE and KA_ERROR_EXCLUSIVE_REFUSED say that it could not be had like that. */
 KA_API int ka_output_open(ka_output* output, uint32_t channels, uint32_t sampleRate, const char* deviceId, int exclusive, uint32_t* actualSampleRate);
 /* Has everything the output plays fall silent within 5 ms, without a click, whatever fades are under way,
  * and hold there: no more frames are taken until ka_output_reopen. ka_output_is_silenced says when it does, and when
- * closing the device takes nothing away that is still to be heard (up to 30 ms later on PulseAudio and ALSA, and
- * two buffers of the device in exclusive mode). A
- * device that takes no more frames without saying so never gets there; one that has failed, or is not started, holds already. */
+ * stopping or closing the device takes nothing away that is still to be heard (up to 30 ms later on PulseAudio and
+ * ALSA, and two buffers of the device in exclusive mode). A device that takes no more frames without saying so never
+ * gets there; one that has failed, or is not started, holds already. */
 KA_API void ka_output_silence(ka_output* output);
 KA_API int ka_output_is_silenced(ka_output* output);
 /* Closes the open device and opens another one, or the same again, with empty decks whose positions start

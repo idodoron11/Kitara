@@ -371,6 +371,18 @@ static void to_device_format(const ka_output* o, void* frames, uint32_t frameCou
     if (o->isExclusive) ka_f32_to_s32_exact(frames, frames, (size_t)frameCount * o->channels);
 }
 
+/* Frames of an exclusive device that has more channels than the sound: that is on the first ones, and the others are
+ * silent. miniaudio would mix it for all of them, and not exactly. */
+static void spread(const ka_output* o, int32_t* frames, uint32_t frameCount, uint32_t channels)
+{
+    if (channels == o->channels) return;
+    while (frameCount-- > 0) { /* from the last one on, as they are in the same place */
+        int32_t* to = frames + (size_t)frameCount * channels;
+        memmove(to, frames + (size_t)frameCount * o->channels, o->channels * sizeof *to);
+        memset(to + o->channels, 0, (channels - o->channels) * sizeof *to);
+    }
+}
+
 /* The device's callback. */
 static void on_data(ma_device* device, void* output, const void* input, ma_uint32 frameCount)
 {
@@ -378,6 +390,7 @@ static void on_data(ma_device* device, void* output, const void* input, ma_uint3
     (void)input;
     play(o, device, (float*)output, frameCount);
     to_device_format(o, output, frameCount);
+    spread(o, (int32_t*)output, frameCount, device->playback.channels);
 }
 
 /* ---------------------------------------------------------------- lifecycle */
@@ -494,8 +507,9 @@ ma_device_config ka_output_device_config(ka_output* o, uint32_t channels, const 
 {
     ma_device_config cfg = ma_device_config_init(ma_device_type_playback);
     cfg.playback.pDeviceID = id;                /* NULL: the default device, which Core Audio and PulseAudio follow by themselves */
-    cfg.playback.format = exclusive ? ma_format_s32 : ma_format_f32; /* from s32 miniaudio only cuts off bits */
-    cfg.playback.channels = channels;
+    /* From s32 with the device's own channels (0) miniaudio only cuts off bits. The search for a format then takes stereo if it can. */
+    cfg.playback.format = exclusive ? ma_format_s32 : ma_format_f32;
+    cfg.playback.channels = exclusive && o->context.backend == ma_backend_wasapi ? 0 : channels;
     cfg.playback.shareMode = exclusive ? ma_share_mode_exclusive : ma_share_mode_shared;
     cfg.sampleRate = exclusive ? sampleRate : 0; /* the device's own rate: Kitara resamples, not miniaudio */
     cfg.dataCallback = on_data;
@@ -521,11 +535,11 @@ static ma_result init_device(ka_output* o, uint32_t channels, const ma_device_id
     return MA_FORMAT_NOT_SUPPORTED;
 }
 
-/* Exclusively, at the rate or else at the device's own one. */
+/* Exclusively, at the rate or, if the device says that it doesn't have that, at its own one. */
 static int open_exclusively(ka_output* o, uint32_t channels, uint32_t sampleRate, const ma_device_id* id)
 {
     ma_result result = init_device(o, channels, id, 1, sampleRate);
-    if (result != MA_SUCCESS && result != MA_BUSY && sampleRate != 0) result = init_device(o, channels, id, 1, 0);
+    if (result == MA_FORMAT_NOT_SUPPORTED && sampleRate != 0) result = init_device(o, channels, id, 1, 0);
     if (result == MA_SUCCESS) return KA_OK;
     if (result == MA_BUSY) return KA_ERROR_DEVICE_IN_USE;
     return result == MA_UNAVAILABLE || ka_device_watch_is_gone(o->deviceWatch, id) ? KA_ERROR_NO_DEVICE : KA_ERROR_EXCLUSIVE_REFUSED;
@@ -535,6 +549,7 @@ static int open_exclusively(ka_output* o, uint32_t channels, uint32_t sampleRate
 static int open_consumer(ka_output* o, uint32_t channels, uint32_t sampleRate, const char* deviceId, int exclusive)
 {
     uint32_t rate = sampleRate;
+    if (exclusive && channels != 2) return KA_ERROR_INVALID_ARGUMENT;
     if (exclusive && !deviceId && o->backend != KA_BACKEND_CAPTURE) return KA_ERROR_INVALID_ARGUMENT; /* nobody loses a device that wasn't named */
     atomic_store(&o->failed, 0);
     if (o->backend == KA_BACKEND_CAPTURE) {

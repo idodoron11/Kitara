@@ -1878,14 +1878,18 @@ static struct {
     WORD channels;                              /* likewise */
     HRESULT answer;                             /* to any format, unless S_OK */
     HRESULT opens;                              /* the answer to an attempt to open it */
+    DWORD opensAt;                              /* that answer is for this rate only, unless 0 */
     AUDCLNT_SHAREMODE mode;                     /* what it was opened with */
     WAVEFORMATEXTENSIBLE format;
     UINT32 bufferFrames;
     int asked, clients, starts;                 /* formats asked for; clients not released */
     HANDLE event, isFull;                       /* that it wants more; that all fits no more */
-    BYTE buffer[8 * 48000];
-    BYTE played[8 * 48000];
+    BYTE buffer[24 * 48000];
+    BYTE played[24 * 48000];
     UINT32 playedFrames, wantedFrames;
+    int goesOn;                                 /* it takes frames also after all it keeps, at the pace of a device */
+    int isStuck;                                /* it takes none */
+    UINT32 takenFrames, heardFrames;            /* it plays one buffer while the next one waits: heard is what is before both */
 } g_win;
 
 static HRESULT STDMETHODCALLTYPE win_query(IUnknown* self, REFIID iid, void** object) { (void)self; (void)iid; *object = NULL; return E_NOINTERFACE; }
@@ -1906,7 +1910,7 @@ static HRESULT STDMETHODCALLTYPE client_supports(IAudioClient* self, AUDCLNT_SHA
 static HRESULT STDMETHODCALLTYPE client_initialise(IAudioClient* self, AUDCLNT_SHAREMODE mode, DWORD flags, REFERENCE_TIME duration, REFERENCE_TIME period, const WAVEFORMATEX* format, LPCGUID session)
 {
     (void)self; (void)flags; (void)period; (void)session;
-    if (g_win.opens != S_OK) return g_win.opens;
+    if (g_win.opens != S_OK && (g_win.opensAt == 0 || g_win.opensAt == format->nSamplesPerSec)) return g_win.opens;
     g_win.mode = mode;
     g_win.format = *(const WAVEFORMATEXTENSIBLE*)format;
     g_win.bufferFrames = (UINT32)(duration * format->nSamplesPerSec / 10000000);
@@ -1929,6 +1933,7 @@ static HRESULT STDMETHODCALLTYPE render_get(IAudioRenderClient* self, UINT32 fra
 {
     (void)self;
     CHECK(frames * g_win.format.Format.nBlockAlign <= sizeof g_win.buffer);
+    if (g_win.takenFrames >= frames) g_win.heardFrames = g_win.takenFrames - frames; /* of the two before, one is over */
     *data = g_win.buffer;
     return S_OK;
 }
@@ -1939,7 +1944,11 @@ static HRESULT STDMETHODCALLTYPE render_release(IAudioRenderClient* self, UINT32
     UINT32 taken = frames < left ? frames : left;
     memcpy(g_win.played + (size_t)g_win.playedFrames * size, g_win.buffer, (size_t)taken * size);
     g_win.playedFrames += taken;
-    SetEvent(g_win.playedFrames < g_win.wantedFrames ? g_win.event : g_win.isFull);
+    g_win.takenFrames += frames;
+    if (g_win.playedFrames == g_win.wantedFrames) SetEvent(g_win.isFull);
+    if (g_win.isStuck) return S_OK;
+    if (g_win.goesOn) sleep_ms(1);
+    if (g_win.goesOn || g_win.playedFrames < g_win.wantedFrames) SetEvent(g_win.event);
     return S_OK;
 }
 static IAudioRenderClientVtbl g_renderCalls = {
@@ -2064,7 +2073,7 @@ static int32_t win_sample(int i)
     switch (g_win.format.Format.wBitsPerSample) {
     case 16: return *(const int16_t*)at;
     case 24: return (int32_t)((uint32_t)at[0] << 8 | (uint32_t)at[1] << 16 | (uint32_t)at[2] << 24) >> 8;
-    default: return *(const int32_t*)at >> 8;
+    default: return *(const int32_t*)at >> (g_win.format.Samples.wValidBitsPerSample == 24 ? 8 : 0);
     }
 }
 
@@ -2073,13 +2082,19 @@ static void test_windows_gets_every_sample_unchanged_in_exclusive_mode(void)
     enum { FRAMES = 6000 };
     static float frames[2 * FRAMES];
     static int32_t source[2 * FRAMES];
-    const struct { WORD container, valid; int bits; } depths[] = { { 32, 24, 24 }, { 32, 24, 16 }, { 24, 24, 24 }, { 16, 16, 16 } };
-    for (int d = 0; d < 4; d++) {
+    /* The last ones take no stereo: the sound is on the front speakers, and nothing on the others. */
+    const struct { WORD container, valid; int bits; WORD channels; } depths[] = {
+        { 32, 32, 24, 2 }, { 32, 24, 24, 2 }, { 32, 24, 16, 2 }, { 24, 24, 24, 2 }, { 16, 16, 16, 2 },
+        { 32, 32, 24, 6 }, { 32, 24, 24, 6 }, { 32, 24, 16, 6 }, { 24, 24, 24, 6 }, { 16, 16, 16, 8 }
+    };
+    for (int d = 0; d < 10; d++) {
         ka_output* out = create_on_fake_windows();
         uint32_t rate = 0;
         if (!out) return;
         g_win.container = depths[d].container;
         g_win.valid = depths[d].valid;
+        WORD channels = g_win.channels = g_win.own.Format.nChannels = depths[d].channels;
+        g_win.own.dwChannelMask = channels == 2 ? 3 : channels == 6 ? 0x3F : 0x63F;
         int32_t full = 1 << (depths[d].bits - 1);
         uint32_t random = 5;
         for (int i = 0; i < 2 * FRAMES; i++) {
@@ -2097,7 +2112,9 @@ static void test_windows_gets_every_sample_unchanged_in_exclusive_mode(void)
         CHECK(ka_output_start(out) == KA_OK);
         CHECK(WaitForSingleObject(g_win.isFull, 5000) == WAIT_OBJECT_0);
         int changed = 0, scale = depths[d].valid - depths[d].bits;
-        for (int i = 0; i < 2 * FRAMES; i++) changed += win_sample(i) != source[i] * (1 << scale);
+        CHECK(g_win.format.Format.nChannels == channels && g_win.format.dwChannelMask == g_win.own.dwChannelMask);
+        for (int i = 0; i < FRAMES; i++)
+            for (int c = 0; c < channels; c++) changed += win_sample(i * channels + c) != (c < 2 ? source[2 * i + c] * (1 << scale) : 0);
         CHECK(changed == 0);
 
         /* The device stays this output's while it is stopped. */
@@ -2109,6 +2126,64 @@ static void test_windows_gets_every_sample_unchanged_in_exclusive_mode(void)
         CHECK(g_win.clients == 0);
         destroy_on_fake_windows(out);
     }
+}
+
+static int wait_until_silenced(ka_output* out, int ms)
+{
+    for (; ms > 0 && !ka_output_is_silenced(out); ms--) sleep_ms(1);
+    return ka_output_is_silenced(out);
+}
+
+/* What a stopped or closed device had not played yet is lost: then the end of a fade, or of a file, must be before that. */
+static void test_windows_has_played_the_end_of_the_sound_when_an_exclusive_device_stops(void)
+{
+    enum { FRAMES = 20000 };
+    static float frames[2 * FRAMES];
+    for (int i = 0; i < 2 * FRAMES; i++) frames[i] = 0.5f;
+    for (int closes = 0; closes < 2; closes++) {
+        for (int atEnd = 0; atEnd < 2; atEnd++) {
+            ka_output* out = create_on_fake_windows();
+            uint32_t rate = 0;
+            if (!out) return;
+            g_win.goesOn = 1;
+            g_win.wantedFrames = 120000;
+            uint32_t length = atEnd ? 5000 : FRAMES;
+            CHECK(ka_output_open(out, 2, 44100, "{fake}", 1, &rate) == KA_OK);
+            CHECK(ka_output_write(out, 0, frames, length) == length);
+            ka_output_end_of_stream(out, 0, 1);
+            CHECK(ka_output_start(out) == KA_OK);
+            for (int ms = 0; ms < 5000 && ka_output_frames_consumed(out) < 5000; ms++) sleep_ms(1);
+            if (!atEnd) ka_output_fade_out(out, 80);
+            for (int ms = 0; ms < 5000 && !atEnd && !ka_output_is_faded_out(out); ms++) sleep_ms(1);
+            ka_output_silence(out);
+            CHECK(wait_until_silenced(out, 5000));
+            if (closes) ka_output_close(out);
+            else CHECK(ka_output_stop(out) == KA_OK);
+
+            uint32_t sounding = 0; /* the frames up to the last one that isn't silent */
+            for (uint32_t i = 0; i < g_win.playedFrames; i++) if (win_sample((int)(2 * i)) != 0) sounding = i + 1;
+            CHECK(g_win.playedFrames < g_win.wantedFrames);
+            CHECK(sounding >= 5000 || !atEnd);
+            CHECK(sounding > 0 && sounding <= g_win.heardFrames);
+            destroy_on_fake_windows(out);
+        }
+    }
+
+    /* A device that is stuck never gets there, and one that failed has nothing to wait for. */
+    ka_output* out = create_on_fake_windows();
+    uint32_t rate = 0;
+    g_win.isStuck = 1;
+    g_win.wantedFrames = 120000;
+    CHECK(ka_output_open(out, 2, 44100, "{fake}", 1, &rate) == KA_OK);
+    CHECK(ka_output_write(out, 0, frames, FRAMES) == FRAMES);
+    CHECK(ka_output_start(out) == KA_OK);
+    ka_output_silence(out);
+    CHECK(!wait_until_silenced(out, 200));
+    g_isThere = 0;
+    ka_output_watch_for(out, &ka_output_device(out)->playback.id);
+    CHECK(ka_output_wait_events(out) & KA_EVENT_DEVICE_LOST);
+    CHECK(ka_output_is_silenced(out));
+    destroy_on_fake_windows(out);
 }
 
 static void test_windows_says_why_a_device_is_not_had_exclusively(void)
@@ -2133,6 +2208,22 @@ static void test_windows_says_why_a_device_is_not_had_exclusively(void)
     CHECK(ka_output_reopen(out, 44100, "{fake}", 1, &rate) == KA_OK);
     CHECK(rate == 44100);
     CHECK(g_win.format.Format.nChannels == 6 && g_win.format.dwChannelMask == 0x3F);
+    const DWORD masks[] = { 0, 0x3C, 0x3E }; /* nobody knows where the front speakers are, or one is missing */
+    for (int i = 0; i < 3; i++) {
+        g_win.own.dwChannelMask = masks[i];
+        CHECK(ka_output_open(out, 2, 44100, "{fake}", 1, &rate) == KA_ERROR_EXCLUSIVE_REFUSED);
+    }
+    g_win.own.dwChannelMask = 0x3F;
+
+    /* Its own rate instead of the one asked for only when it says that it doesn't have that. */
+    g_win.opensAt = 44100;
+    g_win.opens = AUDCLNT_E_UNSUPPORTED_FORMAT;
+    CHECK(ka_output_open(out, 2, 44100, "{fake}", 1, &rate) == KA_OK);
+    CHECK(rate == 48000);
+    g_win.opens = E_FAIL;
+    CHECK(ka_output_open(out, 2, 44100, "{fake}", 1, &rate) == KA_ERROR_EXCLUSIVE_REFUSED);
+    CHECK(g_win.clients == 0);
+    g_win.opensAt = 0;
 
     const struct { HRESULT answer, opens; int isThere; int result; } cases[] = {
         { AUDCLNT_E_DEVICE_IN_USE, S_OK, 1, KA_ERROR_DEVICE_IN_USE },
@@ -2330,6 +2421,7 @@ int main(void)
     test_windows_says_once_that_the_default_device_has_changed();
     test_windows_says_that_the_open_device_has_gone_and_an_error_waits_for_that();
     test_windows_gets_every_sample_unchanged_in_exclusive_mode();
+    test_windows_has_played_the_end_of_the_sound_when_an_exclusive_device_stops();
     test_windows_says_why_a_device_is_not_had_exclusively();
 #endif
     test_events_reach_the_waiting_thread_with_their_message();
