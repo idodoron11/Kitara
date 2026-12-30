@@ -286,6 +286,7 @@ public sealed class NowPlayingEqualiserTests : NowPlayingTestBase
         var time = new FakeTime();
         using var player = new Player(_engine, new ListLogger<Player>(), time);
         using var nowPlaying = Start(Chosen, player);
+        using var end = time.RunAtEnd(); // closing waits for a cut that nobody takes
         await nowPlaying.PlayNowAsync(tracks, 0);
         Hear(Rate / 2, 0.5, "A");
         nowPlaying.Next();
@@ -295,7 +296,6 @@ public sealed class NowPlayingEqualiserTests : NowPlayingTestBase
         nowPlaying.Settle(player);
 
         Hear(Rate / 2, 0.25, "B from its first sample");
-        time.Run(); // closing waits for a cut that nobody takes
     }
 
     [Theory]

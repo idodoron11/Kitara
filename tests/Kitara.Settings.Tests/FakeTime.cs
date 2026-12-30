@@ -18,6 +18,14 @@ public sealed class FakeTime : TimeProvider
     /// <summary>From here on its timestamps go on by themselves too, for what waits by them while a test cleans up. Timers still wait for <see cref="Advance"/>.</summary>
     public void Run() => Interlocked.CompareExchange(ref _runsSince, Stopwatch.GetTimestamp(), 0);
 
+    /// <summary>Calls <see cref="Run"/> when disposed. Declared after what waits by this time, it does so first, also when the test fails.</summary>
+    public IDisposable RunAtEnd() => new End(this);
+
+    private sealed class End(FakeTime time) : IDisposable
+    {
+        public void Dispose() => time.Run();
+    }
+
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
     {
         var timer = new FakeTimer(this, callback, state);

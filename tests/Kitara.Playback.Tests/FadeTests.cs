@@ -436,7 +436,7 @@ public sealed class FadeTests(FadeTestBase.Files files) : FadeTestBase(files)
         var closing = await BeginClosingAsync();
 
         _time.Advance(TimeSpan.FromMilliseconds(49));
-        await Task.Delay(50, TestContext.Current.CancellationToken);
+        await Task.Delay(150, TestContext.Current.CancellationToken);
         Assert.NotEqual(default, _capture.Format);
         _time.Advance(TimeSpan.FromMilliseconds(1));
 

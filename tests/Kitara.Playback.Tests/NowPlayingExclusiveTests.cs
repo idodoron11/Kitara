@@ -225,6 +225,7 @@ public sealed class NowPlayingExclusiveTests : LibraryTestBase
         using var output = new CaptureAudioOutput { Devices = [_dac] };
         using var engine = new AudioEngine(output, NullLogger<AudioEngine>.Instance);
         using var player = new Player(engine, NullLogger<Player>.Instance, _time);
+        using var end = _time.RunAtEnd(); // closing waits for a cut that nobody takes
         void TakeUntil(Func<bool> condition, string what)
         {
             var deadline = DateTime.UtcNow.AddSeconds(20);
@@ -252,7 +253,6 @@ public sealed class NowPlayingExclusiveTests : LibraryTestBase
 
         TakeUntil(() => player.Current is { State: PlayerState.Playing, JoinCount: 1 }, "the next plays");
         Assert.Equal(("B.wav", High), (Path.GetFileName(player.Current.Path), output.Format.SampleRate));
-        _time.Run(); // closing waits for a cut that nobody takes
     }
 
     // ------------------------------------------------------------------ the device
