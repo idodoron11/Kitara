@@ -107,13 +107,24 @@ public abstract class FadeTestBase : IClassFixture<FadeTestBase.Files>, IDisposa
         var period = new float[480 * 2];
         while (_heard.Count - from < frames)
         {
-            var got = _capture.Drain(period.AsSpan(0, Math.Min(480, frames - (_heard.Count - from)) * 2));
+            var wanted = Math.Min(480, frames - (_heard.Count - from));
+            WaitForFrames(wanted);
+            var got = _capture.Drain(period.AsSpan(0, wanted * 2));
             if (got == 0) break;
             for (var i = 0; i < got; i++) Hear(period[i * 2], period[(i * 2) + 1]);
             if (_last.Gain == 0) break; // the end of a fade out; what comes next is for the next call
         }
 
         return [.. _heard.Skip(from)];
+    }
+
+    /// <summary>
+    /// This takes sound far faster than a device, so it could empty what is read ahead before the file's thread gets to go on. A device would play silence then, from one frame to
+    /// the next, and a fade would run out unheard: no fault of the player's. Whatever is missing after this wait counts as before.
+    /// </summary>
+    private void WaitForFrames(int frames)
+    {
+        if (!_output.HasFrames(frames)) SpinWait.SpinUntil(() => _output.HasFrames(frames), TimeSpan.FromSeconds(5));
     }
 
     private void Hear(float left, float right)
