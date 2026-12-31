@@ -72,6 +72,6 @@ public sealed class OpenErrorTests : IDisposable
         var open = engine.Open(TestMedia.WriteToneWav(_folder, "tone.wav", 48000, 4800));
 
         Assert.Equal(AudioError.NoOutputDevice, open.Error);
-        Assert.Null(open.File);
+        Assert.Equal(TimeSpan.FromSeconds(0.1), open.File?.Duration); // the file itself is fine, and what it is can be shown
     }
 }
