@@ -1839,12 +1839,12 @@ static void test_an_exclusive_output_plays_integers_and_a_shared_one_floats(void
     }
 }
 
-/* On PulseAudio and ALSA closing a device drops what it has taken but not yet played. */
+/* A stop can drop what a device has taken but not yet played. */
 static void test_an_output_is_silenced_once_the_device_has_played_what_it_took(void)
 {
-    CHECK(ka_devices_lost_on_close(ma_backend_wasapi, 0, 480, 3) == 0);
+    CHECK(ka_devices_lost_on_close(ma_backend_wasapi, 0, 480, 3) == 1);
     CHECK(ka_devices_lost_on_close(ma_backend_wasapi, 1, 480, 3) == 2880);
-    CHECK(ka_devices_lost_on_close(ma_backend_coreaudio, 0, 480, 3) == 0);
+    CHECK(ka_devices_lost_on_close(ma_backend_coreaudio, 0, 480, 3) == 960);
     CHECK(ka_devices_lost_on_close(ma_backend_pulseaudio, 0, 480, 3) == 480);
     CHECK(ka_devices_lost_on_close(ma_backend_alsa, 0, 480, 3) == 1440);
 
@@ -1881,6 +1881,53 @@ static void test_an_output_is_silenced_once_the_device_has_played_what_it_took(v
     device->state.value = state;
     device->playback.internalPeriodSizeInFrames = period;
     ka_output_destroy(out);
+}
+
+static struct { ma_result (*write)(ma_device*, const void*, ma_uint32, ma_uint32*); float frames[2 * 48000]; uint32_t count; } g_nullPlayed;
+
+static ma_result write_and_keep(ma_device* device, const void* frames, ma_uint32 count, ma_uint32* written)
+{
+    uint32_t room = 48000 - g_nullPlayed.count, kept = count < room ? count : room;
+    memcpy(g_nullPlayed.frames + 2 * (size_t)g_nullPlayed.count, frames, kept * 2 * sizeof(float));
+    g_nullPlayed.count += kept;
+    return g_nullPlayed.write(device, frames, count, written);
+}
+
+/* miniaudio itself keeps nothing back that a stop would lose: neither the last frame of a file nor the 5 ms of a cut. */
+static void test_a_running_device_gets_all_the_sound_before_it_stops(void)
+{
+    enum { LENGTH = 5003 };
+    static float frames[2 * 24000];
+    for (int i = 0; i < 2 * 24000; i++) frames[i] = 0.5f;
+    for (int atEnd = 0; atEnd < 2; atEnd++) {
+        ka_output* out = NULL;
+        uint32_t rate = 0, written = atEnd ? LENGTH : 24000;
+        CHECK(ka_output_create(KA_BACKEND_NULL, &out) == KA_OK);
+        g_nullPlayed.write = ka_output_context(out)->callbacks.onDeviceWrite;
+        g_nullPlayed.count = 0;
+        ka_output_context(out)->callbacks.onDeviceWrite = write_and_keep;
+        CHECK(ka_output_open(out, 2, 0, NULL, 0, &rate) == KA_OK);
+        CHECK(ka_output_device(out)->playback.internalFormat == ma_format_f32 && ka_output_device(out)->playback.internalChannels == 2);
+        CHECK(ka_output_write(out, 0, frames, written) == written);
+        ka_output_end_of_stream(out, 0, 1);
+        CHECK(ka_output_start(out) == KA_OK);
+        CHECK(wait_consumed(out, LENGTH));
+        ka_output_silence(out);
+        for (int ms = 0; ms < 5000 && !ka_output_is_silenced(out); ms++) sleep_ms(1);
+        CHECK(ka_output_stop(out) == KA_OK);
+
+        uint32_t sounding = 0;
+        float highest = 0;
+        for (uint32_t i = 0; i < g_nullPlayed.count; i++) {
+            float now = g_nullPlayed.frames[2 * i], next = i + 1 < g_nullPlayed.count ? g_nullPlayed.frames[2 * (i + 1)] : 0;
+            if (now != 0) sounding = i + 1;
+            if (fabsf(next - now) > highest) highest = fabsf(next - now);
+        }
+        CHECK(g_nullPlayed.count < 48000);
+        if (atEnd) CHECK(sounding == LENGTH);
+        else CHECK(sounding > LENGTH && highest < 0.006f); /* 0.5 in 240 frames is 0.002 for each */
+        ka_output_destroy(out);
+    }
 }
 
 static ma_result list_nothing(ma_context* context, ma_enum_devices_callback_proc callback, void* user)
@@ -2051,6 +2098,7 @@ static struct {
     UINT32 playedFrames, wantedFrames;
     int goesOn;                                 /* it takes frames also after all it keeps, at the pace of a device */
     int isStuck;                                /* it takes none */
+    UINT32 queued, lost;                        /* shared: what waits in its buffer, and what of that a stop took away */
     _Atomic UINT32 takenFrames, heardFrames;    /* it plays one buffer while the next one waits: heard is what is before both */
 } g_win;
 
@@ -2086,15 +2134,33 @@ static HRESULT STDMETHODCALLTYPE client_mix_format(IAudioClient* self, WAVEFORMA
     return S_OK;
 }
 static HRESULT STDMETHODCALLTYPE client_buffer_size(IAudioClient* self, UINT32* frames) { (void)self; *frames = g_win.bufferFrames; return S_OK; }
-static HRESULT STDMETHODCALLTYPE client_padding(IAudioClient* self, UINT32* frames) { (void)self; *frames = 0; return S_OK; }
+/* Time passes here in shared mode: whenever somebody asks how full the buffer is, or finds no room in it, a third of it is played. */
+static void play_shared(void)
+{
+    UINT32 period = g_win.bufferFrames / 3;
+    sleep_ms(1);
+    g_win.queued -= g_win.queued < period ? g_win.queued : period;
+    SetEvent(g_win.event);
+}
+static HRESULT STDMETHODCALLTYPE client_padding(IAudioClient* self, UINT32* frames)
+{
+    (void)self;
+    *frames = g_win.queued;
+    if (g_win.queued) play_shared();
+    return S_OK;
+}
 static HRESULT STDMETHODCALLTYPE client_start(IAudioClient* self) { (void)self; g_win.starts++; return S_OK; }
-static HRESULT STDMETHODCALLTYPE client_stop(IAudioClient* self) { (void)self; return S_OK; }
+static HRESULT STDMETHODCALLTYPE client_stop(IAudioClient* self) { (void)self; g_win.lost += g_win.queued; g_win.queued = 0; return S_OK; }
 static HRESULT STDMETHODCALLTYPE client_set_event(IAudioClient* self, HANDLE event) { (void)self; g_win.event = event; return S_OK; }
 
 static HRESULT STDMETHODCALLTYPE render_get(IAudioRenderClient* self, UINT32 frames, BYTE** data)
 {
     (void)self;
     CHECK(frames * g_win.format.Format.nBlockAlign <= sizeof g_win.buffer);
+    if (g_win.mode == AUDCLNT_SHAREMODE_SHARED && g_win.queued + frames > g_win.bufferFrames) {
+        play_shared();
+        return AUDCLNT_E_BUFFER_TOO_LARGE;
+    }
     *data = g_win.buffer;
     return S_OK;
 }
@@ -2107,6 +2173,10 @@ static HRESULT STDMETHODCALLTYPE render_release(IAudioRenderClient* self, UINT32
     g_win.playedFrames += taken;
     g_win.takenFrames += frames;
     if (g_win.playedFrames == g_win.wantedFrames) SetEvent(g_win.isFull);
+    if (g_win.mode == AUDCLNT_SHAREMODE_SHARED) {
+        g_win.queued += frames;
+        return S_OK;
+    }
     if (g_win.isStuck) return S_OK;
     if (g_win.goesOn) sleep_ms(1);
     if (g_win.goesOn || g_win.playedFrames < g_win.wantedFrames) {
@@ -2355,6 +2425,55 @@ static void test_windows_has_played_the_end_of_the_sound_when_an_exclusive_devic
     CHECK(ka_output_wait_events(out) & KA_EVENT_DEVICE_LOST);
     CHECK(ka_output_is_silenced(out));
     destroy_on_fake_windows(out);
+}
+
+/* The highest step from one frame to the next in what was heard; with one that isn't silent at the end, that is a step too. */
+static int32_t highest_step(uint32_t from)
+{
+    int32_t highest = 0, before = win_sample((int)(2 * from));
+    for (uint32_t i = from + 1; i <= g_win.playedFrames; i++) {
+        int32_t now = i < g_win.playedFrames ? win_sample((int)(2 * i)) : 0;
+        if (abs(now - before) > highest) highest = abs(now - before);
+        before = now;
+    }
+    return highest;
+}
+
+/* In shared mode too everything is heard: the last frame of a file, and the 5 ms in which a pause without a longer fade falls silent. */
+static void test_windows_has_played_the_end_of_the_sound_when_a_shared_device_stops(void)
+{
+    enum { FRAMES = 20000 };
+    static float frames[2 * FRAMES];
+    for (int i = 0; i < 2 * FRAMES; i++) frames[i] = 0.5f;
+    for (int round = 0; round < 40; round++) { /* the stop comes at another moment each time */
+        int closes = round & 1, atEnd = round & 2;
+        uint32_t rate = 0, length = atEnd ? 5000 + (uint32_t)round * 7 : FRAMES;
+        ka_output* out = create_on_fake_windows();
+        if (!out) return;
+        g_win.wantedFrames = 40000;
+        CHECK(ka_output_open(out, 2, 0, "{fake}", 0, &rate) == KA_OK);
+        CHECK(ka_output_write(out, 0, frames, length) == length);
+        ka_output_end_of_stream(out, 0, 1);
+        CHECK(ka_output_start(out) == KA_OK);
+        for (int ms = 0; ms < 5000 && ka_output_frames_consumed(out) < 5000; ms++) sleep_ms(1);
+        for (int ms = 0; atEnd && ms < 5000 && ka_output_frames_consumed(out) < length; ms++) yield_now();
+        if (!atEnd) ka_output_fade_out(out, 0);
+        while (!atEnd && !ka_output_is_faded_out(out)) yield_now();
+        ka_output_silence(out);
+        ULONGLONG until = GetTickCount64() + 5000;
+        while (!ka_output_is_silenced(out) && GetTickCount64() < until) yield_now();
+        CHECK(ka_output_is_silenced(out));
+        if (closes) ka_output_close(out);
+        else CHECK(ka_output_stop(out) == KA_OK);
+
+        uint32_t sounding = 0;
+        for (uint32_t i = 0; i < g_win.playedFrames; i++) if (win_sample((int)(2 * i)) != 0) sounding = i + 1;
+        CHECK(g_win.lost == 0);
+        CHECK(g_win.playedFrames < g_win.wantedFrames);
+        if (atEnd) CHECK(sounding == length); /* it starts with the sound, so a frame's place says which one it is */
+        else CHECK(highest_step(0) < 200); /* 16384 in 240 frames is 68 for each */
+        destroy_on_fake_windows(out);
+    }
 }
 
 static void test_windows_says_why_a_device_is_not_had_exclusively(void)
@@ -2623,6 +2742,7 @@ int main(void)
     test_a_device_is_opened_at_its_own_rate_and_never_moved_behind_the_host();
     test_an_exclusive_output_plays_integers_and_a_shared_one_floats();
     test_an_output_is_silenced_once_the_device_has_played_what_it_took();
+    test_a_running_device_gets_all_the_sound_before_it_stops();
     test_a_list_over_a_dead_connection_is_read_over_a_new_one();
     test_a_lost_device_takes_no_more_frames_and_holds_nobody_up();
     test_a_stream_that_does_not_start_on_the_new_default_device_is_lost();
@@ -2632,6 +2752,7 @@ int main(void)
     test_windows_says_that_the_open_device_has_gone_and_an_error_waits_for_that();
     test_windows_gets_every_sample_unchanged_in_exclusive_mode();
     test_windows_has_played_the_end_of_the_sound_when_an_exclusive_device_stops();
+    test_windows_has_played_the_end_of_the_sound_when_a_shared_device_stops();
     test_windows_says_why_a_device_is_not_had_exclusively();
     test_windows_goes_on_in_shared_mode_when_exclusive_mode_is_denied();
 #endif

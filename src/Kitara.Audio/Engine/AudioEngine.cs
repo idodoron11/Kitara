@@ -568,7 +568,7 @@ public sealed partial class AudioEngine : IAudioEngine
 
     public AudioError Pause()
     {
-        LetExclusiveDevicePlayOut();
+        LetDevicePlayOut();
         _isRunning = false;
         return Transport(_output.Stop, LogPaused);
     }
@@ -625,7 +625,7 @@ public sealed partial class AudioEngine : IAudioEngine
         _place = null;
         if (_file is { } file)
         {
-            LetExclusiveDevicePlayOut();
+            LetDevicePlayOut();
             _fading?.LeaveDeck();
             _fading = null;
             LeaveFile(file);

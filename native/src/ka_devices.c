@@ -227,10 +227,12 @@ int ka_devices_has_default_moved(ma_backend backend, const ma_device_id* openedI
 uint32_t ka_devices_lost_on_close(ma_backend backend, int isExclusive, uint32_t periodFrames, uint32_t periods)
 {
     switch (backend) {
-    case ma_backend_wasapi:     return isExclusive ? 2 * periodFrames * periods : 0; /* two whole buffers take turns, and a stop waits for part of one at most */
+    case ma_backend_wasapi: /* two whole buffers take turns, and a stop waits for part of one at most; shared, it waits for all but the frames that still wait for room, which are in once more are asked for */
+        return isExclusive ? 2 * periodFrames * periods : 1;
     case ma_backend_pulseaudio: return periodFrames; /* miniaudio has the server hold one, whatever the number is */
     case ma_backend_alsa:       return periodFrames * periods;
-    default:                    return 0; /* the others play it out */
+    case ma_backend_coreaudio:  return 2 * periodFrames; /* nobody documents that a stop waits for them: the ones made last, and those before them, which are playing */
+    default:                    return 0; /* the null backend: nobody hears it */
     }
 }
 
