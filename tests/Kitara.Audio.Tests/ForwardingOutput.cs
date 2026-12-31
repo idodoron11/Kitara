@@ -73,3 +73,11 @@ internal abstract class ForwardingOutput(IAudioOutput inner) : IAudioOutput
 
     public void Dispose() { }
 }
+
+/// <summary>The capture output as a device that runs at <see cref="Rate"/>; at 0, at the rate it has by itself.</summary>
+internal sealed class AtRate(CaptureAudioOutput capture) : ForwardingOutput(capture)
+{
+    public int Rate { get; set; }
+
+    public override AudioOutputResult Open(AudioFormat format, AudioDevice? device) => base.Open(format with { SampleRate = Rate }, device);
+}

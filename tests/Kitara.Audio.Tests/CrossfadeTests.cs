@@ -106,18 +106,12 @@ public sealed class CrossfadeTests : IDisposable
 
     // ------------------------------------------------------------------ what is heard
 
-    /// <summary>The capture output as a device that runs at <paramref name="rate"/>.</summary>
-    private sealed class AtRate(CaptureAudioOutput capture, int rate) : ForwardingOutput(capture)
-    {
-        public override AudioOutputResult Open(AudioFormat format, AudioDevice? device) => base.Open(format with { SampleRate = rate }, device);
-    }
-
     [Fact]
     public async Task With_a_period_of_5_s_a_file_of_3_minutes_gives_way_from_2_55_to_3_00()
     {
         const int Slow = 8000;
         _engine.Dispose();
-        _engine = StartEngine(new AtRate(_capture, Slow));
+        _engine = StartEngine(new AtRate(_capture) { Rate = Slow });
         Start(Left(180, Slow));
         await FollowWithAsync(Right(10, Slow), Of(5));
 
