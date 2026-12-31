@@ -297,7 +297,7 @@ public interface INowPlaying : IDisposable
     void SetOutputDevice(AudioDevice? device, bool isExclusive = false, FixedRate? fixedRate = null);
 
     /// <summary>
-    /// How much of each <b>Track</b> is read ahead of what is heard, for a slow disk or network: 1 s, as at first, or more. It is no longer until playback starts, and all that acts on the sound acts as fast. What
+    /// How much of each <b>Track</b> is read ahead of what is heard, for a slow disk or network: 1 s, as at first, or more. Playback starts as soon as before, and all that acts on the sound acts as fast. What
     /// plays goes on without a gap when this changes, and the device is not opened again. With more than 1 s the next Track is opened that much sooner too, so that its
     /// start is there also when the disk stalls around the end of the playing one. Any thread may call it, but not during Dispose.
     /// </summary>

@@ -134,7 +134,7 @@ public abstract class PreferencesSection
         {
             ItemSpacing = 8,
             LineSpacing = 4,
-            Children = { label, seconds, new TextBlock { Text = Strings.CrossfadeUnit, VerticalAlignment = VerticalAlignment.Center } },
+            Children = { label, seconds, new TextBlock { Text = Strings.SecondsUnit, VerticalAlignment = VerticalAlignment.Center } },
         };
     }
 

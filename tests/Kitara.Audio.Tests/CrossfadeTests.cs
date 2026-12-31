@@ -660,15 +660,20 @@ public sealed class CrossfadeTests : IDisposable
         await FollowWithAsync(Right(5), Of(2));
         Take(Rate * 9 / 4);
         Assert.True(_capture.IsOverlapping);
+        Assert.True(SpinWait.SpinUntil(() => output.HasFrames(Rate / 2), TimeSpan.FromSeconds(20)), "timed out waiting for frames");
         output.Breaks = true;
+        Take(Rate / 10); // so that there is room to write
         Assert.True(output.IsInWrite.Wait(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken), "the first is being written");
 
         lock (EndLockOf(_engine))
         {
             output.GoesOn.Set();
             Assert.True(output.IsBroken.Wait(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken), "the first has failed");
+            Take((int)output.LeftIn(0)); // all that is before the failure is heard, so that it is due
             Thread.Sleep(100); // it looks at that at once
+            output.WasOverlapping = true; // the engine had asked just before the last frame was heard
             _engine.FollowJoin();
+            output.WasOverlapping = false;
         }
 
         _engine.Close(); // waits for it
@@ -676,9 +681,13 @@ public sealed class CrossfadeTests : IDisposable
     }
 
     /// <summary>Fails one write to the first deck, once the test lets it.</summary>
-    private sealed class BreaksOnce(IAudioOutput inner) : ForwardingOutput(inner)
+    private sealed class BreaksOnce(IAudioOutput inner) : ListenedOutput(inner)
     {
         public volatile bool Breaks;
+
+        public volatile bool WasOverlapping;
+
+        public override bool IsOverlapping => WasOverlapping || base.IsOverlapping;
 
         public ManualResetEventSlim IsInWrite { get; } = new();
 

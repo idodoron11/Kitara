@@ -98,9 +98,7 @@ public interface IAudioOutput : IDisposable
     /// Producer call: changes how much the deck holds, which is 1 s after <see cref="Open"/> and <see cref="Reopen"/>. What it holds plays on without
     /// a gap, also while the output runs. It allocates memory.
     /// </summary>
-    /// <returns>False when the deck holds more than that: it takes nothing more from here on but a flush, and keeps its memory until this is called again later. True as well when there
-    /// is not enough memory; the deck then stays as it was.</returns>
-    bool ResizeDeck(TimeSpan length, int deck);
+    DeckResize ResizeDeck(TimeSpan length, int deck);
 
     /// <summary>
     /// Sets the gain on everything the output plays, 0 (silent) to 1 (unchanged, as at first). It acts

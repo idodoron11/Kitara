@@ -12,9 +12,6 @@ public sealed partial class AudioEngine : IAudioEngine
 {
     private const int Channels = 2;
 
-    /// <summary>What a deck holds when the output opens, and with it <see cref="BufferLength"/> at first.</summary>
-    private static readonly TimeSpan NormalBuffer = TimeSpan.FromSeconds(1);
-
     /// <summary>
     /// How much is decoded at a time, and so what a file or a new place plays from until its producer has
     /// given more: 100 ms. A flush of the output brings no more than that to a full deck.
@@ -36,7 +33,7 @@ public sealed partial class AudioEngine : IAudioEngine
     private volatile bool _isCut; // the last one is over in milliseconds, and something waits for that
     private int _fadesReported; // of those; the open file's producer's
     private volatile int _sampleRate;
-    private long _bufferLength = NormalBuffer.Ticks; // the controlling thread's to change
+    private long _bufferLength = BufferLengths.Normal.Ticks; // the controlling thread's to change
     private bool _isRunning; // the output was started and not stopped, as far as the controlling thread knows
     private TimeSpan? _heldPosition; // while the output changes; under _positionLock
 
@@ -81,13 +78,13 @@ public sealed partial class AudioEngine : IAudioEngine
         get => new(Volatile.Read(ref _bufferLength));
         set
         {
-            ArgumentOutOfRangeException.ThrowIfLessThan(value, NormalBuffer);
+            ArgumentOutOfRangeException.ThrowIfLessThan(value, BufferLengths.Normal);
             if (value == BufferLength) return;
             Volatile.Write(ref _bufferLength, value.Ticks);
             // The producers see to their decks. One that no file is in gives its memory back here.
             if (_file is not { } file || _next is not null || _fading is { HasLeftDeck: false }) return;
             _output.Flush([], 1 - file.Deck);
-            _output.ResizeDeck(NormalBuffer, 1 - file.Deck);
+            _output.ResizeDeck(BufferLengths.Normal, 1 - file.Deck);
         }
     }
 
@@ -853,6 +850,9 @@ public sealed partial class AudioEngine : IAudioEngine
 
     [LoggerMessage(Level = LogLevel.Error, Message = "The producer thread failed while playing {Path}")]
     private static partial void LogProducerCrashed(ILogger logger, Exception exception, string path);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "There is not enough memory to read {Seconds} s ahead of {Path}; the buffer stays as it was")]
+    private static partial void LogBufferNotChanged(ILogger logger, double seconds, string path);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Output device lost: {Detail}")]
     private static partial void LogDeviceLost(ILogger logger, string detail);

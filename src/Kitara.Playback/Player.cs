@@ -11,9 +11,6 @@ public sealed partial class Player : IPlayer
     /// <summary>The name of Playback's own thread, where commands run and events are raised.</summary>
     public const string ThreadName = "kitara-playback";
 
-    /// <summary>What is read ahead of each file unless <see cref="SetBufferLength"/> says more.</summary>
-    public static TimeSpan NormalBuffer { get; } = TimeSpan.FromSeconds(1);
-
     private static readonly TimeSpan PositionInterval = TimeSpan.FromMilliseconds(100);
 
     /// <summary>How often it asks whether what fades out is silent. The engine says so itself, and sooner, but not while a disk holds up the producer of that file.</summary>
@@ -196,7 +193,7 @@ public sealed partial class Player : IPlayer
 
     public void SetBufferLength(TimeSpan length)
     {
-        ArgumentOutOfRangeException.ThrowIfLessThan(length, NormalBuffer);
+        ArgumentOutOfRangeException.ThrowIfLessThan(length, BufferLengths.Normal);
         TryPost(() => _engine.BufferLength = length);
     }
 

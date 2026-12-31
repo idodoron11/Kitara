@@ -381,6 +381,23 @@ static void test_a_read_during_a_flush_gives_the_old_frames_to_the_last_and_goes
     }
 }
 
+static void test_a_resize_frees_the_old_memory_only_after_the_read_that_uses_it(void)
+{
+    ka_ring ring;
+    float in[2 * 20], out[2 * 20];
+    int freedInRead = 1;
+    CHECK(stepped_init(&ring, 2, 100, SPARE) == 0);
+    fill_sequence(in, 0, 20, 2);
+    CHECK(stepped_write(&ring, in, 20) == 20);
+
+    CHECK(stepped_resize_during_read(&ring, 500, &freedInRead) == 1);
+
+    CHECK(!freedInRead);
+    CHECK(stepped_read(&ring, out, 20) == 20);
+    CHECK(is_sequence(out, 0, 20, 2));
+    stepped_uninit(&ring);
+}
+
 enum { FLUSH_FRAMES = 2000000, FLUSH_SKIP = 1000, FLUSH_CAPACITY = 4801, FLUSH_MOST = FLUSH_FRAMES / 3000 + 1 };
 
 /* Where the stream leaves out frames: the last one before that, and the first one after it. */
@@ -2554,6 +2571,7 @@ int main(void)
     test_a_flush_hands_over_its_replacement_even_when_the_ring_is_full();
     test_a_read_at_any_moment_of_a_flush_with_a_replacement_is_full();
     test_a_read_during_a_flush_gives_the_old_frames_to_the_last_and_goes_on_with_the_new();
+    test_a_resize_frees_the_old_memory_only_after_the_read_that_uses_it();
     test_flushes_never_hand_the_consumer_torn_or_stale_frames();
     test_discard_empties_the_ring_while_no_consumer_runs();
     test_a_gain_takes_its_target_without_a_lock_and_ramps_across_reads();

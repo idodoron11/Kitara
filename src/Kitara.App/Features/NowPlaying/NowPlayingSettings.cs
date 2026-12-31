@@ -98,7 +98,7 @@ public static class NowPlayingSettings
         ArgumentNullException.ThrowIfNull(settings);
         return settings.Get(LargerBuffer)
             ? TimeSpan.FromSeconds(Math.Clamp(settings.Get(LargerBufferLength), LeastLargerBuffer, MostLargerBuffer))
-            : Player.NormalBuffer;
+            : BufferLengths.Normal;
     }
 
     /// <summary>Whether pause, stop and a skip fade the sound out over half a second, and resume fades it in. <b>Default</b>: yes.</summary>

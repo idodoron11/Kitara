@@ -20,7 +20,7 @@ namespace Kitara.Audio;
 public interface IAudioEngine : IDisposable
 {
     /// <summary>
-    /// Closes any open file, then opens <paramref name="path"/> and the output, and fills its deck. Does not start: call <see cref="Play"/>. Never throws for a bad file.
+    /// Closes any open file, without waiting for a disk that holds that up, then opens <paramref name="path"/> and the output, and fills its deck. Does not start: call <see cref="Play"/>. Never throws for a bad file.
     /// </summary>
     /// <param name="equaliser">The file's own, which it has from its first frame, whatever plays beside it; null for none.</param>
     AudioOpenResult Open(string path, IFileEqualiser? equaliser = null);
@@ -244,7 +244,7 @@ public interface IAudioEngine : IDisposable
     void UpdateEqualiser();
 
     /// <summary>
-    /// Stops the producer and closes the file and the output. When it returns, as when Dispose does,
+    /// Stops the producer and closes the output and the file, also those that were left while their disk held them up. When it returns, as when Dispose does,
     /// Audio has no file open any more. Not to be called from an event handler.
     /// </summary>
     void Close();

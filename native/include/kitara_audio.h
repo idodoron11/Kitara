@@ -1,6 +1,6 @@
 /* Kitara native wrapper: the audio output behind Kitara.Audio's output seam.
  *
- * An output owns two decks, each a ring of interleaved f32 frames (about 1 s at the output's rate)
+ * An output owns two decks, each a ring of interleaved f32 frames (1 s, or as ka_output_resize_deck says)
  * for the stream of one file, and one consumer of them:
  *   KA_BACKEND_DEVICE   miniaudio, a playback device or the OS default one (the product);
  *   KA_BACKEND_CAPTURE  no device: whoever calls ka_output_capture_drain is the consumer (tests);

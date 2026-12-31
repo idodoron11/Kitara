@@ -33,7 +33,7 @@ internal abstract class ForwardingOutput(IAudioOutput inner) : IAudioOutput
 
     public virtual int Flush(ReadOnlySpan<float> replacement, int deck) => inner.Flush(replacement, deck);
 
-    public virtual bool ResizeDeck(TimeSpan length, int deck) => inner.ResizeDeck(length, deck);
+    public virtual DeckResize ResizeDeck(TimeSpan length, int deck) => inner.ResizeDeck(length, deck);
 
     public void SetVolume(double gain) => inner.SetVolume(gain);
 

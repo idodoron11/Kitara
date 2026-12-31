@@ -327,9 +327,9 @@ public sealed partial class NowPlaying : INowPlaying
 
     public void SetBufferLength(TimeSpan length)
     {
-        ArgumentOutOfRangeException.ThrowIfLessThan(length, Player.NormalBuffer);
+        ArgumentOutOfRangeException.ThrowIfLessThan(length, BufferLengths.Normal);
         _player.SetBufferLength(length); // first: the next Entry is then prepared with that
-        TryPost(() => _readAhead = length > Player.NormalBuffer ? length : TimeSpan.Zero);
+        TryPost(() => _readAhead = length > BufferLengths.Normal ? length : TimeSpan.Zero);
     }
 
     public void SetCrossfade(CrossfadeSettings? settings)

@@ -37,6 +37,32 @@ public sealed partial class NowPlayingJoinTests
         AssertHeardTone(21);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_entry_that_was_away_when_it_was_prepared_so_much_sooner_is_tried_once_more_near_the_end(bool comesBack)
+    {
+        _nowPlaying.SetBufferLength(LongBuffer);
+        var tracks = await AddToneAsync("ABC", 20);
+        var (place, away) = (Path.Combine(_music, "B.flac"), Path.Combine(_folder, "B.flac"));
+        File.Move(place, away);
+        await _nowPlaying.PlayNowAsync(tracks, 0);
+        WaitUntil(() => _watched.CanJoin == "C", "C is prepared");
+        HearUntil(16.25);
+        _recorder.WaitFor(snapshot => snapshot.Position == TimeSpan.FromSeconds(16.25));
+        _nowPlaying.Settle(_player);
+        Assert.Equal(["B", "C"], _watched.Asked); // not again and again
+        if (comesBack) File.Move(away, place);
+
+        HearUntil(16.75);
+        if (comesBack) WaitUntil(() => _watched.CanJoin == "B", "B is prepared");
+        HearUntil(20.1);
+
+        var next = _recorder.WaitFor(snapshot => Title(snapshot) == (comesBack ? "B" : "C"));
+        Assert.Equal(comesBack, next.PassedOver is null);
+        Assert.Equal(comesBack ? ["B", "C", "B"] : ["B", "C"], _watched.Asked.Take(comesBack ? 3 : 2));
+    }
+
     [Fact]
     public async Task What_is_queued_at_the_last_moment_follows_also_when_all_of_another_was_read_ahead()
     {

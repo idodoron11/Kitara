@@ -1,5 +1,12 @@
 namespace Kitara.Audio;
 
+/// <summary>How much of a file is read ahead of what is heard.</summary>
+public static class BufferLengths
+{
+    /// <summary>1 s: what is read ahead at first, and at least.</summary>
+    public static TimeSpan Normal { get; } = TimeSpan.FromSeconds(1);
+}
+
 /// <summary>Why Audio could not open or keep playing a file.</summary>
 public enum AudioError
 {

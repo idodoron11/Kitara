@@ -20,6 +20,8 @@ public sealed partial class AudioEngine
         private int _offset, _frames;
         private bool _endOfFile;       // nothing more is decoded
         private bool _isEndMarked;     // and all of it is written, which the output knows
+        private volatile bool _hasReadAll; // of the file, or all that can be read
+        private bool _readsFar;        // so much as is asked for
         private volatile bool _ended;  // the output has played it all; changes under the lock of the ends
         private bool _isOver;          // no end is to come: it has ended, failed, or never decodes
         private bool _isJoinReported;
@@ -76,7 +78,7 @@ public sealed partial class AudioEngine
         /// it knows too: a file that has ended, or failed, does not do that again. A failure that was still to be heard comes again, after what is before it.
         /// </summary>
         public Producer AtRate(int rate) =>
-            _isOver && _failure is null ? new(engine, file, rate) { _isOver = true, _ended = _ended, _endOfFile = true, _isEndMarked = true } : new(engine, file, rate);
+            _isOver && _failure is null ? new(engine, file, rate) { _isOver = true, _ended = _ended, _endOfFile = true, _isEndMarked = true, _hasReadAll = true } : new(engine, file, rate);
 
         /// <summary>Decodes the first chunk from the position on and puts it in the deck, which holds nothing. One that is over only says so there.</summary>
         public void GoOnFrom(TimeSpan position)
@@ -261,14 +263,19 @@ public sealed partial class AudioEngine
         /// <summary>What is in the deck lasts for a while, so nobody waits for more.</summary>
         private bool IsFarAhead => engine._written[file.Deck] - engine._output.ReadPosition(file.Deck) > outputRate;
 
-        /// <summary>Has the deck hold as much as is asked for now.</summary>
+        /// <summary>Has the deck hold as much as is asked for now. A file that waits to follow takes no more than a second from the disk as long as the open one still reads.</summary>
         private void ResizeDeck()
         {
-            var length = engine.BufferLength;
+            _readsFar = _readsFar || IsOpenFile || file.IsLeft || engine._file is { Producer._hasReadAll: true };
+            var length = _readsFar ? engine.BufferLength : BufferLengths.Normal;
             if (length == _deckLength) return;
             lock (_deckLock)
             {
-                if (!_hasLeftDeck && engine._output.ResizeDeck(length, file.Deck)) _deckLength = length;
+                if (_hasLeftDeck) return;
+                var resized = engine._output.ResizeDeck(length, file.Deck);
+                if (resized == DeckResize.HoldsMore) return;
+                _deckLength = length; // also when it failed: more memory is hardly there a moment later
+                if (resized == DeckResize.Failed) LogBufferNotChanged(engine._logger, length.TotalSeconds, file.Path);
             }
         }
 
@@ -333,7 +340,7 @@ public sealed partial class AudioEngine
                 if (_hasLeftDeck) return false;
                 if (_frames > 0) return Wrote(engine._output.Write(Pending, file.Deck)) > 0;
                 if (!_isEndMarked) engine._output.MarkEndOfStream(file.Deck);
-                _isEndMarked = true;
+                _isEndMarked = _hasReadAll = true;
                 return false;
             }
         }
@@ -362,7 +369,7 @@ public sealed partial class AudioEngine
         private void Fail(Exception ex)
         {
             if (_stopRequested.IsSet) return;
-            _endOfFile = _isEndMarked = _isOver = true;
+            _endOfFile = _isEndMarked = _hasReadAll = _isOver = true;
             _frames = 0;
             lock (_deckLock)
             {

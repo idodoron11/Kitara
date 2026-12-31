@@ -51,6 +51,10 @@ public sealed class BufferLengthTests : IDisposable
 
         public volatile bool Stalls;
 
+        public bool HasNoMemory { get; set; }
+
+        public override DeckResize ResizeDeck(TimeSpan length, int deck) => HasNoMemory && length > Normal ? DeckResize.Failed : base.ResizeDeck(length, deck);
+
         /// <summary>After so many frames of the first deck nothing of its file can be read.</summary>
         public long BreaksAt { get; set; } = long.MaxValue;
 
@@ -146,6 +150,42 @@ public sealed class BufferLengthTests : IDisposable
     }
 
     [Fact]
+    public async Task The_next_file_takes_no_more_than_a_second_from_the_disk_while_the_open_one_still_reads()
+    {
+        _engine.BufferLength = Long;
+        Start(Write());
+        Assert.Equal(AudioError.None, (await _engine.PrepareNextAsync(Write(1))).Error);
+        _engine.JoinPrepared();
+        WaitUntilFull();
+        WaitUntilFull(1, Normal);
+        Thread.Sleep(50); // time enough to read more
+        WaitUntilFull(1, Normal);
+
+        Take(FramesOfFirst - (30 * Rate) + 1); // so that all of the first is read
+        WaitUntilFull(1);
+        Take(35 * Rate);
+        AssertHeardWithoutGap(FramesOfFirst + (5 * Rate) + 1);
+    }
+
+    [Fact]
+    public void Without_memory_for_a_long_buffer_the_file_plays_on_as_before_and_the_log_says_so_once()
+    {
+        var logger = new ListLogger<AudioEngine>();
+        _output.HasNoMemory = true;
+        using var engine = new AudioEngine(_output, logger);
+        Assert.Equal(AudioError.None, engine.Open(Write()).Error);
+        Assert.Equal(AudioError.None, engine.Play());
+        engine.BufferLength = Long;
+
+        Take(3 * Rate);
+
+        AssertHeardWithoutGap(3 * Rate);
+        WaitUntil(() => logger.Entries.Any(entry => entry.Message.Contains("not enough memory to read 30 s", StringComparison.Ordinal)), "it is logged");
+        WaitUntilFull(length: Normal);
+        Assert.Single(logger.Entries, entry => entry.Message.Contains("not enough memory to read 30 s", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void A_file_starts_before_the_long_buffer_is_full()
     {
         _engine.BufferLength = Long;
@@ -195,6 +235,7 @@ public sealed class BufferLengthTests : IDisposable
         _engine.JoinPrepared();
         WaitUntilFull(1, Normal);
         _engine.BufferLength = Long;
+        Take(41 * Rate); // so that all of the first is read, and the next goes on
         WaitUntilFull(1);
 
         _engine.DropPrepared();
@@ -205,7 +246,7 @@ public sealed class BufferLengthTests : IDisposable
         Thread.Sleep(50); // time enough to give more
         WaitUntilFull(1, Long + Normal);
 
-        Take(FramesOfFirst + Rate);
+        Take(FramesOfFirst - (40 * Rate));
         AssertHeardWithoutGap(FramesOfFirst + Rate);
     }
 

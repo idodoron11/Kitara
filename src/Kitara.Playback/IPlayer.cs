@@ -130,7 +130,7 @@ public interface IPlayer : IDisposable
     void SetOutputDevice(AudioDevice? device, bool isExclusive = false, FixedRate? fixedRate = null);
 
     /// <summary>
-    /// How much of each file is read ahead of what is heard, for a slow disk or network: 1 s, as at first, or more. It is no longer until playback starts, and all that acts on the sound acts as fast. What
+    /// How much of each file is read ahead of what is heard, for a slow disk or network: 1 s, as at first, or more. Playback starts as soon as before, and all that acts on the sound acts as fast. What
     /// plays goes on without a gap when this changes, and the device is not opened again. Any thread may call it, but not during Dispose.
     /// </summary>
     void SetBufferLength(TimeSpan length);
