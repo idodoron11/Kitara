@@ -15,17 +15,17 @@ public sealed class MemoryGrowthTests
         var random = new Random(1);
         var samples = Enumerable.Range(0, 480).Select(minute => new MemorySample(
             TimeSpan.FromMinutes(minute), 20 * Mega, privateAt(minute / 60.0) + (long)(random.NextDouble() * 30 * Mega), handlesAt?.Invoke(minute / 60.0) ?? 400, 30));
-        return MemoryGrowth.Judge([.. samples], Run)!.Value.Grows;
+        return MemoryGrowth.Judge([.. samples], Run).Grows!.Value;
     }
 
     [Fact]
     public void Memory_that_comes_and_goes_does_not_grow() => Assert.False(Grows(_ => 100 * Mega));
 
     [Fact]
-    public void A_leak_of_8_MB_an_hour_is_found() => Assert.True(Grows(hours => (long)((100 + (8 * hours)) * Mega)));
+    public void A_leak_of_2_MB_an_hour_is_found() => Assert.True(Grows(hours => (long)((100 + (2 * hours)) * Mega)));
 
     [Fact]
-    public void A_leak_of_20_handles_an_hour_is_found() => Assert.True(Grows(_ => 100 * Mega, hours => 400 + (int)(20 * hours)));
+    public void A_leak_of_6_handles_an_hour_is_found() => Assert.True(Grows(_ => 100 * Mega, hours => 400 + (int)(6 * hours)));
 
     [Fact]
     public void What_is_taken_in_the_first_hour_does_not_count() => Assert.False(Grows(hours => (long)((100 + (200 * Math.Min(1, hours))) * Mega)));
@@ -34,5 +34,10 @@ public sealed class MemoryGrowthTests
     public void One_step_up_after_which_it_stays_the_same_is_no_steady_growth() => Assert.False(Grows(hours => (hours < 3 ? 100 : 140) * Mega));
 
     [Fact]
-    public void Too_short_a_run_says_nothing() => Assert.Null(MemoryGrowth.Judge([.. Enumerable.Range(0, 8).Select(minute => new MemorySample(TimeSpan.FromMinutes(minute), 0, 0, 0, 0))], TimeSpan.FromMinutes(8)));
+    public void Of_too_short_a_run_only_the_values_are_told()
+    {
+        var (text, grows) = MemoryGrowth.Judge([.. Enumerable.Range(0, 60).Select(minute => new MemorySample(TimeSpan.FromMinutes(minute), 0, minute * Mega, 0, 0))], TimeSpan.FromMinutes(60));
+        Assert.Null(grows);
+        Assert.Contains("private bytes, MB: 15, 27, 38, 49; +60", text);
+    }
 }

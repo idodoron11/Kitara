@@ -30,9 +30,10 @@ internal abstract class RandomSession : IDisposable
     private int _step;
     private (int Starts, PlayingEntry? Playing) _agreed; // on what plays
 
-    protected RandomSession(int seed, IReadOnlyList<TestTrack> tracks, IDevices devices)
+    /// <param name="note">Told what Kitara logs beside exceptions, some of which is expected: a file is damaged, or there is no device.</param>
+    protected RandomSession(int seed, IReadOnlyList<TestTrack> tracks, IDevices devices, Action<string>? note = null)
     {
-        (_seed, _tracks, _devices) = (seed, tracks, devices);
+        (_seed, _tracks, _devices, Errors) = (seed, tracks, devices, new ErrorLog(note));
         devices.Present = [PretendedDevices.Speakers, PretendedDevices.Monitor, .. PretendedDevices.ToChoose];
     }
 
@@ -50,7 +51,7 @@ internal abstract class RandomSession : IDisposable
     protected abstract double Margin { get; }
 
     /// <summary>What was done so far, the last commands of it.</summary>
-    public string Log => string.Join(Environment.NewLine, _log);
+    private string Log => string.Join(Environment.NewLine, _log);
 
     /// <summary>The last command, for what happens beside it.</summary>
     public string LastCommand { get; private set; } = "nothing yet";
@@ -80,7 +81,7 @@ internal abstract class RandomSession : IDisposable
     protected virtual void BeforeNextLook() { }
 
     /// <summary>What went wrong inside Kitara, which only its log tells: that goes there.</summary>
-    protected ErrorLog Errors { get; } = new();
+    protected ErrorLog Errors { get; }
 
     /// <summary>The last command has been given, and all that it asks for has been done.</summary>
     protected virtual void Given() { }
@@ -116,8 +117,9 @@ internal abstract class RandomSession : IDisposable
 
                 if (Errors.First is { } error) throw new PlaybackFault($"After {what} Kitara logged {error}", isHang: false);
             }
-            catch (PlaybackFault fault)
+            catch (Exception exception)
             {
+                var fault = exception as PlaybackFault ?? new PlaybackFault($"After {LastCommand} came an unexpected {exception}", isHang: false);
                 throw new PlaybackFault($"{fault.Message}{Environment.NewLine}Seed {_seed}, step {_step}. Expected: {Expected}{Environment.NewLine}The last commands:{Environment.NewLine}{Log}", fault.IsHang);
             }
         }

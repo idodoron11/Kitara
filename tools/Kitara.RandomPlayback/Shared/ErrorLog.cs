@@ -3,8 +3,10 @@ using Microsoft.Extensions.Logging;
 namespace Kitara.RandomPlayback;
 
 /// <summary>Keeps the first unexpected exception that Kitara logged: it logs those and goes on.</summary>
-internal sealed class ErrorLog
+/// <param name="note">Told all warnings and errors that have none.</param>
+internal sealed class ErrorLog(Action<string>? note)
 {
+    private readonly Action<string>? _note = note;
     private string? _first;
 
     public string? First => Volatile.Read(ref _first);
@@ -15,11 +17,12 @@ internal sealed class ErrorLog
     {
         public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 
-        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Error;
+        public bool IsEnabled(LogLevel logLevel) => logLevel >= (log._note is null ? LogLevel.Error : LogLevel.Warning);
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
             if (exception is not null) Interlocked.CompareExchange(ref log._first, $"{formatter(state, exception)}: {exception}", null);
+            else if (IsEnabled(logLevel)) log._note?.Invoke(formatter(state, exception));
         }
     }
 }

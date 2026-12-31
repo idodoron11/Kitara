@@ -8,6 +8,8 @@ namespace Kitara.RandomPlayback;
 /// </summary>
 internal sealed class NullDevices : IAudioOutput, IDevices
 {
+    private const int BlocksPerSecond = 100; // that a device asks for
+
     private readonly NullAudioOutput _inner = new();
     private readonly Lock _lock = new();
     private readonly AudioDevice _null; // exclusive mode is only for a device that is named
@@ -17,10 +19,9 @@ internal sealed class NullDevices : IAudioOutput, IDevices
     private volatile bool _isLost;
     private long _lastUnderrun; // frames, since the output was opened
     private double _underrun; // seconds, since the start
+    private int _opening; // changes when it is opened and closed
 
     public NullDevices() => _null = _inner.ListDevices()![0];
-
-    public IAudioOutput Output => this;
 
     public IReadOnlyList<CaptureDevice> Present
     {
@@ -67,6 +68,28 @@ internal sealed class NullDevices : IAudioOutput, IDevices
         }
     }
 
+    /// <summary>
+    /// How many seconds of silence the device was given since it was opened, with no underrun: also those of a pause and a stop, and those between two files that should have followed
+    /// each other at once. The output itself can't tell those apart. Only the difference between two of these says something, and only while it wasn't opened in between.
+    /// </summary>
+    public (int Opening, double Seconds) Silent
+    {
+        get
+        {
+            var (opening, rate) = (Volatile.Read(ref _opening), _inner.Format.SampleRate);
+            if (rate == 0) return (opening, 0);
+            var least = long.MaxValue;
+            for (var i = 0; i < 5; i++) // a block counts as asked for a moment before its frames count
+            {
+                var frames = _inner.FramesConsumed + _inner.UnderrunFrames;
+                least = Math.Min(least, (_inner.Ticks * (rate / BlocksPerSecond)) - frames);
+                Thread.SpinWait(2000);
+            }
+
+            return (Volatile.Read(ref _opening) == opening ? opening : -1, least / (double)rate);
+        }
+    }
+
     private void CountUnderrun()
     {
         var frames = _inner.UnderrunFrames;
@@ -108,6 +131,7 @@ internal sealed class NullDevices : IAudioOutput, IDevices
         lock (_lock)
         {
             CountUnderrun();
+            Interlocked.Increment(ref _opening);
             _open = null;
             var found = device is null ? _default : _present.FirstOrDefault(each => each.Device.Id == device.Id);
             var error = found is null ? AudioOutputError.NoOutputDevice
@@ -129,6 +153,7 @@ internal sealed class NullDevices : IAudioOutput, IDevices
         lock (_lock)
         {
             CountUnderrun();
+            Interlocked.Increment(ref _opening);
             _open = null;
             _isLost = false;
         }

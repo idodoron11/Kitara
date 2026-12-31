@@ -5,9 +5,6 @@ namespace Kitara.RandomPlayback;
 /// <summary>What the devices of the pretended computer are, and how the user of it plugs them. None is a real one.</summary>
 internal interface IDevices
 {
-    /// <summary>What Kitara plays through.</summary>
-    IAudioOutput Output { get; }
-
     IReadOnlyList<CaptureDevice> Present { set; }
 
     /// <summary>The user makes another device the system's default one.</summary>

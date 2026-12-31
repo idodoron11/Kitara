@@ -5,10 +5,12 @@ namespace Kitara.RandomPlayback;
 
 /// <summary>
 /// Follows the run and writes what it finds at once, so a crash or a power cut loses nothing. On a thread of its own it takes memory samples, looks for the file that stops the run, and
-/// notices when time has passed without it: the computer slept, or was too busy to play anything.
+/// notices when time has passed without it: the computer slept, or was too busy to play anything. It also ends a run that hangs, whatever the thread of the run waits for.
 /// </summary>
 internal sealed class Report : IDisposable
 {
+    private const int MostRoundsWithoutLife = 120; // of a second each. Rounds, not time: a computer that sleeps is no hang
+
     private static readonly TimeSpan LongestGap = TimeSpan.FromSeconds(5);
 
     private readonly string _folder;
@@ -16,17 +18,18 @@ internal sealed class Report : IDisposable
     private readonly Stopwatch _clock = new();
     private readonly StreamWriter _log, _samples;
     private readonly List<MemorySample> _taken = [];
-    private readonly Lock _lock = new();
+    private readonly Lock _lock = new(), _ending = new();
     private readonly ManualResetEventSlim _isStopped = new(), _isClosed = new();
     private Thread? _thread;
-    private int _commands, _underruns, _gaps;
-    private double _underrunSeconds;
+    private int _commands, _underruns, _gaps, _joins, _silences, _roundsWithoutLife;
+    private double _underrunSeconds, _silentSeconds;
+    private ExitCode? _result;
     private string _command = "nothing yet";
 
     public Report(string folder, TimeSpan length)
     {
         (_folder, _length) = (folder, length);
-        _interval = TimeSpan.FromSeconds(Math.Min(60, length.TotalSeconds / 100));
+        _interval = TimeSpan.FromSeconds(Math.Clamp(length.TotalSeconds / 300, 5, 60));
         _log = new StreamWriter(Path.Combine(folder, "run.log")) { AutoFlush = true };
         _samples = new StreamWriter(Path.Combine(folder, "samples.csv")) { AutoFlush = true };
         _samples.WriteLine("minutes,managed MB,private MB,handles,threads,commands,processor seconds");
@@ -52,7 +55,11 @@ internal sealed class Report : IDisposable
     {
         _command = command;
         _commands++;
+        IsAlive();
     }
+
+    /// <summary>The thread of the run goes on. When it doesn't say so for two minutes, it hangs.</summary>
+    public void IsAlive() => Volatile.Write(ref _roundsWithoutLife, 0);
 
     public void Write(string line)
     {
@@ -66,10 +73,32 @@ internal sealed class Report : IDisposable
         Write($"UNDERRUN of {(seconds * 1000).ToString("0.0", CultureInfo.InvariantCulture)} ms after command {_commands}, {_command}");
     }
 
-    public void Fault(PlaybackFault fault)
+    /// <summary>One file followed another by itself, and the silence between them was measured.</summary>
+    public void Joined() => _joins++;
+
+    /// <summary>There was silence between two files that should have followed each other at once, or in the middle of one.</summary>
+    /// <param name="counts">Not when the second was asked for only just before.</param>
+    public void Gap(double seconds, bool counts)
     {
-        Faults++;
-        Write($"FAULT {fault.Message}");
+        if (counts) (_silences, _silentSeconds) = (_silences + 1, _silentSeconds + seconds);
+        Write($"SILENCE of {(seconds * 1000).ToString("0.0", CultureInfo.InvariantCulture)} ms after command {_commands}, {_command}{(counts ? "" : ". It doesn't count: that was just before the end of the file")}");
+    }
+
+    public void Fault(string message)
+    {
+        lock (_lock)
+        {
+            Faults++;
+            Write($"FAULT {message}");
+        }
+    }
+
+    /// <summary>Ends the whole process, for when the thread of the run can't.</summary>
+    public void Abort(string message, ExitCode code)
+    {
+        Fault(message);
+        End();
+        Environment.Exit((int)code);
     }
 
     private void Watch()
@@ -85,6 +114,7 @@ internal sealed class Report : IDisposable
             }
 
             last = now;
+            if (Interlocked.Increment(ref _roundsWithoutLife) > MostRoundsWithoutLife) Abort($"Kitara hangs: nothing has gone on for two minutes after command {_commands}, {_command}.", ExitCode.Hung);
             if (File.Exists(Path.Combine(_folder, "stop"))) _isStopped.Set();
             if (_clock.Elapsed < sampledAt + _interval) continue;
             sampledAt = _clock.Elapsed;
@@ -95,37 +125,56 @@ internal sealed class Report : IDisposable
         }
     }
 
-    /// <summary>Writes the result.</summary>
-    /// <returns>Whether the run passed.</returns>
-    public bool End()
+    /// <summary>Writes the result, the first time that this is called.</summary>
+    public ExitCode End()
     {
-        _isClosed.Set();
-        _thread?.Join();
+        lock (_ending) return _result ??= Conclude();
+    }
+
+    private ExitCode Conclude()
+    {
+        CloseThread();
         var ran = _clock.Elapsed;
         var memory = MemoryGrowth.Judge(_taken, ran < _length ? ran : _length);
-        var passed = Faults == 0 && _underruns == 0 && _gaps == 0 && memory?.Grows != true;
+        var code = Faults > 0 || _underruns > 0 || _silences > 0 || _gaps > 0 || memory.Grows == true ? ExitCode.Failed : _isStopped.IsSet ? ExitCode.StoppedEarly : ExitCode.Passed;
         var result = string.Create(CultureInfo.InvariantCulture,
             $"""
-            {(passed ? "PASSED" : "FAILED")}{(_isStopped.IsSet ? ", but it was stopped early" : "")}
+            {code switch { ExitCode.Passed => "PASSED", ExitCode.StoppedEarly => "STOPPED EARLY, no fault so far", _ => _isStopped.IsSet ? "FAILED, and it was stopped early" : "FAILED" }}
             {ran.TotalHours:0.00} hours of {_length.TotalHours:0.00}, {_commands} commands
             Faults (a wrong Entry, state or position, an exception or a hang): {Faults}
             Underruns: {_underruns}, {_underrunSeconds * 1000:0.0} ms in all
+            Silence between two files: {_silences}, {_silentSeconds * 1000:0.0} ms in all. It was measured {_joins} times.
             Gaps in time: {_gaps}
             Processor time: {100 * Environment.CpuUsage.TotalTime / ran:0.0} % of one core
             Memory, the lowest value of each quarter after the first {MemoryGrowth.WarmUp(ran).TotalMinutes:0} minutes:
-            {memory?.Text ?? "too short a run to say"}
+            {memory.Text}
             """);
         File.WriteAllText(Path.Combine(_folder, "result.txt"), result);
         Write(result);
         Console.WriteLine(result);
-        return passed;
+        return code;
+    }
+
+    private void CloseThread()
+    {
+        _isClosed.Set();
+        if (Thread.CurrentThread != _thread) _thread?.Join(TimeSpan.FromSeconds(10)); // it may be the one that ends the run, and wait for this
     }
 
     public void Dispose()
     {
-        _isClosed.Set();
-        _thread?.Join();
+        CloseThread();
         _log.Dispose();
         _samples.Dispose();
     }
+}
+
+/// <summary>How the process ends.</summary>
+internal enum ExitCode
+{
+    Passed = 0,
+    Failed = 1,
+    WrongArguments = 2,
+    Hung = 3,
+    StoppedEarly = 4,
 }

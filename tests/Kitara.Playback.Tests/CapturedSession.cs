@@ -263,8 +263,6 @@ internal sealed class CapturedSession : RandomSession
 
     private sealed class Plugs(CaptureAudioOutput capture) : IDevices
     {
-        public IAudioOutput Output => capture;
-
         public IReadOnlyList<CaptureDevice> Present { set => capture.Devices = value; }
 
         public void MakeDefault(CaptureDevice device) => capture.SimulateDefaultDevice(device);

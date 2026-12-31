@@ -11,10 +11,13 @@ using Microsoft.Extensions.Logging.Abstractions;
 //   dotnet publish tools/Kitara.RandomPlayback -c Release -o out/random-playback     (Native AOT, as the app)
 //   out/random-playback/Kitara.RandomPlayback 8
 //
-// In its folder it writes, as it goes: run.log (every fault, underrun and gap in time), samples.csv (memory) and result.txt, whose first line is PASSED or FAILED once the run
-// has ended. It ends by itself. To stop it before that: Ctrl+C, or a file named "stop" in the folder. What counts as growing memory is in Shared/MemoryWatch.cs.
+// In its folder it writes, as it goes: run.log (every fault, underrun, silence between two files and gap in time, and what Kitara logs), samples.csv (memory) and result.txt, whose first line is PASSED, FAILED or
+// STOPPED EARLY once the run has ended. It ends by itself. To stop it before that: Ctrl+C, or a file named "stop" in the folder. What counts as growing memory is in Shared/MemoryWatch.cs.
 //
-// Exit code: 0 passed, 1 failed, 2 wrong arguments, 3 Kitara hung.
+// The seed says which commands come, but here a command also depends on what plays at that moment, and so on the time that everything took: the same seed need not find the same fault
+// again. run.log has the last commands before each fault. The tests, where sound is the clock, do repeat theirs.
+//
+// Exit code: 0 passed, 1 failed, 2 wrong arguments, 3 Kitara hung, 4 stopped early without a fault.
 const string Usage = "usage: Kitara.RandomPlayback <hours> [--seed <n>] [--folder <new folder>]";
 const int MostFaults = 20; // after that the run is of no more use
 
@@ -34,7 +37,9 @@ Console.WriteLine($"Runs for {hours} hours. Look in {folder}");
 
 var length = TimeSpan.FromHours(hours);
 using var report = new Report(folder, length);
-report.Write($"Seed {seed}, {hours.ToString(culture)} hours, process {Environment.ProcessId}, {(System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported ? "JIT" : "Native AOT")}, {System.Runtime.InteropServices.RuntimeInformation.OSDescription}");
+report.Write($"Seed {seed}, {hours.ToString(culture)} hours, process {Environment.ProcessId}, {(AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES") is null ? "Native AOT" : "JIT")}, {System.Runtime.InteropServices.RuntimeInformation.OSDescription}");
+AppDomain.CurrentDomain.UnhandledException += (_, unhandled) => report.Abort($"An exception that nobody handled: {unhandled.ExceptionObject}", ExitCode.Failed);
+TaskScheduler.UnobservedTaskException += (_, unobserved) => report.Fault($"An exception in a task that nobody looked at: {unobserved.Exception}");
 using var staysAwake = new StaysAwake();
 report.Write(staysAwake.IsGranted ? "Windows is asked not to go to sleep by itself. On battery that doesn't last." : "Nothing keeps the computer from going to sleep.");
 Console.CancelKeyPress += (_, stopping) =>
@@ -44,37 +49,56 @@ Console.CancelKeyPress += (_, stopping) =>
 };
 
 var media = Path.Combine(folder, "music");
-using (var library = SqliteLibrary.Open(Path.Combine(folder, "library"), new TagReader(), NullLogger<SqliteLibrary>.Instance))
+SqliteLibrary? library = null;
+try
+{
+    library = SqliteLibrary.Open(Path.Combine(folder, "library"), new TagReader(), NullLogger<SqliteLibrary>.Instance);
+    await RunAsync(library);
+}
+catch (Exception exception)
+{
+    report.Fault($"The run broke off: {exception}");
+}
+
+var code = report.End(); // before anything else can go wrong
+var cleaning = Task.Run(() =>
+{
+    library?.Dispose();
+    Directory.Delete(media, recursive: true);
+});
+try
+{
+    cleaning.Wait(TimeSpan.FromMinutes(1));
+}
+catch (AggregateException exception)
+{
+    report.Write($"The music is still there: {exception.InnerException!.Message}"); // a virus scanner may read it just now
+}
+
+return (int)code;
+
+async Task RunAsync(ILibrary library)
 {
     var tracks = await TestTrack.MakeAsync(media, library, CancellationToken.None);
     using var commands = Command.From(seed).GetEnumerator();
     report.Start();
     while (!report.IsOver && report.Faults < MostFaults)
     {
-        var session = new RealTimeSession(seed, tracks, library, report.Underrun, () => report.IsOver);
+        var session = new RealTimeSession(seed, tracks, library, report);
         try
         {
             session.Run(UntilOver(session));
         }
+        catch (PlaybackFault fault) when (!fault.IsHang)
+        {
+            report.Fault(fault.Message); // it goes on with a new session
+        }
         catch (PlaybackFault fault)
         {
-            report.Fault(fault);
-            if (fault.IsHang)
-            {
-                report.End();
-                Environment.Exit(3); // closing would hang too
-            }
+            report.Abort(fault.Message, ExitCode.Hung); // closing would hang too
         }
 
-        // It goes on with a new session.
-        var closing = Task.Run(session.Dispose);
-        if (!closing.Wait(TimeSpan.FromMinutes(1)))
-        {
-            report.Fault(new PlaybackFault("Kitara hangs as it closes.", isHang: true));
-            report.End();
-            Environment.Exit(3);
-        }
-
+        if (!Task.Run(session.Dispose).Wait(TimeSpan.FromMinutes(1))) report.Abort("Kitara hangs as it closes.", ExitCode.Hung);
         foreach (var track in tracks.Where(track => track.Fate == TrackFate.Moving && !File.Exists(track.Path))) track.Move(isAway: false);
     }
 
@@ -99,11 +123,8 @@ using (var library = SqliteLibrary.Open(Path.Combine(folder, "library"), new Tag
     }
 }
 
-Directory.Delete(media, recursive: true);
-return report.End() ? 0 : 1;
-
 int Refuse()
 {
     Console.Error.WriteLine(Usage);
-    return 2;
+    return (int)ExitCode.WrongArguments;
 }

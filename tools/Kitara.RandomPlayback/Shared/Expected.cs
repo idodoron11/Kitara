@@ -68,6 +68,9 @@ internal sealed class Expected
     private bool _oldFadesInFull; // that stopped because what was asked for can't play: the next start waits for its fade, and doesn't cut it as after a stop by the user
     private double _atFullLevel; // how long it plays since it last rose from silence
 
+    /// <summary>What is to be heard is a file, without a pause: whatever silence there is, is none of what was asked for.</summary>
+    public bool IsSounding => State == PlayerState.Playing && _delay.High == 0;
+
     /// <summary>How long another Entry is heard beside the playing one, at most.</summary>
     public double Overlap { get; private set; }
 

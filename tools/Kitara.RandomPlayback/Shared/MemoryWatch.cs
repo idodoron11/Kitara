@@ -5,7 +5,8 @@ namespace Kitara.RandomPlayback;
 
 /// <summary>What a process holds at one moment.</summary>
 /// <param name="At">Since the run began.</param>
-/// <param name="Managed">Bytes on the managed heap that are still in use: taking a sample collects the rest first, which else stays there for hours in such a small heap.</param>
+/// <param name="Managed">Bytes on the managed heap that are still in use: taking a sample collects the rest first, which else stays there for hours in such a small heap. That also
+/// frees native things which nobody disposed of but which have a finalizer: Kitara itself would keep them for longer, and this doesn't show it.</param>
 /// <param name="Private">Bytes that only this process has, the native ones included.</param>
 /// <param name="Handles">0 on a system that has none.</param>
 internal readonly record struct MemorySample(TimeSpan At, long Managed, long Private, int Handles, int Threads)
@@ -24,35 +25,38 @@ internal readonly record struct MemorySample(TimeSpan At, long Managed, long Pri
 /// </summary>
 internal static class MemoryGrowth
 {
-    private const int Parts = 4, LeastInPart = 5;
+    private const int Parts = 4, LeastInPart = 30; // with fewer, the lowest value of a part says little
 
     /// <summary>What the lowest value may rise between the first part and the last.</summary>
     private static readonly (string Name, Func<MemorySample, long> Of, long Allowance, long Unit)[] Kinds =
     [
-        ("managed heap, MB", sample => sample.Managed, 4 << 20, 1 << 20),
-        ("private bytes, MB", sample => sample.Private, 24 << 20, 1 << 20),
-        ("handles", sample => sample.Handles, 60, 1),
-        ("threads", sample => sample.Threads, 6, 1),
+        ("managed heap, MB", sample => sample.Managed, 2 << 20, 1 << 20),
+        ("private bytes, MB", sample => sample.Private, 8 << 20, 1 << 20),
+        ("handles", sample => sample.Handles, 25, 1),
+        ("threads", sample => sample.Threads, 3, 1),
     ];
 
     public static TimeSpan WarmUp(TimeSpan run) => TimeSpan.FromHours(Math.Min(1, run.TotalHours / 4));
 
-    /// <summary>The lowest values of each part, and whether any kind grows; null when there are too few samples to say.</summary>
-    public static (string Text, bool Grows)? Judge(IReadOnlyList<MemorySample> samples, TimeSpan run)
+    /// <summary>The lowest values of each part, with what they rise in an hour, and whether any kind grows: null when there are too few samples to say.</summary>
+    public static (string Text, bool? Grows) Judge(IReadOnlyList<MemorySample> samples, TimeSpan run)
     {
         var from = WarmUp(run);
         var length = (run - from) / Parts;
         List<MemorySample>[] parts = [.. Enumerable.Range(0, Parts).Select(part => samples.Where(sample => sample.At >= from + (part * length) && sample.At <= from + ((part + 1) * length)).ToList())];
-        if (parts.Any(part => part.Count < LeastInPart)) return null;
+        if (parts.Any(part => part.Count == 0)) return ("too short a run for any", null);
+        var isEnough = parts.All(part => part.Count >= LeastInPart);
         var (lines, grows) = (new List<string>(), false);
         foreach (var (name, of, allowance, unit) in Kinds)
         {
             long[] lowest = [.. parts.Select(part => part.Min(of))];
-            var isGrowing = lowest[^1] - lowest[0] > allowance && lowest[^1] - lowest[^2] > allowance / 4;
+            var isGrowing = isEnough && lowest[^1] - lowest[0] > allowance && lowest[^1] - lowest[^2] > allowance / 4;
             grows |= isGrowing;
-            lines.Add($"{name}: {string.Join(", ", lowest.Select(value => (value / (double)unit).ToString("0.#", CultureInfo.InvariantCulture)))}{(isGrowing ? ": GROWS" : "")}");
+            var anHour = (lowest[^1] - lowest[0]) / (double)unit / ((Parts - 1) * length.TotalHours);
+            lines.Add($"{name}: {string.Join(", ", lowest.Select(value => (value / (double)unit).ToString("0.#", CultureInfo.InvariantCulture)))}; {anHour.ToString("+0.00;-0.00;0", CultureInfo.InvariantCulture)} an hour{(isGrowing ? ": GROWS" : "")}");
         }
 
-        return (string.Join(Environment.NewLine, lines), grows);
+        if (!isEnough) lines.Add("too short a run to say whether that is growth");
+        return (string.Join(Environment.NewLine, lines), isEnough ? grows : null);
     }
 }
