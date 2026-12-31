@@ -82,6 +82,7 @@ internal sealed class Expected
     private bool _hasOutput; // playback has a device: from a start to the stop, but not once that was lost
     private bool _isOnChosen;
     private bool _saysDevice; // that it isn't as chosen: what is chosen in a pause is only told once it plays
+    private bool _toldMissing; // when it was paused: that isn't told anew in a pause
     private string? _lost; // the device whose loss paused playback
 
     public Expected Clone()
@@ -248,6 +249,8 @@ internal sealed class Expected
         if (!_hasOutput) FindDevice();
     }
 
+    private bool IsMissing => _hasOutput && Chosen is not null && !_isOnChosen;
+
     private void FindDevice()
     {
         _hasOutput = true;
@@ -361,6 +364,7 @@ internal sealed class Expected
     public void Pause()
     {
         if (State != PlayerState.Playing) return;
+        _toldMissing = IsMissing;
         var isAtLevel = _delay.High == 0 && _atFullLevel > LevelIsFullAfter;
         State = PlayerState.Paused;
         _fade = (isAtLevel ? FadeOfPause - Cut : 0, FadeOfPause + Cut + Lateness);
@@ -462,6 +466,7 @@ internal sealed class Expected
         (Chosen, IsExclusive) = (device, isExclusive);
         _lost = null;
         _saysDevice = State == PlayerState.Playing;
+        _toldMissing = false;
         if (State == PlayerState.Playing || _hasOutput) FindDevice();
         if (State == PlayerState.Playing) _atFullLevel = 0;
     }
@@ -483,7 +488,7 @@ internal sealed class Expected
         LoseOutput();
         if (!wasPlaying) return;
         State = PlayerState.Paused;
-        _pausedAtLeast = Position.Low;
+        (_pausedAtLeast, _toldMissing) = (Position.Low, false);
         _lost = device.Device.Name;
     }
 
@@ -504,7 +509,15 @@ internal sealed class Expected
     /// <param name="isLost">The one before was unplugged. What is paused then goes on once it is to play again.</param>
     public void ChangeDefault(bool isLost)
     {
-        if (isLost && State == PlayerState.Paused && _hasOutput && !_isOnChosen) LoseOutput();
+        if (isLost && State == PlayerState.Paused && _hasOutput && !_isOnChosen)
+        {
+            LoseOutput();
+        }
+        else if (State == PlayerState.Paused && _hasOutput && !_isOnChosen)
+        {
+            FindDevice(); // the output is opened anew, and the chosen one may be there again
+        }
+
         if (_delay.High > 0) _delay = (0, _delay.High + Cut);
         if (_hasOutput && !_isOnChosen) _atFullLevel = 0;
     }
@@ -529,7 +542,7 @@ internal sealed class Expected
         var at = now.Position.TotalSeconds;
         if (at < Position.Low - tolerance || at > Position.High + tolerance) return $"the position is {at:0.000}, not {Position.Low:0.000} to {Position.High:0.000}";
         if (now.OutputLoss?.Device != _lost) return $"the lost device is {now.OutputLoss?.Device ?? "none"}, not {_lost ?? "any"}";
-        var missing = _hasOutput && _saysDevice && Chosen is not null && !_isOnChosen ? Chosen.Device.Name : null;
+        var missing = (State == PlayerState.Playing ? IsMissing : _toldMissing) ? Chosen!.Device.Name : null;
         if (now.IsPlayingOrPaused && now.MissingDevice != missing) return $"the missing device is {now.MissingDevice ?? "none"}, not {missing ?? "any"}";
         var fallsBack = _hasOutput && _saysDevice && _isOnChosen && IsExclusive && (Chosen!.IsInUse || Chosen.RefusesExclusive);
         if (now.IsPlayingOrPaused && now.SharedFallback is not null != fallsBack) return $"it {(fallsBack ? "doesn't say" : "says")} that it plays in shared mode instead";

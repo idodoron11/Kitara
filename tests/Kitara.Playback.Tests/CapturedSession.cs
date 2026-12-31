@@ -31,6 +31,7 @@ internal sealed class CapturedSession : RandomSession
         _engine = new AudioEngine(_output, Errors.For<AudioEngine>());
         _watched = new WatchedEngine(_engine, _output);
         Player = new Player(_watched, Errors.For<Player>());
+        _engine.FadedOut += (_, _) => _watched.HasFadedOut(); // after the player, which has it in its queue by then
         NowPlaying = new NowPlaying(change?.Invoke(Player) ?? Player, library, Errors.For<NowPlaying>(), new Random(seed));
         _output.Listen = () =>
         {
@@ -73,7 +74,7 @@ internal sealed class CapturedSession : RandomSession
             var step = Math.Min(seconds, 0.5);
             if (Expected.MustBeReady(step) is { } path)
             {
-                WaitUntil(() => _watched.CanFollow == path, () => $"{Path.GetFileName(path)} isn't made ready to follow, but {Path.GetFileName(_watched.CanFollow) ?? "nothing"}");
+                WaitUntil(() => _watched.CanFollow == path && _output.LeftIn(1 - _output.PlayingDeck) >= _capture.Format.SampleRate / 10, () => $"{Path.GetFileName(path)} isn't made ready to follow, but {Path.GetFileName(_watched.CanFollow) ?? "nothing"}");
             }
 
             step = Math.Max(step, Expected.UntilPastEnd(step, Margin));
@@ -112,7 +113,13 @@ internal sealed class CapturedSession : RandomSession
                 continue;
             }
 
-            if (!isPlaying && (rate == 0 || _capture.IsFadedOut)) return;
+            if (!isPlaying && (rate == 0 || _capture.IsFadedOut))
+            {
+                SpinWait.SpinUntil(() => !_watched.IsFading, 1000);
+                Settle(LastCommand); // what follows the fade is done
+                return;
+            }
+
             if (isPlaying && !Player.Current.IsPlayingOrPaused && NowPlaying.Current.State == PlayerState.Stopped) return; // the list came to its end
             if (clock.Elapsed > Limit) throw new PlaybackFault($"No sound came for {Limit.TotalSeconds} s after {LastCommand}. The player: {Player.Current}; Now Playing: {NowPlaying.Current.State}", isHang: false);
             Thread.Sleep(1);
@@ -215,11 +222,17 @@ internal sealed class CapturedSession : RandomSession
     {
         private string? _prepared;
         private volatile string? _canFollow;
+        private volatile int _followsDeck;
 
-        public string? CanFollow => _canFollow;
+        public string? CanFollow => output.PlayingDeck == _followsDeck ? _canFollow : null; // else it does already
+
+        /// <summary>What was asked to fade out hasn't, or that hasn't been told yet.</summary>
+        public bool IsFading { get; private set; }
 
         /// <summary>The file before the open one falls silent, to make room for another that is to start.</summary>
         public bool IsCutting { get; private set; }
+
+        public void HasFadedOut() => IsFading = false;
 
         public override Task EndCrossfadeAsync()
         {
@@ -244,13 +257,14 @@ internal sealed class CapturedSession : RandomSession
 
         public override void FadeOut(TimeSpan length)
         {
+            IsFading = true;
             base.FadeOut(length);
             IsCutting = false; // it starts after that instead
         }
 
         public override void Close()
         {
-            IsCutting = false;
+            IsCutting = IsFading = false;
             base.Close();
         }
 
@@ -276,6 +290,7 @@ internal sealed class CapturedSession : RandomSession
         public override void JoinPrepared(Crossfade? crossfade)
         {
             base.JoinPrepared(crossfade);
+            _followsDeck = output.PlayingDeck;
             _canFollow = _prepared;
         }
     }
