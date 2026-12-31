@@ -105,7 +105,7 @@ internal sealed class Report : IDisposable
         lock (_lock)
         {
             Faults++;
-            _faults.Add($"{DateTime.Now:yyyy-MM-dd HH:mm:ss}, after command {_commands}: {message.Split('\n')[0].TrimEnd()}");
+            _faults.Add($"{DateTime.Now:yyyy-MM-dd HH:mm:ss}, after command {_commands}: {message.Split('\n')[0].Split(" The player: ")[0].TrimEnd()}");
             Write($"FAULT {message}");
         }
     }
