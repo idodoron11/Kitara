@@ -64,7 +64,30 @@ internal sealed class CapturedSession : RandomSession
     {
         var taken = _takenByDevice;
         _takenByDevice = 0;
-        if (!Expected.Pass(taken, taken, Margin / 4)) throw new PlaybackFault("The device took more than it should as it fell silent.", isHang: false);
+        var expected = Expected.Clone();
+        if (expected.Pass(taken, taken, Margin / 4)) Expected = expected;
+        else TakeUntilCertain(0.1, taken); // it fell silent just as another Entry was to start
+    }
+
+    /// <summary>Takes so much sound, or as much more as it takes until it is certain which Entry plays.</summary>
+    /// <param name="taken">What was taken before that isn't in <see cref="RandomSession.Expected"/> yet.</param>
+    /// <returns>How much it was.</returns>
+    private double TakeUntilCertain(double step, double taken = 0)
+    {
+        WaitForNext(step + taken);
+        var expected = Expected.Clone();
+        while (!expected.Pass(taken + step, taken + step, Margin)) (step, expected) = (step + 0.1, Expected.Clone());
+        Take(step);
+        Expected = expected;
+        return step;
+    }
+
+    /// <summary>If the next Entry starts within so many seconds, waits until it can.</summary>
+    private void WaitForNext(double seconds)
+    {
+        if (Expected.MustBeReady(seconds) is not { } path) return;
+        WaitUntil(() => _watched.CanFollow == path && _output.LeftIn(1 - _output.PlayingDeck) >= _capture.Format.SampleRate / 10,
+            () => $"{Path.GetFileName(path)} isn't made ready to follow, but {Path.GetFileName(_watched.CanFollow) ?? "nothing"}");
     }
 
     protected override void GoOn(double seconds)
@@ -72,23 +95,8 @@ internal sealed class CapturedSession : RandomSession
         while (seconds > 0)
         {
             var step = Math.Min(seconds, 0.5);
-            if (Expected.MustBeReady(step) is { } path)
-            {
-                WaitUntil(() => _watched.CanFollow == path && _output.LeftIn(1 - _output.PlayingDeck) >= _capture.Format.SampleRate / 10, () => $"{Path.GetFileName(path)} isn't made ready to follow, but {Path.GetFileName(_watched.CanFollow) ?? "nothing"}");
-            }
-
-            step = Math.Max(step, Expected.UntilPastEnd(step, Margin));
-            var expected = Expected.Clone();
-            if (!expected.Pass(step, step, Margin)) // a short one ends within what is unknown of its start
-            {
-                step += 0.1;
-                expected = Expected.Clone();
-                while (!expected.Pass(step, step, Margin)) (step, expected) = (step + 0.1, Expected.Clone());
-            }
-
-            Take(step);
-            Expected = expected;
-            seconds -= step;
+            WaitForNext(step);
+            seconds -= TakeUntilCertain(Math.Max(step, Expected.UntilPastEnd(step, Margin))); // a short one ends within what is unknown of its start
             Listen();
         }
     }
