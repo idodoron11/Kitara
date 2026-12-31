@@ -29,8 +29,8 @@ public sealed class RandomPlaybackTests : LibraryTestBase
     [MemberData(nameof(Seeds))]
     public async Task Whatever_is_asked_in_whatever_order_plays_the_right_entry_at_the_right_place(int seed)
     {
-        var songs = await Song.MakeAsync(_music, _library, TestContext.Current.CancellationToken);
-        var session = new CapturedSession(seed, songs, _library);
+        var tracks = await TestTrack.MakeAsync(_music, _library, TestContext.Current.CancellationToken);
+        var session = new CapturedSession(seed, tracks, _library);
         var clock = Stopwatch.StartNew();
         try
         {

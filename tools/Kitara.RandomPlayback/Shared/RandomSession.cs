@@ -24,15 +24,15 @@ internal abstract class RandomSession : IDisposable
     private const int MostEntries = 30;
 
     private readonly int _seed;
-    private readonly IReadOnlyList<Song> _songs;
+    private readonly IReadOnlyList<TestTrack> _tracks;
     private readonly IDevices _devices;
     private readonly Queue<string> _log = [];
     private int _step;
     private (int Starts, PlayingEntry? Playing) _agreed; // on what plays
 
-    protected RandomSession(int seed, IReadOnlyList<Song> songs, IDevices devices)
+    protected RandomSession(int seed, IReadOnlyList<TestTrack> tracks, IDevices devices)
     {
-        (_seed, _songs, _devices) = (seed, songs, devices);
+        (_seed, _tracks, _devices) = (seed, tracks, devices);
         devices.Present = [PretendedDevices.Speakers, PretendedDevices.Monitor, .. PretendedDevices.ToChoose];
     }
 
@@ -194,11 +194,11 @@ internal abstract class RandomSession : IDisposable
             case CommandKind.PlayNow:
                 var count = 6 + (int)(b * 10);
                 var random = new Random((int)(a * int.MaxValue));
-                Song[] list = [.. Enumerable.Range(0, count).Select(_ => _songs[random.Next(_songs.Count)])];
+                TestTrack[] list = [.. Enumerable.Range(0, count).Select(_ => _tracks[random.Next(_tracks.Count)])];
                 var start = (int)(command.C * count);
                 return ($"play {Names(list)} from {start + 1}", () =>
                 {
-                    Do(NowPlaying.PlayNowAsync([.. list.Select(song => song.Track)], start));
+                    Do(NowPlaying.PlayNowAsync([.. list.Select(track => track.Id)], start));
                     expected.PlayNow(list, start);
                 });
             case CommandKind.PlayEntry when any is not null:
@@ -220,14 +220,14 @@ internal abstract class RandomSession : IDisposable
                     else expected.Play();
                 });
             case CommandKind.Stop: return ("stop", () => { NowPlaying.Stop(); expected.Stop(); });
-            case CommandKind.Seek when isOpen: return Seek(a * (expected.Playing!.Song.PlaysFor - 0.7));
-            case CommandKind.SeekNearEnd when isOpen: return Seek(Math.Max(0, expected.Playing!.Song.PlaysFor - 0.7 - (a * 4)));
+            case CommandKind.Seek when isOpen: return Seek(a * (expected.Playing!.Track.PlaysFor - 0.7));
+            case CommandKind.SeekNearEnd when isOpen: return Seek(Math.Max(0, expected.Playing!.Track.PlaysFor - 0.7 - (a * 4)));
             case CommandKind.QueueNext when entries.Count < MostEntries:
-                Song[] next = b < 0.7 ? [Pick(_songs, a)] : [Pick(_songs, a), Pick(_songs, command.C)];
-                return ($"queue {Names(next)} next", () => { Do(NowPlaying.QueueNextAsync([.. next.Select(song => song.Track)])); expected.QueueNext(next); });
+                TestTrack[] next = b < 0.7 ? [Pick(_tracks, a)] : [Pick(_tracks, a), Pick(_tracks, command.C)];
+                return ($"queue {Names(next)} next", () => { Do(NowPlaying.QueueNextAsync([.. next.Select(track => track.Id)])); expected.QueueNext(next); });
             case CommandKind.QueueLast when entries.Count < MostEntries:
-                var last = Pick(_songs, a);
-                return ($"queue {last.Name} last", () => { Do(NowPlaying.QueueLastAsync([last.Track])); expected.QueueLast([last]); });
+                var last = Pick(_tracks, a);
+                return ($"queue {last.Name} last", () => { Do(NowPlaying.QueueLastAsync([last.Id])); expected.QueueLast([last]); });
             case CommandKind.Remove when entries.Count > 4:
                 ExpectedEntry[] taken = [.. new[] { Pick(entries, a), Pick(entries, b) }.Distinct().Where(entry => entry != expected.Playing)];
                 return taken.Length == 0 ? null : Remove(taken);
@@ -244,7 +244,7 @@ internal abstract class RandomSession : IDisposable
                 var repeat = (RepeatMode)(int)(a * 3);
                 return ($"repeat {repeat}", () => { NowPlaying.SetRepeat(repeat); expected.Repeat = repeat; });
             case CommandKind.StopAfter when isOpen: return ("stop after this one", () => { NowPlaying.ToggleStopAfterCurrent(); expected.ToggleStopAfterCurrent(); });
-            case CommandKind.MoveFile when _songs.Single(song => song.Fate == SongFate.Moving) is var moving && expected.CanMoveFile(moving):
+            case CommandKind.MoveFile when _tracks.Single(track => track.Fate == TrackFate.Moving) is var moving && expected.CanMoveFile(moving):
                 return ($"move the file of {moving.Name}", () => moving.Move(expected.MoveFile(moving)));
             case CommandKind.Volume:
                 var gain = 0.2 + (0.8 * a);
@@ -330,7 +330,7 @@ internal abstract class RandomSession : IDisposable
 
     private static T Pick<T>(IReadOnlyList<T> from, double at) => from[(int)(at * from.Count)];
 
-    private static string Names(IEnumerable<Song> songs) => string.Concat(songs.Select(song => song.Name));
+    private static string Names(IEnumerable<TestTrack> tracks) => string.Concat(tracks.Select(track => track.Name));
 
     /// <summary>Waits for a command that says when it is done.</summary>
     private void Do(Task command)

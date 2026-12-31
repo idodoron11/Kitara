@@ -4,14 +4,14 @@ using Kitara.Playback;
 namespace Kitara.RandomPlayback;
 
 /// <summary>An <b>Entry</b> that is expected in the list.</summary>
-internal sealed class ExpectedEntry(Song song)
+internal sealed class ExpectedEntry(TestTrack track)
 {
-    public Song Song { get; } = song;
+    public TestTrack Track { get; } = track;
 
     /// <summary>What Now Playing calls it; known once it has been seen, and never another from then on.</summary>
     public EntryId? Id { get; set; }
 
-    public override string ToString() => Song.Name.ToString();
+    public override string ToString() => Track.Name.ToString();
 }
 
 /// <summary>
@@ -96,7 +96,7 @@ internal sealed class Expected
 
     // ------------------------------------------------------------------ what follows
 
-    private bool CanPlay(Song song) => song.Fate is SongFate.Whole or SongFate.CutShort || (song.Fate == SongFate.Moving && !_away.Contains(song.Name));
+    private bool CanPlay(TestTrack track) => track.Fate is TrackFate.Whole or TrackFate.CutShort || (track.Fate == TrackFate.Moving && !_away.Contains(track.Name));
 
     /// <summary>The Entries after the playing one in the order they play: the queue, then the list after the last queued one.</summary>
     private IEnumerable<ExpectedEntry> Upcoming => Queued.Count == 0
@@ -124,25 +124,25 @@ internal sealed class Expected
         : Following;
 
     /// <summary>What starts by itself when the playing Entry ends; null for nothing.</summary>
-    public ExpectedEntry? Next => AfterEnd.FirstOrDefault(entry => CanPlay(entry.Song));
+    public ExpectedEntry? Next => AfterEnd.FirstOrDefault(entry => CanPlay(entry.Track));
 
     /// <param name="seconds">What is known of the length: of the open file its own, of another what the Library says.</param>
     private static bool IsLongEnough(double seconds, CrossfadeSettings settings) => seconds >= settings.Period.TotalSeconds + Lead;
 
     /// <summary>The rate that the device runs at for a file, where that isn't always the same.</summary>
-    private int RateFor(Song song) =>
-        !IsExclusive || !_isOnChosen || Chosen!.IsInUse || Chosen.RefusesExclusive ? 0 : FixedRate?.For(song.SampleRate) ?? song.SampleRate;
+    private int RateFor(TestTrack track) =>
+        !IsExclusive || !_isOnChosen || Chosen!.IsInUse || Chosen.RefusesExclusive ? 0 : FixedRate?.For(track.SampleRate) ?? track.SampleRate;
 
-    private bool CanJoin(Song next) => RateFor(Playing!.Song) == RateFor(next);
+    private bool CanJoin(TestTrack next) => RateFor(Playing!.Track) == RateFor(next);
 
     /// <summary>The seconds of the playing Entry at which the next one starts, or it ends.</summary>
     private (double At, double Overlap) End
     {
         get
         {
-            var length = Playing!.Song.PlaysFor;
-            if (Crossfade is not { } on || Next is not { } next || !CanJoin(next.Song)) return (length, 0);
-            if (!IsLongEnough(length, on) || !IsLongEnough(next.Song.Seconds, on)) return (length, 0);
+            var length = Playing!.Track.PlaysFor;
+            if (Crossfade is not { } on || Next is not { } next || !CanJoin(next.Track)) return (length, 0);
+            if (!IsLongEnough(length, on) || !IsLongEnough(next.Track.Seconds, on)) return (length, 0);
             var period = on.Period.TotalSeconds;
             return (length - period, period);
         }
@@ -152,7 +152,7 @@ internal sealed class Expected
 
     /// <summary>What is known to come within so many seconds: the file that Kitara must have ready to follow without a gap. Null for nothing, or when it needn't.</summary>
     public string? MustBeReady(double seconds) =>
-        State == PlayerState.Playing && Next is { } next && CanJoin(next.Song) && Position.High + seconds >= End.At - 0.05 ? next.Song.Path : null;
+        State == PlayerState.Playing && Next is { } next && CanJoin(next.Track) && Position.High + seconds >= End.At - 0.05 ? next.Track.Path : null;
 
     /// <summary>How long until it is certain that the next Entry has started, or the playing one ended; 0 when neither will be within so many seconds.</summary>
     public double UntilPastEnd(double seconds, double margin)
@@ -173,7 +173,7 @@ internal sealed class Expected
             _oldFade = Math.Max(0, _oldFade - low);
             if (State == PlayerState.Paused)
             {
-                Position = (Position.Low, Math.Min(Position.High + Math.Min(high, _fade.High), Playing!.Song.PlaysFor));
+                Position = (Position.Low, Math.Min(Position.High + Math.Min(high, _fade.High), Playing!.Track.PlaysFor));
                 _pausedAtLeast += Math.Min(low, _fade.Low);
                 _fade = (Math.Max(0, _fade.Low - high), Math.Max(0, _fade.High - low));
                 return true;
@@ -268,8 +268,8 @@ internal sealed class Expected
         var tried = candidates.ToList();
         if (tried.Count == 0) return;
         var fade = HasSmoothFades ? 0.5 : Cut;
-        var isPassedOver = !CanPlay(tried[0].Song);
-        if (tried.Find(entry => CanPlay(entry.Song)) is not { } chosen)
+        var isPassedOver = !CanPlay(tried[0].Track);
+        if (tried.Find(entry => CanPlay(entry.Track)) is not { } chosen)
         {
             if (State == PlayerState.Playing) (_oldFade, _oldFadesInFull) = (fade, true);
             StopAfter = null;
@@ -278,8 +278,8 @@ internal sealed class Expected
         }
 
         var (wasPlaying, wasPaused) = (State == PlayerState.Playing, State == PlayerState.Paused);
-        var crossfade = wasPlaying && Crossfade is { WhenSkipping: true } on && IsLongEnough(chosen.Song.Seconds, on) && chosen.Song.Path != Playing!.Song.Path && CanJoin(chosen.Song) ? on : null;
-        var isAtLevel = wasPlaying && _delay.High == 0 && _atFullLevel > LevelIsFullAfter && Position.High + fade + 0.1 < Playing!.Song.PlaysFor && !isPassedOver;
+        var crossfade = wasPlaying && Crossfade is { WhenSkipping: true } on && IsLongEnough(chosen.Track.Seconds, on) && chosen.Track.Path != Playing!.Track.Path && CanJoin(chosen.Track) ? on : null;
+        var isAtLevel = wasPlaying && _delay.High == 0 && _atFullLevel > LevelIsFullAfter && Position.High + fade + 0.1 < Playing!.Track.PlaysFor && !isPassedOver;
         if (State == PlayerState.Paused && _fade.High == 0) _hasOutput = false; // it is opened again, and looks for its device
         Begin(chosen, goesBack);
         if (!wasPlaying) _delay = (0, Math.Max(wasPaused ? Cut : 0, _oldFadesInFull && _oldFade > 0 ? _oldFade + Cut : Math.Min(_oldFade, Cut)));
@@ -299,16 +299,16 @@ internal sealed class Expected
         Start(candidates.ToList(), goesBack);
     }
 
-    public void PlayNow(IEnumerable<Song> songs, int start)
+    public void PlayNow(IEnumerable<TestTrack> tracks, int start)
     {
-        Entries = [.. songs.Select(song => new ExpectedEntry(song))];
+        Entries = [.. tracks.Select(track => new ExpectedEntry(track))];
         Queued = [];
         _onceQueued = [];
         _queuedSinceStart = 0;
         StopAfter = null;
         var candidates = Entries.Skip(start).ToList();
         if (Repeat == RepeatMode.All) candidates = [.. candidates.Union(Entries)];
-        if (candidates.Any(entry => CanPlay(entry.Song))) Start(candidates);
+        if (candidates.Any(entry => CanPlay(entry.Track))) Start(candidates);
         else
         {
             Playing = Entries[start];
@@ -403,16 +403,16 @@ internal sealed class Expected
         _atFullLevel = 0;
     }
 
-    public void QueueNext(IEnumerable<Song> songs)
+    public void QueueNext(IEnumerable<TestTrack> tracks)
     {
-        ExpectedEntry[] added = [.. songs.Select(song => new ExpectedEntry(song))];
+        ExpectedEntry[] added = [.. tracks.Select(track => new ExpectedEntry(track))];
         Entries.InsertRange((_queuedSinceStart == 0 ? PlayingIndex : Entries.IndexOf(Queued[_queuedSinceStart - 1])) + 1, added);
         Queued.InsertRange(_queuedSinceStart, added);
         _queuedSinceStart += added.Length;
         _onceQueued.UnionWith(added);
     }
 
-    public void QueueLast(IEnumerable<Song> songs) => Entries.AddRange(songs.Select(song => new ExpectedEntry(song)));
+    public void QueueLast(IEnumerable<TestTrack> tracks) => Entries.AddRange(tracks.Select(track => new ExpectedEntry(track)));
 
     /// <summary>Takes out some; the playing one only while it plays or is paused.</summary>
     public void Remove(IReadOnlyCollection<ExpectedEntry> taken)
@@ -431,7 +431,7 @@ internal sealed class Expected
         List<ExpectedEntry> following = [.. Following.Where(entry => !taken.Contains(entry))];
         // Where playback stops now if nothing can start: the nearest one before it that doesn't play later.
         var before = Entries.Take(PlayingIndex).LastOrDefault(entry => !taken.Contains(entry) && !Queued.Contains(entry));
-        if (following.Any(entry => CanPlay(entry.Song))) Start(following);
+        if (following.Any(entry => CanPlay(entry.Track))) Start(following);
         else
         {
             if (State == PlayerState.Playing) _oldFade = HasSmoothFades ? 0.5 : 0.09;
@@ -452,14 +452,14 @@ internal sealed class Expected
     public void ToggleStopAfterCurrent() => StopAfter = StopAfter is null ? Playing : null;
 
     /// <summary>Whether taking the moving file away, or putting it back, can't make a difference to what is on its way now.</summary>
-    public bool CanMoveFile(Song song) =>
-        State != PlayerState.Playing && Playing?.Song != song && _oldFade == 0 && _fade.High == 0
-        && AfterEnd.TakeWhile(entry => !CanPlay(entry.Song)).All(entry => entry.Song != song) && Next?.Song != song;
+    public bool CanMoveFile(TestTrack track) =>
+        State != PlayerState.Playing && Playing?.Track != track && _oldFade == 0 && _fade.High == 0
+        && AfterEnd.TakeWhile(entry => !CanPlay(entry.Track)).All(entry => entry.Track != track) && Next?.Track != track;
 
-    public bool MoveFile(Song song)
+    public bool MoveFile(TestTrack track)
     {
-        if (_away.Remove(song.Name)) return false;
-        return _away.Add(song.Name);
+        if (_away.Remove(track.Name)) return false;
+        return _away.Add(track.Name);
     }
 
     // ------------------------------------------------------------------ the output
@@ -481,7 +481,7 @@ internal sealed class Expected
     public CaptureDevice? DeviceInUse(CaptureDevice defaultDevice) => !_hasOutput ? null : _isOnChosen ? Chosen : defaultDevice;
 
     /// <summary>The rate at which a device that is open exclusively has to run for what is heard; null for one in shared mode.</summary>
-    public int? ExclusiveRate => RateFor(Playing!.Song) is > 0 and var rate ? rate : null;
+    public int? ExclusiveRate => RateFor(Playing!.Track) is > 0 and var rate ? rate : null;
 
     public bool IsPluggedIn(CaptureDevice device) => !_unplugged.Contains(device);
 
@@ -556,8 +556,8 @@ internal sealed class Expected
     }
 
     /// <summary>What is sure to be heard alone, and has been for some time; null when that can't be said.</summary>
-    public (Song Song, double Low, double High)? Heard(double least) =>
-        State == PlayerState.Playing && Overlap == 0 && _delay.High == 0 && _atFullLevel > least + LevelIsFullAfter && Position.Low > least + 0.1 ? (Playing!.Song, Position.Low, Position.High) : null;
+    public (TestTrack Track, double Low, double High)? Heard(double least) =>
+        State == PlayerState.Playing && Overlap == 0 && _delay.High == 0 && _atFullLevel > least + LevelIsFullAfter && Position.Low > least + 0.1 ? (Playing!.Track, Position.Low, Position.High) : null;
 
     /// <summary>Playback is in a range that includes the reported position: as sharp as that is known from here on.</summary>
     public void Sharpen(double seconds, double tolerance)

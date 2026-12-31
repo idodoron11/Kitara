@@ -46,12 +46,12 @@ Console.CancelKeyPress += (_, stopping) =>
 var media = Path.Combine(folder, "music");
 using (var library = SqliteLibrary.Open(Path.Combine(folder, "library"), new TagReader(), NullLogger<SqliteLibrary>.Instance))
 {
-    var songs = await Song.MakeAsync(media, library, CancellationToken.None);
+    var tracks = await TestTrack.MakeAsync(media, library, CancellationToken.None);
     using var commands = Command.From(seed).GetEnumerator();
     report.Start();
     while (!report.IsOver && report.Faults < MostFaults)
     {
-        var session = new RealTimeSession(seed, songs, library, report.Underrun, () => report.IsOver);
+        var session = new RealTimeSession(seed, tracks, library, report.Underrun, () => report.IsOver);
         try
         {
             session.Run(UntilOver(session));
@@ -75,7 +75,7 @@ using (var library = SqliteLibrary.Open(Path.Combine(folder, "library"), new Tag
             Environment.Exit(3);
         }
 
-        foreach (var song in songs.Where(song => song.Fate == SongFate.Moving && !File.Exists(song.Path))) song.Move(isAway: false);
+        foreach (var track in tracks.Where(track => track.Fate == TrackFate.Moving && !File.Exists(track.Path))) track.Move(isAway: false);
     }
 
     IEnumerable<Command> UntilOver(RealTimeSession session)

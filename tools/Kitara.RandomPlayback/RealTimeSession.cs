@@ -20,10 +20,10 @@ internal sealed class RealTimeSession : RandomSession
 
     /// <param name="reportUnderrun">Told how many seconds of silence were heard where sound should have been.</param>
     /// <param name="isToStop">Ends a wait between two commands early.</param>
-    public RealTimeSession(int seed, IReadOnlyList<Song> songs, ILibrary library, Action<double> reportUnderrun, Func<bool> isToStop)
-        : this(seed, songs, library, new NullDevices(), reportUnderrun, isToStop) { }
+    public RealTimeSession(int seed, IReadOnlyList<TestTrack> tracks, ILibrary library, Action<double> reportUnderrun, Func<bool> isToStop)
+        : this(seed, tracks, library, new NullDevices(), reportUnderrun, isToStop) { }
 
-    private RealTimeSession(int seed, IReadOnlyList<Song> songs, ILibrary library, NullDevices devices, Action<double> reportUnderrun, Func<bool> isToStop) : base(seed, songs, devices)
+    private RealTimeSession(int seed, IReadOnlyList<TestTrack> tracks, ILibrary library, NullDevices devices, Action<double> reportUnderrun, Func<bool> isToStop) : base(seed, tracks, devices)
     {
         (_devices, _reportUnderrun, _isToStop) = (devices, reportUnderrun, isToStop);
         _engine = new AudioEngine(devices, Errors.For<AudioEngine>());

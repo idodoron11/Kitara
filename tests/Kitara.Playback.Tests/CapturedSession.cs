@@ -17,16 +17,16 @@ internal sealed class CapturedSession : RandomSession
     private readonly ListenedOutput _output;
     private readonly AudioEngine _engine;
     private readonly WatchedEngine _watched;
-    private readonly IReadOnlyList<Song> _songs;
+    private readonly IReadOnlyList<TestTrack> _tracks;
     private readonly List<(float Left, float Right)> _heard = []; // the last of it
     private int _heardRate;
     private double _takenByDevice; // while a command ran: what is heard as the output falls silent to move to another device
 
-    public CapturedSession(int seed, IReadOnlyList<Song> songs, ILibrary library) : this(seed, songs, library, new CaptureAudioOutput()) { }
+    public CapturedSession(int seed, IReadOnlyList<TestTrack> tracks, ILibrary library) : this(seed, tracks, library, new CaptureAudioOutput()) { }
 
-    private CapturedSession(int seed, IReadOnlyList<Song> songs, ILibrary library, CaptureAudioOutput capture) : base(seed, songs, new Plugs(capture))
+    private CapturedSession(int seed, IReadOnlyList<TestTrack> tracks, ILibrary library, CaptureAudioOutput capture) : base(seed, tracks, new Plugs(capture))
     {
-        (_songs, _capture) = (songs, capture);
+        (_tracks, _capture) = (tracks, capture);
         _output = new ListenedOutput(capture);
         _engine = new AudioEngine(_output, Errors.For<AudioEngine>());
         _watched = new WatchedEngine(_engine, _output);
@@ -172,17 +172,17 @@ internal sealed class CapturedSession : RandomSession
     private void Listen()
     {
         var frames = (int)(Window * _heardRate);
-        if (Expected.Heard(Window) is not var (song, low, high) || _heard.Count < frames) return;
+        if (Expected.Heard(Window) is not var (track, low, high) || _heard.Count < frames) return;
         var rate = _capture.Format is { IsExclusive: true, SampleRate: var exclusive } ? exclusive : (int?)null;
         if (rate != Expected.ExclusiveRate) throw new PlaybackFault($"After {LastCommand} the device runs at {rate?.ToString() ?? "its own rate"}, not {Expected.ExclusiveRate?.ToString() ?? "its own"}.", isHang: false);
         var last = _heard[^frames..];
-        var left = Loudest([.. last.Select(frame => frame.Left)], [.. _songs.Select(each => each.Pitch)]);
-        var right = Loudest([.. last.Select(frame => frame.Right)], [.. Enumerable.Range(0, 80).Select(Song.PitchOf)]);
+        var left = Loudest([.. last.Select(frame => frame.Left)], [.. _tracks.Select(each => each.Pitch)]);
+        var right = Loudest([.. last.Select(frame => frame.Right)], [.. Enumerable.Range(0, 80).Select(TestTrack.PitchOf)]);
         Listened++;
-        if (left < 0 || right < 0) throw new PlaybackFault($"After {LastCommand} {song.Name} should be heard, but it is silent.", isHang: false);
-        if (_songs[left] != song) throw new PlaybackFault($"After {LastCommand} {_songs[left].Name} is heard, not {song.Name}.", isHang: false);
-        var (from, to) = (right * Song.Slot, (right + 1) * Song.Slot);
-        if (to < low - Window - Tolerance || from > high + Tolerance) throw new PlaybackFault($"After {LastCommand} {song.Name} is heard at {from} to {to} s, not at {low:0.000} to {high:0.000} s.", isHang: false);
+        if (left < 0 || right < 0) throw new PlaybackFault($"After {LastCommand} {track.Name} should be heard, but it is silent.", isHang: false);
+        if (_tracks[left] != track) throw new PlaybackFault($"After {LastCommand} {_tracks[left].Name} is heard, not {track.Name}.", isHang: false);
+        var (from, to) = (right * TestTrack.Slot, (right + 1) * TestTrack.Slot);
+        if (to < low - Window - Tolerance || from > high + Tolerance) throw new PlaybackFault($"After {LastCommand} {track.Name} is heard at {from} to {to} s, not at {low:0.000} to {high:0.000} s.", isHang: false);
     }
 
     /// <summary>Which of the pitches is the loudest, by the Goertzel algorithm; -1 when none is heard.</summary>

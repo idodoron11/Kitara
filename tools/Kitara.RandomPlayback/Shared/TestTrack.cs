@@ -6,7 +6,7 @@ using Kitara.Library;
 namespace Kitara.RandomPlayback;
 
 /// <summary>What happens to a file after the <b>Library</b> has read it.</summary>
-internal enum SongFate
+internal enum TrackFate
 {
     /// <summary>It stays as it is.</summary>
     Whole,
@@ -28,19 +28,19 @@ internal enum SongFate
 /// <param name="Name">One letter, which is its title.</param>
 /// <param name="Seconds">How long it was when the Library read it.</param>
 /// <param name="PlaysFor">How long it is.</param>
-internal sealed record Song(char Name, int SampleRate, double Seconds, double PlaysFor, SongFate Fate, string Genre)
+internal sealed record TestTrack(char Name, int SampleRate, double Seconds, double PlaysFor, TrackFate Fate, string Genre)
 {
     /// <summary>How long the right channel stays at one pitch.</summary>
     public const double Slot = 0.5;
 
-    public static IReadOnlyList<Song> All { get; } =
+    public static IReadOnlyList<TestTrack> All { get; } =
     [
         Of('A', 44100, 30), Of('B', 48000, 24), Of('C', 96000, 11, genre: "Rock"), Of('D', 44100, 8), Of('E', 44100, 2.5, genre: "Jazz"), Of('F', 48000, 1.7),
-        Of('G', 44100, 9, SongFate.Missing), Of('H', 48000, 9, SongFate.Overwritten), new('I', 44100, 14, 5, SongFate.CutShort, "Rock"),
-        Of('J', 88200, 10), Of('K', 44100, 7, SongFate.Moving), Of('L', 48000, 40, genre: "Classical"),
+        Of('G', 44100, 9, TrackFate.Missing), Of('H', 48000, 9, TrackFate.Overwritten), new('I', 44100, 14, 5, TrackFate.CutShort, "Rock"),
+        Of('J', 88200, 10), Of('K', 44100, 7, TrackFate.Moving), Of('L', 48000, 40, genre: "Classical"),
     ];
 
-    public TrackId Track { get; private set; }
+    public TrackId Id { get; private set; }
 
     public string Path { get; private set; } = "";
 
@@ -50,39 +50,39 @@ internal sealed record Song(char Name, int SampleRate, double Seconds, double Pl
     /// <summary>The pitch of the right channel in one of its slots.</summary>
     public static double PitchOf(int slot) => 400 + (45 * slot);
 
-    private static Song Of(char name, int sampleRate, double seconds, SongFate fate = SongFate.Whole, string genre = "Pop") => new(name, sampleRate, seconds, seconds, fate, genre);
+    private static TestTrack Of(char name, int sampleRate, double seconds, TrackFate fate = TrackFate.Whole, string genre = "Pop") => new(name, sampleRate, seconds, seconds, fate, genre);
 
     /// <summary>Writes the files into <paramref name="folder"/> and has <paramref name="library"/> read them.</summary>
-    public static async Task<IReadOnlyList<Song>> MakeAsync(string folder, ILibrary library, CancellationToken cancel)
+    public static async Task<IReadOnlyList<TestTrack>> MakeAsync(string folder, ILibrary library, CancellationToken cancel)
     {
         Directory.CreateDirectory(folder);
-        Song[] songs = [.. All.Select(song => song with { Path = System.IO.Path.Combine(folder, song.Name + ".wav") })];
-        foreach (var song in songs) song.Write();
+        TestTrack[] tracks = [.. All.Select(track => track with { Path = System.IO.Path.Combine(folder, track.Name + ".wav") })];
+        foreach (var track in tracks) track.Write();
         await library.ScanAsync([folder], cancel);
         var list = await library.ReadTrackListAsync(new TrackListQuery([FieldCode.Title]), cancel);
         for (var row = 0; row < list.Count; row++)
         {
-            songs.Single(song => song.Name.ToString() == list.Value(row, FieldCode.Title).Text).Track = list.TrackAt(row);
+            tracks.Single(track => track.Name.ToString() == list.Value(row, FieldCode.Title).Text).Id = list.TrackAt(row);
         }
 
-        foreach (var song in songs)
+        foreach (var track in tracks)
         {
-            if (song.Track == default) throw new InvalidOperationException($"The Library didn't take {song.Path}.");
-            song.MeetFate();
+            if (track.Id == default) throw new InvalidOperationException($"The Library didn't take {track.Path}.");
+            track.MeetFate();
         }
 
-        return songs;
+        return tracks;
     }
 
     private void MeetFate()
     {
         switch (Fate)
         {
-            case SongFate.CutShort:
+            case TrackFate.CutShort:
                 using (var file = File.OpenWrite(Path)) file.SetLength(file.Length - ((long)((Seconds - PlaysFor) * SampleRate) * 4));
                 break;
-            case SongFate.Overwritten: File.WriteAllText(Path, string.Concat(Enumerable.Repeat("This is not audio. ", 200))); break;
-            case SongFate.Missing: File.Delete(Path); break;
+            case TrackFate.Overwritten: File.WriteAllText(Path, string.Concat(Enumerable.Repeat("This is not audio. ", 200))); break;
+            case TrackFate.Missing: File.Delete(Path); break;
         }
     }
 
