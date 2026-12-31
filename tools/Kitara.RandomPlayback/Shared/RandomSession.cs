@@ -144,23 +144,25 @@ internal abstract class RandomSession : IDisposable
         string? difference = null;
         while (clock.Elapsed < Limit)
         {
-            var now = NowPlaying.Current;
-            if (ExpectedNow() is { } expected)
-            {
-                difference = expected.FindDifference(now, Tolerance) ?? FindDifference(expected);
-                if (expected.Starts > _agreed.Starts && now.Playing is not null && ReferenceEquals(now.Playing, _agreed.Playing)) difference ??= $"{expected.Playing} hasn't started again";
-                if (difference is null)
-                {
-                    _agreed = (expected.Starts, now.Playing);
-                    Agreed(expected, now.Position.TotalSeconds);
-                    return;
-                }
-            }
-
+            if (IsAsExpected(ref difference)) return;
             Thread.Sleep(2);
         }
 
-        throw new PlaybackFault($"After {LastCommand} {difference}, for {Limit.TotalSeconds} s. The player: {Player.Current}", isHang: false);
+        throw new PlaybackFault($"After {LastCommand} {difference ?? "nobody can say what plays"}, for {Limit.TotalSeconds} s. The player: {Player.Current}", isHang: false);
+    }
+
+    /// <summary>Compares what Now Playing says at this moment. What is expected is known better from then on, if that is so.</summary>
+    /// <param name="difference">What isn't as expected; unchanged when nobody can say at this moment.</param>
+    protected bool IsAsExpected(ref string? difference)
+    {
+        var now = NowPlaying.Current;
+        if (ExpectedNow() is not { } expected) return false;
+        difference = expected.FindDifference(now, Tolerance) ?? FindDifference(expected);
+        if (expected.Starts > _agreed.Starts && now.Playing is not null && ReferenceEquals(now.Playing, _agreed.Playing)) difference ??= $"{expected.Playing} hasn't started again";
+        if (difference is not null) return false;
+        _agreed = (expected.Starts, now.Playing);
+        Agreed(expected, now.Position.TotalSeconds);
+        return true;
     }
 
     /// <summary>Has the playing Entry get past its end, or the start of the next in a crossfade, if that is as near as this.</summary>

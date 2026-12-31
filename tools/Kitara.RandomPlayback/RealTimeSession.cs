@@ -77,7 +77,8 @@ internal sealed class RealTimeSession : RandomSession
         while (!_isToStop() && until - _clock.Elapsed.TotalSeconds is > 0 and var left)
         {
             Thread.Sleep(TimeSpan.FromSeconds(Math.Min(left, 0.25)));
-            HearUnderrun();
+            string? difference = null;
+            IsAsExpected(ref difference); // of a short Track that starts over and over, too little would else be known in the end; what is wrong stays so until the check
         }
     }
 
