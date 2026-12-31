@@ -27,6 +27,8 @@ internal static class MemoryGrowth
 {
     private const int Parts = 4, LeastInPart = 30; // with fewer, the lowest value of a part says little
 
+    private static readonly TimeSpan LeastPart = TimeSpan.FromMinutes(30); // in a shorter one it may play all the time, and never need as little as in a stop
+
     /// <summary>What the lowest value may rise between the first part and the last.</summary>
     private static readonly (string Name, Func<MemorySample, long> Of, long Allowance, long Unit)[] Kinds =
     [
@@ -38,14 +40,14 @@ internal static class MemoryGrowth
 
     public static TimeSpan WarmUp(TimeSpan run) => TimeSpan.FromHours(Math.Min(1, run.TotalHours / 4));
 
-    /// <summary>The lowest values of each part, with what they rise in an hour, and whether any kind grows: null when there are too few samples to say.</summary>
+    /// <summary>The lowest values of each part, with what they rise in an hour, and whether any kind grows: null when the run was too short to say.</summary>
     public static (string Text, bool? Grows) Judge(IReadOnlyList<MemorySample> samples, TimeSpan run)
     {
         var from = WarmUp(run);
         var length = (run - from) / Parts;
         List<MemorySample>[] parts = [.. Enumerable.Range(0, Parts).Select(part => samples.Where(sample => sample.At >= from + (part * length) && sample.At <= from + ((part + 1) * length)).ToList())];
         if (parts.Any(part => part.Count == 0)) return ("too short a run for any", null);
-        var isEnough = parts.All(part => part.Count >= LeastInPart);
+        var isEnough = length >= LeastPart && parts.All(part => part.Count >= LeastInPart);
         var (lines, grows) = (new List<string>(), false);
         foreach (var (name, of, allowance, unit) in Kinds)
         {

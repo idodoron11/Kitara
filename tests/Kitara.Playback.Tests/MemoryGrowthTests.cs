@@ -40,4 +40,8 @@ public sealed class MemoryGrowthTests
         Assert.Null(grows);
         Assert.Contains("private bytes, MB: 15, 27, 38, 49; +60", text);
     }
+
+    [Fact]
+    public void Many_samples_do_not_make_a_short_run_long_enough() =>
+        Assert.Null(MemoryGrowth.Judge([.. Enumerable.Range(0, 720).Select(sample => new MemorySample(TimeSpan.FromSeconds(sample * 5), 0, sample * Mega, 0, 0))], TimeSpan.FromMinutes(60)).Grows);
 }

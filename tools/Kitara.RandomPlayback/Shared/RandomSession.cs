@@ -34,6 +34,7 @@ internal abstract class RandomSession : IDisposable
     private readonly IDevices _devices;
     private readonly Queue<string> _log = [];
     private int _step;
+    private string? _difference; // when it could last be compared
     private (int Starts, PlayingEntry? Playing) _agreed; // on what plays
 
     /// <param name="note">Told what Kitara logs beside exceptions, some of which is expected: a file is damaged, or there is no device.</param>
@@ -137,15 +138,32 @@ internal abstract class RandomSession : IDisposable
                     Check();
                 }
 
-                if (Errors.First is { } error) throw new PlaybackFault($"After {what} Kitara logged {error}", isHang: false);
+                if (Logged is { } logged) throw new PlaybackFault(logged, isHang: false);
             }
             catch (Exception exception)
             {
-                var fault = exception as PlaybackFault ?? new PlaybackFault($"After {LastCommand} came an unexpected {exception}", isHang: false);
-                var where = $"{Environment.NewLine}Seed {_seed}, step {_step}. Expected: {Expected}{Environment.NewLine}The last commands:{Environment.NewLine}{Log}";
-                throw exception is CannotCompareException ? new CannotCompareException(exception.Message + where) : new PlaybackFault(fault.Message + where, fault.IsHang);
+                throw Explain(exception);
             }
         }
+    }
+
+    /// <summary>What Kitara logged that it shouldn't have, if anything.</summary>
+    private string? Logged => Errors.First is { } error ? $"After {LastCommand} Kitara logged {error}" : null;
+
+    /// <summary>The same with all that is known of it. What couldn't be compared is a fault all the same when Kitara logged an exception, or was seen to be wrong just before.</summary>
+    private Exception Explain(Exception exception)
+    {
+        var where = $"Seed {_seed}, step {_step}. Expected: {Expected}{Environment.NewLine}The last commands:{Environment.NewLine}{Log}";
+        if (exception is CannotCompareException)
+        {
+            var wrong = _difference is null ? null : $"After {LastCommand} {_difference}, and then it couldn't be compared any more";
+            return Logged is null && wrong is null ? new CannotCompareException(Lines(exception.Message, where)) : new PlaybackFault(Lines(Logged, wrong, exception.Message, where), isHang: false);
+        }
+
+        var fault = exception as PlaybackFault ?? new PlaybackFault($"After {LastCommand} came an unexpected {exception}", isHang: false);
+        return new PlaybackFault(Lines(fault.Message, Logged, where), fault.IsHang);
+
+        static string Lines(params IEnumerable<string?> lines) => string.Join(Environment.NewLine, lines.OfType<string>().Distinct());
     }
 
     /// <summary>
@@ -156,6 +174,8 @@ internal abstract class RandomSession : IDisposable
     public void StartAnew()
     {
         LastCommand = "starting anew";
+        Errors.Forget(); // first, so what is logged from here on is found after the next command
+        _difference = null;
         AwaitEvents();
         NowPlaying.Stop();
         NowPlaying.SetRepeat(RepeatMode.Off);
@@ -171,7 +191,6 @@ internal abstract class RandomSession : IDisposable
         Thread.Sleep(2000); // the last fade is over, and so is what a lost device leads to
         NowPlaying.Remove([.. NowPlaying.Current.Entries.Select(entry => entry.Id)]);
         Settle("emptying the list");
-        Errors.Forget();
         _agreed = default;
         Expected = ExpectedAnew();
         Check();
@@ -223,6 +242,7 @@ internal abstract class RandomSession : IDisposable
         if (ExpectedNow() is not { } expected) return false;
         difference = expected.FindDifference(now, Tolerance) ?? FindDifference(expected);
         if (expected.Starts > _agreed.Starts && now.Playing is not null && ReferenceEquals(now.Playing, _agreed.Playing)) difference ??= $"{expected.Playing} hasn't started again";
+        _difference = difference;
         if (difference is not null) return false;
         _agreed = (expected.Starts, now.Playing);
         Agreed(expected, now.Position.TotalSeconds);

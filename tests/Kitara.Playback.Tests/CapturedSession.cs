@@ -102,7 +102,7 @@ internal sealed class CapturedSession : RandomSession
         (_takenByDevice, _sinceCommand) = (0, 0);
         _untold += taken;
         var expected = Expected.Clone();
-        if (expected.Pass(taken, taken, Margin / 4)) Expected = expected;
+        if (expected.Pass(taken, taken, Margin / 2)) Expected = expected;
         else TakeUntilCertain(0.1, taken); // it fell silent just as another Entry was to start
     }
 
