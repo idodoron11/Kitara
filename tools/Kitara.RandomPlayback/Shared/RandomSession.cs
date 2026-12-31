@@ -99,6 +99,9 @@ internal abstract class RandomSession : IDisposable
                 Settle($"'{what}'");
                 Given();
                 Check();
+                // A device that comes, goes or takes another's place is told on another thread: the output has moved by now, but what was to start may still have to start again.
+                Settle($"'{what}'");
+                Given();
                 if (command.Seconds > 0)
                 {
                     GoOn(command.Seconds);

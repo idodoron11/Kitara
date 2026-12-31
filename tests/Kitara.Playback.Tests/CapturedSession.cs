@@ -14,6 +14,7 @@ internal sealed class CapturedSession : RandomSession
     private const double Window = 0.1; // of the sound that is listened to
 
     private readonly CaptureAudioOutput _capture;
+    private readonly ListenedOutput _output;
     private readonly AudioEngine _engine;
     private readonly WatchedEngine _watched;
     private readonly IReadOnlyList<Song> _songs;
@@ -26,12 +27,12 @@ internal sealed class CapturedSession : RandomSession
     private CapturedSession(int seed, IReadOnlyList<Song> songs, ILibrary library, CaptureAudioOutput capture, Func<IPlayer, IPlayer>? change) : base(seed, songs, new Plugs(capture))
     {
         (_songs, _capture) = (songs, capture);
-        var output = new ListenedOutput(capture);
-        _engine = new AudioEngine(output, Errors.For<AudioEngine>());
-        _watched = new WatchedEngine(_engine);
+        _output = new ListenedOutput(capture);
+        _engine = new AudioEngine(_output, Errors.For<AudioEngine>());
+        _watched = new WatchedEngine(_engine, _output);
         Player = new Player(_watched, Errors.For<Player>());
         NowPlaying = new NowPlaying(change?.Invoke(Player) ?? Player, library, Errors.For<NowPlaying>(), new Random(seed));
-        output.Listen = () =>
+        _output.Listen = () =>
         {
             var got = Drain(48);
             if (got > 0) _takenByDevice += got / (double)_capture.Format.SampleRate;
@@ -99,6 +100,7 @@ internal sealed class CapturedSession : RandomSession
         while (seconds > 1e-9)
         {
             var rate = _capture.Format.SampleRate;
+            if (isPlaying) SpinWait.SpinUntil(() => HasPlenty(rate / 10), 1000);
             // The next file starts once the one before the open one is cut: that takes 5 ms of sound, and then the player's thread. No device is so fast that much is heard before that.
             var isCutting = _watched.IsCutting;
             var got = rate == 0 ? 0 : Drain(Math.Clamp((int)Math.Round(seconds * rate), 1, isCutting ? rate / 1000 : rate / 50));
@@ -115,6 +117,16 @@ internal sealed class CapturedSession : RandomSession
             if (clock.Elapsed > Limit) throw new PlaybackFault($"No sound came for {Limit.TotalSeconds} s after {LastCommand}. The player: {Player.Current}; Now Playing: {NowPlaying.Current.State}", isHang: false);
             Thread.Sleep(1);
         }
+    }
+
+    /// <summary>
+    /// What is heard has so much to go on with, and so has what was asked to start beside it now. The output waits for that, and the time until then isn't to be sound
+    /// that no device would have taken so fast.
+    /// </summary>
+    private bool HasPlenty(int frames)
+    {
+        var playing = _output.PlayingDeck;
+        return _output.HasFrames(frames) && (_watched.StartsBeside != playing || _output.LeftIn(1 - playing) >= frames);
     }
 
     private int Drain(int frames)
@@ -199,7 +211,7 @@ internal sealed class CapturedSession : RandomSession
     }
 
     /// <summary>Knows which file can follow by itself.</summary>
-    private sealed class WatchedEngine(IAudioEngine inner) : ForwardingEngine(inner)
+    private sealed class WatchedEngine(IAudioEngine inner, IAudioOutput output) : ForwardingEngine(inner)
     {
         private string? _prepared;
         private volatile string? _canFollow;
@@ -218,8 +230,16 @@ internal sealed class CapturedSession : RandomSession
 
         public override void CrossfadeToPrepared(Crossfade crossfade)
         {
+            StartsBeside = output.PlayingDeck;
             base.CrossfadeToPrepared(crossfade);
             IsCutting = false;
+        }
+
+        /// <summary>The deck of the file beside which another was asked to start at once. It has started when another deck plays.</summary>
+        public int? StartsBeside
+        {
+            get => field == output.PlayingDeck ? field : field = null;
+            private set;
         }
 
         public override void FadeOut(TimeSpan length)
@@ -249,6 +269,7 @@ internal sealed class CapturedSession : RandomSession
         public override bool HoldJoin()
         {
             _canFollow = null;
+            StartsBeside = null;
             return base.HoldJoin();
         }
 
