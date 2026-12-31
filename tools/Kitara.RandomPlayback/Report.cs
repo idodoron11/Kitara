@@ -21,7 +21,7 @@ internal sealed class Report : IDisposable
     private readonly Lock _lock = new(), _ending = new();
     private readonly ManualResetEventSlim _isStopped = new(), _isClosed = new();
     private Thread? _thread;
-    private int _commands, _underruns, _gaps, _joins, _silences, _roundsWithoutLife, _roundsWithoutCommand;
+    private int _commands, _underruns, _gaps, _joins, _silences, _slow, _roundsWithoutLife, _roundsWithoutCommand;
     private double _underrunSeconds, _silentSeconds;
     private ExitCode? _result;
     private string _command = "nothing yet";
@@ -78,12 +78,18 @@ internal sealed class Report : IDisposable
     public void Joined() => _joins++;
 
     /// <summary>There was silence between two files that should have followed each other at once, or in the middle of one.</summary>
-    /// <param name="counts">Not when the second was asked for only just before.</param>
     /// <param name="what">What was going on.</param>
-    public void Gap(double seconds, bool counts, string what)
+    public void Gap(double seconds, string what)
     {
-        if (counts) (_silences, _silentSeconds) = (_silences + 1, _silentSeconds + seconds);
-        Write($"SILENCE of {(seconds * 1000).ToString("0.0", CultureInfo.InvariantCulture)} ms after command {_commands}, {_command}{(counts ? "" : ". It doesn't count: that was just before the end of the file")}{Environment.NewLine}{what}");
+        (_silences, _silentSeconds) = (_silences + 1, _silentSeconds + seconds);
+        Write($"SILENCE of {(seconds * 1000).ToString("0.0", CultureInfo.InvariantCulture)} ms after command {_commands}, {_command}{Environment.NewLine}{what}");
+    }
+
+    /// <summary>A command took so long that what came of it couldn't be compared. That happens on a busy computer, but not often.</summary>
+    public void Slow(string message)
+    {
+        _slow++;
+        Write($"SLOW: {message}. Playback starts anew.");
     }
 
     public void Fault(string message)
@@ -139,7 +145,7 @@ internal sealed class Report : IDisposable
         CloseThread();
         var ran = _clock.Elapsed;
         var memory = MemoryGrowth.Judge(_taken, ran < _length ? ran : _length);
-        var code = Faults > 0 || _underruns > 0 || _silences > 0 || _gaps > 0 || memory.Grows == true ? ExitCode.Failed : _isStopped.IsSet ? ExitCode.StoppedEarly : ExitCode.Passed;
+        var code = Faults > 0 || _underruns > 0 || _silences > 0 || _gaps > 0 || _slow > 1 + (_commands / 100) || memory.Grows == true ? ExitCode.Failed : _isStopped.IsSet ? ExitCode.StoppedEarly : ExitCode.Passed;
         var result = string.Create(CultureInfo.InvariantCulture,
             $"""
             {code switch { ExitCode.Passed => "PASSED", ExitCode.StoppedEarly => "STOPPED EARLY, no fault so far", _ => _isStopped.IsSet ? "FAILED, and it was stopped early" : "FAILED" }}
@@ -147,6 +153,7 @@ internal sealed class Report : IDisposable
             Faults (a wrong Entry, state or position, an exception or a hang): {Faults}
             Underruns: {_underruns}, {_underrunSeconds * 1000:0.0} ms in all
             Silence between two files: {_silences}, {_silentSeconds * 1000:0.0} ms in all. It was measured {_joins} times.
+            Commands that took too long to compare what came of them: {_slow}. More than one in a hundred is a failure.
             Gaps in time: {_gaps}
             Processor time: {100 * Environment.CpuUsage.TotalTime / ran:0.0} % of one core
             Memory, the lowest value of each quarter after the first {MemoryGrowth.WarmUp(ran).TotalMinutes:0} minutes:

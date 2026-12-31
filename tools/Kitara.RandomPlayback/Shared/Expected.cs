@@ -64,7 +64,7 @@ internal sealed class Expected
     private (double Low, double High) _delay; // until the first sound of the playing Entry, or of the place sought
     private (double Low, double High) _fade; // how much of the playing Entry is still heard in the fade out of a pause
     private double _pausedAtLeast; // the lowest position once that fade is over
-    private double _oldFade; // how long at most another Entry is heard after a stop, or another place after a seek in the fade of a pause
+    private double _oldFade; // how long at most another Entry is heard after a stop, also when a pause and a seek of the next one follow
     private bool _oldFadesInFull; // that stopped because what was asked for can't play: the next start waits for its fade, and doesn't cut it as after a stop by the user
     private double _atFullLevel; // how long it plays since it last rose from silence
 
@@ -423,7 +423,7 @@ internal sealed class Expected
         if (State is not (PlayerState.Playing or PlayerState.Paused)) return;
         Position = (seconds, seconds);
         _pausedAtLeast = seconds;
-        _oldFade = Math.Max(_oldFade, _fade.High);
+        if (_delay.High > 0) _oldFade = Math.Max(_oldFade, _fade.High); // it hasn't begun: what fades out is the Entry before, and this isn't about that
         _fade = (0, 0);
         Overlap = 0;
         if (State != PlayerState.Playing) return;
@@ -597,8 +597,12 @@ internal sealed class Expected
         if (State == PlayerState.Playing) Position = (Math.Max(Position.Low, seconds - tolerance), Math.Min(Position.High, seconds + tolerance));
     }
 
-    /// <summary>So much of what was to be heard was silence.</summary>
-    public void FallBehind(double seconds) => Position = (Math.Max(0, Position.Low - seconds), Position.High);
+    /// <summary>The output took no sound for so long while it plays: maybe it started later, or was opened anew.</summary>
+    public void FallBehind(double seconds)
+    {
+        Position = (Math.Max(0, Position.Low - seconds), Position.High);
+        _atFullLevel = Math.Max(0, _atFullLevel - seconds);
+    }
 
     private static string NameOf(Entry entry) => Path.GetFileNameWithoutExtension(entry.Path);
 

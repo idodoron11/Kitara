@@ -13,6 +13,12 @@ internal sealed class PlaybackFault(string message, bool isHang) : Exception(mes
 }
 
 /// <summary>
+/// A command took so long that time went on more than the model allows for: what it did, such as to which <b>Entry</b>, can't be told. That is no fault, but playback has to
+/// be started anew to know what to expect.
+/// </summary>
+internal sealed class TooSlowException(string message) : Exception(message);
+
+/// <summary>
 /// Gives random commands to Now Playing, over the real Library, player and Audio engine, and compares what it says after each of them with what is <see cref="Expected"/>.
 /// How playback goes on between them is for the one that derives from this: as fast as it is taken, or in real time.
 /// </summary>
@@ -83,6 +89,18 @@ internal abstract class RandomSession : IDisposable
     /// <summary>What went wrong inside Kitara, which only its log tells: that goes there.</summary>
     protected ErrorLog Errors { get; }
 
+    /// <summary>How long a change of the device may take, in which no other Entry is to start.</summary>
+    protected virtual double ToOpenDevice => 0.05;
+
+    protected static bool OpensDevice(CommandKind kind) =>
+        kind is CommandKind.Device or CommandKind.FixedRate or CommandKind.Unplug or CommandKind.OtherDefault or CommandKind.UnplugDefault;
+
+    /// <summary><see cref="LastCommand"/> is given next.</summary>
+    protected virtual void Giving() { }
+
+    /// <summary>Waits until Kitara has been told what the last command did to a device: only then may something else be asked for, or nobody knows which came first.</summary>
+    protected virtual void AwaitEvents() { }
+
     /// <summary>The last command has been given, and all that it asks for has been done.</summary>
     protected virtual void Given() { }
 
@@ -102,7 +120,9 @@ internal abstract class RandomSession : IDisposable
                 var (what, act) = prepared;
                 (LastCommand, LastKind) = (what, command.Kind);
                 Note($"{_step}: {what}, {command.Seconds.ToString("0.###", CultureInfo.InvariantCulture)} s");
+                Giving();
                 act();
+                AwaitEvents();
                 Settle($"'{what}'");
                 Given();
                 Check();
@@ -117,7 +137,7 @@ internal abstract class RandomSession : IDisposable
 
                 if (Errors.First is { } error) throw new PlaybackFault($"After {what} Kitara logged {error}", isHang: false);
             }
-            catch (Exception exception)
+            catch (Exception exception) when (exception is not TooSlowException)
             {
                 var fault = exception as PlaybackFault ?? new PlaybackFault($"After {LastCommand} came an unexpected {exception}", isHang: false);
                 throw new PlaybackFault($"{fault.Message}{Environment.NewLine}Seed {_seed}, step {_step}. Expected: {Expected}{Environment.NewLine}The last commands:{Environment.NewLine}{Log}", fault.IsHang);
@@ -190,9 +210,17 @@ internal abstract class RandomSession : IDisposable
     /// <summary>What a command is now, or null when it can't be given: what it says, and what gives it and then expects what it leads to.</summary>
     private (string What, Action Act)? Prepare(Command command)
     {
-        var near = command.Kind is CommandKind.Pause or CommandKind.PlayOrPause ? Expected.FadeOfPause + 0.1 : 0.05;
-        if (!KeepFromEnd(near)) return null;
-        CatchUp();
+        var near = command.Kind is CommandKind.Pause or CommandKind.PlayOrPause ? Expected.FadeOfPause + 0.1 : OpensDevice(command.Kind) ? ToOpenDevice : 0.05;
+        int starts;
+        do
+        {
+            if (!KeepFromEnd(near)) return null;
+            starts = Expected.Starts;
+            CatchUp();
+            if (Expected.Starts != starts) Check(); // this thread was late, and Now Playing may not know of the next Entry yet
+        }
+        while (Expected.Starts != starts || Expected.UntilPastEnd(near, Margin) > 0);
+
         var (a, b) = (command.A, command.B);
         var expected = Expected;
         var entries = expected.Entries;

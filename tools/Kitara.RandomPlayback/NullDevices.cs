@@ -17,9 +17,10 @@ internal sealed class NullDevices : IAudioOutput, IDevices
     private CaptureDevice? _default, _open;
     private bool _isOpenedAsDefault;
     private volatile bool _isLost;
-    private long _lastUnderrun; // frames, since the output was opened
-    private double _underrun; // seconds, since the start
-    private int _opening; // changes when it is opened and closed
+    private long _lastUnderrun, _lastPlayed; // frames, since the output was opened
+    private double _underrun, _played; // seconds, since the start
+    private Task _told = Task.CompletedTask;
+    private int _opening; // goes up as it begins to be opened or closed, and again when that is done: odd in between
 
     public NullDevices() => _null = _inner.ListDevices()![0];
 
@@ -35,10 +36,13 @@ internal sealed class NullDevices : IAudioOutput, IDevices
         }
     }
 
+    /// <summary>Done once Kitara has been told of what happened to the devices so far.</summary>
+    public Task Told => _told;
+
     public void MakeDefault(CaptureDevice device)
     {
         lock (_lock) _default = device;
-        _ = Task.Run(() => DefaultDeviceChanged?.Invoke(this, EventArgs.Empty)); // as the system does: on another thread, a moment later
+        _told = Task.Run(() => DefaultDeviceChanged?.Invoke(this, EventArgs.Empty)); // as the system does: on another thread, a moment later
     }
 
     public void Unplug(CaptureDevice device, CaptureDevice? nextDefault)
@@ -48,11 +52,11 @@ internal sealed class NullDevices : IAudioOutput, IDevices
             _present = [.. _present.Where(other => other != device)];
             if (_default == device) _default = nextDefault;
             if (_open != device) return;
-            CountUnderrun();
+            Count();
             _isLost = true;
         }
 
-        _ = Task.Run(() => DeviceLost?.Invoke(this, new AudioOutputErrorEventArgs(AudioOutputError.DeviceLost, "It was unplugged.")));
+        _told = Task.Run(() => DeviceLost?.Invoke(this, new AudioOutputErrorEventArgs(AudioOutputError.DeviceLost, "It was unplugged.")));
     }
 
     /// <summary>How many seconds of silence were heard so far where sound should have been: not those of a pause, a stop, a skip or a device that was lost.</summary>
@@ -62,22 +66,36 @@ internal sealed class NullDevices : IAudioOutput, IDevices
         {
             lock (_lock)
             {
-                CountUnderrun();
+                Count();
                 return _underrun;
+            }
+        }
+    }
+
+    /// <summary>How many seconds of sound the devices took so far.</summary>
+    public double Played
+    {
+        get
+        {
+            lock (_lock)
+            {
+                Count();
+                return _played;
             }
         }
     }
 
     /// <summary>
     /// How many seconds of silence the device was given since it was opened, with no underrun: also those of a pause and a stop, and those between two files that should have followed
-    /// each other at once. The output itself can't tell those apart. Only the difference between two of these says something, and only while it wasn't opened in between.
+    /// each other at once. The output itself can't tell those apart. Only the difference between two of these says something, and only with the same <c>Opening</c>, which is null while
+    /// it is being opened.
     /// </summary>
-    public (int Opening, double Seconds) Silent
+    public (int? Opening, double Seconds) Silent
     {
         get
         {
             var (opening, rate) = (Volatile.Read(ref _opening), _inner.Format.SampleRate);
-            if (rate == 0) return (opening, 0);
+            if (rate == 0) return (null, 0);
             var blocksPerSecond = PeriodsPerSecond * (((rate / PeriodsPerSecond) + MostFramesInBlock - 1) / MostFramesInBlock);
             var least = long.MaxValue;
             for (var i = 0; i < 5; i++) // a block counts as asked for a moment before its frames count
@@ -87,16 +105,19 @@ internal sealed class NullDevices : IAudioOutput, IDevices
                 Thread.SpinWait(2000);
             }
 
-            return (Volatile.Read(ref _opening) == opening ? opening : -1, least / (double)rate);
+            return (Volatile.Read(ref _opening) == opening && opening % 2 == 0 ? opening : null, least / (double)rate);
         }
     }
 
-    private void CountUnderrun()
+    private void Count()
     {
         var frames = _inner.UnderrunFrames;
         var rate = _inner.Format.SampleRate;
         if (rate > 0 && !_isLost) _underrun += Math.Max(0, frames - _lastUnderrun) / (double)rate;
         _lastUnderrun = frames;
+        var played = _inner.FramesConsumed;
+        if (rate > 0) _played += (played < _lastPlayed ? played : played - _lastPlayed) / (double)rate;
+        _lastPlayed = played;
     }
 
     // ------------------------------------------------------------------ the devices
@@ -131,8 +152,8 @@ internal sealed class NullDevices : IAudioOutput, IDevices
     {
         lock (_lock)
         {
-            CountUnderrun();
-            Interlocked.Increment(ref _opening);
+            Count();
+            using var opening = new Opening(this);
             _open = null;
             var found = device is null ? _default : _present.FirstOrDefault(each => each.Device.Id == device.Id);
             var error = found is null ? AudioOutputError.NoOutputDevice
@@ -142,7 +163,7 @@ internal sealed class NullDevices : IAudioOutput, IDevices
             if (error == AudioOutputError.NoOutputDevice) _inner.Close();
             if (error != AudioOutputError.None) return new AudioOutputResult(error);
             var opened = open(format.IsExclusive ? _null : null);
-            _lastUnderrun = _inner.UnderrunFrames;
+            (_lastUnderrun, _lastPlayed) = (_inner.UnderrunFrames, 0);
             if (!opened.Succeeded) return opened;
             (_open, _isOpenedAsDefault, _isLost) = (found, device is null, false);
             return opened;
@@ -153,13 +174,23 @@ internal sealed class NullDevices : IAudioOutput, IDevices
     {
         lock (_lock)
         {
-            CountUnderrun();
-            Interlocked.Increment(ref _opening);
+            Count();
+            using var opening = new Opening(this);
             _open = null;
             _isLost = false;
+            _inner.Close();
+            _lastPlayed = 0;
         }
+    }
 
-        _inner.Close();
+    /// <summary>While the output is being opened or closed what it counts is neither of the one before nor of the next.</summary>
+    private readonly ref struct Opening
+    {
+        private readonly NullDevices _devices;
+
+        public Opening(NullDevices devices) => Interlocked.Increment(ref (_devices = devices)._opening);
+
+        public void Dispose() => Interlocked.Increment(ref _devices._opening);
     }
 
     public event EventHandler<AudioOutputErrorEventArgs>? DeviceLost;

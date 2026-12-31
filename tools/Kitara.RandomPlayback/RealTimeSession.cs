@@ -10,15 +10,22 @@ internal sealed class RealTimeSession : RandomSession
 {
     private const double UsualLateness = 0.3; // of opening a file or a device
     private const double LeastGap = 0.002; // that counts, in seconds; where one file follows another at once there is none at all
-    private const double TooLate = 1; // a file asked for so shortly before it is to start need not be ready
+    private const double Undisturbed = 1; // for so long after a command silence can be what was asked for, and a file asked for so late need not be ready
+    private const double TooSlow = UsualLateness, TooSlowForDevice = 0.45; // for a command while something plays. Kitara waits 0.2 s and more for a device that is in use
+    private const double LongestSilence = 3; // of an Entry that plays: a lost default device takes 2 at most
 
     private readonly NullDevices _devices;
     private readonly AudioEngine _engine;
     private readonly Stopwatch _clock = Stopwatch.StartNew();
     private readonly Report _report;
     private (double First, double Last) _asOf; // when Expected was so
-    private double _comparedAt, _underrun, _givenAt;
-    private (int Opening, double Seconds, int Starts)? _silent; // when it was last heard to play, if nothing was asked for since
+    private double _comparedAt, _underrun, _givenAt, _played, _soundAt;
+    private double _withoutSound, _missing; // all the time so far in which no sound was taken, and what came to it since
+    private (int? Opening, double Seconds) _silent; // all the silence so far, as it was just before _comparedAt
+    private (int? Opening, double Seconds)? _heard; // the same, one look earlier
+    private (int? Opening, double Seconds, int Starts)? _steady; // the same, when sound was last known to go on without a break
+    private bool _wasStopped; // as the last command was given: then it doesn't matter when that took effect
+    private bool _isBroken; // there was silence since, and whether it is over, or the device is being opened, isn't known yet
 
     public RealTimeSession(int seed, IReadOnlyList<TestTrack> tracks, ILibrary library, Report report) : this(seed, tracks, library, new NullDevices(), report) { }
 
@@ -37,13 +44,19 @@ internal sealed class RealTimeSession : RandomSession
 
     protected override double Margin => 0.3;
 
+    protected override double ToOpenDevice => 0.3;
+
     protected override Expected? ExpectedNow()
     {
         _report.IsAlive();
         HearUnderrun();
+        _silent = _devices.Silent; // before the clock: what is expected to play then has played all the time until this
         _comparedAt = _clock.Elapsed.TotalSeconds;
+        FollowSound();
         var now = Expected.Clone();
-        return now.Pass(_comparedAt - _asOf.Last, _comparedAt - _asOf.First, Margin) ? now : null;
+        if (!now.Pass(_comparedAt - _asOf.Last, _comparedAt - _asOf.First, Margin)) return null;
+        if (now.State == PlayerState.Playing) now.FallBehind(_missing);
+        return now;
     }
 
     private void HearUnderrun()
@@ -51,54 +64,73 @@ internal sealed class RealTimeSession : RandomSession
         var underrun = _devices.Underrun;
         if (underrun <= _underrun) return;
         _report.Underrun(underrun - _underrun);
-        Expected.FallBehind(underrun - _underrun);
         _underrun = underrun;
+    }
+
+    /// <summary>
+    /// An Entry goes on by the sound that is taken, which can't be more than the time that has passed, but less: a file or a device may take long to open. That is only known once it is
+    /// certain what plays: at the end of the list there is no sound either.
+    /// </summary>
+    private void FollowSound()
+    {
+        var played = _devices.Played;
+        if (played > _played) _soundAt = _comparedAt;
+        _played = played;
+        _missing = _comparedAt - played - _withoutSound is > 0.03 and var missing ? missing : 0; // less is only that a device takes its sound in blocks
+    }
+
+    private void Take(Expected now)
+    {
+        Expected = now;
+        _asOf = (_comparedAt, _comparedAt);
+        _withoutSound += _missing;
+        _missing = 0;
     }
 
     protected override void Agreed(Expected now, double position)
     {
-        base.Agreed(now, position);
+        Take(now);
         now.Sharpen(position, Tolerance);
-        _asOf = (_comparedAt, _comparedAt);
+        if (now.State == PlayerState.Playing && _comparedAt - Math.Max(_soundAt, _givenAt) > LongestSilence)
+            throw new PlaybackFault($"It plays, but nothing is heard for {LongestSilence} s after {LastCommand}. The player: {Player.Current}", isHang: false);
         HearGap();
     }
 
     /// <summary>
-    /// Finds silence between two files, which the output doesn't count as an underrun. While it plays and nothing is asked of it there must be none, unless the device is opened
-    /// anew, for another rate or because the default one is another now.
+    /// Finds silence between two files, which the output doesn't count as an underrun. It is only looked for from when sound goes on without a break, with the last command long over, until
+    /// it does so again, on a device that wasn't opened in between: a file at another rate and another default device need that.
     /// </summary>
     private void HearGap()
     {
-        if (!Expected.IsSounding)
+        var before = _heard;
+        _isBroken = false;
+        if (!Expected.IsSounding || _silent.Opening is null || _comparedAt - _givenAt < Undisturbed)
         {
-            _silent = null;
+            (_heard, _steady) = (null, null);
             return;
         }
 
-        var (now, starts) = (_devices.Silent, Expected.Starts);
-        if (_silent is { } before && before.Opening == now.Opening)
+        _heard = _silent;
+        if (_steady?.Opening != _silent.Opening) _steady = null;
+        if (before is not { } earlier || earlier.Opening != _silent.Opening || Math.Abs(_silent.Seconds - earlier.Seconds) > LeastGap)
         {
-            if (now.Seconds - before.Seconds > LeastGap)
-            {
-                Thread.Sleep(300); // until all of it is over, or the device is opened: it falls silent before that too
-                now = _devices.Silent;
-            }
+            _isBroken = _steady is { } was && _silent.Seconds - was.Seconds > LeastGap;
+            return;
+        }
 
-            if (before.Opening == now.Opening)
+        var starts = Expected.Starts;
+        if (_steady is { } since)
+        {
+            var gap = _silent.Seconds - since.Seconds;
+            if (gap < -LeastGap - 0.01) throw new PlaybackFault($"The silence of the null output can't be told: {gap:0.000} s more of it.", isHang: false);
+            if (starts != since.Starts) _report.Joined();
+            if (gap > LeastGap)
             {
-                var gap = now.Seconds - before.Seconds;
-                if (gap < -LeastGap - 0.01) throw new PlaybackFault($"The silence of the null output can't be told: {gap:0.000} s more of it.", isHang: false);
-                if (starts != before.Starts) _report.Joined();
-                if (gap > LeastGap)
-                {
-                    _report.Gap(gap, counts: starts == before.Starts || _comparedAt - Expected.Position.High - _givenAt > TooLate,
-                        $"Expected: {Expected}{Environment.NewLine}The player: {Player.Current}{Environment.NewLine}The last commands:{Environment.NewLine}{Log}");
-                    Expected.FallBehind(gap);
-                }
+                _report.Gap(gap, $"Expected: {Expected}{Environment.NewLine}The player: {Player.Current}{Environment.NewLine}The last commands:{Environment.NewLine}{Log}");
             }
         }
 
-        _silent = (now.Opening, now.Seconds, starts);
+        _steady = (_silent.Opening, _silent.Seconds, starts);
     }
 
     protected override void CatchUp()
@@ -111,19 +143,36 @@ internal sealed class RealTimeSession : RandomSession
             Thread.Sleep(20);
         }
 
-        Expected = now;
-        _asOf = (_comparedAt, _comparedAt);
-        _silent = null;
+        Take(now);
     }
 
-    protected override void Given() => _givenAt = _asOf.Last = _clock.Elapsed.TotalSeconds;
+    protected override void Giving()
+    {
+        _report.Now(LastCommand);
+        _wasStopped = !Expected.IsOpen;
+        (_heard, _steady, _isBroken) = (null, null, false);
+    }
+
+    protected override void AwaitEvents()
+    {
+        if (!_devices.Told.Wait(Limit)) throw new PlaybackFault($"Kitara hangs as it is told of '{LastCommand}'.", isHang: true);
+    }
+
+    protected override void Given()
+    {
+        _givenAt = _clock.Elapsed.TotalSeconds;
+        var took = _givenAt - _asOf.First;
+        if (!_wasStopped && took > (OpensDevice(LastKind) ? TooSlowForDevice : TooSlow)) throw new TooSlowException($"{LastCommand} took {took:0.00} s");
+        _asOf.Last = _givenAt;
+        _withoutSound = Math.Max(_withoutSound, _givenAt - _devices.Played); // what was silent until now isn't about what plays now
+    }
 
     protected override void GoOn(double seconds)
     {
         var until = _clock.Elapsed.TotalSeconds + seconds;
-        while (!_report.IsOver && until - _clock.Elapsed.TotalSeconds is > 0 and var left)
+        while (!_report.IsOver && until - _clock.Elapsed.TotalSeconds is var left && (left > 0 || (_isBroken && left > -LongestSilence)))
         {
-            Thread.Sleep(TimeSpan.FromSeconds(Math.Min(left, 0.25)));
+            Thread.Sleep(TimeSpan.FromSeconds(left > 0 ? Math.Min(left, 0.25) : 0.25));
             string? difference = null;
             IsAsExpected(ref difference); // of a short Track that starts over and over, too little would else be known in the end; what is wrong stays so until the check
         }

@@ -87,7 +87,11 @@ async Task RunAsync(ILibrary library)
         var session = new RealTimeSession(seed, tracks, library, report);
         try
         {
-            session.Run(UntilOver(session));
+            session.Run(UntilOver());
+        }
+        catch (TooSlowException slow)
+        {
+            report.Slow(slow.Message);
         }
         catch (PlaybackFault fault) when (!fault.IsHang)
         {
@@ -102,7 +106,7 @@ async Task RunAsync(ILibrary library)
         foreach (var track in tracks.Where(track => track.Fate == TrackFate.Moving && !File.Exists(track.Path))) track.Move(isAway: false);
     }
 
-    IEnumerable<Command> UntilOver(RealTimeSession session)
+    IEnumerable<Command> UntilOver()
     {
         var isFirst = true;
         while (!report.IsOver && commands.MoveNext())
@@ -117,7 +121,6 @@ async Task RunAsync(ILibrary library)
                 }
             }
 
-            report.Now(session.LastCommand);
             yield return commands.Current;
         }
     }
