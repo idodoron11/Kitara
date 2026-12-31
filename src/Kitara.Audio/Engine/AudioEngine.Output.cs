@@ -342,8 +342,10 @@ public sealed partial class AudioEngine
     }
 
     /// <summary>Where the output is in a file.</summary>
-    private TimeSpan PositionIn(OpenedFile file) =>
-        TimeAt(file.StartFrame + Math.Max(0, _output.ReadPosition(file.Deck) - file.StartWritten));
+    private TimeSpan PositionIn(OpenedFile file) => TimeAt(FrameIn(file));
+
+    /// <summary>The frame of the file that the output is at. Before the consumer applies a flush it is still in the frames written before it.</summary>
+    private long FrameIn(OpenedFile file) => file.StartFrame + Math.Max(0, _output.ReadPosition(file.Deck) - file.StartWritten);
 
     /// <summary>When a frame begins, rounded up, so that <see cref="FramesIn"/> gives the same frame again.</summary>
     private TimeSpan TimeAt(long frame) => new((long)((((Int128)frame * TimeSpan.TicksPerSecond) + _sampleRate - 1) / _sampleRate));

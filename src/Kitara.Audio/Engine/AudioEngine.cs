@@ -104,9 +104,7 @@ public sealed partial class AudioEngine : IAudioEngine
             {
                 if (_file is not { } file) return TimeSpan.Zero;
                 if (_heldPosition is { } held) return held;
-                // Before the consumer applies a flush it is still in the frames written before it.
-                var frame = file.StartFrame + Math.Max(0, _output.ReadPosition(file.Deck) - file.StartWritten);
-                return new TimeSpan((long)((Int128)frame * TimeSpan.TicksPerSecond / _sampleRate));
+                return new TimeSpan((long)((Int128)FrameIn(file) * TimeSpan.TicksPerSecond / _sampleRate));
             }
         }
     }
