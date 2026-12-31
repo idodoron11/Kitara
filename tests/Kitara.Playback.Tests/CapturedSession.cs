@@ -2,12 +2,13 @@ using Kitara.Audio;
 using Kitara.Audio.Tests;
 using Kitara.Library;
 using Kitara.RandomPlayback;
+using Kitara.Settings.Tests;
 
 namespace Kitara.Playback.Tests;
 
 /// <summary>
-/// Random commands on the capture output. The clock is the sound taken from it, so a slow computer changes nothing: before anything that depends on Kitara having
-/// come so far, this waits for it. Now and then it also listens to which file is heard, and to the place in it.
+/// Random commands on the capture output. The clock is the sound taken from it, also for the player's own limits, so a slow computer changes nothing: before anything that
+/// depends on Kitara having come so far, this waits for it. Now and then it also listens to which file is heard, to the place in it, and to how loud it is.
 /// </summary>
 internal sealed class CapturedSession : RandomSession
 {
@@ -20,6 +21,9 @@ internal sealed class CapturedSession : RandomSession
     private readonly IReadOnlyList<TestTrack> _tracks;
     private readonly List<(float Left, float Right)> _heard = []; // the last of it
     private int _heardRate;
+    private readonly FakeTime _time = new();
+    private double _untold; // sound taken since _time was moved on
+    private double _sinceCommand; // sound taken since what was asked last was done
     private double _takenByDevice; // while a command ran: what is heard as the output falls silent to move to another device
 
     public CapturedSession(int seed, IReadOnlyList<TestTrack> tracks, ILibrary library) : this(seed, tracks, library, new CaptureAudioOutput()) { }
@@ -30,7 +34,7 @@ internal sealed class CapturedSession : RandomSession
         _output = new ListenedOutput(capture);
         _engine = new AudioEngine(_output, Errors.For<AudioEngine>());
         _watched = new WatchedEngine(_engine, _output);
-        Player = new Player(_watched, Errors.For<Player>());
+        Player = new Player(_watched, Errors.For<Player>(), _time);
         _engine.FadedOut += (_, _) => _watched.HasFadedOut(); // after the player, which has it in its queue by then
         NowPlaying = new NowPlaying(Player, library, Errors.For<NowPlaying>(), new Random(seed));
         _output.Listen = () =>
@@ -48,6 +52,9 @@ internal sealed class CapturedSession : RandomSession
     /// <summary>How often the sound itself was checked.</summary>
     public int Listened { get; private set; }
 
+    /// <summary>How often it was also checked how loud it is.</summary>
+    public int LevelsHeard { get; private set; }
+
     /// <summary>How many Entries started by themselves.</summary>
     public int Joins => Player.Current.JoinCount;
 
@@ -57,13 +64,42 @@ internal sealed class CapturedSession : RandomSession
     {
         if (!expected.IsOpen) return null; // it may still fade out
         var (open, wished) = (_capture.Format == default ? null : _capture.OpenDevice, expected.DeviceInUse(DefaultDevice));
-        return open == wished ? null : $"the output is open on {open?.Device.Name ?? "no device"}, not {wished?.Device.Name ?? "any"}";
+        if (open != wished) return $"the output is open on {open?.Device.Name ?? "no device"}, not {wished?.Device.Name ?? "any"}";
+        if (LastKind != CommandKind.Buffer || open is null) return null;
+        var ahead = _output.LeftIn(_output.PlayingDeck) / (double)_capture.Format.SampleRate;
+        return ahead >= expected.LeastReadAhead ? null : $"only {ahead:0.0} s are read ahead, not {expected.LeastReadAhead:0.0}";
+    }
+
+    /// <summary>
+    /// The player's clock goes on by the sound that was taken. Nothing is asked of the player then, and it looks at its clock after each step, which is short enough not to be taken
+    /// for a sleep of the computer.
+    /// </summary>
+    protected override void CatchUp()
+    {
+        for (; _untold > 0; _untold -= 0.5) PassTime(Math.Min(_untold, 0.5));
+        _untold = 0;
+    }
+
+    private void PassTime(double seconds)
+    {
+        Settle(LastCommand);
+        _time.Advance(TimeSpan.FromSeconds(seconds));
+        Settle(LastCommand);
+    }
+
+    /// <summary>Without an output no sound is taken, but the time in which the player waits for one goes on.</summary>
+    protected override void BeforeNextLook()
+    {
+        if (!Expected.IsOpen || Expected.State != PlayerState.Playing || _capture.Format != default) return;
+        Settle(LastCommand);
+        if (_capture.Format == default) PassTime(0.1);
     }
 
     protected override void Given()
     {
         var taken = _takenByDevice;
-        _takenByDevice = 0;
+        (_takenByDevice, _sinceCommand) = (0, 0);
+        _untold += taken;
         var expected = Expected.Clone();
         if (expected.Pass(taken, taken, Margin / 4)) Expected = expected;
         else TakeUntilCertain(0.1, taken); // it fell silent just as another Entry was to start
@@ -74,7 +110,6 @@ internal sealed class CapturedSession : RandomSession
     /// <returns>How much it was.</returns>
     private double TakeUntilCertain(double step, double taken = 0)
     {
-        WaitForNext(step + taken);
         var expected = Expected.Clone();
         while (!expected.Pass(taken + step, taken + step, Margin)) (step, expected) = (step + 0.1, Expected.Clone());
         Take(step);
@@ -82,20 +117,16 @@ internal sealed class CapturedSession : RandomSession
         return step;
     }
 
-    /// <summary>If the next Entry starts within so many seconds, waits until it can.</summary>
-    private void WaitForNext(double seconds)
-    {
-        if (Expected.MustBeReady(seconds) is not { } path) return;
+    /// <summary>Waits until the file at this path can start by itself.</summary>
+    private void WaitForNext(string path) =>
         WaitUntil(() => _watched.CanFollow == path && _output.LeftIn(1 - _output.PlayingDeck) >= _capture.Format.SampleRate / 10,
             () => $"{Path.GetFileName(path)} isn't made ready to follow, but {Path.GetFileName(_watched.CanFollow) ?? "nothing"}");
-    }
 
     protected override void GoOn(double seconds)
     {
         while (seconds > 0)
         {
             var step = Math.Min(seconds, 0.5);
-            WaitForNext(step);
             seconds -= TakeUntilCertain(Math.Max(step, Expected.UntilPastEnd(step, Margin))); // a short one ends within what is unknown of its start
             Listen();
         }
@@ -106,8 +137,16 @@ internal sealed class CapturedSession : RandomSession
     {
         var clock = System.Diagnostics.Stopwatch.StartNew();
         var isPlaying = Expected.State == PlayerState.Playing;
+        var (taken, silentAfter) = (0.0, Expected.FadesFor + 0.05);
+        var next = Expected.MustBeReady(seconds);
         while (seconds > 1e-9)
         {
+            if (next is not null && !_watched.IsFading) // what fades out needs sound for that, and only then the next one is made ready
+            {
+                WaitForNext(next);
+                next = null;
+            }
+
             var rate = _capture.Format.SampleRate;
             if (isPlaying) SpinWait.SpinUntil(() => HasPlenty(rate / 10), 1000);
             // The next file starts once the one before the open one is cut: that takes 5 ms of sound, and then the player's thread. No device is so fast that much is heard before that.
@@ -116,7 +155,10 @@ internal sealed class CapturedSession : RandomSession
             if (isCutting) SpinWait.SpinUntil(() => !_watched.IsCutting, 200);
             if (got > 0)
             {
-                seconds -= got / (double)rate;
+                var length = got / (double)rate;
+                (seconds, taken) = (seconds - length, taken + length);
+                (_untold, _sinceCommand) = (_untold + length, _sinceCommand + length);
+                if (taken > silentAfter && _heard[^1] != (0, 0)) throw new PlaybackFault($"{taken:0.00} s after {LastCommand} it is {Expected.State}, but something is still heard.", isHang: false);
                 clock.Restart();
                 continue;
             }
@@ -176,17 +218,22 @@ internal sealed class CapturedSession : RandomSession
         var rate = _capture.Format is { IsExclusive: true, SampleRate: var exclusive } ? exclusive : (int?)null;
         if (rate != Expected.ExclusiveRate) throw new PlaybackFault($"After {LastCommand} the device runs at {rate?.ToString() ?? "its own rate"}, not {Expected.ExclusiveRate?.ToString() ?? "its own"}.", isHang: false);
         var last = _heard[^frames..];
-        var left = Loudest([.. last.Select(frame => frame.Left)], [.. _tracks.Select(each => each.Pitch)]);
-        var right = Loudest([.. last.Select(frame => frame.Right)], [.. Enumerable.Range(0, 80).Select(TestTrack.PitchOf)]);
+        var (left, loudness) = Loudest([.. last.Select(frame => frame.Left)], [.. _tracks.Select(each => each.Pitch)]);
+        var (right, _) = Loudest([.. last.Select(frame => frame.Right)], [.. Enumerable.Range(0, 80).Select(TestTrack.PitchOf)]);
         Listened++;
         if (left < 0 || right < 0) throw new PlaybackFault($"After {LastCommand} {track.Name} should be heard, but it is silent.", isHang: false);
         if (_tracks[left] != track) throw new PlaybackFault($"After {LastCommand} {_tracks[left].Name} is heard, not {track.Name}.", isHang: false);
         var (from, to) = (right * TestTrack.Slot, (right + 1) * TestTrack.Slot);
         if (to < low - Window - Tolerance || from > high + Tolerance) throw new PlaybackFault($"After {LastCommand} {track.Name} is heard at {from} to {to} s, not at {low:0.000} to {high:0.000} s.", isHang: false);
+        // A change of the volume or the equaliser is heard a moment later.
+        if (_sinceCommand < Window + 0.3 || Expected.Level is not { } level) return;
+        LevelsHeard++;
+        level *= TestTrack.Loudness;
+        if (Math.Abs(loudness - level) > level * 0.05) throw new PlaybackFault($"After {LastCommand} {track.Name} is heard with a level of {loudness:0.000}, not {level:0.000}.", isHang: false);
     }
 
-    /// <summary>Which of the pitches is the loudest, by the Goertzel algorithm; -1 when none is heard.</summary>
-    private int Loudest(float[] samples, double[] pitches)
+    /// <summary>Which of the pitches is the loudest, by the Goertzel algorithm, and its amplitude; -1 when none is heard.</summary>
+    private (int Index, double Amplitude) Loudest(float[] samples, double[] pitches)
     {
         var (loudest, most) = (-1, 1e-6 * samples.Length * samples.Length);
         for (var i = 0; i < pitches.Length; i++)
@@ -198,7 +245,7 @@ internal sealed class CapturedSession : RandomSession
             if (power > most) (loudest, most) = (i, power);
         }
 
-        return loudest;
+        return (loudest, 2 * Math.Sqrt(most) / samples.Length);
     }
 
     private static void WaitUntil(Func<bool> until, Func<string> otherwise)
@@ -259,13 +306,20 @@ internal sealed class CapturedSession : RandomSession
         /// <summary>The deck of the file beside which another was asked to start at once. It has started when another deck plays.</summary>
         public int? StartsBeside
         {
-            get => field == output.PlayingDeck ? field : field = null;
+            get => field == output.PlayingDeck ? field : null;
             private set;
+        }
+
+        public override AudioError Play(TimeSpan fadeIn)
+        {
+            IsFading = false;
+            return base.Play(fadeIn);
         }
 
         public override void FadeOut(TimeSpan length)
         {
             IsFading = true;
+            StartsBeside = null;
             base.FadeOut(length);
             IsCutting = false; // it starts after that instead
         }
@@ -273,6 +327,7 @@ internal sealed class CapturedSession : RandomSession
         public override void Close()
         {
             IsCutting = IsFading = false;
+            StartsBeside = null;
             base.Close();
         }
 
@@ -297,6 +352,7 @@ internal sealed class CapturedSession : RandomSession
 
         public override void JoinPrepared(Crossfade? crossfade)
         {
+            StartsBeside = null;
             base.JoinPrepared(crossfade);
             _followsDeck = output.PlayingDeck;
             _canFollow = _prepared;

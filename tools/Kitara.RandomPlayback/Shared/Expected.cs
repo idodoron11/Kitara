@@ -30,6 +30,9 @@ internal sealed class Expected
     /// <summary>How long before a <b>Track</b> ends the next one is opened. A crossfade needs a Track that much longer than its period.</summary>
     private const double Lead = 3.5;
 
+    /// <summary>Once a device has played for so long, the loss of the one before is over.</summary>
+    private const double SteadyAfter = 1.5;
+
     private const double RestartAfter = 20, RestartAfterWithRepeatOne = 1;
 
     public List<ExpectedEntry> Entries { get; private set; } = [];
@@ -72,6 +75,24 @@ internal sealed class Expected
 
     public bool HasSmoothFades { get; set; } = true;
 
+    /// <summary>Its volume, from 0 to 1.</summary>
+    public double Volume { get; set; } = 1;
+
+    /// <summary>How loud the equaliser makes a Track, as a factor; null where that depends on the pitch. The factor is 1 while it is off.</summary>
+    public Func<TestTrack, double?> Curve { get; set; } = _ => 1;
+
+    /// <summary>How loud the playing Entry is, beside how loud its file is; null when that isn't known.</summary>
+    public double? Level => Playing is null ? null : Volume * Curve(Playing.Track);
+
+    /// <summary>How far ahead its file is read, in seconds.</summary>
+    public double ReadAhead { get; set; } = 1;
+
+    /// <summary>How much of the playing Entry has to be read ahead now, at least; 0 when that isn't sure.</summary>
+    public double LeastReadAhead => State == PlayerState.Playing && Overlap == 0 && _delay.High == 0 ? Math.Max(0, Math.Min(ReadAhead, Playing!.Track.PlaysFor - Position.High) - 0.1) : 0;
+
+    /// <summary>How long something is still heard at most though nothing plays.</summary>
+    public double FadesFor => State == PlayerState.Paused ? _fade.High : State == PlayerState.Playing ? double.PositiveInfinity : _oldFade;
+
     // The output.
     public CaptureDevice? Chosen { get; private set; }
 
@@ -84,6 +105,7 @@ internal sealed class Expected
     private bool _isOnChosen;
     private bool _saysDevice; // that it isn't as chosen: what is chosen in a pause is only told once it plays
     private bool _toldMissing; // when it was paused: that isn't told anew in a pause
+    private double? _sinceLoss; // how long ago the default device was lost, until it has played for long enough since
     private string? _lost; // the device whose loss paused playback
 
     public Expected Clone()
@@ -167,6 +189,7 @@ internal sealed class Expected
     /// <returns>False when that ends so near the start of another Entry that nobody can say which one plays. Nothing is right then.</returns>
     public bool Pass(double low, double high, double margin)
     {
+        _sinceLoss = _atFullLevel > SteadyAfter ? null : _sinceLoss + high;
         while (true)
         {
             if (high <= 0) return true;
@@ -511,10 +534,14 @@ internal sealed class Expected
         Overlap = 0;
     }
 
+    /// <summary>Whether losing the default device can't pause playback, as it does when one was lost 2 s ago and none has played steadily since.</summary>
+    public bool CanLoseDefault => _sinceLoss is null or < SteadyAfter;
+
     /// <summary>Another device takes the place of the default one.</summary>
     /// <param name="isLost">The one before was unplugged. What is paused then goes on once it is to play again.</param>
     public void ChangeDefault(bool isLost)
     {
+        if (isLost) _sinceLoss ??= 0;
         if (isLost && State == PlayerState.Paused && _hasOutput && !_isOnChosen)
         {
             LoseOutput();

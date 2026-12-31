@@ -30,6 +30,9 @@ internal enum TrackFate
 /// <param name="PlaysFor">How long it is.</param>
 internal sealed record TestTrack(char Name, int SampleRate, double Seconds, double PlaysFor, TrackFate Fate, string Genre)
 {
+    /// <summary>The amplitude of each channel.</summary>
+    public const double Loudness = 0.35;
+
     /// <summary>How long the right channel stays at one pitch.</summary>
     public const double Slot = 0.5;
 
@@ -134,7 +137,7 @@ internal sealed record TestTrack(char Name, int SampleRate, double Seconds, doub
 
         File.WriteAllBytes(Path, bytes);
 
-        static short Sample(double pitch, double at) => (short)(0.35 * short.MaxValue * Math.Sin(2 * Math.PI * pitch * at));
+        static short Sample(double pitch, double at) => (short)(Loudness * short.MaxValue * Math.Sin(2 * Math.PI * pitch * at));
     }
 
     private byte[] Info()

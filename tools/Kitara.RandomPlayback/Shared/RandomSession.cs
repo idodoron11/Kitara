@@ -55,6 +55,8 @@ internal abstract class RandomSession : IDisposable
     /// <summary>The last command, for what happens beside it.</summary>
     public string LastCommand { get; private set; } = "nothing yet";
 
+    protected CommandKind LastKind { get; private set; }
+
     public int Step => _step;
 
     // ------------------------------------------------------------------ for the one that derives from this
@@ -73,6 +75,9 @@ internal abstract class RandomSession : IDisposable
 
     /// <summary>A command is about to be chosen: <see cref="Expected"/> has to be about now.</summary>
     protected virtual void CatchUp() { }
+
+    /// <summary>What was expected wasn't so yet, and is compared again after this.</summary>
+    protected virtual void BeforeNextLook() { }
 
     /// <summary>What went wrong inside Kitara, which only its log tells: that goes there.</summary>
     protected ErrorLog Errors { get; } = new();
@@ -94,7 +99,7 @@ internal abstract class RandomSession : IDisposable
             {
                 if (Prepare(command) is not { } prepared) continue;
                 var (what, act) = prepared;
-                LastCommand = what;
+                (LastCommand, LastKind) = (what, command.Kind);
                 Note($"{_step}: {what}, {command.Seconds.ToString("0.###", CultureInfo.InvariantCulture)} s");
                 act();
                 Settle($"'{what}'");
@@ -146,6 +151,7 @@ internal abstract class RandomSession : IDisposable
         {
             if (IsAsExpected(ref difference)) return;
             Thread.Sleep(2);
+            BeforeNextLook();
         }
 
         throw new PlaybackFault($"After {LastCommand} {difference ?? "nobody can say what plays"}, for {Limit.TotalSeconds} s. The player: {Player.Current}", isHang: false);
@@ -248,7 +254,7 @@ internal abstract class RandomSession : IDisposable
                 return ($"move the file of {moving.Name}", () => moving.Move(expected.MoveFile(moving)));
             case CommandKind.Volume:
                 var gain = 0.2 + (0.8 * a);
-                return ($"volume {gain:0.00}", () => NowPlaying.SetVolume(gain));
+                return ($"volume {gain:0.00}", () => { NowPlaying.SetVolume(gain); expected.Volume = gain; });
             case CommandKind.Equaliser: return Equaliser(a, b, command.C);
             case CommandKind.Crossfade:
                 var crossfade = a < 0.3 ? null : new CrossfadeSettings(TimeSpan.FromSeconds(1 + (int)(b * 3)), TimeSpan.FromSeconds(Math.Round(command.C, 1)), ExceptAlbums: true, WhenSkipping: a > 0.6);
@@ -261,7 +267,7 @@ internal abstract class RandomSession : IDisposable
                 return ($"smooth fades {a < 0.6}", () => { NowPlaying.SetSmoothFades(a < 0.6); expected.HasSmoothFades = a < 0.6; });
             case CommandKind.Buffer:
                 var length = TimeSpan.FromSeconds(a < 0.4 ? 1 : 2 + (int)(b * 29));
-                return ($"buffer {length.TotalSeconds} s", () => NowPlaying.SetBufferLength(length));
+                return ($"buffer {length.TotalSeconds} s", () => { NowPlaying.SetBufferLength(length); expected.ReadAhead = length.TotalSeconds; });
             case CommandKind.Device:
                 var device = a < 0.25 ? null : Pick(PretendedDevices.ToChoose, b);
                 return Choose(device, isExclusive: device is not null && command.C < 0.6, expected.FixedRate);
@@ -279,7 +285,7 @@ internal abstract class RandomSession : IDisposable
                     _devices.Present = AllPresent();
                 });
             case CommandKind.OtherDefault: return ($"the default device is {OtherDefault.Device.Name}", () => { _devices.MakeDefault(TakeOtherDefault()); expected.ChangeDefault(isLost: false); });
-            case CommandKind.UnplugDefault:
+            case CommandKind.UnplugDefault when expected.CanLoseDefault:
                 return ($"unplug the default device, {OtherDefault.Device.Name} takes its place", () =>
                 {
                     var before = DefaultDevice;
@@ -319,14 +325,43 @@ internal abstract class RandomSession : IDisposable
 
     private (string, Action)? Equaliser(double a, double b, double c)
     {
-        if (a < 0.2) return ("equaliser off", () => NowPlaying.SetEqualiser(null));
+        if (a < 0.2) return ("equaliser off", () => { NowPlaying.SetEqualiser(null); Expected.Curve = _ => 1; });
         if (a < 0.35) return ("the playing Track has the chosen curve", NowPlaying.UseChosenCurve);
-        if (a < 0.6) return ("equaliser by genre", () => NowPlaying.SetEqualiser(new EqualiserChoice(null, EqualiserPresets.BuiltIn)));
-        var gains = new double[b < 0.5 ? 10 : 15];
+        if (a < 0.6)
+        {
+            return ("equaliser by genre", () =>
+            {
+                NowPlaying.SetEqualiser(new EqualiserChoice(null, [.. GenreLevels.Select(each => new EqualiserPreset(each.Key, OnlyPreAmp(each.Value)))]));
+                Expected.Curve = track => FactorOf(GenreLevels.GetValueOrDefault(track.Genre));
+            });
+        }
+
+        if (b < 0.3)
+        {
+            var level = -Math.Round(c * 12, 1);
+            return ($"equaliser with only {level} dB", () =>
+            {
+                NowPlaying.SetEqualiser(new EqualiserChoice(OnlyPreAmp(level), EqualiserPresets.BuiltIn));
+                Expected.Curve = _ => FactorOf(level);
+            });
+        }
+
+        var gains = new double[b < 0.65 ? 10 : 15];
         var random = new Random((int)(c * int.MaxValue));
         for (var i = 0; i < gains.Length; i++) gains[i] = Math.Round((random.NextDouble() * 20) - 10, 1);
-        return ($"equaliser with {gains.Length} bands", () => NowPlaying.SetEqualiser(new EqualiserChoice(new EqualiserCurve(-3, gains), EqualiserPresets.BuiltIn)));
+        return ($"equaliser with {gains.Length} bands", () =>
+        {
+            NowPlaying.SetEqualiser(new EqualiserChoice(new EqualiserCurve(-3, gains), EqualiserPresets.BuiltIn));
+            Expected.Curve = _ => null;
+        });
     }
+
+    /// <summary>The presets by genre, in dB. They change every pitch alike, so what is heard says which one a Track has. Pop has none, and stays as it is.</summary>
+    private static readonly Dictionary<string, double> GenreLevels = new() { ["Rock"] = -4, ["Jazz"] = -12, ["Classical"] = -8 };
+
+    private static EqualiserCurve OnlyPreAmp(double level) => new(level, new double[10]);
+
+    private static double FactorOf(double level) => Math.Pow(10, level / 20);
 
     private static T Pick<T>(IReadOnlyList<T> from, double at) => from[(int)(at * from.Count)];
 
