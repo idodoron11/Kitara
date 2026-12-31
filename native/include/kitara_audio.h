@@ -117,8 +117,8 @@ KA_API int ka_output_open(ka_output* output, uint32_t channels, uint32_t sampleR
 /* Has everything the output plays fall silent within 5 ms, without a click, whatever fades are under way,
  * and hold there: no more frames are taken until ka_output_reopen. ka_output_is_silenced says when it does, and when
  * stopping or closing the device takes nothing away that is still to be heard (when the device has played what
- * it was given: a period or two later, on ALSA its whole buffer, and two buffers in exclusive mode). A device that takes no more frames without saying so never
- * gets there; one that has failed, or is not started, holds already. */
+ * it was given: a period or two later, on ALSA a period more than its whole buffer, and on Windows two buffers in
+ * exclusive mode). A device that takes no more frames without saying so never gets there; one that has failed, or is not started, holds already. */
 KA_API void ka_output_silence(ka_output* output);
 KA_API int ka_output_is_silenced(ka_output* output);
 /* Closes the open device and opens another one, or the same again, with empty decks whose positions start

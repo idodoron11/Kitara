@@ -183,27 +183,6 @@ static void test_a_card_gets_every_sample_unchanged_from_the_first_one_on(void)
     }
 }
 
-static void test_a_card_plays_the_end_of_the_sound_before_it_stops(void)
-{
-    enum { FRAMES = 5000 };
-    static float frames[2 * FRAMES];
-    for (int i = 0; i < 2 * FRAMES; i++) frames[i] = 0.5f;
-    ka_output* out = create(1);
-    uint32_t rate = 0;
-    CHECK(ka_output_open(out, 2, 44100, CARD, 1, &rate) == KA_OK);
-    CHECK(ka_output_write(out, 0, frames, FRAMES) == FRAMES);
-    ka_output_end_of_stream(out, 0, 1);
-    CHECK(ka_output_start(out) == KA_OK);
-    for (int ms = 0; ms < 5000 && ka_output_frames_consumed(out) < FRAMES; ms++) sleep_ms(1);
-    ka_output_silence(out);
-    for (int ms = 0; ms < 5000 && !ka_output_is_silenced(out); ms++) sleep_ms(1);
-    CHECK(ka_output_is_silenced(out));
-    CHECK(fake_alsa()->heardFrames >= FRAMES);
-    CHECK(ka_output_stop(out) == KA_OK);
-    CHECK(fake_alsa()->drops == 1);
-    destroy(out);
-}
-
 static void test_a_card_without_the_rate_runs_at_another_and_miniaudio_converts_nothing(void)
 {
     ka_output* out = create(1);
@@ -354,27 +333,45 @@ static void test_the_default_device_never_waits_for_a_card_that_another_program_
     }
 }
 
-/* In shared mode a stop drops what the card has not played, so the end of the sound has to be before that. */
-static void test_a_shared_card_plays_the_end_of_the_sound_before_it_stops(void)
+/* A stop drops what the card has not played, so the end of the sound has to be before that. The card plays period by period here, each once the
+ * output has made all that it can, so what it has played when the output says that it is silent is known. */
+static void plays_the_end_of_the_sound(int isExclusive, uint32_t frameCount, int periodsBefore)
 {
-    enum { FRAMES = 5000 };
-    static float frames[2 * FRAMES];
-    for (int i = 0; i < 2 * FRAMES; i++) frames[i] = 0.5f;
-    ka_output* out = create(0);
+    static float frames[2 * 24000];
+    for (int i = 0; i < 2 * 24000; i++) frames[i] = 0.5f;
+    ka_output* out = create(isExclusive);
     uint32_t rate = 0;
-    CHECK(ka_output_open(out, 2, 0, NULL, 0, &rate) == KA_OK);
-    CHECK(ka_output_write(out, 0, frames, FRAMES) == FRAMES);
+    fake_alsa()->playsUpTo = 0;
+    CHECK(ka_output_open(out, 2, 48000, isExclusive ? CARD : NULL, isExclusive, &rate) == KA_OK);
+    CHECK(ka_output_write(out, 0, frames, frameCount) == frameCount);
     ka_output_end_of_stream(out, 0, 1);
     CHECK(ka_output_start(out) == KA_OK);
-    for (int ms = 0; ms < 5000 && ka_output_frames_consumed(out) < FRAMES; ms++) sleep_ms(1);
-    ka_output_silence(out);
-    for (int ms = 0; ms < 5000 && !ka_output_is_silenced(out); ms++) sleep_ms(1);
+
+    uint32_t buffer = fake_alsa()->bufferFrames, period = buffer / fake_alsa()->openPeriods, heard = 0;
+    for (int periods = 0; periods < periodsBefore + 20 && !ka_output_is_silenced(out); periods++) {
+        fake_alsa()->playsUpTo = heard = (uint32_t)periods * period;
+        for (int ms = 0; ms < 5000 && fake_alsa()->writtenFrames < heard + buffer; ms++) sleep_ms(1);
+        CHECK(fake_alsa()->writtenFrames == heard + buffer);
+        sleep_ms(3); /* it makes the period after that, which has no room yet */
+        if (periods == periodsBefore) {
+            ka_output_silence(out);
+            CHECK(!ka_output_is_silenced(out));
+        }
+    }
     CHECK(ka_output_is_silenced(out));
-    CHECK(fake_alsa()->heardFrames >= FRAMES);
-    CHECK(((const float*)fake_alsa()->written)[2 * FRAMES - 1] == 0.5f && ((const float*)fake_alsa()->written)[2 * FRAMES] == 0);
+    CHECK(heard > 0 && sample((int)(2 * heard) - 1) == 0);
+    CHECK(sample(2 * (int)((uint32_t)periodsBefore * period)) != 0 || frameCount < (uint32_t)periodsBefore * period);
     CHECK(ka_output_stop(out) == KA_OK);
     CHECK(fake_alsa()->drops == 1);
     destroy(out);
+}
+
+static void test_a_card_plays_the_end_of_the_sound_before_it_stops(void)
+{
+    for (int isExclusive = 0; isExclusive < 2; isExclusive++) {
+        for (int periods = 1; periods < 6; periods++) plays_the_end_of_the_sound(isExclusive, 24000, periods); /* a pause */
+        plays_the_end_of_the_sound(isExclusive, 1000, 1); /* the end of the last file */
+    }
 }
 
 static void test_of_several_outputs_of_one_device_the_default_one_is_shared(void)
@@ -502,7 +499,6 @@ int main(void)
     test_a_card_that_is_not_had_exclusively_says_why_at_once();
     test_the_same_device_goes_on_in_shared_mode();
     test_the_default_device_never_waits_for_a_card_that_another_program_has();
-    test_a_shared_card_plays_the_end_of_the_sound_before_it_stops();
     test_of_several_outputs_of_one_device_the_default_one_is_shared();
     test_a_card_with_two_periods_starts_at_every_rate();
     test_a_device_of_shared_mode_is_opened_exclusively_on_its_card();

@@ -1846,7 +1846,7 @@ static void test_an_output_is_silenced_once_the_device_has_played_what_it_took(v
     CHECK(ka_devices_lost_on_close(ma_backend_wasapi, 1, 480, 3) == 2880);
     CHECK(ka_devices_lost_on_close(ma_backend_coreaudio, 0, 480, 3) == 960);
     CHECK(ka_devices_lost_on_close(ma_backend_pulseaudio, 0, 480, 3) == 480);
-    CHECK(ka_devices_lost_on_close(ma_backend_alsa, 0, 480, 3) == 1440);
+    CHECK(ka_devices_lost_on_close(ma_backend_alsa, 0, 480, 3) == 1920);
 
     ka_output* out = NULL;
     uint32_t rate = 0;
@@ -1871,7 +1871,7 @@ static void test_an_output_is_silenced_once_the_device_has_played_what_it_took(v
     ka_output_silence(out);
     CHECK(!ka_output_is_silenced(out));
     device->onData(device, block, NULL, 480); /* the fall ends in here */
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < 4; i++) {
         CHECK(!ka_output_is_silenced(out));
         device->onData(device, block, NULL, 480);
     }

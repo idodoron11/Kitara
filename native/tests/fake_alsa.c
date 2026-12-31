@@ -6,6 +6,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/eventfd.h>
+#include <time.h>
 #include <unistd.h>
 
 static fake_alsa_state g_fake;
@@ -23,6 +24,7 @@ void fake_alsa_reset(void)
     g_fake.rates[0] = 44100;
     g_fake.rates[1] = 48000;
     g_fake.wantedFrames = UINT32_MAX;
+    g_fake.playsUpTo = UINT32_MAX;
 }
 
 static const fake_alsa_card* find_card(const char* name)
@@ -393,7 +395,14 @@ int snd_pcm_poll_descriptors_revents(snd_pcm_t* pcm, struct pollfd* descriptors,
         if (read(pcm->ready, &taken, sizeof taken) < 0) return -errno; /* no longer readable: whoever waits for it now waits */
         return 0;
     }
-    if (pcm->isRunning && queued + period > g_fake.bufferFrames) g_fake.heardFrames += period;
+    if (pcm->isRunning && queued + period > g_fake.bufferFrames) {
+        if (g_fake.playsUpTo - g_fake.heardFrames < period) { /* no time has passed: it has no room, and is asked again */
+            struct timespec moment = { 0, 1000000 };
+            nanosleep(&moment, NULL);
+            return 0;
+        }
+        g_fake.heardFrames += period;
+    }
     *events = POLLOUT;
     return 0;
 }
