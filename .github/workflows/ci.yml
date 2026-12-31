@@ -88,7 +88,7 @@ jobs:
       - name: Fetch Kitara's FFmpeg (pinned)
         run: build/fetch-ffmpeg.sh "$RID"
 
-      # Takes about 90 seconds. A test that hangs ends the step at the limit, and the next step names it.
+      # Takes about 3 minutes, as long as the random commands of the Playback tests do. A test that hangs ends the step at the limit, and the next step names it.
       # A test process that crashes, as native code can make it, leaves a dump with all its stacks. On Linux and macOS that
       # can hold the process's whole environment. The dump is public, and GitHub masks secrets only in logs: never give this step one.
       - name: Test (JIT)

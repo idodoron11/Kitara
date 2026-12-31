@@ -93,6 +93,7 @@ how to open it (on macOS, clear the quarantine flag with `xattr -dr com.apple.qu
 | `src/Kitara.{Fields,Tags,Library,Audio,Playback,Playlists,Settings,Layout}` | Core modules. They never reference Avalonia or Platform. |
 | `native/` | The native wrapper (CMake): output rings (one per playing file, so they join without a gap), the sound processing in the audio callback (the equaliser, the volume, the fades and the crossfade), miniaudio output (miniaudio is patched for exclusive mode when it is configured: `cmake/patch_miniaudio.cmake`), capture output, and its C tests, on Linux also with stand-ins for ALSA and PulseAudio. |
 | `tests/` | xUnit v3 test projects. |
+| `tools/` | Developer tools, not shipped: a generator of big Libraries, benchmarks, and `Kitara.RandomPlayback`, which plays by random commands for hours without a sound or a window and reports underruns, faults and growing memory (its `Program.cs` says how). |
 | `build/` | Packaging scripts and the macOS bundle's `Info.plist`. |
 | `external/ffmpeg/` | Kitara's FFmpeg: `build.sh` (built and released by the FFmpeg workflow as `ffmpeg-<version>-k<n>`) and `pin.json` (the pinned release and its SHA-256 per RID). |
 | `external/taglib-sharp/` | TagLib#, Kitara's fork ([idodoron11/Kitara-taglib](https://github.com/idodoron11/Kitara-taglib)), as a submodule pinned to a commit on its `kitara` branch (cut from `TaglibSharp-2.3.0.0`). `external/Directory.Build.props` keeps Kitara's build settings off it. Only `Kitara.Tags` references it. |
