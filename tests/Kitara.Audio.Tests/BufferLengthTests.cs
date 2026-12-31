@@ -51,6 +51,9 @@ public sealed class BufferLengthTests : IDisposable
 
         public volatile bool Stalls;
 
+        /// <summary>The source stalls from when a deck holds so many frames.</summary>
+        public long StallsWith { get; set; } = long.MaxValue;
+
         public bool HasNoMemory { get; set; }
 
         public override DeckResize ResizeDeck(TimeSpan length, int deck) => HasNoMemory && length > Normal ? DeckResize.Failed : base.ResizeDeck(length, deck);
@@ -74,7 +77,7 @@ public sealed class BufferLengthTests : IDisposable
 
         public override int Write(ReadOnlySpan<float> interleavedFrames, int deck)
         {
-            if (Stalls) return 0;
+            if (Stalls || LeftIn(deck) >= StallsWith) return 0;
             if (deck != 0) return base.Write(interleavedFrames, deck);
             var left = BreaksAt - ReadPosition(0) - LeftIn(0);
             if (left <= 0) throw new IOException("The disk has gone.");
@@ -189,11 +192,11 @@ public sealed class BufferLengthTests : IDisposable
     public void A_file_starts_before_the_long_buffer_is_full()
     {
         _engine.BufferLength = Long;
-        _output.Stalls = false;
-        Assert.Equal(AudioError.None, _engine.Open(Write()).Error);
-        _output.Stalls = true; // what the open waited for is there, and at most what was read since
-        Assert.InRange(_output.LeftIn(0), Rate, (30 * Rate) - 1);
+        _output.StallsWith = 2 * Rate; // it never gets fuller, so an open that waited for that would not come back
 
+        Assert.Equal(AudioError.None, _engine.Open(Write()).Error);
+
+        Assert.True(_output.LeftIn(0) >= Rate, "there is not enough to start with");
         Assert.Equal(AudioError.None, _engine.Play());
         Take(Rate);
         AssertHeardWithoutGap(Rate);
