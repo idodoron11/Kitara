@@ -129,7 +129,7 @@ public sealed partial class Player
         }
 
         LetStartAgain();
-        _wentOnAt = _tickedAt = _time.GetTimestamp();
+        WatchOutputAnew(_time.GetTimestamp());
         if (_current.IsPlayingOrPaused) Publish(_fade is null ? _current with { Position = _engine.Position } : _current);
         return true;
     }
@@ -272,7 +272,7 @@ public sealed partial class Player
             return;
         }
 
-        _wentOnAt = _tickedAt = _time.GetTimestamp();
+        WatchOutputAnew(_time.GetTimestamp());
         var duration = _current.Duration > TimeSpan.Zero ? _current.Duration : opened.File!.Duration;
         Publish(_current with { State = PlayerState.Playing, Position = from, Duration = duration });
     }
@@ -330,11 +330,14 @@ public sealed partial class Player
         else if (_time.GetElapsedTime(_wentOnAt, _tickedAt) >= SoundAfter) _lost = null;
     }
 
+    /// <summary>From now on the output has the whole <see cref="StallLimit"/> to take frames, and <see cref="SoundAfter"/> to prove itself.</summary>
+    private void WatchOutputAnew(long now) => _wentOnAt = _tickedAt = now;
+
     private bool HasStalled()
     {
         var ticks = _engine.OutputTicks;
         var now = _time.GetTimestamp();
-        if (_time.GetElapsedTime(_lookedAt, now) > LongestLook) _wentOnAt = _tickedAt = now;
+        if (_time.GetElapsedTime(_lookedAt, now) > LongestLook) WatchOutputAnew(now);
         if (ticks != _ticks || ticks < 0) (_ticks, _tickedAt) = (ticks, now);
         _lookedAt = now;
         if (ticks < 0 || _time.GetElapsedTime(_tickedAt, now) < StallLimit) return false;

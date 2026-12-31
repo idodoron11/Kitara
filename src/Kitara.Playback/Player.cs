@@ -407,7 +407,7 @@ public sealed partial class Player : IPlayer
         LogPlaying(_logger, next.Path);
         Publish(new PlayerSnapshot(PlayerState.Playing, next.Path, next.File?.Duration ?? TimeSpan.Zero, TimeSpan.Zero, null));
         if (error != AudioError.None) LoseOutputOfSwitch(TimeSpan.Zero, error);
-        else _wentOnAt = _tickedAt = _time.GetTimestamp();
+        else WatchOutputAnew(_time.GetTimestamp());
     }
 
     /// <summary>The output that was opened again at another rate for a file is not there.</summary>
@@ -521,6 +521,11 @@ public sealed partial class Player : IPlayer
         }
 
         if (OpenFile(path) is not { } file || !StartOutput(path)) return;
+        PublishStarted(path, file);
+    }
+
+    private void PublishStarted(string path, AudioFileInfo file)
+    {
         LogPlaying(_logger, path);
         Publish(new PlayerSnapshot(PlayerState.Playing, path, file.Duration, TimeSpan.Zero, null));
     }
@@ -553,8 +558,7 @@ public sealed partial class Player : IPlayer
             return;
         }
 
-        LogPlaying(_logger, path);
-        Publish(new PlayerSnapshot(PlayerState.Playing, path, file.Duration, TimeSpan.Zero, null));
+        PublishStarted(path, file);
     }
 
     /// <summary>What is heard plays at its level, or another file is about to start beside it, or it makes way for one that could not open.</summary>
@@ -586,8 +590,7 @@ public sealed partial class Player : IPlayer
         {
             // The output can't play both at their rates, so this is as without a crossfade.
             FadeOut(_fades.Replace, new Fade(AfterFade.Switch));
-            LogPlaying(_logger, path);
-            Publish(new PlayerSnapshot(PlayerState.Playing, path, file.Duration, TimeSpan.Zero, null));
+            PublishStarted(path, file);
             return;
         }
 
@@ -600,8 +603,7 @@ public sealed partial class Player : IPlayer
 
         var fade = new Fade(AfterFade.Switch) { Crossfade = isSilent ? null : crossfade, HasRoom = hasRoom };
         BeginFade(fade);
-        LogPlaying(_logger, path);
-        Publish(new PlayerSnapshot(PlayerState.Playing, path, file.Duration, TimeSpan.Zero, null));
+        PublishStarted(path, file);
         if (!isSilent) StartCrossfadeInTime(fade); // else it starts as after any fade
     }
 
