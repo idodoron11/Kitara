@@ -730,7 +730,7 @@ public sealed partial class Player : IPlayer
                 Fail(error);
                 break;
             case PlayerState.Paused when IsWithoutOutput:
-                GoOnWithOutput(_fades.Resume, keepsPlace: true);
+                GoOnWithOutput(_fades.Resume);
                 SayWhyNothingPlays();
                 break;
             case PlayerState.Paused when _fade is { Then: AfterFade.Switch } or { SeekTo: not null }:
@@ -742,6 +742,7 @@ public sealed partial class Player : IPlayer
             case PlayerState.Paused when _fade is not null:
                 EndFade();
                 Resume(_fades.Resume);
+                SayWhyNothingPlays();
                 break;
             case PlayerState.Paused:
                 if (!_engine.HasMissingDeviceReturned || MoveOutput()) ResumeFromSilence(_fades.Resume);

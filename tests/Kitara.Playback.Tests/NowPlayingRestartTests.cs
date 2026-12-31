@@ -512,6 +512,47 @@ public sealed class NowPlayingRestartTests : IDisposable
         Assert.Equal((TimeSpan.FromSeconds(2), "Two", null), (playing.Position, Title(playing), playing.OutputLoss));
     }
 
+    /// <summary>How a device that another program has taken since is found out by Play.</summary>
+    public enum Found
+    {
+        WhenExclusiveIsTriedAgain,
+        WhenItDoesNotStart,
+        WhenTheMissingOneIsBack,
+    }
+
+    [Theory]
+    [InlineData(Found.WhenExclusiveIsTriedAgain)]
+    [InlineData(Found.WhenItDoesNotStart)]
+    [InlineData(Found.WhenTheMissingOneIsBack)]
+    public async Task A_device_that_is_taken_just_before_play_leaves_the_entry_paused_at_its_position(Found found)
+    {
+        var speakers = new CaptureDevice(new AudioDevice("2", "Speakers"), 48000);
+        var first = Start();
+        await first.NowPlaying.PlayNowAsync(await AddTracksAsync("One", "Two"), 1);
+        first.SeekTo(2);
+        var second = Start(
+            startUp: StartUpMode.ResumePosition,
+            devices: found == Found.WhenTheMissingOneIsBack ? [speakers] : [speakers, Headphones with { IsInUse = found == Found.WhenExclusiveIsTriedAgain }],
+            chosen: Headphones.Device);
+        second.Restored();
+        second.NowPlaying.Settle(second.Player);
+        Assert.Equal((PlayerState.Paused, TimeSpan.FromSeconds(2), null), (second.Now.State, second.Now.Position, second.Now.OutputLoss));
+        second.Output.Devices = [speakers, Headphones with { IsTaken = true }];
+        second.Engine.FailsToPlayOnce = found == Found.WhenItDoesNotStart;
+
+        second.NowPlaying.Play();
+        second.NowPlaying.Settle(second.Player);
+
+        Assert.Equal((PlayerState.Paused, TimeSpan.FromSeconds(2), null), (second.Now.State, second.Now.Position, second.Now.LastError));
+        Assert.Equal(new OutputLoss("Headphones", IsThere: true), second.Now.OutputLoss);
+        await second.WaitUntilSavedAsync(SavedPlaybackState.Paused, 2);
+
+        second.Output.Devices = [speakers, Headphones];
+        second.NowPlaying.Play();
+        var playing = second.Recorder.WaitFor(s => s.State == PlayerState.Playing);
+        Assert.Equal((TimeSpan.FromSeconds(2), "Two", null), (playing.Position, Title(playing), playing.OutputLoss));
+    }
+
     [Theory]
     [InlineData(StartUpMode.ResumePosition)]
     [InlineData(StartUpMode.ResumePlayback)]

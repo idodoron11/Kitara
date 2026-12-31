@@ -113,7 +113,8 @@ public interface IPlayer : IDisposable
     /// device by its identifier, then by its name, and plays on the default one while it is missing
     /// (<see cref="PlayerSnapshot.MissingDevice"/>).
     /// The choice stays. When the chosen device is lost while it plays, playback pauses where it is (<see cref="PlayerSnapshot.OutputLoss"/>) and stays paused; Play
-    /// then tries that device first, and stays paused when it is there but can't be opened. When the default one is lost, playback goes on with the one that takes its place, and pauses only if there is none within
+    /// then tries that device first. A chosen device that is there but can't be opened stops what plays, with an error; what is paused stays paused at its place,
+    /// with the reason in the same property, also when Play finds that out. When the default one is lost, playback goes on with the one that takes its place, and pauses only if there is none within
     /// two seconds. Any thread may call it, but not during Dispose.
     /// </summary>
     /// <param name="isExclusive">

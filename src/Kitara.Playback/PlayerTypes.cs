@@ -26,7 +26,7 @@ public sealed record PlayerError(AudioError Error, string Path, string Message)
     public bool IsOfOutput => Error is AudioError.NoOutputDevice or AudioError.DeviceLost or AudioError.OutputFailed;
 }
 
-/// <summary>Why the player is paused without an output: there was none any more, or none when a file was opened paused. Each time is another object.</summary>
+/// <summary>Why the player is paused without an output: there was none any more, or none that could be opened for a file that was paused. Each time is another object.</summary>
 /// <param name="Device">The name of the chosen output device, which was lost or could not be opened; null when that isn't it, and no device could be opened.</param>
 /// <param name="IsThere">The chosen device is still there, but could not be opened: another program can have it for itself, for example.</param>
 public sealed record OutputLoss(string? Device, bool IsThere = false);
