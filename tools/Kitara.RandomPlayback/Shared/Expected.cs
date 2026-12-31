@@ -308,7 +308,7 @@ internal sealed class Expected
         var isPassedOver = !CanPlay(tried[0].Track);
         if (tried.Find(entry => CanPlay(entry.Track)) is not { } chosen)
         {
-            if (State == PlayerState.Playing) (_oldFade, _oldFadesInFull) = (fade, true);
+            if (State == PlayerState.Playing) (_oldFade, _oldFadesInFull) = (HasSmoothFades ? 0.5 : 0.09, true); // as after a stop: a missing file isn't even tried to open
             StopAfter = null;
             StopNow();
             return;
@@ -469,7 +469,13 @@ internal sealed class Expected
         List<ExpectedEntry> following = [.. Following.Where(entry => !taken.Contains(entry))];
         // Where playback stops now if nothing can start: the nearest one before it that doesn't play later.
         var before = Entries.Take(PlayingIndex).LastOrDefault(entry => !taken.Contains(entry) && !Queued.Contains(entry));
-        if (following.Any(entry => CanPlay(entry.Track))) Start(following);
+        if (following.Any(entry => CanPlay(entry.Track)))
+        {
+            var queued = Queued;
+            Start(following);
+            // Kitara counts that one as the playing Entry already once the removed one is gone, so starting it uses up nothing that is queued: only when what is queued can't play.
+            if (Playing == before) Queued = queued;
+        }
         else
         {
             if (State == PlayerState.Playing) _oldFade = HasSmoothFades ? 0.5 : 0.09;
@@ -564,6 +570,7 @@ internal sealed class Expected
         else if (State == PlayerState.Paused && _hasOutput && !_isOnChosen)
         {
             FindDevice(); // the output is opened anew, and the chosen one may be there again
+            _saysDevice = false; // which is only told once it plays
         }
 
         if (_delay.High > 0) _delay = (0, _delay.High + Cut);
