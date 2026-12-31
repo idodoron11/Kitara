@@ -139,6 +139,53 @@ public sealed class HangingSourceTests : FadeTestBase
         if (OperatingSystem.IsWindows()) WaitUntil(() => IsClosed(_files.Paths[1]), "the next file is closed");
     }
 
+    /// <summary>The file that has the deck now has read as far as the one before it, and waits too: what that still wrote would come right behind it.</summary>
+    [Fact]
+    public async Task What_a_dropped_file_reads_late_stays_out_of_the_deck_that_another_has_now()
+    {
+        const int Reads = 5; // 500 ms
+        using ManualResetEventSlim droppedHangs = new(), droppedIsBack = new(), otherHangs = new(), otherIsBack = new();
+        Thread? late = null;
+        var (ofDropped, ofOther) = (0, 0);
+        _engine.Reading = path =>
+        {
+            if (path == _files.Paths[1] && ++ofDropped > Reads)
+            {
+                late = Thread.CurrentThread;
+                droppedHangs.Set();
+                droppedIsBack.Wait(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
+            }
+            else if (path == _files.Paths[2] && ++ofOther > Reads)
+            {
+                otherHangs.Set();
+                otherIsBack.Wait(TimeSpan.FromSeconds(60), TestContext.Current.CancellationToken);
+            }
+        };
+        try
+        {
+            await PlayAsync(0.2);
+            Assert.Null(await _player.PrepareNextAsync(_files.Paths[1]));
+            Assert.True(droppedHangs.Wait(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken), "timed out waiting until the next file hangs");
+            await _player.OpenAsync(_files.Paths[2]).WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+            ListenToSilence();
+            ListenUntil(() => _last.File == 2, "the other plays");
+            Assert.True(otherHangs.Wait(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken), "timed out waiting until the other hangs");
+
+            droppedIsBack.Set();
+            Assert.True(late!.Join(TimeSpan.FromSeconds(20)), "timed out waiting for the late thread"); // it has done all that it does
+            otherIsBack.Set();
+
+            ListenUntil(() => _heard.Count(heard => heard.File == 2) >= Rate, "the other was heard past that place"); // which checks that its frames follow each other
+            Assert.DoesNotContain(_heard, heard => heard.File == 1);
+        }
+        finally
+        {
+            droppedIsBack.Set(); // also when it has failed: else closing waits for them
+            otherIsBack.Set();
+            _player.Dispose();
+        }
+    }
+
     [Fact]
     public async Task A_next_file_that_hangs_is_the_open_one_once_it_is_heard()
     {
