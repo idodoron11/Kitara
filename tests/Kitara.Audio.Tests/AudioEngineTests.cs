@@ -318,6 +318,15 @@ public sealed class AudioEngineTests : IDisposable
 
         public Action? OnWrite { set => _onWrite = value; }
 
+        /// <summary>A stream has ended before the end of its file.</summary>
+        public ManualResetEventSlim BrokeOff { get; } = new();
+
+        public override void MarkEndOfStream(int deck, bool isComplete)
+        {
+            base.MarkEndOfStream(deck, isComplete);
+            if (!isComplete) BrokeOff.Set();
+        }
+
         /// <summary>What <see cref="OnWrite"/> becomes, for that deck, once other frames take the place of what a deck held.</summary>
         public Action? OnWriteAfterFlush { private get; set; }
 
@@ -378,11 +387,16 @@ public sealed class AudioEngineTests : IDisposable
         engine.FadeOut(TimeSpan.FromMilliseconds(500));
 
         output.OnWrite = () => throw new InvalidOperationException("damaged from here on");
-        Assert.True(failed.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        Assert.True(output.BrokeOff.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
 
         Assert.False(fadedOut.IsSet);
         Assert.Equal(24_000, capture.Drain(new float[48_000 * 2]));
         Assert.True(fadedOut.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        Assert.False(failed.IsSet); // there is more to hear before that
+
+        Assert.Equal(AudioError.None, engine.Play());
+        Assert.Equal(24_000, capture.Drain(new float[48_000 * 2]));
+        Assert.True(failed.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
     }
 
     [Fact]

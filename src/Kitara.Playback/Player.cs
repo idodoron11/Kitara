@@ -13,6 +13,9 @@ public sealed partial class Player : IPlayer
 
     private static readonly TimeSpan PositionInterval = TimeSpan.FromMilliseconds(100);
 
+    /// <summary>How often it asks whether what fades out is silent. The engine says so itself, and sooner, but not while a disk holds up the producer of that file.</summary>
+    private static readonly TimeSpan FadeInterval = TimeSpan.FromMilliseconds(20);
+
     /// <summary>
     /// The longest that a fade out may take to be heard to its end. An output that takes no frames any
     /// more, without saying so, would otherwise hold up everything that follows the fade.
@@ -188,6 +191,12 @@ public sealed partial class Player : IPlayer
 
     public void UpdateEqualiser() => _engine.UpdateEqualiser();
 
+    public void SetBufferLength(TimeSpan length)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(length, BufferLengths.Normal);
+        TryPost(() => _engine.BufferLength = length);
+    }
+
     public void SetSmoothFades(bool on) => _fades = on ? Fades.Smooth : Fades.Short;
 
     public void Dispose()
@@ -212,11 +221,17 @@ public sealed partial class Player : IPlayer
     {
         while (!_queue.IsCompleted)
         {
-            var wait = _current.State == PlayerState.Playing ? PositionInterval : Timeout.InfiniteTimeSpan;
+            var wait = _fade is not null ? FadeInterval : _current.State == PlayerState.Playing ? PositionInterval : Timeout.InfiniteTimeSpan;
             if (_queue.TryTake(out var action, wait))
             {
                 Try(FollowJoin); // a command is about the file that is heard
                 Try(action);
+            }
+            else
+            {
+                // The engine raises both, but not while a disk holds up the producer that would.
+                Try(FollowJoin);
+                Try(FinishSilentFade);
             }
 
             if (_current.State == PlayerState.Playing && Stopwatch.GetElapsedTime(_lastPositionUpdate) >= PositionInterval) Try(UpdatePosition);
@@ -969,11 +984,13 @@ public sealed partial class Player : IPlayer
 
     private void OnJoined(object? sender, EventArgs e) => TryPost(FollowJoin);
 
-    // A command queued before this runs may have turned the fade around: IsFadedOut then says false.
-    private void OnFadedOut(object? sender, EventArgs e) => TryPost(() =>
+    private void OnFadedOut(object? sender, EventArgs e) => TryPost(FinishSilentFade);
+
+    // A command that ran before this may have turned the fade around: IsFadedOut then says false.
+    private void FinishSilentFade()
     {
         if (_fade is { } fade && _engine.IsFadedOut) FinishFade(fade);
-    });
+    }
 
     private void OnFailed(object? sender, AudioFailedEventArgs e)
     {

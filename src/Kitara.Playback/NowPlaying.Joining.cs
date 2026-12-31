@@ -32,6 +32,7 @@ public sealed partial class NowPlaying
     private NextEntry? _next;
     private (EntryId Playing, EntryId Next, bool IsAllowed, FieldValues? NextFields)? _mayOverlap; // what the Fields of the two say, so they are read once (no NextFields when that failed); null once they or the settings may have changed
     private readonly Dictionary<EntryId, PlayerError> _cannotFollow = []; // those found out about since the playing Entry last came near its end or was resumed
+    private bool _isNearEnd; // as near as the next Entry is prepared with the normal buffer
     private PlayingEntry? _endedAtJoin; // what played before the last Entry that started by itself in the player
 
     /// <summary>
@@ -92,20 +93,27 @@ public sealed partial class NowPlaying
         // Without a length the end can come at any time.
         var left = _playerState.Duration > TimeSpan.Zero ? _playerState.Duration - _playerState.Position : TimeSpan.Zero;
         var crossfade = _crossfade is { } on && CrossfadeRules.IsLongEnough(_playerState.Duration, on) ? on : null;
-        if (left > JoinLead + (crossfade?.Period ?? TimeSpan.Zero))
+        // A disk that stalls for as long as the buffer lasts can do so before the next file was opened, unless that is as early.
+        var lead = JoinLead + _readAhead;
+        var overlap = crossfade?.Period ?? TimeSpan.Zero;
+        var wasNearEnd = _isNearEnd;
+        _isNearEnd = left <= JoinLead + overlap;
+        if (_isNearEnd && !wasNearEnd) _cannotFollow.Clear(); // what could not be read so much sooner may be there by now: once more, then
+        if (left > lead + overlap)
         {
             _cannotFollow.Clear(); // they may be there by the time it is
             return null;
         }
 
+        // Sooner than that nobody asks here whether a file is there, as a share that is away can take long to say so. The player finds out, on a thread of its own.
         var files = new FileCheck();
         foreach (var entry in _list.AfterEnd)
         {
             if (_cannotFollow.ContainsKey(entry.Id)) continue;
-            if (entry.Path == _next?.Entry.Path || (_mayOverlap is { } known && known.Next == entry.Id) || files.FindError(entry.Path) is not { } error)
+            if (entry.Path == _next?.Entry.Path || (_mayOverlap is { } known && known.Next == entry.Id) || !_isNearEnd || files.FindError(entry.Path) is not { } error)
             {
                 var overlaps = crossfade is not null && MayOverlap(entry, crossfade);
-                if (left > JoinLead && !overlaps) return null; // it is too early
+                if (left > lead && !overlaps) return null; // it is too early
                 return new Follower(entry, overlaps ? new Crossfade(crossfade!.Period, crossfade.FadeIn) : null);
             }
 

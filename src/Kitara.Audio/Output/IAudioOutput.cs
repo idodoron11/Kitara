@@ -10,7 +10,7 @@ namespace Kitara.Audio;
 /// (miniaudio's null backend, for lifecycle tests).
 /// </summary>
 /// <remarks>
-/// One producer thread for each deck calls <see cref="Write"/>, <see cref="Flush"/> and <see cref="MarkEndOfStream"/>.
+/// One producer thread for each deck calls <see cref="Write"/>, <see cref="Flush"/>, <see cref="ResizeDeck"/> and <see cref="MarkEndOfStream"/>.
 /// The control calls (list devices, open, silence, reopen, ask whether the default device has moved, start, stop, join, play a deck,
 /// fade, close, dispose) must not overlap each other nor, for open, reopen, start, stop, close and dispose, a producer.
 /// <see cref="HasFailed"/>, <see cref="Ticks"/>, <see cref="IsFadedOut"/>, <see cref="PlayingDeck"/>, <see cref="IsOverlapping"/>,
@@ -81,7 +81,7 @@ public interface IAudioOutput : IDisposable
 
     void Close();
 
-    /// <summary>Copies as many whole frames as fit into the deck (about 1 s); never blocks.</summary>
+    /// <summary>Copies as many whole frames as fit into the deck (1 s, or as <see cref="ResizeDeck"/> said); never blocks.</summary>
     /// <returns>Frames accepted.</returns>
     int Write(ReadOnlySpan<float> interleavedFrames, int deck);
 
@@ -93,6 +93,12 @@ public interface IAudioOutput : IDisposable
     /// <param name="replacement">Interleaved frames; 100 ms of them fit even when the deck is full.</param>
     /// <returns>Frames of <paramref name="replacement"/> accepted.</returns>
     int Flush(ReadOnlySpan<float> replacement, int deck);
+
+    /// <summary>
+    /// Producer call: changes how much the deck holds, which is 1 s after <see cref="Open"/> and <see cref="Reopen"/>. What it holds plays on without
+    /// a gap, also while the output runs. It allocates memory.
+    /// </summary>
+    DeckResize ResizeDeck(TimeSpan length, int deck);
 
     /// <summary>
     /// Sets the gain on everything the output plays, 0 (silent) to 1 (unchanged, as at first). It acts
@@ -145,7 +151,7 @@ public interface IAudioOutput : IDisposable
     /// last frame is not counted in <see cref="UnderrunFrames"/>. A write or a flush ends that state.
     /// </summary>
     /// <param name="deck">The deck whose stream it is.</param>
-    /// <param name="isComplete">It is the end of the file, where the other deck may join; false when the stream only breaks off here.</param>
+    /// <param name="isComplete">It is the end of the file, where the other deck may join; false when the stream only breaks off here: its last 5 ms then fall to silence, so that it doesn't click.</param>
     void MarkEndOfStream(int deck, bool isComplete = true);
 
     /// <summary>

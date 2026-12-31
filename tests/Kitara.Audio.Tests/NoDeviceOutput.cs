@@ -33,6 +33,8 @@ public sealed class NoDeviceOutput : IAudioOutput
 
     public int Flush(ReadOnlySpan<float> replacement, int deck) => 0;
 
+    public DeckResize ResizeDeck(TimeSpan length, int deck) => DeckResize.Done;
+
     public void SetVolume(double gain) { }
 
     public void SetEqualiser(EqualiserCurve? curve, int deck) { }

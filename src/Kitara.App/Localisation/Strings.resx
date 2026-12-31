@@ -470,6 +470,10 @@
     <value>Only in exclusive mode: in shared mode the system sets the rate.</value>
     <comment>Preferences dialog, Player tab: note below "Resample to:", shown while that can't be used because the output mode "Shared" is chosen.</comment>
   </data>
+  <data name="LargerBuffer" xml:space="preserve">
+    <value>Larger buffer, if playback stutters</value>
+    <comment>Preferences dialog, Player tab: check box, followed by a box with a number (2 to 30) and then by the text of SecondsUnit. While it is ticked, Kitara reads that much of the music ahead of what is heard, so that a slow disk or network is not heard.</comment>
+  </data>
   <data name="DefaultDevice" xml:space="preserve">
     <value>Default device</value>
     <comment>Preferences dialog, Player tab: first entry of the list of sound devices. Kitara then plays on whichever device the operating system uses.</comment>
@@ -484,15 +488,15 @@
   </data>
   <data name="Crossfade" xml:space="preserve">
     <value>Crossfade tracks for</value>
-    <comment>Preferences dialog, Player tab: check box, followed by a box with a number and then by the text of CrossfadeUnit. While it is ticked, a track that starts by itself begins that many seconds before the one before it ends, which fades out.</comment>
+    <comment>Preferences dialog, Player tab: check box, followed by a box with a number and then by the text of SecondsUnit. While it is ticked, a track that starts by itself begins that many seconds before the one before it ends, which fades out.</comment>
   </data>
   <data name="CrossfadeFadeIn" xml:space="preserve">
     <value>Fade in new track for</value>
-    <comment>Preferences dialog, Player tab, under "Crossfade tracks for 5 seconds": followed by a box with a number and then by the text of CrossfadeUnit: how long the new track takes to its full volume.</comment>
+    <comment>Preferences dialog, Player tab, under "Crossfade tracks for 5 seconds": followed by a box with a number and then by the text of SecondsUnit: how long the new track takes to its full volume.</comment>
   </data>
-  <data name="CrossfadeUnit" xml:space="preserve">
+  <data name="SecondsUnit" xml:space="preserve">
     <value>seconds</value>
-    <comment>Preferences dialog, Player tab: follows the numbers in "Crossfade tracks for 5 seconds" and "Fade in new track for 0.5 seconds".</comment>
+    <comment>Preferences dialog, Player tab: follows the numbers in "Crossfade tracks for 5 seconds", "Fade in new track for 0.5 seconds" and "Larger buffer, if playback stutters 10 seconds".</comment>
   </data>
   <data name="CrossfadeWhenSkipping" xml:space="preserve">
     <value>Crossfade when skipping tracks</value>

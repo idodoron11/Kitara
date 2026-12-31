@@ -14,6 +14,8 @@ typedef struct ka_deck {
     _Atomic uint64_t end;    /* written by the producer: the position after the last frame, once that is written */
     _Atomic int expectsData; /* written by the producer: running dry now is an underrun */
     _Atomic uint64_t start;  /* written by the producer: the position of the first frame of the stream, before the flush that brings it */
+    _Atomic int breaksOff;   /* written by the producer: the stream has no more frames, but no end either */
+    uint32_t fallFrames;     /* the consumer's: over how many frames such a stream falls silent; 0 while it is none */
     uint64_t heardStart;     /* the consumer's: the start of the stream it has read from last */
 } ka_deck;
 
@@ -26,6 +28,8 @@ void ka_deck_uninit(ka_deck* deck);
  * another place in the same one. */
 uint32_t ka_deck_write(ka_deck* deck, const float* frames, uint32_t frameCount);
 uint32_t ka_deck_flush(ka_deck* deck, const float* frames, uint32_t frameCount, int consumerRuns);
+/* Producer: as ka_ring_resize. */
+int ka_deck_resize(ka_deck* deck, uint32_t capacityFrames);
 /* Producer: nothing follows what is written. Complete: another deck may go on after it. */
 void ka_deck_end(ka_deck* deck, int complete);
 
@@ -40,6 +44,9 @@ uint32_t ka_deck_ready(ka_deck* deck, uint32_t frameCount);
 uint32_t ka_deck_read_ready(ka_deck* deck, float* dst, uint32_t frameCount);
 /* The same, but goes on at the level of the last frame, which it keeps in `last`: for a stream that breaks off while its gain falls. */
 uint32_t ka_deck_read_held(ka_deck* deck, float* dst, uint32_t frameCount, float* last);
+/* Consumer, after a read of `got` frames: when the stream breaks off, its last rampFrames fall to silence in a
+ * straight line, or all that are left if that is noticed later. Returns the level of the last of the frames. */
+float ka_deck_fall_silent(ka_deck* deck, float* frames, uint32_t got, uint32_t rampFrames);
 /* Consumer, after a read of `got` frames: whether it is the first to reach another stream. *first
  * receives how many of the frames still belong to the one before. */
 int ka_deck_has_new_stream(ka_deck* deck, uint32_t got, uint32_t* first);

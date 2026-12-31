@@ -215,7 +215,7 @@ public sealed partial class AudioEngine
         var (old, next) = (_file!, _loading!.Take()!);
         _loading = null;
         DropFading();
-        old.StopProducer();
+        LeaveFile(old);
         lock (_positionLock) _heldPosition = PositionIn(old);
         WaitForSilence();
         _isRunning = false;
@@ -223,8 +223,7 @@ public sealed partial class AudioEngine
         if (!output.Succeeded)
         {
             LogReopenFailed(_logger, output.Error);
-            next.StopProducer();
-            CloseFile(next);
+            LeaveFile(next);
             Close();
             return ErrorOf(output);
         }
@@ -234,7 +233,6 @@ public sealed partial class AudioEngine
         PutInDeck(next, isUrgent: true);
         MakeNextTheOpenFile(playNow: true);
         lock (_positionLock) _heldPosition = null;
-        CloseFile(old);
         lock (_lengthLock)
         {
             // It was to join once, and nobody was told what was counted meanwhile.

@@ -22,18 +22,27 @@
  * a seek can go on to refill the whole ring before the consumer's next read. To make that safe the
  * consumer raises `reading` around each read, and the flush request waits (briefly: one memcpy at
  * most) for a read that started before the request to finish. Any later read sees the flush first,
- * so it never touches the slots the producer is now refilling. The consumer never waits. */
+ * so it never touches the slots the producer is now refilling. The consumer never waits.
+ *
+ * The producer can change the length while the consumer reads. The frames move to new memory, where
+ * each keeps its position, so a read finds the same ones in either; the old memory is freed once no
+ * read that began before is in it, which takes the same short wait. */
 #ifndef KA_RING_H
 #define KA_RING_H
 
 #include <stdatomic.h>
 #include <stdint.h>
 
+typedef struct ka_ring_memory {
+    uint32_t slots;              /* in frames */
+    float data[];
+} ka_ring_memory;
+
 typedef struct ka_ring {
-    float* data;
+    _Atomic(ka_ring_memory*) memory; /* replaced by the producer only */
     uint32_t channels;
-    uint32_t capacity;           /* in frames: what ka_ring_write can fill */
-    uint32_t slots;              /* in frames: the capacity and the spare ones */
+    uint32_t capacity;           /* the producer's, in frames: what ka_ring_write can fill */
+    uint32_t spare;              /* in frames: the slots beside that */
     _Atomic uint64_t writePos;  /* written by the producer only */
     _Atomic uint64_t readPos;    /* written by the consumer only (or the producer when no consumer runs) */
     _Atomic uint64_t flushPos;  /* written by the producer only: drop everything before this */
@@ -53,6 +62,10 @@ uint32_t ka_ring_writable(ka_ring* ring);
  * given frames (none: NULL and 0). Returns how many of those fitted: the spare frames always do,
  * unless that is more than the capacity. The dropped frames' space is writable when this returns. */
 uint32_t ka_ring_flush(ka_ring* ring, const float* frames, uint32_t frameCount);
+/* Producer. Changes how many frames ka_ring_write can fill. Returns 1 once that is so. A ring that holds
+ * more takes no more from here on, except with a flush, and keeps its memory: 0, call this again later. -1: out of memory,
+ * or 0 frames; the ring stays as it was. Allocates, and copies what the ring holds. */
+int ka_ring_resize(ka_ring* ring, uint32_t capacityFrames);
 /* Producer, only while no consumer runs (device stopped): drops every buffered frame now. */
 void ka_ring_discard(ka_ring* ring);
 

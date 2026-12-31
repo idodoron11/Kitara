@@ -29,6 +29,7 @@ public sealed class NowPlayingPreferences : IDisposable
             var (device, isExclusive, fixedRate) = NowPlayingSettings.OutputIn(settings);
             _nowPlaying.SetOutputDevice(device, isExclusive, fixedRate);
         });
+        _follower.Follow(NowPlayingSettings.AllBufferSettings, () => _nowPlaying.SetBufferLength(NowPlayingSettings.BufferLengthIn(settings)));
         _follower.Follow(NowPlayingSettings.SmoothFades, _nowPlaying.SetSmoothFades);
         _follower.Follow(NowPlayingSettings.AllCrossfadeSettings, () => _nowPlaying.SetCrossfade(CrossfadeSettings));
         _follower.Follow(NowPlayingSettings.KeepPlayed, count => _nowPlaying.SetKeepPlayed(Math.Max(0, count))); // the settings file can be edited by hand

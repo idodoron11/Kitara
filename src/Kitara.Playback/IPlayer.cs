@@ -128,4 +128,10 @@ public interface IPlayer : IDisposable
     /// start: while it plays in shared mode instead, nothing changes, and exclusive mode is not tried again.
     /// </param>
     void SetOutputDevice(AudioDevice? device, bool isExclusive = false, FixedRate? fixedRate = null);
+
+    /// <summary>
+    /// How much of each file is read ahead of what is heard, for a slow disk or network: 1 s, as at first, or more. Playback starts as soon as before, and all that acts on the sound acts as fast. What
+    /// plays goes on without a gap when this changes, and the device is not opened again. Any thread may call it, but not during Dispose.
+    /// </summary>
+    void SetBufferLength(TimeSpan length);
 }

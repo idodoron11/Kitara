@@ -78,6 +78,29 @@ public static class NowPlayingSettings
             ResampleRates.Contains(rate) ? new FixedRate(rate, settings.Get(ResampleOnlyHigher)) : null);
     }
 
+    /// <summary>Whether <b>Tracks</b> are read further ahead than usual, for a disk or network that is slow at times. <b>Default</b>: no, about a second.</summary>
+    public static readonly Setting<bool> LargerBuffer =
+        Setting.Preference("player.output.largerBuffer", false, NowPlayingJson.Default.Boolean, PreferencesTab.Player);
+
+    /// <summary>How far then, in seconds. <b>Default</b>: 10.</summary>
+    public static readonly Setting<double> LargerBufferLength =
+        Setting.Preference("player.output.largerBufferLength", 10.0, NowPlayingJson.Default.Double, PreferencesTab.Player);
+
+    /// <summary>What <see cref="LargerBufferLength"/> can be, in seconds.</summary>
+    public const double LeastLargerBuffer = 2, MostLargerBuffer = 30;
+
+    /// <summary>The settings that together say how far ahead <b>Tracks</b> are read; see <see cref="BufferLengthIn"/>.</summary>
+    public static readonly IReadOnlyList<Setting> AllBufferSettings = [LargerBuffer, LargerBufferLength];
+
+    /// <summary>How far ahead <b>Tracks</b> are read. The settings file can be edited by hand, so what is out of range is brought into it.</summary>
+    public static TimeSpan BufferLengthIn(ISettingsStore settings)
+    {
+        ArgumentNullException.ThrowIfNull(settings);
+        return settings.Get(LargerBuffer)
+            ? TimeSpan.FromSeconds(Math.Clamp(settings.Get(LargerBufferLength), LeastLargerBuffer, MostLargerBuffer))
+            : BufferLengths.Normal;
+    }
+
     /// <summary>Whether pause, stop and a skip fade the sound out over half a second, and resume fades it in. <b>Default</b>: yes.</summary>
     public static readonly Setting<bool> SmoothFades =
         Setting.Preference("player.smoothFades", true, NowPlayingJson.Default.Boolean, PreferencesTab.Player);

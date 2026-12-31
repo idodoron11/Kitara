@@ -1,5 +1,7 @@
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
+using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Kitara.App.Features.NowPlaying;
@@ -547,6 +549,82 @@ public sealed class OutputDeviceTests : MainWindowTestBase
         var (preferences, _) = OpenPlayerTab(offersExclusive: false);
 
         Assert.DoesNotContain(preferences.GetVisualDescendants().OfType<Control>(), part => part.Name is "ResampleTo" or "ResampleOnlyHigher" or "ResampleNote");
+    }
+
+    // ------------------------------------------------------------------ a larger buffer
+
+    private static (CheckBox IsLarger, NumericUpDown Length) BufferOf(Window preferences) =>
+        (Part<CheckBox>(preferences, "LargerBuffer"), Part<NumericUpDown>(preferences, "LargerBufferLength"));
+
+    [AvaloniaTheory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_larger_buffer_counts_for_what_plays_and_is_saved(bool offersExclusive)
+    {
+        await PlayToneAsync();
+        var (preferences, _) = OpenPlayerTab(offersExclusive: offersExclusive);
+        var main = (Window)preferences.Owner!;
+        var (isLarger, length) = BufferOf(preferences);
+        Assert.Equal((false, 10m, 2m, 30m, false), (isLarger.IsChecked, length.Value, length.Minimum, length.Maximum, length.IsEffectivelyEnabled));
+        Assert.Equal(TimeSpan.FromSeconds(1), _engine.BufferLength);
+
+        isLarger.IsChecked = true;
+        Assert.True(length.IsEffectivelyEnabled);
+        length.Value = 25;
+        Click(Part<Button>(preferences, "ApplyButton"));
+        UiWaitUntil(() => _engine.BufferLength == TimeSpan.FromSeconds(25), "it is that long");
+        Assert.Equal(PlayerState.Playing, _nowPlaying.Current.State);
+
+        isLarger.IsChecked = false;
+        Click(Part<Button>(preferences, "ApplyButton"));
+        UiWaitUntil(() => _engine.BufferLength == TimeSpan.FromSeconds(1), "it is as before");
+        isLarger.IsChecked = true;
+        Click(Part<Button>(preferences, "SaveButton"));
+        main.Close();
+        _nowPlaying.SetBufferLength(TimeSpan.FromSeconds(1));
+        ReopenSettings();
+
+        Assert.Equal((true, 25.0), (_settings.Get(NowPlayingSettings.LargerBuffer), _settings.Get(NowPlayingSettings.LargerBufferLength)));
+        UiWaitUntil(() => _engine.BufferLength == TimeSpan.FromSeconds(25), "it is that long after a restart");
+    }
+
+    [AvaloniaTheory]
+    [InlineData("0", 2)]
+    [InlineData("-7", 2)]
+    [InlineData("1e9", 30)]
+    [InlineData("\"long\"", 10)]
+    public async Task A_length_out_of_range_in_the_settings_file_is_brought_into_it(string json, int seconds)
+    {
+        _settings.Set(NowPlayingSettings.LargerBuffer, true);
+        _settings.Set(NowPlayingSettings.LargerBufferLength, 20);
+        await SpoilSettingAsync("player.output.largerBufferLength", json);
+
+        UiWaitUntil(() => _engine.BufferLength == TimeSpan.FromSeconds(seconds), $"it is {seconds} s long");
+        var (preferences, _) = OpenPlayerTab();
+        Assert.Equal(seconds, BufferOf(preferences).Length.Value);
+    }
+
+    [AvaloniaFact]
+    public void Every_control_of_the_tab_can_be_reached_with_the_tab_key_and_is_in_view_then()
+    {
+        _settings.Set(NowPlayingSettings.LargerBuffer, true);
+        var (preferences, picker) = OpenPlayerTab(offersExclusive: true);
+        var page = picker.FindAncestorOfType<ScrollViewer>()!;
+        Assert.True(page.Extent.Height > page.Viewport.Height, "it is all in view anyway");
+        var reached = new List<string?>();
+        picker.Focus();
+        for (var i = 0; i < 40; i++)
+        {
+            Press(preferences, Key.Tab);
+            Dispatcher.UIThread.RunJobs();
+            if (preferences.FocusManager!.GetFocusedElement() is not Control focused || !page.IsVisualAncestorOf(focused)) continue;
+            var top = focused.TranslatePoint(default, page)!.Value.Y;
+            Assert.True(top >= -0.5 && top + focused.Bounds.Height <= page.Bounds.Height + 0.5, $"{focused.Name} is out of view");
+            reached.Add(focused.Name);
+            reached.Add(focused.FindAncestorOfType<NumericUpDown>()?.Name);
+        }
+
+        Assert.Superset(new HashSet<string?> { "LargerBuffer", "LargerBufferLength", "SmoothFades", "Crossfade", "LogarithmicVolume", "EqualiserButton", "OutputMode" }, reached.ToHashSet());
     }
 
     private async Task SpoilSettingAsync(string key, string json)

@@ -347,9 +347,12 @@ public sealed class JoinTests : IDisposable
         Assert.False(failed.IsSet);
 
         playing.Engine.FollowJoin();
+        Assert.False(failed.Wait(100, TestContext.Current.CancellationToken)); // what came before that still plays
 
+        playing.Take(3_800); // it had given 100 ms, of which 1000 frames are heard
         Assert.True(failed.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
         Assert.Equal(0, playing.Ends);
+        Assert.Equal((24_000 + 4_800) * 2, playing.Heard.Count);
     }
 
     [Fact]

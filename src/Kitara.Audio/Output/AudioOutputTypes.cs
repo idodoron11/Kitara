@@ -88,6 +88,18 @@ public sealed record AudioDeviceList(IReadOnlyList<AudioDevice> Devices, AudioDe
     }
 }
 
+/// <summary>What came of <see cref="IAudioOutput.ResizeDeck"/>.</summary>
+public enum DeckResize
+{
+    Done,
+
+    /// <summary>The deck holds more than that: it takes nothing more from here on but a flush, and keeps its memory until it is asked again later.</summary>
+    HoldsMore,
+
+    /// <summary>There is not enough memory; the deck stays as it was.</summary>
+    Failed,
+}
+
 public enum AudioOutputError
 {
     None,

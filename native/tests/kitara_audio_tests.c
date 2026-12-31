@@ -138,6 +138,98 @@ static void test_ring_is_correct_with_one_producer_and_one_consumer_running_conc
     ka_ring_uninit(&ring);
 }
 
+/* ------------------------------------------------ a longer ring */
+
+static void test_a_ring_changes_its_length_without_losing_a_frame(void)
+{
+    ka_ring ring;
+    static float in[2 * 1000], out[2 * 1000];
+    CHECK(ka_ring_init(&ring, 2, 100, 10) == 0);
+    fill_sequence(in, 0, 180, 2);
+    CHECK(ka_ring_write(&ring, in, 80) == 80);
+    CHECK(ka_ring_read(&ring, out, 80) == 80);
+    CHECK(ka_ring_write(&ring, in + 2 * 80, 100) == 100); /* it is full, and what it holds runs past its end */
+
+    CHECK(ka_ring_resize(&ring, 1000) == 1);
+    CHECK(ka_ring_writable(&ring) == 900);
+    fill_sequence(in, 180, 900, 2);
+    CHECK(ka_ring_write(&ring, in, 1000) == 900);
+    CHECK(ka_ring_read(&ring, out, 50) == 50);
+    CHECK(is_sequence(out, 80, 50, 2));
+    CHECK(ka_ring_read_position(&ring) == 130);
+
+    CHECK(ka_ring_resize(&ring, 100) == 0); /* it holds more than that: from here on it only gets emptier */
+    CHECK(ka_ring_writable(&ring) == 0);
+    CHECK(ka_ring_write(&ring, in, 1) == 0);
+    CHECK(ka_ring_read(&ring, out, 850) == 850);
+    CHECK(is_sequence(out, 130, 850, 2));
+    CHECK(ka_ring_writable(&ring) == 0);
+    CHECK(ka_ring_resize(&ring, 100) == 1);
+    CHECK(ka_ring_read(&ring, out, 1000) == 100);
+    CHECK(is_sequence(out, 980, 100, 2));
+    CHECK(ka_ring_writable(&ring) == 100);
+    ka_ring_uninit(&ring);
+}
+
+static void test_a_full_ring_that_is_to_be_shorter_still_takes_a_flush(void)
+{
+    ka_ring ring;
+    static float in[2 * 1000], out[2 * 1000];
+    CHECK(ka_ring_init(&ring, 2, 1000, 10) == 0);
+    fill_sequence(in, 0, 1000, 2);
+    CHECK(ka_ring_write(&ring, in, 1000) == 1000);
+    CHECK(ka_ring_resize(&ring, 100) == 0);
+    fill_sequence(in, 5000, 10, 2);
+    CHECK(ka_ring_flush(&ring, in, 10) == 10);
+    CHECK(ka_ring_resize(&ring, 100) == 1); /* what was dropped takes no room */
+    CHECK(ka_ring_writable(&ring) == 90);
+    CHECK(ka_ring_read(&ring, out, 1000) == 10);
+    CHECK(is_sequence(out, 5000, 10, 2));
+    ka_ring_uninit(&ring);
+}
+
+static void resizing_producer(void* p)
+{
+    ka_ring* ring = ((spsc_args*)p)->ring;
+    static float chunk[SPSC_CHANNELS * 1000];
+    uint32_t rng = 3;
+    for (uint64_t written = 0; written < SPSC_FRAMES;) {
+        uint32_t want = 1 + next_random(&rng) % 1000;
+        if (want > SPSC_FRAMES - written) want = (uint32_t)(SPSC_FRAMES - written);
+        fill_sequence(chunk, written, want, SPSC_CHANNELS);
+        ka_ring_resize(ring, 1000 + next_random(&rng) % 9000);
+        for (uint32_t done = 0; done < want;) {
+            uint32_t n = ka_ring_write(ring, chunk + done * SPSC_CHANNELS, want - done);
+            if (n == 0) yield_now();
+            done += n;
+        }
+        written += want;
+    }
+}
+
+static void test_a_ring_changes_its_length_while_it_is_read(void)
+{
+    ka_ring ring;
+    static float chunk[SPSC_CHANNELS * 777];
+    uint64_t read = 0;
+    uint32_t rng = 7;
+    int ordered = 1;
+    CHECK(ka_ring_init(&ring, SPSC_CHANNELS, SPSC_CAPACITY, 480) == 0);
+    spsc_args args = { &ring };
+    thread_start start = { resizing_producer, &args };
+    test_thread producer = thread_run(&start);
+    while (read < SPSC_FRAMES) {
+        uint32_t n = ka_ring_read(&ring, chunk, 1 + next_random(&rng) % 777);
+        if (n == 0) { yield_now(); continue; }
+        if (ordered && !is_sequence(chunk, read, n, SPSC_CHANNELS)) ordered = 0;
+        read += n;
+    }
+    thread_join(producer);
+    CHECK(ordered);
+    CHECK(read == SPSC_FRAMES);
+    ka_ring_uninit(&ring);
+}
+
 static void test_flush_drops_exactly_the_frames_written_before_it(void)
 {
     ka_ring ring;
@@ -287,6 +379,23 @@ static void test_a_read_during_a_flush_gives_the_old_frames_to_the_last_and_goes
         CHECK(is_sequence(out, 1000 + brought, 20 - brought, 2));
         stepped_uninit(&ring);
     }
+}
+
+static void test_a_resize_frees_the_old_memory_only_after_the_read_that_uses_it(void)
+{
+    ka_ring ring;
+    float in[2 * 20], out[2 * 20];
+    int freedInRead = 1;
+    CHECK(stepped_init(&ring, 2, 100, SPARE) == 0);
+    fill_sequence(in, 0, 20, 2);
+    CHECK(stepped_write(&ring, in, 20) == 20);
+
+    CHECK(stepped_resize_during_read(&ring, 500, &freedInRead) == 1);
+
+    CHECK(!freedInRead);
+    CHECK(stepped_read(&ring, out, 20) == 20);
+    CHECK(is_sequence(out, 0, 20, 2));
+    stepped_uninit(&ring);
 }
 
 enum { FLUSH_FRAMES = 2000000, FLUSH_SKIP = 1000, FLUSH_CAPACITY = 4801, FLUSH_MOST = FLUSH_FRAMES / 3000 + 1 };
@@ -1422,6 +1531,57 @@ static void test_a_flush_brings_100_ms_to_a_full_deck_at_any_rate(void)
     ka_output_destroy(out);
 }
 
+/* ------------------------------------------------ a longer buffer, and one that runs dry */
+
+static void test_a_deck_holds_30_s_and_flushes_and_fades_as_before(void)
+{
+    enum { RATE = 48000 };
+    static float in[2 * 31 * RATE], out[2 * RATE];
+    ka_output* o = NULL;
+    uint32_t rate = 0;
+    for (size_t i = 0; i < 2 * 31 * RATE; i++) in[i] = 0.5f;
+    CHECK(ka_output_create(KA_BACKEND_CAPTURE, &o) == KA_OK);
+    CHECK(ka_output_resize_deck(o, 0, 30000) == KA_ERROR_NOT_OPEN);
+    CHECK(ka_output_open(o, 2, RATE, NULL, 0, &rate) == KA_OK);
+    CHECK(ka_output_resize_deck(o, 2, 30000) == KA_ERROR_INVALID_ARGUMENT);
+    CHECK(ka_output_resize_deck(o, 0, 0) == KA_ERROR_INVALID_ARGUMENT);
+    CHECK(ka_output_start(o) == KA_OK);
+    CHECK(ka_output_write(o, 0, in, 31 * RATE) == RATE);
+    CHECK(ka_output_resize_deck(o, 0, 30000) == 1);
+    CHECK(ka_output_write(o, 0, in, 31 * RATE) == 29 * RATE);
+    CHECK(ka_output_write(o, 1, in, 31 * RATE) == RATE); /* the other one is as it was */
+
+    ka_output_fade_out(o, 0);
+    CHECK(ka_output_capture_drain(o, out, RATE) == RATE / 200);
+    CHECK(ka_output_is_faded_out(o));
+    CHECK(ka_output_flush(o, 0, in, RATE / 10) == RATE / 10);
+    CHECK(ka_output_resize_deck(o, 0, 1000) == 1);
+    CHECK(ka_output_writable(o, 0) == RATE - RATE / 10);
+    ka_output_destroy(o);
+}
+
+/* What is left of a stream that broke off, as at a seek on a slow disk, ends without a click. A file's own end is not touched. */
+static void test_a_stream_that_breaks_off_falls_silent_over_its_last_5_ms(void)
+{
+    static float back[2 * 4000];
+    for (int isLate = 0; isLate < 2; isLate++) {
+        ka_output* out = two_levels(1000, 10);
+        if (isLate) CHECK(ka_output_capture_drain(out, back, 900) == 900); /* only 100 are left when it breaks off */
+        uint32_t before = isLate ? 900 : 0, fall = isLate ? 100 : RAMP;
+        ka_output_end_of_stream(out, 0, 0);
+        for (uint32_t done = before; done < 1000; done += 50) CHECK(ka_output_capture_drain(out, back + 2 * done, 50) == 50);
+        CHECK(is_level(back, 1000 - fall, 1.0f, 0.0f));
+        for (uint32_t i = 1; i <= fall; i++) CHECK(fabsf(back[2 * (1000 - i)] - (float)(i - 1) / (float)fall) < 1e-5f);
+        ka_output_destroy(out);
+    }
+
+    ka_output* whole = two_levels(1000, 10);
+    ka_output_end_of_stream(whole, 0, 1);
+    CHECK(ka_output_capture_drain(whole, back, 4000) == 1000);
+    CHECK(is_level(back, 1000, 1.0f, 0.0f));
+    ka_output_destroy(whole);
+}
+
 /* ------------------------------------------------ another device */
 
 /* Falls silent as before a change of device, and goes on at 96 kHz with these frames in the decks. */
@@ -2402,12 +2562,16 @@ int main(void)
 {
     test_ring_wraps_around_without_losing_or_reordering_frames();
     test_ring_is_correct_with_one_producer_and_one_consumer_running_concurrently();
+    test_a_ring_changes_its_length_without_losing_a_frame();
+    test_a_full_ring_that_is_to_be_shorter_still_takes_a_flush();
+    test_a_ring_changes_its_length_while_it_is_read();
     test_flush_drops_exactly_the_frames_written_before_it();
     test_read_position_counts_frames_read_and_frames_dropped_by_a_flush();
     test_flushed_frames_free_their_space_for_the_frames_after_the_flush();
     test_a_flush_hands_over_its_replacement_even_when_the_ring_is_full();
     test_a_read_at_any_moment_of_a_flush_with_a_replacement_is_full();
     test_a_read_during_a_flush_gives_the_old_frames_to_the_last_and_goes_on_with_the_new();
+    test_a_resize_frees_the_old_memory_only_after_the_read_that_uses_it();
     test_flushes_never_hand_the_consumer_torn_or_stale_frames();
     test_discard_empties_the_ring_while_no_consumer_runs();
     test_a_gain_takes_its_target_without_a_lock_and_ramps_across_reads();
@@ -2447,6 +2611,8 @@ int main(void)
     test_a_deck_that_still_fades_in_fades_out_from_the_level_it_has_reached();
     test_overlaps_never_click_while_the_output_runs();
     test_a_flush_brings_100_ms_to_a_full_deck_at_any_rate();
+    test_a_deck_holds_30_s_and_flushes_and_fades_as_before();
+    test_a_stream_that_breaks_off_falls_silent_over_its_last_5_ms();
     test_another_device_goes_on_with_the_deck_that_plays_and_without_a_click();
     test_an_overlap_goes_on_at_another_rate_from_the_gains_it_has_reached();
     test_an_overlap_that_is_being_cut_is_over_on_another_device();

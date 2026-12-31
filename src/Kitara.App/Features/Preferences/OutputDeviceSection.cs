@@ -8,7 +8,7 @@ using Kitara.Settings;
 
 namespace Kitara.App.Features.Preferences;
 
-/// <summary>Player: the device that plays, whether other programs can use it meanwhile, and the sample rate it gets then. Saving or applying another choice moves what plays there.</summary>
+/// <summary>Player: the device that plays, whether other programs can use it meanwhile, the sample rate it gets then, and how far ahead of it <b>Tracks</b> are read. Saving or applying another choice counts for what plays.</summary>
 /// <param name="listDevices">
 /// Reads which devices the system has now. It may take a while, so it runs on a thread of its own: each time the section is built, and whenever its list opens.
 /// </param>
@@ -116,7 +116,17 @@ public sealed class OutputDeviceSection(Func<AudioDeviceList> listDevices, bool 
         section.Children.Add(LabelledRow(Strings.SoundDeviceLabel, picker));
         section.Children.Add(warning);
         if (offersExclusive) section.Children.Add(Resampling(edit, mode!));
+        section.Children.Add(Buffer(edit));
         return section;
+    }
+
+    private static WrapPanel Buffer(PreferencesEdit edit)
+    {
+        var isLarger = Check(edit, NowPlayingSettings.LargerBuffer, Strings.LargerBuffer, "LargerBuffer");
+        var length = Seconds(edit, NowPlayingSettings.LargerBufferLength, NowPlayingSettings.LeastLargerBuffer, NowPlayingSettings.MostLargerBuffer, step: 1, Strings.LargerBuffer, "LargerBufferLength");
+        length.IsEnabled = isLarger.IsChecked == true;
+        isLarger.IsCheckedChanged += (_, _) => length.IsEnabled = isLarger.IsChecked == true;
+        return SecondsRow(isLarger, length);
     }
 
     /// <summary>The rate that every Track is sent at. It can be chosen in exclusive mode only, and else says why.</summary>

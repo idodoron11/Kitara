@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 namespace Kitara.Audio;
 
 public sealed partial class AudioEngine
@@ -5,6 +7,12 @@ public sealed partial class AudioEngine
     /// <summary>The producer of one opened file: decode, write, and notice what the output has reached: the file's start when it joined, the end of a fade out, and the file's end.</summary>
     private sealed class Producer(AudioEngine engine, OpenedFile file, int outputRate)
     {
+        /// <summary>
+        /// How long it works without a rest once it is a second ahead. Rests are at least 5 ms, so filling a long buffer takes about half of a core at most,
+        /// also with a file that is slow to decode.
+        /// </summary>
+        private static readonly TimeSpan LongestWork = TimeSpan.FromMilliseconds(10);
+
         /// <summary>The rate of the frames it makes.</summary>
         public int OutputRate => outputRate;
 
@@ -12,10 +20,14 @@ public sealed partial class AudioEngine
         private int _offset, _frames;
         private bool _endOfFile;       // nothing more is decoded
         private bool _isEndMarked;     // and all of it is written, which the output knows
+        private volatile bool _hasReadAll; // of the file, or all that can be read
+        private bool _readsFar;        // so much as is asked for
         private volatile bool _ended;  // the output has played it all; changes under the lock of the ends
         private bool _isOver;          // no end is to come: it has ended, failed, or never decodes
         private bool _isJoinReported;
         private Exception? _failure;   // not reported yet
+        private TimeSpan _deckLength;  // as it has made its deck
+        private long _restedAt;
         private readonly Lock _deckLock = new(); // one step into the deck, or leaving it
         private bool _hasLeftDeck;
         private bool _isHandedOver; // another producer goes on with the file, so this one doesn't close it; under the lock of the deck, as is:
@@ -25,6 +37,9 @@ public sealed partial class AudioEngine
         public Thread? Thread { get; private set; }
 
         public bool HasEnded => _ended;
+
+        /// <summary>The output knows that nothing follows what is in the deck. For whoever has stopped this one.</summary>
+        public bool IsEndMarked => _isEndMarked;
 
         /// <summary>
         /// It is the file that plays as far as the controlling thread knows; what happens to another waits until it is. Whoever
@@ -60,10 +75,10 @@ public sealed partial class AudioEngine
 
         /// <summary>
         /// One to go on from this stopped one with an output of another rate, whose deck is empty. What this one had noticed
-        /// it knows too: a file that has ended, or failed, does not do that again.
+        /// it knows too: a file that has ended, or failed, does not do that again. A failure that was still to be heard comes again, after what is before it.
         /// </summary>
         public Producer AtRate(int rate) =>
-            _isOver ? new(engine, file, rate) { _isOver = true, _ended = _ended, _endOfFile = true, _isEndMarked = true, _failure = _failure } : new(engine, file, rate);
+            _isOver && _failure is null ? new(engine, file, rate) { _isOver = true, _ended = _ended, _endOfFile = true, _isEndMarked = true, _hasReadAll = true } : new(engine, file, rate);
 
         /// <summary>Decodes the first chunk from the position on and puts it in the deck, which holds nothing. One that is over only says so there.</summary>
         public void GoOnFrom(TimeSpan position)
@@ -180,6 +195,22 @@ public sealed partial class AudioEngine
             lock (_deckLock) _hasLeftDeck = true;
         }
 
+        /// <summary>The file is left. True when this one has stopped, or never ran, so that it doesn't close the file: whoever asks does.</summary>
+        public bool LeaveFile()
+        {
+            lock (_deckLock)
+            {
+                file.IsLeft = true;
+                return _hasFinished || (Thread is null && _before?.Thread is not { IsAlive: true });
+            }
+        }
+
+        /// <summary>For a file that was left: one that never ran begins only to wait for the one before it, and to close the file then.</summary>
+        public void CloseWhenStopped()
+        {
+            if (Thread is null) Start(opensAgain: true);
+        }
+
         public void StopAndJoin()
         {
             RequestStop();
@@ -196,16 +227,19 @@ public sealed partial class AudioEngine
                 {
                     Report();
                     if (IsOpenFile) engine.FreeSilentDeck();
-                    if (Pump()) continue;
+                    ResizeDeck();
+                    if (Pump())
+                    {
+                        if (IsFarAhead && Stopwatch.GetElapsedTime(_restedAt) >= LongestWork) Rest();
+                        continue;
+                    }
                 }
                 catch (Exception ex)
                 {
                     Fail(ex); // and goes on: what is in the deck still plays, and may fade out
                 }
 
-                // A wait can take 15 ms, which after a cut would be silence that a listener hears.
-                if (engine._isCut && IsOpenFile && engine._fadesOut != engine._fadesReported) Thread.Yield();
-                else _stopRequested.Wait(5);
+                Rest();
             }
 
             lock (_deckLock)
@@ -216,6 +250,33 @@ public sealed partial class AudioEngine
 
             engine.CloseFile(file);
             file.LeaveDeck();
+        }
+
+        private void Rest()
+        {
+            // A wait can take 15 ms, which after a cut would be silence that a listener hears.
+            if (engine._isCut && IsOpenFile && engine._fadesOut != engine._fadesReported) Thread.Yield();
+            else _stopRequested.Wait(5);
+            _restedAt = Stopwatch.GetTimestamp();
+        }
+
+        /// <summary>What is in the deck lasts for a while, so nobody waits for more.</summary>
+        private bool IsFarAhead => engine._written[file.Deck] - engine._output.ReadPosition(file.Deck) > outputRate;
+
+        /// <summary>Has the deck hold as much as is asked for now. A file that waits to follow takes no more than a second from the disk as long as the open one still reads.</summary>
+        private void ResizeDeck()
+        {
+            _readsFar = _readsFar || IsOpenFile || file.IsLeft || engine._file is { Producer._hasReadAll: true };
+            var length = _readsFar ? engine.BufferLength : BufferLengths.Normal;
+            if (length == _deckLength) return;
+            lock (_deckLock)
+            {
+                if (_hasLeftDeck) return;
+                var resized = engine._output.ResizeDeck(length, file.Deck);
+                if (resized == DeckResize.HoldsMore) return;
+                _deckLength = length; // also when it failed: more memory is hardly there a moment later
+                if (resized == DeckResize.Failed) LogBufferNotChanged(engine._logger, length.TotalSeconds, file.Path);
+            }
         }
 
         /// <summary>Raises what the output has reached since the last time: the start of a file that joined, or of the open one its failure, its end, and then that of a fade out.</summary>
@@ -279,7 +340,7 @@ public sealed partial class AudioEngine
                 if (_hasLeftDeck) return false;
                 if (_frames > 0) return Wrote(engine._output.Write(Pending, file.Deck)) > 0;
                 if (!_isEndMarked) engine._output.MarkEndOfStream(file.Deck);
-                _isEndMarked = true;
+                _isEndMarked = _hasReadAll = true;
                 return false;
             }
         }
@@ -299,15 +360,16 @@ public sealed partial class AudioEngine
         {
             if (_frames != 0 || _endOfFile) return;
             _offset = 0;
+            engine.Reading?.Invoke(file.Path);
             _frames = file.Decoder.Read(_buffer);
             _endOfFile = _frames == 0;
         }
 
-        /// <summary>Nothing more is decoded, and the failure is reported; of no interest once another takes over.</summary>
+        /// <summary>Nothing more is decoded, and the failure is reported once what is in the deck has been heard; of no interest once another takes over.</summary>
         private void Fail(Exception ex)
         {
             if (_stopRequested.IsSet) return;
-            _endOfFile = _isEndMarked = _isOver = true;
+            _endOfFile = _isEndMarked = _hasReadAll = _isOver = true;
             _frames = 0;
             lock (_deckLock)
             {
@@ -323,7 +385,7 @@ public sealed partial class AudioEngine
 
         private void ReportFailure()
         {
-            if (_failure is not { } failure) return;
+            if (_failure is not { } failure || engine._output.ReadPosition(file.Deck) < Volatile.Read(ref engine._written[file.Deck])) return;
             lock (_deckLock)
             {
                 if (_hasLeftDeck) return; // another producer makes this one's frames
