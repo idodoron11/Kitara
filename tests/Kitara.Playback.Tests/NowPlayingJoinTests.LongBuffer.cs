@@ -79,4 +79,20 @@ public sealed partial class NowPlayingJoinTests
 
         AssertHeard([First, new Played("E", null)], 8);
     }
+
+    [Theory]
+    [MemberData(nameof(AllChanges))]
+    public Task With_a_long_buffer_a_change_after_the_next_entry_was_prepared_decides_what_follows(string name)
+    {
+        _nowPlaying.SetBufferLength(LongBuffer);
+        return A_change_after_the_next_entry_was_prepared_decides_what_follows(name);
+    }
+
+    [Theory]
+    [MemberData(nameof(LateChanges))]
+    public Task With_a_long_buffer_a_change_as_the_playing_entry_ends_still_decides_what_follows(string name)
+    {
+        _nowPlaying.SetBufferLength(LongBuffer);
+        return A_change_as_the_playing_entry_ends_still_decides_what_follows(name);
+    }
 }

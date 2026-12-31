@@ -22,9 +22,9 @@ internal sealed class CapturedSession : RandomSession
     private int _heardRate;
     private double _takenByDevice; // while a command ran: what is heard as the output falls silent to move to another device
 
-    public CapturedSession(int seed, IReadOnlyList<Song> songs, ILibrary library, Func<IPlayer, IPlayer>? change = null) : this(seed, songs, library, new CaptureAudioOutput(), change) { }
+    public CapturedSession(int seed, IReadOnlyList<Song> songs, ILibrary library) : this(seed, songs, library, new CaptureAudioOutput()) { }
 
-    private CapturedSession(int seed, IReadOnlyList<Song> songs, ILibrary library, CaptureAudioOutput capture, Func<IPlayer, IPlayer>? change) : base(seed, songs, new Plugs(capture))
+    private CapturedSession(int seed, IReadOnlyList<Song> songs, ILibrary library, CaptureAudioOutput capture) : base(seed, songs, new Plugs(capture))
     {
         (_songs, _capture) = (songs, capture);
         _output = new ListenedOutput(capture);
@@ -32,7 +32,7 @@ internal sealed class CapturedSession : RandomSession
         _watched = new WatchedEngine(_engine, _output);
         Player = new Player(_watched, Errors.For<Player>());
         _engine.FadedOut += (_, _) => _watched.HasFadedOut(); // after the player, which has it in its queue by then
-        NowPlaying = new NowPlaying(change?.Invoke(Player) ?? Player, library, Errors.For<NowPlaying>(), new Random(seed));
+        NowPlaying = new NowPlaying(Player, library, Errors.For<NowPlaying>(), new Random(seed));
         _output.Listen = () =>
         {
             var got = Drain(48);
