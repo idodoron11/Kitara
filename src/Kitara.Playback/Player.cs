@@ -111,8 +111,8 @@ public sealed partial class Player : IPlayer
     private string? _missingDevice; // as in the snapshots
     private SharedFallback? _sharedFallback; // likewise
     private int _outputChoice; // likewise
-    private bool _startsAnew = true; // the next start is one from stop: nothing plays that it goes on from
     private OutputLoss? _loss; // likewise
+    private bool _startsAnew = true; // the next start is one from stop: nothing plays that it goes on from
     private PlayerError? _brokenOnPause; // the file broke while paused: Play fails with it
 
     /// <param name="time">What the player's limits and waits go by, all but one.</param>
