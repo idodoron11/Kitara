@@ -8,6 +8,7 @@ using Kitara.Audio.Tests;
 using Kitara.Library;
 using Kitara.Playback;
 using Kitara.Settings;
+using Kitara.Settings.Tests;
 using Kitara.Tags;
 using Kitara.Tags.Tests;
 using Microsoft.Data.Sqlite;
@@ -28,9 +29,10 @@ public sealed class KitaraModulesTests : IDisposable
         Directory.Delete(_folder, recursive: true);
     }
 
-    private (KitaraModules Modules, SettingsStore Settings) Open()
+    /// <param name="settingsTime">What times the saves of the settings; null for the system's clock.</param>
+    private (KitaraModules Modules, SettingsStore Settings) Open(TimeProvider? settingsTime = null)
     {
-        var settings = SettingsStore.Open(Path.Combine(_folder, "settings"), NullLogger<SettingsStore>.Instance);
+        var settings = SettingsStore.Open(Path.Combine(_folder, "settings"), NullLogger<SettingsStore>.Instance, settingsTime);
         _modules = KitaraModules.Open(settings, Path.Combine(_folder, "library"), Path.Combine(_folder, "Equaliser"), () => new CaptureAudioOutput(), NullLoggerFactory.Instance);
         return (_modules, settings);
     }
@@ -64,6 +66,33 @@ public sealed class KitaraModulesTests : IDisposable
         await modules.NowPlaying.QueueLastAsync([]); // it has started
         Assert.Equal(path, modules.NowPlaying.Current.Playing?.Entry.Path);
         Assert.Equal(17, settings.Get(FontSettings.Size));
+    }
+
+    [Fact]
+    public async Task Settings_are_saved_before_anything_that_can_wait_for_a_drive_closes()
+    {
+        var path = TaggedMedia.Mp3(_folder, "song.mp3", new TestTags(Title: "Song"));
+        var (modules, settings) = Open(new FakeTime()); // which stands still: nothing is saved after a while
+        using var hangs = new ManualResetEventSlim();
+        using var goesOn = new ManualResetEventSlim();
+        modules.NowPlaying.Changed += (_, _) => // on Now Playing's thread, which closing waits for first
+        {
+            hangs.Set();
+            goesOn.Wait(TimeSpan.FromSeconds(20));
+        };
+        var playing = modules.NowPlaying.PlayFileAsync(path);
+        Assert.True(hangs.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+        settings.Set(FontSettings.Size, 17);
+
+        var closing = Task.Run(modules.Dispose, TestContext.Current.CancellationToken);
+
+        var file = Path.Combine(_folder, "settings", SettingsStore.PreferencesFileName); // the first save makes it
+        var isSaved = SpinWait.SpinUntil(() => File.Exists(file), TimeSpan.FromSeconds(10));
+        Assert.False(closing.IsCompleted);
+        goesOn.Set();
+        await closing;
+        await playing;
+        Assert.True(isSaved);
     }
 
     /// <summary>Takes the next frames that play, as many as fit: right after a seek they may still be decoding.</summary>

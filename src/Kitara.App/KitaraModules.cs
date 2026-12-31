@@ -74,6 +74,7 @@ public sealed partial class KitaraModules : IDisposable
     /// <summary>Closes every module in the exit order; one that fails is logged and does not keep the others open.</summary>
     public void Dispose()
     {
+        Try(_settings.Save, nameof(SettingsStore)); // first: the others can wait for a drive that hangs, until the user ends the process
         Close(_nowPlaying); // saves the list and where playback is, which needs the Library
         Close(_player);
         Close(_engine);
@@ -82,15 +83,17 @@ public sealed partial class KitaraModules : IDisposable
         Close(_settings); // last: any part may still change a setting as it closes
     }
 
-    private void Close(IDisposable module)
+    private void Close(IDisposable module) => Try(module.Dispose, module.GetType().Name);
+
+    private void Try(Action step, string module)
     {
         try
         {
-            module.Dispose();
+            step();
         }
         catch (Exception ex)
         {
-            LogCloseFailed(_logger, ex, module.GetType().Name);
+            LogCloseFailed(_logger, ex, module);
         }
     }
 
