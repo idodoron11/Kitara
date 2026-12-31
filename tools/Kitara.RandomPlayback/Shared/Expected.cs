@@ -64,7 +64,7 @@ internal sealed class Expected
     private (double Low, double High) _delay; // until the first sound of the playing Entry, or of the place sought
     private (double Low, double High) _fade; // how much of the playing Entry is still heard in the fade out of a pause
     private double _pausedAtLeast; // the lowest position once that fade is over
-    private double _oldFade; // how long at most another Entry is heard after a stop
+    private double _oldFade; // how long at most another Entry is heard after a stop, or another place after a seek in the fade of a pause
     private bool _oldFadesInFull; // that stopped because what was asked for can't play: the next start waits for its fade, and doesn't cut it as after a stop by the user
     private double _atFullLevel; // how long it plays since it last rose from silence
 
@@ -94,7 +94,7 @@ internal sealed class Expected
     public double LeastReadAhead => State == PlayerState.Playing && Overlap == 0 && _delay.High == 0 ? Math.Max(0, Math.Min(ReadAhead, Playing!.Track.PlaysFor - Position.High) - 0.1) : 0;
 
     /// <summary>How long something is still heard at most though nothing plays.</summary>
-    public double FadesFor => State == PlayerState.Paused ? _fade.High : State == PlayerState.Playing ? double.PositiveInfinity : _oldFade;
+    public double FadesFor => State == PlayerState.Paused ? Math.Max(_fade.High, _oldFade) : State == PlayerState.Playing ? double.PositiveInfinity : _oldFade;
 
     // The output.
     public CaptureDevice? Chosen { get; private set; }
@@ -246,6 +246,7 @@ internal sealed class Expected
     private void StopNow()
     {
         State = Playing is null ? PlayerState.NoFile : PlayerState.Stopped;
+        _oldFade = Math.Max(_oldFade, _fade.High);
         Position = _delay = _fade = (0, 0);
         Overlap = 0;
         _hasOutput = false;
@@ -422,6 +423,7 @@ internal sealed class Expected
         if (State is not (PlayerState.Playing or PlayerState.Paused)) return;
         Position = (seconds, seconds);
         _pausedAtLeast = seconds;
+        _oldFade = Math.Max(_oldFade, _fade.High);
         _fade = (0, 0);
         Overlap = 0;
         if (State != PlayerState.Playing) return;
