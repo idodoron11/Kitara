@@ -78,4 +78,24 @@ public sealed class NowPlayingLossTests : NowPlayingTestBase
         _recorder.WaitFor(now => NameOf(now.Playing?.Entry) == "C" && now is { State: PlayerState.Playing, MissingDevice: "Headphones", OutputLoss: null });
         _capture.PlayOut(() => _capture.Drain(new float[480 * 2]) > 0, "it is heard", () => Describe(_nowPlaying));
     }
+    [Fact]
+    public async Task Another_device_starts_nothing_after_the_end_and_a_skip_that_found_nothing()
+    {
+        await LoseAsync();
+        _nowPlaying.Play(); // which opens the file once more
+        _recorder.WaitFor(now => now.State == PlayerState.Playing);
+        _nowPlaying.SetRepeat(RepeatMode.One);
+        _nowPlaying.SetStopAfter(_nowPlaying.Current.Playing!.Entry.Id);
+        PlayOut(_nowPlaying, () => _nowPlaying.Current.State == PlayerState.Stopped, "it has ended");
+        foreach (var title in "BC") File.Delete(Path.Combine(_music, title + ".mp3"));
+        _nowPlaying.Next();
+        _nowPlaying.Settle(_player);
+
+        _nowPlaying.SetOutputDevice(Speakers.Device);
+
+        _nowPlaying.Settle(_player);
+        _nowPlaying.Settle(_player);
+        Assert.Equal((PlayerState.Stopped, "A"), (_nowPlaying.Current.State, NameOf(_nowPlaying.Current.Playing?.Entry)));
+        Assert.Equal(PlayerState.Stopped, _player.Current.State);
+    }
 }
