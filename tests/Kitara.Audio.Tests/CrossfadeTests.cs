@@ -664,6 +664,8 @@ public sealed class CrossfadeTests : IDisposable
         output.Breaks = true;
         Take(Rate / 10); // so that there is room to write
         Assert.True(output.IsInWrite.Wait(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken), "the first is being written");
+        // Nothing is written to the second either while the lock is held, and both are heard until the first is over.
+        Assert.True(SpinWait.SpinUntil(() => output.LeftIn(1) >= output.LeftIn(0), TimeSpan.FromSeconds(20)), "the second has less to give than the first");
 
         lock (EndLockOf(_engine))
         {
