@@ -62,6 +62,7 @@ internal sealed class Expected
     private (double Low, double High) _fade; // how much of the playing Entry is still heard in the fade out of a pause
     private double _pausedAtLeast; // the lowest position once that fade is over
     private double _oldFade; // how long at most another Entry is heard after a stop
+    private bool _oldFadesInFull; // that stopped because what was asked for can't play: the next start waits for its fade, and doesn't cut it as after a stop by the user
     private double _atFullLevel; // how long it plays since it last rose from silence
 
     /// <summary>How long another Entry is heard beside the playing one, at most.</summary>
@@ -270,7 +271,7 @@ internal sealed class Expected
         var isPassedOver = !CanPlay(tried[0].Song);
         if (tried.Find(entry => CanPlay(entry.Song)) is not { } chosen)
         {
-            if (State == PlayerState.Playing) _oldFade = fade;
+            if (State == PlayerState.Playing) (_oldFade, _oldFadesInFull) = (fade, true);
             StopAfter = null;
             StopNow();
             return;
@@ -281,12 +282,13 @@ internal sealed class Expected
         var isAtLevel = wasPlaying && _delay.High == 0 && _atFullLevel > LevelIsFullAfter && Position.High + fade + 0.1 < Playing!.Song.PlaysFor && !isPassedOver;
         if (State == PlayerState.Paused && _fade.High == 0) _hasOutput = false; // it is opened again, and looks for its device
         Begin(chosen, goesBack);
-        if (!wasPlaying) _delay = (0, Math.Max(wasPaused ? Cut : 0, Math.Min(_oldFade, Cut)));
+        if (!wasPlaying) _delay = (0, Math.Max(wasPaused ? Cut : 0, _oldFadesInFull && _oldFade > 0 ? _oldFade + Cut : Math.Min(_oldFade, Cut)));
         else if (crossfade is null) _delay = (isAtLevel ? fade - Cut : 0, fade + Cut);
         else _delay = (0, isAtLevel ? Cut : fade + Cut);
         Overlap = crossfade?.Period.TotalSeconds ?? 0;
         _delay.High += Lateness;
         _oldFade = 0;
+        _oldFadesInFull = false;
     }
 
     // ------------------------------------------------------------------ commands
@@ -384,7 +386,7 @@ internal sealed class Expected
             return;
         }
 
-        _oldFade = HasSmoothFades ? 0.5 : 0.09;
+        (_oldFade, _oldFadesInFull) = (HasSmoothFades ? 0.5 : 0.09, false);
         StopAfter = null;
         StopNow();
     }
