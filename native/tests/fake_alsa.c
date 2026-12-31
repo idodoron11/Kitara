@@ -170,15 +170,16 @@ static int find_device(const char* name)
 int snd_pcm_open(snd_pcm_t** pcm, const char* name, int stream, int mode)
 {
     int isHardware = strncmp(name, "hw:", 3) == 0;
+    int isCard = isHardware || (strcmp(name, "default") == 0 && g_fake.hasNoMixer); /* else it is shared: a dmix, or a plug-in of a sound server */
     (void)stream;
     g_fake.opened++;
     snprintf(g_fake.name, sizeof g_fake.name, "%s", name);
     int error = strcmp(name, "default") == 0 ? 0 : find_device(name);
     if (error) return error;
     if (strncmp(name, "dmix:", 5) == 0 && (g_fake.hasNoMixer || g_fake.opens == EBUSY)) return g_fake.hasNoMixer ? -ENOENT : -EBUSY; /* it never waits */
-    if (isHardware && (g_fake.opens == EBUSY || g_fake.open) && !(mode & 1)) g_fake.waited = 1;
-    if (isHardware && g_fake.open) return -EBUSY;
-    if (isHardware && g_fake.opens) return -g_fake.opens;
+    if (isCard && (g_fake.opens == EBUSY || g_fake.open) && !(mode & 1)) g_fake.waited = 1;
+    if (isCard && g_fake.open) return -EBUSY;
+    if (isCard && g_fake.opens) return -g_fake.opens;
     *pcm = calloc(1, sizeof **pcm);
     (*pcm)->isHardware = isHardware;
     (*pcm)->mode = mode;

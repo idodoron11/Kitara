@@ -2,15 +2,9 @@
  * of channels, and converts to those. cmake/patch_miniaudio.cmake puts this in its implementation, before the
  * functions that open a device; nothing else includes it. */
 
-/* SND_PCM_NONBLOCK, which miniaudio has no name for: a card that is in use says so. Else opening it waits until it is free. */
+/* SND_PCM_NONBLOCK, which miniaudio has no name for: a card that is in use says so. Else opening it waits until it is free. Every
+ * device is opened like that, in shared mode too: whatever its name is, the default one's also, it can be the card itself. */
 #define KA_SND_PCM_NONBLOCK 1
-
-/* Whether a device is opened like that: also one that shared mode names by its card (":0,0"), as miniaudio opens the card itself
- * when it can't be shared. */
-static ma_bool32 ka_opens_without_waiting(ma_share_mode shareMode, const ma_device_id* id)
-{
-    return shareMode == ma_share_mode_exclusive || (id != NULL && id->alsa[0] == ':');
-}
 
 /* How much has to be written before a card starts by itself: two periods, as in shared mode, but no more than there surely is room for. With only two
  * periods in its buffer, miniaudio waits for that room (availMin) before the buffer is full. */

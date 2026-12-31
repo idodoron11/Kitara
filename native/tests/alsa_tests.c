@@ -327,6 +327,56 @@ static void test_the_same_device_goes_on_in_shared_mode(void)
     destroy(out);
 }
 
+/* The names that are tried for the default device end in the first card itself. */
+static void test_the_default_device_never_waits_for_a_card_that_another_program_has(void)
+{
+    static float frames[2 * 4800];
+    static const char* const ids[] = { NULL, "default" }; /* not chosen, and chosen from the list */
+    for (int i = 0; i < 2; i++) {
+        ka_output* out = create(0);
+        uint32_t rate = 0;
+        fake_alsa()->hasNoMixer = 1;
+        fake_alsa()->opens = EBUSY;
+        time_t before = time(NULL);
+        CHECK(ka_output_open(out, 2, 0, ids[i], 0, &rate) == KA_ERROR_NO_DEVICE);
+        CHECK(time(NULL) - before < 3 && !fake_alsa()->waited);
+        CHECK(fake_alsa()->open == 0);
+
+        /* Once the card is free it plays, and its writes wait for room as ever. */
+        fake_alsa()->opens = 0;
+        CHECK(ka_output_open(out, 2, 0, ids[i], 0, &rate) == KA_OK);
+        CHECK(rate == 48000);
+        CHECK(ka_output_write(out, 0, frames, 4800) == 4800);
+        CHECK(ka_output_start(out) == KA_OK);
+        for (int ms = 0; ms < 5000 && fake_alsa()->writtenFrames < 4800; ms++) sleep_ms(1);
+        CHECK(fake_alsa()->writtenFrames >= 4800);
+        destroy(out);
+    }
+}
+
+/* In shared mode a stop drops what the card has not played, so the end of the sound has to be before that. */
+static void test_a_shared_card_plays_the_end_of_the_sound_before_it_stops(void)
+{
+    enum { FRAMES = 5000 };
+    static float frames[2 * FRAMES];
+    for (int i = 0; i < 2 * FRAMES; i++) frames[i] = 0.5f;
+    ka_output* out = create(0);
+    uint32_t rate = 0;
+    CHECK(ka_output_open(out, 2, 0, NULL, 0, &rate) == KA_OK);
+    CHECK(ka_output_write(out, 0, frames, FRAMES) == FRAMES);
+    ka_output_end_of_stream(out, 0, 1);
+    CHECK(ka_output_start(out) == KA_OK);
+    for (int ms = 0; ms < 5000 && ka_output_frames_consumed(out) < FRAMES; ms++) sleep_ms(1);
+    ka_output_silence(out);
+    for (int ms = 0; ms < 5000 && !ka_output_is_silenced(out); ms++) sleep_ms(1);
+    CHECK(ka_output_is_silenced(out));
+    CHECK(fake_alsa()->heardFrames >= FRAMES);
+    CHECK(((const float*)fake_alsa()->written)[2 * FRAMES - 1] == 0.5f && ((const float*)fake_alsa()->written)[2 * FRAMES] == 0);
+    CHECK(ka_output_stop(out) == KA_OK);
+    CHECK(fake_alsa()->drops == 1);
+    destroy(out);
+}
+
 static void test_of_several_outputs_of_one_device_the_default_one_is_shared(void)
 {
     static const fake_pulse_sink sinks[] = { { "line_1", "Line 1", "0", "0" }, { "line_2", "Line 2", "0", "0" }, { "other", "Other", "1", "0" } };
@@ -451,6 +501,8 @@ int main(void)
     test_a_card_without_the_rate_runs_at_another_and_miniaudio_converts_nothing();
     test_a_card_that_is_not_had_exclusively_says_why_at_once();
     test_the_same_device_goes_on_in_shared_mode();
+    test_the_default_device_never_waits_for_a_card_that_another_program_has();
+    test_a_shared_card_plays_the_end_of_the_sound_before_it_stops();
     test_of_several_outputs_of_one_device_the_default_one_is_shared();
     test_a_card_with_two_periods_starts_at_every_rate();
     test_a_device_of_shared_mode_is_opened_exclusively_on_its_card();
