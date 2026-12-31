@@ -13,10 +13,10 @@ internal sealed class PlaybackFault(string message, bool isHang) : Exception(mes
 }
 
 /// <summary>
-/// A command took so long that time went on more than the model allows for: what it did, such as to which <b>Entry</b>, can't be told. That is no fault, but playback has to
-/// be started anew to know what to expect.
+/// Nobody can say what to expect: a command took so long that time went on more than the model allows for, or the start of an <b>Entry</b> stays too near to tell which one plays.
+/// That says nothing about Kitara, but playback has to be started anew to compare it again.
 /// </summary>
-internal sealed class TooSlowException(string message) : Exception(message);
+internal sealed class CannotCompareException(string message) : Exception(message);
 
 /// <summary>
 /// Gives random commands to Now Playing, over the real Library, player and Audio engine, and compares what it says after each of them with what is <see cref="Expected"/>.
@@ -139,13 +139,46 @@ internal abstract class RandomSession : IDisposable
 
                 if (Errors.First is { } error) throw new PlaybackFault($"After {what} Kitara logged {error}", isHang: false);
             }
-            catch (Exception exception) when (exception is not TooSlowException)
+            catch (Exception exception)
             {
                 var fault = exception as PlaybackFault ?? new PlaybackFault($"After {LastCommand} came an unexpected {exception}", isHang: false);
-                throw new PlaybackFault($"{fault.Message}{Environment.NewLine}Seed {_seed}, step {_step}. Expected: {Expected}{Environment.NewLine}The last commands:{Environment.NewLine}{Log}", fault.IsHang);
+                var where = $"{Environment.NewLine}Seed {_seed}, step {_step}. Expected: {Expected}{Environment.NewLine}The last commands:{Environment.NewLine}{Log}";
+                throw exception is CannotCompareException ? new CannotCompareException(exception.Message + where) : new PlaybackFault(fault.Message + where, fault.IsHang);
             }
         }
     }
+
+    /// <summary>
+    /// After a fault: stops, empties the list and sets everything as it is in a new Now Playing, so the next commands can be compared again. The first of them has to be to play something.
+    /// It stays the same Now Playing and player, so what they keep for good is still seen to grow.
+    /// </summary>
+    /// <exception cref="PlaybackFault">Even that isn't done as expected.</exception>
+    public void StartAnew()
+    {
+        LastCommand = "starting anew";
+        AwaitEvents();
+        NowPlaying.Stop();
+        NowPlaying.SetRepeat(RepeatMode.Off);
+        NowPlaying.SetVolume(1);
+        NowPlaying.SetEqualiser(null);
+        NowPlaying.SetCrossfade(null);
+        NowPlaying.SetSmoothFades(true);
+        NowPlaying.SetBufferLength(TimeSpan.FromSeconds(1));
+        _devices.Present = [PretendedDevices.Speakers, PretendedDevices.Monitor, .. PretendedDevices.ToChoose];
+        NowPlaying.SetOutputDevice(null);
+        foreach (var track in _tracks.Where(track => track.Fate == TrackFate.Moving && !File.Exists(track.Path))) track.Move(isAway: false);
+        Settle("stopping");
+        Thread.Sleep(2000); // the last fade is over, and so is what a lost device leads to
+        NowPlaying.Remove([.. NowPlaying.Current.Entries.Select(entry => entry.Id)]);
+        Settle("emptying the list");
+        Errors.Forget();
+        _agreed = default;
+        Expected = ExpectedAnew();
+        Check();
+    }
+
+    /// <summary>What is expected of a Now Playing that nothing was asked of yet.</summary>
+    protected virtual Expected ExpectedAnew() => new();
 
     private void Note(string line)
     {
@@ -178,7 +211,8 @@ internal abstract class RandomSession : IDisposable
             BeforeNextLook();
         }
 
-        throw new PlaybackFault($"After {LastCommand} {difference ?? "nobody can say what plays"}, for {Limit.TotalSeconds} s. The player: {Player.Current}", isHang: false);
+        if (difference is null) throw new CannotCompareException($"After {LastCommand} nobody can say what plays, for {Limit.TotalSeconds} s. The player: {Player.Current}");
+        throw new PlaybackFault($"After {LastCommand} {difference}, for {Limit.TotalSeconds} s. The player: {Player.Current}", isHang: false);
     }
 
     /// <summary>Compares what Now Playing says at this moment. What is expected is known better from then on, if that is so.</summary>
@@ -216,6 +250,12 @@ internal abstract class RandomSession : IDisposable
         if (!IsTransport(command.Kind) && Expected.UntilSilentNearEnd(Margin) is > 0 and var fades)
         {
             GoOn(fades);
+            Check();
+        }
+
+        if (command.Kind is CommandKind.Play or CommandKind.PlayOrPause && Expected.UntilStillNearEnd(Margin) is > 0 and var rest)
+        {
+            GoOn(rest);
             Check();
         }
 

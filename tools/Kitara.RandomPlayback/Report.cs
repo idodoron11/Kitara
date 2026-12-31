@@ -21,10 +21,12 @@ internal sealed class Report : IDisposable
     private readonly Lock _lock = new(), _ending = new();
     private readonly ManualResetEventSlim _isStopped = new(), _isClosed = new();
     private Thread? _thread;
-    private int _commands, _underruns, _gaps, _joins, _silences, _slow, _roundsWithoutLife, _roundsWithoutCommand;
+    private readonly List<string> _faults = [];
+    private int _commands, _underruns, _gaps, _joins, _silences, _notCompared, _roundsWithoutLife, _roundsWithoutCommand;
     private double _underrunSeconds, _silentSeconds;
     private ExitCode? _result;
     private string _command = "nothing yet";
+    private (double Seconds, string After) _latest = (0, "");
 
     public Report(string folder, TimeSpan length)
     {
@@ -85,11 +87,17 @@ internal sealed class Report : IDisposable
         Write($"SILENCE of {(seconds * 1000).ToString("0.0", CultureInfo.InvariantCulture)} ms after command {_commands}, {_command}{Environment.NewLine}{what}");
     }
 
-    /// <summary>A command took so long that what came of it couldn't be compared. That happens on a busy computer, but not often.</summary>
-    public void Slow(string message)
+    /// <summary>What came of a command couldn't be compared, mostly as it took so long. That happens on a busy computer, but not often.</summary>
+    public void NotCompared(string message)
     {
-        _slow++;
-        Write($"SLOW: {message}. Playback starts anew.");
+        _notCompared++;
+        Write($"NOT COMPARED, playback starts anew: {message}");
+    }
+
+    /// <summary>The playing Entry was silent for so long since the last command. That is no fault: a file or a device takes its time. The longest such time is in the result.</summary>
+    public void Late(double seconds)
+    {
+        if (seconds > _latest.Seconds) _latest = (seconds, $", after command {_commands}, {_command}");
     }
 
     public void Fault(string message)
@@ -97,6 +105,7 @@ internal sealed class Report : IDisposable
         lock (_lock)
         {
             Faults++;
+            _faults.Add($"{DateTime.Now:yyyy-MM-dd HH:mm:ss}, after command {_commands}: {message.Split('\n')[0].TrimEnd()}");
             Write($"FAULT {message}");
         }
     }
@@ -145,15 +154,16 @@ internal sealed class Report : IDisposable
         CloseThread();
         var ran = _clock.Elapsed;
         var memory = MemoryGrowth.Judge(_taken, ran < _length ? ran : _length);
-        var code = Faults > 0 || _underruns > 0 || _silences > 0 || _gaps > 0 || _slow > 1 + (_commands / 100) || memory.Grows == true ? ExitCode.Failed : _isStopped.IsSet ? ExitCode.StoppedEarly : ExitCode.Passed;
+        var code = Faults > 0 || _underruns > 0 || _silences > 0 || _gaps > 0 || _notCompared > 1 + (_commands / 100) || memory.Grows == true ? ExitCode.Failed : _isStopped.IsSet ? ExitCode.StoppedEarly : ExitCode.Passed;
         var result = string.Create(CultureInfo.InvariantCulture,
             $"""
             {code switch { ExitCode.Passed => "PASSED", ExitCode.StoppedEarly => "STOPPED EARLY, no fault so far", _ => _isStopped.IsSet ? "FAILED, and it was stopped early" : "FAILED" }}
             {ran.TotalHours:0.00} hours of {_length.TotalHours:0.00}, {_commands} commands
-            Faults (a wrong Entry, state or position, an exception or a hang): {Faults}
+            Faults (a wrong Entry, state or position, an exception or a hang): {Faults}{string.Concat(_faults.Select(fault => $"{Environment.NewLine}  {fault}"))}
             Underruns: {_underruns}, {_underrunSeconds * 1000:0.0} ms in all
             Silence between two files: {_silences}, {_silentSeconds * 1000:0.0} ms in all. It was measured {_joins} times.
-            Commands that took too long to compare what came of them: {_slow}. More than one in a hundred is a failure.
+            The longest time without sound after a command, up to 3 s of which is no fault: {_latest.Seconds:0.00} s{_latest.After}
+            Commands of which nobody could say what came of them, mostly as they took too long: {_notCompared}. More than one in a hundred is a failure.
             Gaps in time: {_gaps}
             Processor time: {100 * Environment.CpuUsage.TotalTime / ran:0.0} % of one core
             Memory, the lowest value of each quarter after the first {MemoryGrowth.WarmUp(ran).TotalMinutes:0} minutes:

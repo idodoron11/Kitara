@@ -20,6 +20,7 @@ internal sealed class RealTimeSession : RandomSession
     private readonly Report _report;
     private (double First, double Last) _asOf; // when Expected was so
     private double _comparedAt, _underrun, _givenAt, _played, _soundAt;
+    private double _late; // how long the playing Entry was silent since the last command was done
     private double _withoutSound, _missing; // all the time so far in which no sound was taken, and what came to it since
     private (int? Opening, double Seconds) _silent; // all the silence so far, as it was just before _comparedAt
     private (int? Opening, double Seconds)? _heard; // the same, one look earlier
@@ -36,7 +37,16 @@ internal sealed class RealTimeSession : RandomSession
         _engine = new AudioEngine(devices, Errors.For<AudioEngine>());
         Player = new Player(_engine, Errors.For<Player>());
         NowPlaying = new NowPlaying(Player, library, Errors.For<NowPlaying>(), new Random(seed));
-        Expected = new Expected { Lateness = UsualLateness };
+        Expected = ExpectedAnew();
+    }
+
+    protected override Expected ExpectedAnew()
+    {
+        var now = _clock.Elapsed.TotalSeconds;
+        (_asOf, _givenAt, _missing) = ((now, now), now, 0);
+        _withoutSound = now - _devices.Played;
+        (_heard, _steady, _isBroken) = (null, null, false);
+        return new Expected { Lateness = UsualLateness };
     }
 
     /// <summary>A position is raised every 100 ms, and a device takes its sound in blocks.</summary>
@@ -83,6 +93,7 @@ internal sealed class RealTimeSession : RandomSession
     {
         Expected = now;
         _asOf = (_comparedAt, _comparedAt);
+        if (now.State == PlayerState.Playing && _missing > 0) _report.Late(_late += _missing);
         _withoutSound += _missing;
         _missing = 0;
     }
@@ -139,7 +150,7 @@ internal sealed class RealTimeSession : RandomSession
         var since = _clock.Elapsed;
         while ((now = ExpectedNow()) is null)
         {
-            if (_clock.Elapsed - since > Limit) throw new PlaybackFault($"After {LastCommand} nobody can say what plays, for {Limit.TotalSeconds} s.", isHang: false);
+            if (_clock.Elapsed - since > Limit) throw new CannotCompareException($"After {LastCommand} nobody can say what plays, for {Limit.TotalSeconds} s.");
             Thread.Sleep(20);
         }
 
@@ -150,6 +161,7 @@ internal sealed class RealTimeSession : RandomSession
     {
         _report.Now(LastCommand);
         _wasStopped = !Expected.IsOpen;
+        _late = 0;
         (_heard, _steady, _isBroken) = (null, null, false);
     }
 
@@ -162,7 +174,7 @@ internal sealed class RealTimeSession : RandomSession
     {
         _givenAt = _clock.Elapsed.TotalSeconds;
         var took = _givenAt - _asOf.First;
-        if (!_wasStopped && took > (OpensDevice(LastKind) ? TooSlowForDevice : TooSlow)) throw new TooSlowException($"{LastCommand} took {took:0.00} s");
+        if (!_wasStopped && took > (OpensDevice(LastKind) ? TooSlowForDevice : TooSlow)) throw new CannotCompareException($"{LastCommand} took {took:0.00} s");
         _asOf.Last = _givenAt;
         _withoutSound = Math.Max(_withoutSound, _givenAt - _devices.Played); // what was silent until now isn't about what plays now
     }
@@ -170,11 +182,12 @@ internal sealed class RealTimeSession : RandomSession
     protected override void GoOn(double seconds)
     {
         var until = _clock.Elapsed.TotalSeconds + seconds;
+        var isKnown = true;
         while (!_report.IsOver && until - _clock.Elapsed.TotalSeconds is var left && (left > 0 || (_isBroken && left > -LongestSilence)))
         {
-            Thread.Sleep(TimeSpan.FromSeconds(left > 0 ? Math.Min(left, 0.25) : 0.25));
+            Thread.Sleep(TimeSpan.FromSeconds(Math.Min(left > 0 ? left : 0.25, isKnown ? 0.25 : 0.02))); // the moment in which a short Track can be told may be short too
             string? difference = null;
-            IsAsExpected(ref difference); // of a short Track that starts over and over, too little would else be known in the end; what is wrong stays so until the check
+            isKnown = IsAsExpected(ref difference) || difference is not null; // of a short Track that starts over and over, too little would else be known in the end; what is wrong stays so until the check
         }
     }
 

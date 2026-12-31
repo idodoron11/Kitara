@@ -11,6 +11,8 @@ internal sealed class ErrorLog(Action<string>? note)
 
     public string? First => Volatile.Read(ref _first);
 
+    public void Forget() => Volatile.Write(ref _first, null);
+
     public ILogger<T> For<T>() => new Logger<T>(this);
 
     private sealed class Logger<T>(ErrorLog log) : ILogger<T>

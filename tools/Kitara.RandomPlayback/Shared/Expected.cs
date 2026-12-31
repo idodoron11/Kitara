@@ -190,6 +190,13 @@ internal sealed class Expected
     public double UntilSilentNearEnd(double margin) =>
         State == PlayerState.Paused && _fade.High > 0 && Position.High + _fade.High + margin > Playing!.Track.PlaysFor - LongestCrossfade ? _fade.High + margin : 0;
 
+    /// <summary>
+    /// How long to wait before a paused Entry goes on. Until the fade is over its place isn't known well, and near the end nobody could say whether another has started: of a short Track
+    /// that starts over and over, never again.
+    /// </summary>
+    public double UntilStillNearEnd(double margin) =>
+        State == PlayerState.Paused && _fade.High > 0 && Position.High + _fade.High + margin > End.At ? _fade.High + margin : 0;
+
     /// <summary>How long until it is certain that the next Entry has started, or the playing one ended; 0 when neither will be within so many seconds.</summary>
     public double UntilPastEnd(double seconds, double margin)
     {
@@ -481,7 +488,7 @@ internal sealed class Expected
         }
         else
         {
-            if (State == PlayerState.Playing) _oldFade = HasSmoothFades ? 0.5 : 0.09;
+            if (State == PlayerState.Playing) (_oldFade, _oldFadesInFull) = (HasSmoothFades ? 0.5 : 0.09, following.Count > 0);
             Playing = before;
             StopNow();
         }
@@ -614,7 +621,8 @@ internal sealed class Expected
     /// <summary>Playback is in a range that includes the reported position: as sharp as that is known from here on.</summary>
     public void Sharpen(double seconds, double tolerance)
     {
-        if (State == PlayerState.Playing) Position = (Math.Max(Position.Low, seconds - tolerance), Math.Min(Position.High, seconds + tolerance));
+        var isStill = State == PlayerState.Paused && _fade.High == 0; // what the fade left open would else stay so for a short Track that starts over and over
+        if (State == PlayerState.Playing || isStill) Position = (Math.Max(Position.Low, seconds - tolerance), Math.Min(Position.High, seconds + tolerance));
     }
 
     /// <summary>The output took no sound for so long while it plays: maybe it started later, or was opened anew.</summary>

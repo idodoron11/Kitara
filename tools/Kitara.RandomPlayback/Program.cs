@@ -15,7 +15,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 // STOPPED EARLY once the run has ended. It ends by itself. To stop it before that: Ctrl+C, or a file named "stop" in the folder. What counts as growing memory is in Shared/MemoryWatch.cs.
 //
 // The seed says which commands come, but here a command also depends on what plays at that moment, and so on the time that everything took: the same seed need not find the same fault
-// again. run.log has the last commands before each fault. The tests, where sound is the clock, do repeat theirs.
+// again. After a fault the run goes on: playback stops, the list is emptied, and the next commands come, until the time is over or there were 20. run.log has the last commands before each fault. The tests, where sound is the clock, do repeat theirs.
 //
 // Exit code: 0 passed, 1 failed, 2 wrong arguments, 3 Kitara hung, 4 stopped early without a fault.
 const string Usage = "usage: Kitara.RandomPlayback <hours> [--seed <n>] [--folder <new folder>]";
@@ -82,29 +82,40 @@ async Task RunAsync(ILibrary library)
     var tracks = await TestTrack.MakeAsync(media, library, CancellationToken.None);
     using var commands = Command.From(seed).GetEnumerator();
     report.Start();
-    while (!report.IsOver && report.Faults < MostFaults)
+    var session = new RealTimeSession(seed, tracks, library, report);
+    try
     {
-        var session = new RealTimeSession(seed, tracks, library, report);
-        try
+        while (true)
         {
-            session.Run(UntilOver());
-        }
-        catch (TooSlowException slow)
-        {
-            report.Slow(slow.Message);
-        }
-        catch (PlaybackFault fault) when (!fault.IsHang)
-        {
-            report.Fault(fault.Message); // it goes on with a new session
-        }
-        catch (PlaybackFault fault)
-        {
-            report.Abort(fault.Message, ExitCode.Hung); // closing would hang too
-        }
+            try
+            {
+                session.Run(UntilOver());
+            }
+            catch (CannotCompareException unclear)
+            {
+                report.NotCompared(unclear.Message);
+            }
+            catch (PlaybackFault fault) when (!fault.IsHang)
+            {
+                report.Fault(fault.Message);
+            }
 
-        if (!Task.Run(session.Dispose).Wait(TimeSpan.FromMinutes(1))) report.Abort("Kitara hangs as it closes.", ExitCode.Hung);
-        foreach (var track in tracks.Where(track => track.Fate == TrackFate.Moving && !File.Exists(track.Path))) track.Move(isAway: false);
+            if (report.Faults >= MostFaults) report.Write($"{MostFaults} faults: the run ends here.");
+            if (report.IsOver || report.Faults >= MostFaults) break;
+            session.StartAnew();
+            report.Write("Playback was stopped and the list emptied. The run goes on.");
+        }
     }
+    catch (PlaybackFault fault) when (fault.IsHang)
+    {
+        report.Abort(fault.Message, ExitCode.Hung); // closing would hang too
+    }
+    catch (Exception exception)
+    {
+        report.Fault($"The run ends, as playback couldn't be started anew: {exception.Message}");
+    }
+
+    if (!Task.Run(session.Dispose).Wait(TimeSpan.FromMinutes(1))) report.Abort("Kitara hangs as it closes.", ExitCode.Hung);
 
     IEnumerable<Command> UntilOver()
     {
