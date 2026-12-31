@@ -135,13 +135,33 @@ internal sealed class RealTimeSession : RandomSession
             var gap = _silent.Seconds - since.Seconds;
             if (gap < -LeastGap - 0.01) throw new PlaybackFault($"The silence of the null output can't be told: {gap:0.000} s more of it.", isHang: false);
             if (starts != since.Starts) _report.Joined();
-            if (gap > LeastGap)
+            if (gap > LeastGap && SilenceThatStays() - since.Seconds is var stays && stays <= LeastGap)
+            {
+                _report.Write($"No silence: {gap * 1000:0.0} ms more were read, but {stays * 1000:0.0} ms a moment later. The device's thread was held up between its two counts.");
+                _silent.Seconds = since.Seconds + stays;
+                _heard = _silent;
+            }
+            else if (gap > LeastGap)
             {
                 _report.Gap(gap, $"Expected: {Expected}{Environment.NewLine}The player: {Player.Current}{Environment.NewLine}The last commands:{Environment.NewLine}{Log}");
             }
         }
 
         _steady = (_silent.Opening, _silent.Seconds, starts);
+    }
+
+    /// <summary>The lowest of what is read in the next 0.1 s. A device whose thread is held up right after it has counted a block shows that block as silence until it goes on; real silence never goes away.</summary>
+    private double SilenceThatStays()
+    {
+        var least = _silent.Seconds;
+        for (var i = 0; i < 10; i++)
+        {
+            Thread.Sleep(10);
+            var (opening, seconds) = _devices.Silent;
+            if (opening == _silent.Opening) least = Math.Min(least, seconds);
+        }
+
+        return least;
     }
 
     protected override void CatchUp()
