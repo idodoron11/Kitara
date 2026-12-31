@@ -988,7 +988,7 @@ static uint32_t drain(ka_output* o, float* dst, uint32_t frameCount)
     for (int i = 0; i < DECKS; i++) ended[i] = !ka_deck_expects_data(&o->decks[i]);
     uint32_t wanted;
     uint32_t got = render(o, dst, frameCount, &wanted);
-    /* As in on_data, but only where no frames follow: a reader that is faster than time finds a
+    /* As in play, but only where no frames follow: a reader that is faster than time finds a
      * deck dry while they are only late. */
     int playing = ka_output_playing_deck(o);
     if (ended[playing] && (ended[!playing] || !ka_output_is_overlapping(o)) && got < wanted) {
