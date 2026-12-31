@@ -33,6 +33,9 @@ internal sealed class Expected
     /// <summary>Once a device has played for so long, the loss of the one before is over.</summary>
     private const double SteadyAfter = 1.5;
 
+    /// <summary>The longest crossfade that is asked for, in seconds.</summary>
+    public const int LongestCrossfade = 3;
+
     private const double RestartAfter = 20, RestartAfterWithRepeatOne = 1;
 
     public List<ExpectedEntry> Entries { get; private set; } = [];
@@ -178,6 +181,13 @@ internal sealed class Expected
     /// <summary>What is known to come within so many seconds: the file that Kitara must have ready to follow without a gap. Null for nothing, or when it needn't.</summary>
     public string? MustBeReady(double seconds) =>
         State == PlayerState.Playing && Next is { } next && CanJoin(next.Track) && Position.High + seconds >= End.At - 0.05 ? next.Track.Path : null;
+
+    /// <summary>
+    /// How long to wait before what follows may be changed: a next Entry that starts in the fade of a pause is the paused one from then on, and a longer crossfade can have it start at once.
+    /// 0 when it can't start in that fade, whatever the crossfade is.
+    /// </summary>
+    public double UntilSilentNearEnd(double margin) =>
+        State == PlayerState.Paused && _fade.High > 0 && Position.High + _fade.High + margin > Playing!.Track.PlaysFor - LongestCrossfade ? _fade.High + margin : 0;
 
     /// <summary>How long until it is certain that the next Entry has started, or the playing one ended; 0 when neither will be within so many seconds.</summary>
     public double UntilPastEnd(double seconds, double margin)

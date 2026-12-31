@@ -92,6 +92,8 @@ internal abstract class RandomSession : IDisposable
     /// <summary>How long a change of the device may take, in which no other Entry is to start.</summary>
     protected virtual double ToOpenDevice => 0.05;
 
+    private static bool IsTransport(CommandKind kind) => kind <= CommandKind.SeekNearEnd;
+
     protected static bool OpensDevice(CommandKind kind) =>
         kind is CommandKind.Device or CommandKind.FixedRate or CommandKind.Unplug or CommandKind.OtherDefault or CommandKind.UnplugDefault;
 
@@ -211,6 +213,12 @@ internal abstract class RandomSession : IDisposable
     private (string What, Action Act)? Prepare(Command command)
     {
         var near = command.Kind is CommandKind.Pause or CommandKind.PlayOrPause ? Expected.FadeOfPause + 0.1 : OpensDevice(command.Kind) ? ToOpenDevice : 0.05;
+        if (!IsTransport(command.Kind) && Expected.UntilSilentNearEnd(Margin) is > 0 and var fades)
+        {
+            GoOn(fades);
+            Check();
+        }
+
         int starts;
         do
         {
@@ -288,7 +296,7 @@ internal abstract class RandomSession : IDisposable
                 return ($"volume {gain:0.00}", () => { NowPlaying.SetVolume(gain); expected.Volume = gain; });
             case CommandKind.Equaliser: return Equaliser(a, b, command.C);
             case CommandKind.Crossfade:
-                var crossfade = a < 0.3 ? null : new CrossfadeSettings(TimeSpan.FromSeconds(1 + (int)(b * 3)), TimeSpan.FromSeconds(Math.Round(command.C, 1)), ExceptAlbums: true, WhenSkipping: a > 0.6);
+                var crossfade = a < 0.3 ? null : new CrossfadeSettings(TimeSpan.FromSeconds(1 + (int)(b * Expected.LongestCrossfade)), TimeSpan.FromSeconds(Math.Round(command.C, 1)), ExceptAlbums: true, WhenSkipping: a > 0.6);
                 return (crossfade is null ? "crossfade off" : $"crossfade {crossfade.Period.TotalSeconds} s, {crossfade.FadeIn.TotalSeconds} s, when skipping: {crossfade.WhenSkipping}", () =>
                 {
                     NowPlaying.SetCrossfade(crossfade);
