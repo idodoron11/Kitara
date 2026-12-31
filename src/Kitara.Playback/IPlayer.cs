@@ -3,7 +3,7 @@ using Kitara.Audio;
 namespace Kitara.Playback;
 
 /// <summary>
-/// Playback's single-file player: open a file (it starts playing), play, pause, toggle, stop and seek.
+/// Playback's player: plays one file, and lets a next one follow it without a gap or in a crossfade.
 /// Every command is queued to Playback's own thread and returns at once; every change is raised as
 /// <see cref="Changed"/> on that thread, carrying an immutable snapshot. While playing, position
 /// updates are raised about 10 times a second. A pause, a stop and a replaced file are heard fading
