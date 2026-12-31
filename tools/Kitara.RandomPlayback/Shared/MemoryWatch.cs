@@ -20,7 +20,7 @@ internal readonly record struct MemorySample(TimeSpan At, long Managed, long Pri
 /// <summary>
 /// When memory counts as growing steadily. The first quarter of a run, or its first hour if that is less, is left out: caches fill and the runtime settles. The rest is cut
 /// into four parts of the same length, and the lowest value of each is taken, since what a command needs for a while comes and goes but what leaks stays. Memory grows
-/// if no part's lowest value is below that of the part before, and that of the last part is more than an allowance above that of the first.
+/// if the last part's lowest value is more than an allowance above the first part's, and still more than a quarter of that above the one's before it: a leak goes on to the end.
 /// </summary>
 internal static class MemoryGrowth
 {
@@ -48,7 +48,7 @@ internal static class MemoryGrowth
         foreach (var (name, of, allowance, unit) in Kinds)
         {
             long[] lowest = [.. parts.Select(part => part.Min(of))];
-            var isGrowing = lowest.Zip(lowest.Skip(1)).All(pair => pair.Second >= pair.First) && lowest[^1] - lowest[0] > allowance;
+            var isGrowing = lowest[^1] - lowest[0] > allowance && lowest[^1] - lowest[^2] > allowance / 4;
             grows |= isGrowing;
             lines.Add($"{name}: {string.Join(", ", lowest.Select(value => (value / (double)unit).ToString("0.#", CultureInfo.InvariantCulture)))}{(isGrowing ? ": GROWS" : "")}");
         }

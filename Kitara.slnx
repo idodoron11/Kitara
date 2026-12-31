@@ -25,6 +25,7 @@
   <Folder Name="/tools/">
     <Project Path="tools/Kitara.LibraryGen/Kitara.LibraryGen.csproj" />
     <Project Path="tools/Kitara.NowPlayingBench/Kitara.NowPlayingBench.csproj" />
+    <Project Path="tools/Kitara.RandomPlayback/Kitara.RandomPlayback.csproj" />
     <Project Path="tools/Kitara.TrackListBench/Kitara.TrackListBench.csproj" />
   </Folder>
 </Solution>
