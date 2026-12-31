@@ -91,7 +91,8 @@ internal sealed class RealTimeSession : RandomSession
                 if (starts != before.Starts) _report.Joined();
                 if (gap > LeastGap)
                 {
-                    _report.Gap(gap, counts: starts == before.Starts || _comparedAt - Expected.Position.High - _givenAt > TooLate);
+                    _report.Gap(gap, counts: starts == before.Starts || _comparedAt - Expected.Position.High - _givenAt > TooLate,
+                        $"Expected: {Expected}{Environment.NewLine}The player: {Player.Current}{Environment.NewLine}The last commands:{Environment.NewLine}{Log}");
                     Expected.FallBehind(gap);
                 }
             }

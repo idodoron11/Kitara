@@ -51,7 +51,7 @@ internal abstract class RandomSession : IDisposable
     protected abstract double Margin { get; }
 
     /// <summary>What was done so far, the last commands of it.</summary>
-    private string Log => string.Join(Environment.NewLine, _log);
+    protected string Log => string.Join(Environment.NewLine, _log);
 
     /// <summary>The last command, for what happens beside it.</summary>
     public string LastCommand { get; private set; } = "nothing yet";

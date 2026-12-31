@@ -79,10 +79,11 @@ internal sealed class Report : IDisposable
 
     /// <summary>There was silence between two files that should have followed each other at once, or in the middle of one.</summary>
     /// <param name="counts">Not when the second was asked for only just before.</param>
-    public void Gap(double seconds, bool counts)
+    /// <param name="what">What was going on.</param>
+    public void Gap(double seconds, bool counts, string what)
     {
         if (counts) (_silences, _silentSeconds) = (_silences + 1, _silentSeconds + seconds);
-        Write($"SILENCE of {(seconds * 1000).ToString("0.0", CultureInfo.InvariantCulture)} ms after command {_commands}, {_command}{(counts ? "" : ". It doesn't count: that was just before the end of the file")}");
+        Write($"SILENCE of {(seconds * 1000).ToString("0.0", CultureInfo.InvariantCulture)} ms after command {_commands}, {_command}{(counts ? "" : ". It doesn't count: that was just before the end of the file")}{Environment.NewLine}{what}");
     }
 
     public void Fault(string message)

@@ -8,7 +8,7 @@ namespace Kitara.RandomPlayback;
 /// </summary>
 internal sealed class NullDevices : IAudioOutput, IDevices
 {
-    private const int BlocksPerSecond = 100; // that a device asks for
+    private const int PeriodsPerSecond = 100, MostFramesInBlock = 512; // of what the null output asks for: a longer period, as of 96 kHz, comes in more than one block
 
     private readonly NullAudioOutput _inner = new();
     private readonly Lock _lock = new();
@@ -78,11 +78,12 @@ internal sealed class NullDevices : IAudioOutput, IDevices
         {
             var (opening, rate) = (Volatile.Read(ref _opening), _inner.Format.SampleRate);
             if (rate == 0) return (opening, 0);
+            var blocksPerSecond = PeriodsPerSecond * (((rate / PeriodsPerSecond) + MostFramesInBlock - 1) / MostFramesInBlock);
             var least = long.MaxValue;
             for (var i = 0; i < 5; i++) // a block counts as asked for a moment before its frames count
             {
                 var frames = _inner.FramesConsumed + _inner.UnderrunFrames;
-                least = Math.Min(least, (_inner.Ticks * (rate / BlocksPerSecond)) - frames);
+                least = Math.Min(least, (_inner.Ticks * (rate / blocksPerSecond)) - frames);
                 Thread.SpinWait(2000);
             }
 
