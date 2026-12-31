@@ -92,7 +92,9 @@ public sealed partial class NowPlaying
         // Without a length the end can come at any time.
         var left = _playerState.Duration > TimeSpan.Zero ? _playerState.Duration - _playerState.Position : TimeSpan.Zero;
         var crossfade = _crossfade is { } on && CrossfadeRules.IsLongEnough(_playerState.Duration, on) ? on : null;
-        if (left > JoinLead + (crossfade?.Period ?? TimeSpan.Zero))
+        // A disk that stalls for as long as the buffer lasts can do so before the next file was opened, unless that is as early.
+        var lead = JoinLead + _readAhead;
+        if (left > lead + (crossfade?.Period ?? TimeSpan.Zero))
         {
             _cannotFollow.Clear(); // they may be there by the time it is
             return null;
@@ -105,7 +107,7 @@ public sealed partial class NowPlaying
             if (entry.Path == _next?.Entry.Path || (_mayOverlap is { } known && known.Next == entry.Id) || files.FindError(entry.Path) is not { } error)
             {
                 var overlaps = crossfade is not null && MayOverlap(entry, crossfade);
-                if (left > JoinLead && !overlaps) return null; // it is too early
+                if (left > lead && !overlaps) return null; // it is too early
                 return new Follower(entry, overlaps ? new Crossfade(crossfade!.Period, crossfade.FadeIn) : null);
             }
 

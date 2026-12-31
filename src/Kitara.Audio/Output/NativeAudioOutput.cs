@@ -162,6 +162,8 @@ public abstract class NativeAudioOutput : IAudioOutput
         fixed (float* frames = replacement) return (int)NativeMethods.ka_output_flush(Handle, deck, frames, count);
     }
 
+    public bool ResizeDeck(TimeSpan length, int deck) => Handle == 0 || NativeMethods.ka_output_resize_deck(Handle, deck, (uint)length.TotalMilliseconds) != 0;
+
     private static uint WholeFrames(ReadOnlySpan<float> interleavedFrames, int channels) =>
         interleavedFrames.Length % channels == 0
             ? (uint)(interleavedFrames.Length / channels)

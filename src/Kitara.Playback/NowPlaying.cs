@@ -45,6 +45,7 @@ public sealed partial class NowPlaying : INowPlaying
     private int _keepPlayed; // 0: all
     private bool _playGoesOn; // stopped by stop after: Play starts the Entry that follows
     private CrossfadeSettings? _crossfade; // null while it is off
+    private TimeSpan _readAhead; // how much sooner than usual the next Entry is prepared
     private bool _stopRequested; // since the last open: the player may end the file before it hears of the stop
 
     /// <param name="random">What random picks come from; used on Now Playing's thread only.</param>
@@ -94,7 +95,7 @@ public sealed partial class NowPlaying : INowPlaying
     /// <summary>How often the position is saved while an <b>Entry</b> plays or is paused.</summary>
     public static TimeSpan PositionSaveInterval { get; } = TimeSpan.FromSeconds(5);
 
-    /// <summary>How long before the playing <b>Entry</b> ends, or before its crossfade begins, the next one is prepared, so that it is there in time.</summary>
+    /// <summary>How long before the playing <b>Entry</b> ends, or before its crossfade begins, the next one is prepared, so that it is there in time. With a longer buffer that is added.</summary>
     public static TimeSpan JoinLead { get; } = TimeSpan.FromSeconds(3.5);
 
     /// <summary>The <see cref="RestartThreshold"/> with <see cref="RepeatMode.One"/>.</summary>
@@ -323,6 +324,13 @@ public sealed partial class NowPlaying : INowPlaying
     public void SetSmoothFades(bool on) => _player.SetSmoothFades(on);
 
     public void SetOutputDevice(AudioDevice? device, bool isExclusive = false, FixedRate? fixedRate = null) => _player.SetOutputDevice(device, isExclusive, fixedRate);
+
+    public void SetBufferLength(TimeSpan length)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(length, Player.NormalBuffer);
+        _player.SetBufferLength(length); // first: the next Entry is then prepared with that
+        TryPost(() => _readAhead = length > Player.NormalBuffer ? length : TimeSpan.Zero);
+    }
 
     public void SetCrossfade(CrossfadeSettings? settings)
     {

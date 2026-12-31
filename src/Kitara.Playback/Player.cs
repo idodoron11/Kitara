@@ -11,6 +11,9 @@ public sealed partial class Player : IPlayer
     /// <summary>The name of Playback's own thread, where commands run and events are raised.</summary>
     public const string ThreadName = "kitara-playback";
 
+    /// <summary>What is read ahead of each file unless <see cref="SetBufferLength"/> says more.</summary>
+    public static TimeSpan NormalBuffer { get; } = TimeSpan.FromSeconds(1);
+
     private static readonly TimeSpan PositionInterval = TimeSpan.FromMilliseconds(100);
 
     /// <summary>
@@ -187,6 +190,12 @@ public sealed partial class Player : IPlayer
     public void SetVolume(double gain) => _engine.SetVolume(gain);
 
     public void UpdateEqualiser() => _engine.UpdateEqualiser();
+
+    public void SetBufferLength(TimeSpan length)
+    {
+        ArgumentOutOfRangeException.ThrowIfLessThan(length, NormalBuffer);
+        TryPost(() => _engine.BufferLength = length);
+    }
 
     public void SetSmoothFades(bool on) => _fades = on ? Fades.Smooth : Fades.Short;
 

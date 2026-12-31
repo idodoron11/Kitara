@@ -10,6 +10,8 @@ int ka_deck_init(ka_deck* deck, uint32_t channels, uint32_t capacityFrames, uint
     atomic_init(&deck->end, NO_END);
     atomic_init(&deck->expectsData, 0);
     atomic_init(&deck->start, 0);
+    atomic_init(&deck->breaksOff, 0);
+    deck->fallFrames = 0;
     deck->heardStart = NOT_HEARD;
     return ka_ring_init(&deck->ring, channels, capacityFrames, spareFrames);
 }
@@ -22,7 +24,13 @@ void ka_deck_uninit(ka_deck* deck)
 /* Before the frames: a consumer that reads those sees this too (it asks for the end after reading). */
 static void reopen(ka_deck* deck)
 {
+    atomic_store(&deck->breaksOff, 0);
     atomic_store(&deck->end, NO_END);
+}
+
+int ka_deck_resize(ka_deck* deck, uint32_t capacityFrames)
+{
+    return ka_ring_resize(&deck->ring, capacityFrames);
 }
 
 uint32_t ka_deck_write(ka_deck* deck, const float* frames, uint32_t frameCount)
@@ -52,6 +60,7 @@ void ka_deck_end(ka_deck* deck, int complete)
 {
     atomic_store(&deck->expectsData, 0);
     atomic_store(&deck->end, complete ? atomic_load(&deck->ring.writePos) : NO_END);
+    atomic_store(&deck->breaksOff, !complete);
 }
 
 int ka_deck_is_over(ka_deck* deck)
@@ -90,6 +99,24 @@ uint32_t ka_deck_read_held(ka_deck* deck, float* dst, uint32_t frameCount, float
     if (got) memcpy(last, dst + (size_t)(got - 1) * channels, channels * sizeof(float));
     for (uint32_t i = got; i < frameCount; i++) memcpy(dst + (size_t)i * channels, last, channels * sizeof(float));
     return got;
+}
+
+float ka_deck_fall_silent(ka_deck* deck, float* frames, uint32_t got, uint32_t rampFrames)
+{
+    if (!atomic_load(&deck->breaksOff)) {
+        deck->fallFrames = 0;
+        return 1.0f;
+    }
+    uint32_t left = ka_ring_readable(&deck->ring); /* after these */
+    if (deck->fallFrames == 0) deck->fallFrames = left + got < rampFrames ? left + got : rampFrames;
+    float level = 1.0f;
+    for (uint32_t i = 0; i < got; i++) {
+        uint32_t after = left + got - 1 - i;
+        if (after >= deck->fallFrames) continue;
+        level = (float)after / (float)deck->fallFrames;
+        for (uint32_t c = 0; c < deck->ring.channels; c++) frames[(size_t)i * deck->ring.channels + c] *= level;
+    }
+    return level;
 }
 
 int ka_deck_has_new_stream(ka_deck* deck, uint32_t got, uint32_t* first)

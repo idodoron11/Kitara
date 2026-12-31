@@ -297,6 +297,13 @@ public interface INowPlaying : IDisposable
     void SetOutputDevice(AudioDevice? device, bool isExclusive = false, FixedRate? fixedRate = null);
 
     /// <summary>
+    /// How much of each <b>Track</b> is read ahead of what is heard, for a slow disk or network: 1 s, as at first, or more. It is no longer until playback starts, and all that acts on the sound acts as fast. What
+    /// plays goes on without a gap when this changes, and the device is not opened again. With more than 1 s the next Track is opened that much sooner too, so that its
+    /// start is there also when the disk stalls around the end of the playing one. Any thread may call it, but not during Dispose.
+    /// </summary>
+    void SetBufferLength(TimeSpan length);
+
+    /// <summary>
     /// Sets how an <b>Entry</b> that follows by itself overlaps the end of the one before; null, as at first, for not at
     /// all. It then is the playing Entry from the start of the overlap. A change counts for the playing Entry too, unless the
     /// next has started already. With <see cref="CrossfadeSettings.WhenSkipping"/> an Entry that the user starts overlaps the one that

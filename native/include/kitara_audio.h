@@ -25,7 +25,7 @@
  * nothing fades, samples of up to 24 bits reach the device as they were in a mono or stereo file.
  *
  * Threads: one producer thread for each deck calls ka_output_write / ka_output_writable /
- * ka_output_flush / ka_output_end_of_stream; the control calls (list_devices, open, silence, reopen,
+ * ka_output_flush / ka_output_resize_deck / ka_output_end_of_stream; the control calls (list_devices, open, silence, reopen,
  * has_default_moved, start, stop, set_join, set_overlapping_join, play_deck, fade_out, fade_in, close, destroy) must not
  * overlap each other, nor, for open, reopen, start, stop, close and destroy, a producer. ka_output_set_volume,
  * ka_output_set_equaliser, ka_output_is_faded_out, ka_output_has_failed, ka_output_ticks, ka_output_playing_deck, ka_output_is_overlapping, ka_output_frames_consumed, ka_output_read_position and
@@ -156,9 +156,13 @@ KA_API uint32_t ka_output_writable(ka_output* output, int deck);
  * least 100 ms do. A flush does not end "frames expected": if it brings no frames and none are written
  * after it, the silence is an underrun. */
 KA_API uint32_t ka_output_flush(ka_output* output, int deck, const float* frames, uint32_t frameCount);
+/* Changes how much the deck holds, 1 s after ka_output_open and ka_output_reopen, also while the output runs: what it holds
+ * plays on without a gap. Returns 1 once that is so. A deck that holds more than that takes nothing more from here on but a flush, and
+ * keeps its memory: 0, call this again later. Else an error, and the deck stays as it was. Allocates memory. */
+KA_API int ka_output_resize_deck(ka_output* output, int deck, uint32_t milliseconds);
 /* Nothing follows what is written to the deck, so the silence after it is not an underrun. Complete: it
  * is the end of the file, and the other deck may join there. Not complete: it only breaks off, as where
- * a seek or a damaged file leaves it. The next write or flush takes it back. */
+ * a seek or a damaged file leaves it, and its last 5 ms fall to silence so that it doesn't click. The next write or flush takes it back. */
 KA_API void ka_output_end_of_stream(ka_output* output, int deck, int complete);
 
 /* Control calls, also while the output runs. After ka_output_open deck 0 plays and nothing joins. */

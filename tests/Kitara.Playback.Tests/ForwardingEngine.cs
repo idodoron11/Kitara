@@ -49,6 +49,8 @@ internal abstract class ForwardingEngine(IAudioEngine inner) : IAudioEngine
 
     public FixedRate? FixedRate { get => inner.FixedRate; set => inner.FixedRate = value; }
 
+    public TimeSpan BufferLength { get => inner.BufferLength; set => inner.BufferLength = value; }
+
     public bool NeedsOtherRate => inner.NeedsOtherRate;
 
     public AudioDevice? MissingDevice => inner.MissingDevice;

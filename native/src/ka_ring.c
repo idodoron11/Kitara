@@ -9,62 +9,76 @@
 #define RELEASE memory_order_release
 #define RELAXED memory_order_relaxed
 
+static ka_ring_memory* allocate(uint32_t channels, uint32_t capacityFrames, uint32_t spareFrames)
+{
+    size_t slots = (size_t)capacityFrames + spareFrames;
+    ka_ring_memory* memory = (ka_ring_memory*)calloc(1, sizeof *memory + slots * channels * sizeof(float));
+    if (memory) memory->slots = (uint32_t)slots;
+    return memory;
+}
+
 int ka_ring_init(ka_ring* ring, uint32_t channels, uint32_t capacityFrames, uint32_t spareFrames)
 {
-    ring->data = NULL;
-    ring->channels = ring->capacity = ring->slots = 0;
+    atomic_init(&ring->memory, NULL);
+    ring->channels = ring->capacity = ring->spare = 0;
     atomic_init(&ring->writePos, 0);
     atomic_init(&ring->readPos, 0);
     atomic_init(&ring->flushPos, 0);
     atomic_init(&ring->reading, 0);
     if (channels == 0 || capacityFrames == 0) return 1;
-    ring->data = (float*)calloc((size_t)channels * ((size_t)capacityFrames + spareFrames), sizeof(float));
-    if (!ring->data) return 1;
+    ka_ring_memory* memory = allocate(channels, capacityFrames, spareFrames);
+    if (!memory) return 1;
+    atomic_init(&ring->memory, memory);
     ring->channels = channels;
     ring->capacity = capacityFrames;
-    ring->slots = capacityFrames + spareFrames;
+    ring->spare = spareFrames;
     return 0;
 }
 
 void ka_ring_uninit(ka_ring* ring)
 {
-    free(ring->data);
-    ring->data = NULL;
-    ring->capacity = ring->slots = 0;
+    free(atomic_load(&ring->memory));
+    atomic_store(&ring->memory, NULL);
+    ring->capacity = ring->spare = 0;
 }
 
 /* Copies frameCount frames between the ring slot of position pos and buf, splitting the copy
  * where it runs past the end of the ring. */
 static void copy_frames(ka_ring* ring, uint64_t pos, float* buf, uint32_t frameCount, int toRing)
 {
-    uint32_t start = (uint32_t)(pos % ring->slots);
-    uint32_t first = ring->slots - start;
+    ka_ring_memory* memory = atomic_load(&ring->memory);
+    uint32_t start = (uint32_t)(pos % memory->slots);
+    uint32_t first = memory->slots - start;
     if (first > frameCount) first = frameCount;
     size_t frameBytes = (size_t)ring->channels * sizeof(float);
-    float* slot = ring->data + (size_t)start * ring->channels;
+    float* slot = memory->data + (size_t)start * ring->channels;
     if (toRing) {
         memcpy(slot, buf, first * frameBytes);
-        memcpy(ring->data, buf + (size_t)first * ring->channels, (frameCount - first) * frameBytes);
+        memcpy(memory->data, buf + (size_t)first * ring->channels, (frameCount - first) * frameBytes);
     } else {
         memcpy(buf, slot, first * frameBytes);
-        memcpy(buf + (size_t)first * ring->channels, ring->data, (frameCount - first) * frameBytes);
+        memcpy(buf + (size_t)first * ring->channels, memory->data, (frameCount - first) * frameBytes);
     }
 }
 
-/* Frames the consumer may still read. */
-static uint32_t held(ka_ring* ring)
+/* The first frame the consumer may still read. */
+static uint64_t first_held(ka_ring* ring)
 {
-    uint64_t w = KA_LOAD(&ring->writePos, RELAXED);
     uint64_t r = KA_LOAD(&ring->readPos, ACQUIRE);
     /* Frames before flushPos are dropped: no read can reach them any more (see ka_ring_flush). */
     uint64_t f = KA_LOAD(&ring->flushPos, RELAXED);
-    if (f > r) r = f;
-    return (uint32_t)(w - r);
+    return f > r ? f : r;
+}
+
+static uint32_t held(ka_ring* ring)
+{
+    return (uint32_t)(KA_LOAD(&ring->writePos, RELAXED) - first_held(ring));
 }
 
 uint32_t ka_ring_writable(ka_ring* ring)
 {
-    return ring->capacity - held(ring);
+    uint32_t n = held(ring);
+    return n < ring->capacity ? ring->capacity - n : 0;
 }
 
 uint32_t ka_ring_write(ka_ring* ring, const float* frames, uint32_t frameCount)
@@ -81,7 +95,7 @@ uint32_t ka_ring_write(ka_ring* ring, const float* frames, uint32_t frameCount)
 uint32_t ka_ring_flush(ka_ring* ring, const float* frames, uint32_t frameCount)
 {
     uint64_t w = KA_LOAD(&ring->writePos, RELAXED);
-    uint32_t n = ring->slots - held(ring); /* the slots no read can reach yet or any more */
+    uint32_t n = atomic_load(&ring->memory)->slots - held(ring); /* the slots no read can reach yet or any more */
     if (n > ring->capacity) n = ring->capacity;
     if (n > frameCount) n = frameCount;
     if (n > 0) {
@@ -96,6 +110,35 @@ uint32_t ka_ring_flush(ka_ring* ring, const float* frames, uint32_t frameCount)
     atomic_store(&ring->flushPos, w);
     while (atomic_load(&ring->reading)) { /* one memcpy at most */ }
     return n;
+}
+
+int ka_ring_resize(ka_ring* ring, uint32_t capacityFrames)
+{
+    if (capacityFrames == 0) return -1;
+    ka_ring_memory* old = atomic_load(&ring->memory);
+    uint64_t from = first_held(ring), w = KA_LOAD(&ring->writePos, RELAXED);
+    if (w - from > capacityFrames) {
+        ring->capacity = capacityFrames;
+        return 0;
+    }
+    if (old->slots != capacityFrames + ring->spare) {
+        ka_ring_memory* memory = allocate(ring->channels, capacityFrames, ring->spare);
+        if (!memory) return -1;
+        while (from < w) { /* as far as neither end is in between */
+            uint32_t start = (uint32_t)(from % old->slots), to = (uint32_t)(from % memory->slots);
+            uint64_t n = w - from;
+            if (n > old->slots - start) n = old->slots - start;
+            if (n > memory->slots - to) n = memory->slots - to;
+            memcpy(memory->data + (size_t)to * ring->channels, old->data + (size_t)start * ring->channels, (size_t)n * ring->channels * sizeof(float));
+            from += n;
+        }
+        /* As in a flush: a read either finds the new memory, or this sees it in progress and waits for it. */
+        atomic_store(&ring->memory, memory);
+        while (atomic_load(&ring->reading)) { /* one memcpy at most */ }
+        free(old);
+    }
+    ring->capacity = capacityFrames;
+    return 1;
 }
 
 void ka_ring_discard(ka_ring* ring)

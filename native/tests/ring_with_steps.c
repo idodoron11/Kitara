@@ -8,6 +8,7 @@
 #define ka_ring_write stepped_write
 #define ka_ring_writable stepped_writable
 #define ka_ring_flush stepped_flush
+#define ka_ring_resize stepped_resize
 #define ka_ring_discard stepped_discard
 #define ka_ring_read stepped_read
 #define ka_ring_next_position stepped_next_position

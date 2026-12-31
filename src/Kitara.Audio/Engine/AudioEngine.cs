@@ -12,6 +12,9 @@ public sealed partial class AudioEngine : IAudioEngine
 {
     private const int Channels = 2;
 
+    /// <summary>What a deck holds when the output opens, and with it <see cref="BufferLength"/> at first.</summary>
+    private static readonly TimeSpan NormalBuffer = TimeSpan.FromSeconds(1);
+
     /// <summary>
     /// How much is decoded at a time, and so what a file or a new place plays from until its producer has
     /// given more: 100 ms. A flush of the output brings no more than that to a full deck.
@@ -30,6 +33,7 @@ public sealed partial class AudioEngine : IAudioEngine
     private volatile bool _isCut; // the last one is over in milliseconds, and something waits for that
     private int _fadesReported; // of those; the open file's producer's
     private volatile int _sampleRate;
+    private long _bufferLength = NormalBuffer.Ticks; // the controlling thread's to change
     private bool _isRunning; // the output was started and not stopped, as far as the controlling thread knows
     private TimeSpan? _heldPosition; // while the output changes; under _positionLock
 
@@ -68,6 +72,21 @@ public sealed partial class AudioEngine : IAudioEngine
     public event EventHandler? FadedOut;
 
     public event EventHandler? DefaultDeviceChanged;
+
+    public TimeSpan BufferLength
+    {
+        get => new(Volatile.Read(ref _bufferLength));
+        set
+        {
+            ArgumentOutOfRangeException.ThrowIfLessThan(value, NormalBuffer);
+            if (value == BufferLength) return;
+            Volatile.Write(ref _bufferLength, value.Ticks);
+            // The producers see to their decks. One that no file is in gives its memory back here.
+            if (_file is not { } file || _next is not null || _fading is { HasLeftDeck: false }) return;
+            _output.Flush([], 1 - file.Deck);
+            _output.ResizeDeck(NormalBuffer, 1 - file.Deck);
+        }
+    }
 
     public bool IsFadedOut => _output.IsFadedOut;
 
@@ -116,7 +135,7 @@ public sealed partial class AudioEngine : IAudioEngine
         var file = new OpenedFile(this, path, opened.File!, decoder, deck: 0, _sampleRate, reading, equaliser);
         GiveDeckEqualiser(file);
 
-        // Fill the deck before returning, so the first frame is ready the moment Play starts the output.
+        // Fill the deck before returning (its first second, however long the buffer is to be), so the first frame is ready the moment Play starts the output.
         // A file that fails here (damaged from its first frames) fails the open rather than play.
         if (file.Producer.Prefill() is { } prefill)
         {
@@ -384,12 +403,14 @@ public sealed partial class AudioEngine : IAudioEngine
         if (position < TimeSpan.Zero) position = TimeSpan.Zero;
         // The decoder goes to the new place; what the deck holds of the old one plays meanwhile.
         file.Producer.StopAndJoin();
+        var isEndKnown = file.Producer.IsEndMarked;
         file.Producer = file.Producer.WithoutDecoding();
         file.Producer.Start();
         LogSeek(_logger, position);
+        // Nothing more comes of the old place. Before the search, which on a slow disk can take longer than what is left plays. The end of the file stays one.
+        if (!isEndKnown) _output.MarkEndOfStream(file.Deck, isComplete: false);
         _place = new PreparedPlace(new Producer(this, file, _sampleRate), FramesIn(position));
         _place.Producer.SeekAndDecode(position);
-        _output.MarkEndOfStream(file.Deck, isComplete: false); // of the old place
     }
 
     public AudioError SwitchToPrepared()

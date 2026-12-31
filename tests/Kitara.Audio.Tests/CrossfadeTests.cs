@@ -667,7 +667,7 @@ public sealed class CrossfadeTests : IDisposable
         {
             output.GoesOn.Set();
             Assert.True(output.IsBroken.Wait(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken), "the first has failed");
-            Thread.Sleep(100); // it reports that at once, and now waits for the lock
+            Thread.Sleep(100); // it looks at that at once
             _engine.FollowJoin();
         }
 

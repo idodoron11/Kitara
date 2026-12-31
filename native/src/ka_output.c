@@ -238,6 +238,11 @@ static uint32_t read_one(ka_output* o, uint32_t route, float* dst, uint32_t fram
     uint32_t got = most ? ka_ring_read(&deck->ring, dst, most) : 0;
     if (got) memcpy(o->last, dst + (size_t)(got - 1) * o->channels, o->channels * sizeof(float));
     equalise(o, route & 1, dst, got, got);
+    /* Where an overlap begins before a stream breaks off, that fades it out. */
+    if (!overlaps || ka_ring_next_position(&deck->ring) + ka_ring_readable(&deck->ring) <= o->overlapStart) {
+        float level = ka_deck_fall_silent(deck, dst, got, o->sampleRate / RAMPS_PER_SECOND);
+        for (uint32_t c = 0; c < o->channels; c++) o->last[c] *= level;
+    }
     if (route & RISES) {
         ka_crossfade_rise(&o->crossfade, dst, got, o->channels);
         if (ka_crossfade_has_risen(&o->crossfade)) {
@@ -279,7 +284,9 @@ static uint32_t read_both(ka_output* o, uint32_t route, float* dst, uint32_t fra
         uint32_t ready = ka_deck_ready(old, n);
         if (ready > 0 || !(route & CUTS)) n = ready;
         if (n == 0) return got;
-        equalise(o, route & 1, dst, ka_deck_read_ready(deck, dst, n), n);
+        uint32_t there = ka_deck_read_ready(deck, dst, n);
+        equalise(o, route & 1, dst, there, n);
+        ka_deck_fall_silent(deck, dst, there, o->sampleRate / RAMPS_PER_SECOND);
         equalise(o, !(route & 1), o->old, ka_deck_read_held(old, o->old, n, o->last), n);
         ka_crossfade_mix(&o->crossfade, dst, o->old, n, o->channels);
         got += n;
@@ -656,7 +663,7 @@ static int open_consumer(ka_output* o, uint32_t channels, uint32_t sampleRate, c
         }
     }
 
-    for (int i = 0; i < DECKS; i++) { /* about 1 s each */
+    for (int i = 0; i < DECKS; i++) { /* 1 s each */
         if (ka_deck_init(&o->decks[i], channels, rate, rate / SPARES_PER_SECOND) == 0) continue;
         while (i-- > 0) ka_deck_uninit(&o->decks[i]);
         ka_output_close(o);
@@ -823,6 +830,16 @@ KA_API uint32_t ka_output_flush(ka_output* o, int deck, const float* frames, uin
 {
     ka_deck* d = deck_of(o, deck);
     return d ? ka_deck_flush(d, frames, frames ? frameCount : 0, consumer_may_run(o)) : 0;
+}
+
+KA_API int ka_output_resize_deck(ka_output* o, int deck, uint32_t milliseconds)
+{
+    if (!o || !o->decksReady) return KA_ERROR_NOT_OPEN;
+    ka_deck* d = deck_of(o, deck);
+    uint64_t frames = (uint64_t)o->sampleRate * milliseconds / 1000;
+    if (!d || frames == 0 || frames > UINT32_MAX / 2) return KA_ERROR_INVALID_ARGUMENT;
+    int resized = ka_deck_resize(d, (uint32_t)frames);
+    return resized < 0 ? KA_ERROR_OUT_OF_MEMORY : resized;
 }
 
 KA_API void ka_output_end_of_stream(ka_output* o, int deck, int complete)

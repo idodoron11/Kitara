@@ -11,7 +11,7 @@ namespace Kitara.Audio;
 /// The control calls (<see cref="Open"/>, <see cref="Prepare"/>, <see cref="PrepareNextAsync"/>, <see cref="JoinPrepared"/>,
 /// <see cref="HoldJoin"/>, <see cref="FollowJoin"/>, <see cref="DropPrepared"/>, <see cref="PrepareSeek"/>, <see cref="SwitchToPrepared"/>,
 /// <see cref="EndCrossfadeAsync"/>, <see cref="CrossfadeToPrepared"/>,
-/// <see cref="CanJoinPrepared"/>, <see cref="OutputDevice"/>, <see cref="OutputIsExclusive"/>, <see cref="FixedRate"/>, <see cref="NeedsOtherRate"/>, <see cref="TryExclusiveAgain"/>, <see cref="ReopenOutput"/>, <see cref="HasDefaultDeviceMoved"/>,
+/// <see cref="CanJoinPrepared"/>, <see cref="OutputDevice"/>, <see cref="OutputIsExclusive"/>, <see cref="FixedRate"/>, <see cref="NeedsOtherRate"/>, <see cref="BufferLength"/>, <see cref="TryExclusiveAgain"/>, <see cref="ReopenOutput"/>, <see cref="HasDefaultDeviceMoved"/>,
 /// <see cref="Play"/>, <see cref="FadeOut"/>, <see cref="Pause"/>, <see cref="Seek"/>, <see cref="Close"/>, <see cref="IDisposable.Dispose"/>)
 /// come from one thread at a time (Playback's own thread).
 /// <see cref="Position"/>, <see cref="HasOutputFailed"/> and <see cref="OutputTicks"/> may be read, and <see cref="SetVolume"/> and <see cref="UpdateEqualiser"/> called, from any thread. <see cref="Ended"/>, <see cref="Joined"/>, <see cref="FadedOut"/> and <see cref="Failed"/>
@@ -84,7 +84,7 @@ public interface IAudioEngine : IDisposable
 
     /// <summary>
     /// As <see cref="Prepare"/>, for another position in the open file: finds it and decodes its first
-    /// frames while what is buffered (up to a second) still plays, so that a slow disk is not heard.
+    /// frames while what is buffered still plays, so that a slow disk is not heard.
     /// Nothing more is decoded of the old place. A file that waits to follow stays prepared, but is held
     /// back (<see cref="HoldJoin"/>). Does nothing while no file is open. A failure is raised as <see cref="Failed"/>.
     /// </summary>
@@ -196,6 +196,13 @@ public interface IAudioEngine : IDisposable
     AudioDevice? MissingDevice { get; }
 
     /// <summary>
+    /// How much of each file is read ahead of what is heard: 1 s, as at first, or more, so that a slow disk or network is not heard. A file starts all the same as soon as
+    /// its first second is there, or its first 100 ms while another is open. A change doesn't touch what plays: the output is not opened again. More is read from then on;
+    /// less, once what was read ahead has been heard. What acts on the sound acts as fast with any length.
+    /// </summary>
+    TimeSpan BufferLength { get; set; }
+
+    /// <summary>
     /// Goes on with the device that <see cref="OutputDevice"/> now says, as <see cref="OutputIsExclusive"/> says, from the same position, with a short gap: playing, paused,
     /// or in the middle of a fade or a crossfade. A file that waits to follow stays prepared, but is held back
     /// (<see cref="HoldJoin"/>), and so is one that was to fade in now. Does nothing while no file is open.
@@ -266,7 +273,7 @@ public interface IAudioEngine : IDisposable
     /// <summary>The system may have another default device: see <see cref="HasDefaultDeviceMoved"/>. Raised on Audio's own thread, sometimes without need.</summary>
     event EventHandler? DefaultDeviceChanged;
 
-    /// <summary>Playback failed after the file opened (decode error, device lost, output error).</summary>
+    /// <summary>Playback failed after the file opened (decode error, device lost, output error). A decode error is raised once all that comes before it in the file has been heard.</summary>
     event EventHandler<AudioFailedEventArgs>? Failed;
 
     /// <summary>
