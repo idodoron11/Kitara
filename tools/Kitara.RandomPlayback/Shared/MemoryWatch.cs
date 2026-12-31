@@ -5,7 +5,7 @@ namespace Kitara.RandomPlayback;
 
 /// <summary>What a process holds at one moment.</summary>
 /// <param name="At">Since the run began.</param>
-/// <param name="Managed">Bytes on the managed heap after the last collection.</param>
+/// <param name="Managed">Bytes on the managed heap that are still in use: taking a sample collects the rest first, which else stays there for hours in such a small heap.</param>
 /// <param name="Private">Bytes that only this process has, the native ones included.</param>
 /// <param name="Handles">0 on a system that has none.</param>
 internal readonly record struct MemorySample(TimeSpan At, long Managed, long Private, int Handles, int Threads)
@@ -13,7 +13,7 @@ internal readonly record struct MemorySample(TimeSpan At, long Managed, long Pri
     public static MemorySample Take(TimeSpan at)
     {
         using var process = Process.GetCurrentProcess();
-        return new MemorySample(at, GC.GetGCMemoryInfo(GCKind.Any).HeapSizeBytes, process.PrivateMemorySize64, process.HandleCount, process.Threads.Count);
+        return new MemorySample(at, GC.GetTotalMemory(forceFullCollection: true), process.PrivateMemorySize64, process.HandleCount, process.Threads.Count);
     }
 }
 
