@@ -8,7 +8,9 @@ CD ripping and burning, and syncing to phones and other devices.
 > Status: early development. Kitara scans folders and files into a library, lists its music by
 > artist and album, and plays it through the output device you choose, in shared mode or, on Windows
 > and Linux, exclusively at the rate of the file or a fixed one. The Now Playing list has a queue,
-> shuffle, repeat, a skip list and undo, and comes back after a restart. Hotkeys, header-bar buttons,
+> shuffle, repeat, a skip list and undo, and comes back after a restart. Tracks follow each other
+> without a gap or in a crossfade, a pause and a stop fade out, and there is a volume, a larger buffer
+> if you need one, and an equaliser with presets of your own. Hotkeys, header-bar buttons,
 > fonts, language, and a light and a dark theme can be set in Preferences. There are no playlists, no
 > tag editing, and no sorting or searching of the library yet.
 
