@@ -9,7 +9,7 @@ namespace Kitara.RandomPlayback;
 /// </summary>
 internal sealed class Report : IDisposable
 {
-    private const int MostRoundsWithoutLife = 120; // of a second each. Rounds, not time: a computer that sleeps is no hang
+    private const int MostRoundsWithoutLife = 120, MostRoundsWithoutCommand = 300; // of a second each. Rounds, not time: a computer that sleeps is no hang
 
     private static readonly TimeSpan LongestGap = TimeSpan.FromSeconds(5);
 
@@ -21,7 +21,7 @@ internal sealed class Report : IDisposable
     private readonly Lock _lock = new(), _ending = new();
     private readonly ManualResetEventSlim _isStopped = new(), _isClosed = new();
     private Thread? _thread;
-    private int _commands, _underruns, _gaps, _joins, _silences, _roundsWithoutLife;
+    private int _commands, _underruns, _gaps, _joins, _silences, _roundsWithoutLife, _roundsWithoutCommand;
     private double _underrunSeconds, _silentSeconds;
     private ExitCode? _result;
     private string _command = "nothing yet";
@@ -55,6 +55,7 @@ internal sealed class Report : IDisposable
     {
         _command = command;
         _commands++;
+        Volatile.Write(ref _roundsWithoutCommand, 0);
         IsAlive();
     }
 
@@ -115,6 +116,7 @@ internal sealed class Report : IDisposable
 
             last = now;
             if (Interlocked.Increment(ref _roundsWithoutLife) > MostRoundsWithoutLife) Abort($"Kitara hangs: nothing has gone on for two minutes after command {_commands}, {_command}.", ExitCode.Hung);
+            if (Interlocked.Increment(ref _roundsWithoutCommand) == MostRoundsWithoutCommand) Fault($"No command has been given for five minutes after command {_commands}, {_command}: this run tests little.");
             if (File.Exists(Path.Combine(_folder, "stop"))) _isStopped.Set();
             if (_clock.Elapsed < sampledAt + _interval) continue;
             sampledAt = _clock.Elapsed;

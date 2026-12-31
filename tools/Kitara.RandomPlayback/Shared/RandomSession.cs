@@ -174,23 +174,24 @@ internal abstract class RandomSession : IDisposable
     }
 
     /// <summary>Has the playing Entry get past its end, or the start of the next in a crossfade, if that is as near as this.</summary>
-    private void KeepFromEnd(double seconds)
+    /// <returns>False when it is that near again and again: a Track that starts over may be too short for it.</returns>
+    private bool KeepFromEnd(double seconds)
     {
-        while (Expected.UntilPastEnd(seconds, Margin) is > 0 and var until)
+        for (var round = 0; Expected.UntilPastEnd(seconds, Margin) is > 0 and var until; round++)
         {
-            GoOn(until);
+            if (round == 10) return false;
+            GoOn(until + (round * 0.1)); // else it could be at the same place of a short Track each time
             Check();
         }
+
+        return true;
     }
 
     /// <summary>What a command is now, or null when it can't be given: what it says, and what gives it and then expects what it leads to.</summary>
     private (string What, Action Act)? Prepare(Command command)
     {
-        KeepFromEnd(command.Kind switch
-        {
-            CommandKind.Pause or CommandKind.PlayOrPause => Expected.FadeOfPause + 0.1,
-            _ => 0.05,
-        });
+        var near = command.Kind is CommandKind.Pause or CommandKind.PlayOrPause ? Expected.FadeOfPause + 0.1 : 0.05;
+        if (!KeepFromEnd(near)) return null;
         CatchUp();
         var (a, b) = (command.A, command.B);
         var expected = Expected;
