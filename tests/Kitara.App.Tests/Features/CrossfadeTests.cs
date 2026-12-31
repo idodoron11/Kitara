@@ -27,8 +27,6 @@ public sealed class CrossfadeTests : MainWindowTestBase
 
     private CrossfadeSettings? InEffect => _viewModel.NowPlayingPreferences.CrossfadeSettings;
 
-    private static void Save(PreferencesWindow preferences) => Click(Part<Button>(preferences, "SaveButton"));
-
     [AvaloniaFact]
     public void The_player_tab_starts_with_the_defaults_and_keeps_what_is_chosen()
     {

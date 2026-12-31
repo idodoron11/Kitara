@@ -13,8 +13,6 @@ namespace Kitara.App.Tests.Features;
 /// <summary>The shuffle settings from the main window: the Preferences dialog, the Controls menu, and what they do to the order.</summary>
 public sealed class ShuffleSettingsTests : MainWindowTestBase
 {
-    private static void Save(PreferencesWindow preferences) => Click(Part<Button>(preferences, "SaveButton"));
-
     /// <summary>The ticked items of Controls ▸ Shuffle Settings.</summary>
     private static string[] Ticked(MainWindow window)
     {

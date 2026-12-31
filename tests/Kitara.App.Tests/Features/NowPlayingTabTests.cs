@@ -40,8 +40,6 @@ public sealed class NowPlayingTabTests : IDisposable
         return _owner.OwnedWindows.OfType<PreferencesWindow>().Single();
     }
 
-    private static void Save(PreferencesWindow window) => Click(Part<Button>(window, "SaveButton"));
-
     [AvaloniaFact]
     public void It_starts_with_the_defaults_and_keeps_what_is_chosen()
     {

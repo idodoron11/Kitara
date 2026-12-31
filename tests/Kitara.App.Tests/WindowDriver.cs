@@ -67,6 +67,9 @@ public static class WindowDriver
         return window.OwnedWindows.OfType<PreferencesWindow>().Single();
     }
 
+    /// <summary>Clicks <b>Save</b> in the Preferences dialog.</summary>
+    public static void Save(PreferencesWindow preferences) => Click(Part<Button>(preferences, "SaveButton"));
+
     /// <summary>Presses and releases a key.</summary>
     public static void Press(Window window, Key key, RawInputModifiers modifiers = RawInputModifiers.None)
     {
