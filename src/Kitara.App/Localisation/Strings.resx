@@ -176,7 +176,7 @@
   </data>
   <data name="NoOutputDevice" xml:space="preserve">
     <value>No output device could be opened. Check your output device.</value>
-    <comment>Message bar: no sound device (speakers, headphones) could be opened for playback.</comment>
+    <comment>Message bar: no sound device (speakers, headphones) could be opened for playback, for example because another program has it for itself. A track that waits paused stays so.</comment>
   </data>
   <data name="OutputDeviceLost" xml:space="preserve">
     <value>{device} was disconnected. Playback is paused.</value>
@@ -184,7 +184,7 @@
   </data>
   <data name="NoOutputDeviceLeft" xml:space="preserve">
     <value>No output device is available. Playback is paused.</value>
-    <comment>Message bar: the computer's last sound device went away during playback, or it still has none when the user resumes.</comment>
+    <comment>Message bar: the computer's last sound device went away during playback, or it has none when Kitara starts with a paused track or when the user resumes.</comment>
   </data>
   <data name="OutputDeviceFailed" xml:space="preserve">
     <value>The output device failed. Check your output device.</value>

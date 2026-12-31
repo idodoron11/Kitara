@@ -728,6 +728,39 @@ public sealed class OutputDeviceTests : MainWindowTestBase
         Assert.Equal(PlayerState.Playing, _nowPlaying.Current.State);
     }
 
+    [AvaloniaFact]
+    public async Task A_lost_device_that_is_back_but_in_use_keeps_the_place_and_says_that_it_cannot_be_opened()
+    {
+        _settings.Set(NowPlayingSettings.OutputDevice, Headphones.Device);
+        await PlayToneAsync();
+        _nowPlaying.Seek(TimeSpan.FromSeconds(12));
+        UiWaitUntil(() => _nowPlaying.Current.Position == TimeSpan.FromSeconds(12), "it is at the position");
+        _capture.SimulateUnplugged(Headphones);
+        WaitForMessage(Lost);
+        var place = _nowPlaying.Current.Position;
+        _capture.Devices = [Speakers, Headphones with { IsTaken = true }];
+
+        _nowPlaying.Play();
+
+        WaitForMessage("No output device could be opened. Check your output device.");
+        Assert.Equal((PlayerState.Paused, place), (_nowPlaying.Current.State, _nowPlaying.Current.Position));
+    }
+
+    [AvaloniaFact]
+    public async Task A_device_in_use_that_is_chosen_while_paused_keeps_the_place_and_says_that_it_cannot_be_opened()
+    {
+        await PlayToneAsync();
+        _nowPlaying.Pause();
+        _nowPlaying.Seek(TimeSpan.FromSeconds(12));
+        UiWaitUntil(() => _nowPlaying.Current is { State: PlayerState.Paused, Position.TotalSeconds: 12 }, "it is paused at the position");
+        _capture.Devices = [Speakers, Headphones with { IsTaken = true }];
+
+        _settings.Set(NowPlayingSettings.OutputDevice, Headphones.Device);
+
+        WaitForMessage("No output device could be opened. Check your output device.");
+        Assert.Equal((PlayerState.Paused, TimeSpan.FromSeconds(12)), (_nowPlaying.Current.State, _nowPlaying.Current.Position));
+    }
+
     [AvaloniaTheory]
     [InlineData(true)]
     [InlineData(false)]

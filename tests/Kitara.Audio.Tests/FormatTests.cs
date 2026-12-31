@@ -151,7 +151,7 @@ public sealed class FormatTests : IDisposable
         var sample = FormatMedia.Create(_folder, extension, sweep: true);
         if (sample is null) Assert.Skip($"no committed {extension} sample yet (see Media/Committed/ORIGIN.txt)");
         using var capture = new CaptureAudioOutput();
-        var output = new AtFileRate(capture);
+        var output = new AtRate(capture);
         using var engine = new AudioEngine(output, NullLogger<AudioEngine>.Instance);
         string? failure = null;
         engine.Failed += (_, e) => failure = e.Message;
@@ -174,14 +174,6 @@ public sealed class FormatTests : IDisposable
             for (var i = 0; i < seeked.Length; i++)
                 if (Math.Abs(unbroken[(from * 2) + i] - seeked[i]) > limit) Assert.Fail($"after a seek to frame {at}, frame {i / 2} is {seeked[i]} and not {unbroken[(from * 2) + i]}");
         }
-    }
-
-    /// <summary>A capture output at the rate of the file.</summary>
-    private sealed class AtFileRate(CaptureAudioOutput capture) : ForwardingOutput(capture)
-    {
-        public int Rate { get; set; }
-
-        public override AudioOutputResult Open(AudioFormat format, AudioDevice? device) => base.Open(format with { SampleRate = Rate }, device);
     }
 
     /// <summary>Opens a file in a fresh engine, plays it, and times the first frame reaching the output.</summary>

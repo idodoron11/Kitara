@@ -56,7 +56,7 @@ add_library(kitara_audio_objects OBJECT
 target_include_directories(kitara_audio_objects PUBLIC include src "${KITARA_MINIAUDIO_DIR}")
 target_compile_definitions(kitara_audio_objects PRIVATE KA_BUILDING)
 
-# libebur128 (unused until milestone 06), compiled into the same library.
+# libebur128 (not used yet), compiled into the same library.
 add_library(ebur128_objects OBJECT "${libebur128_SOURCE_DIR}/ebur128/ebur128.c")
 target_include_directories(ebur128_objects PUBLIC "${libebur128_SOURCE_DIR}/ebur128")
 if(WIN32)

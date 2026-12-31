@@ -104,9 +104,7 @@ public sealed partial class AudioEngine : IAudioEngine
             {
                 if (_file is not { } file) return TimeSpan.Zero;
                 if (_heldPosition is { } held) return held;
-                // Before the consumer applies a flush it is still in the frames written before it.
-                var frame = file.StartFrame + Math.Max(0, _output.ReadPosition(file.Deck) - file.StartWritten);
-                return new TimeSpan((long)((Int128)frame * TimeSpan.TicksPerSecond / _sampleRate));
+                return new TimeSpan((long)((Int128)FrameIn(file) * TimeSpan.TicksPerSecond / _sampleRate));
             }
         }
     }
@@ -123,7 +121,7 @@ public sealed partial class AudioEngine : IAudioEngine
         if (!output.Succeeded)
         {
             decoder.Dispose();
-            return OpenFailed(path, AudioOpenResult.Failed(ErrorOf(output), $"The output device could not be opened ({output.Error})."));
+            return OpenFailed(path, new AudioOpenResult(ErrorOf(output), opened.File, $"The output device could not be opened ({output.Error})."));
         }
 
         var configured = ConfigureDecoder(path, decoder, output.Format.SampleRate);
@@ -568,7 +566,7 @@ public sealed partial class AudioEngine : IAudioEngine
 
     public AudioError Pause()
     {
-        LetExclusiveDevicePlayOut();
+        LetDevicePlayOut();
         _isRunning = false;
         return Transport(_output.Stop, LogPaused);
     }
@@ -625,7 +623,7 @@ public sealed partial class AudioEngine : IAudioEngine
         _place = null;
         if (_file is { } file)
         {
-            LetExclusiveDevicePlayOut();
+            LetDevicePlayOut();
             _fading?.LeaveDeck();
             _fading = null;
             LeaveFile(file);

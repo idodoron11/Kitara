@@ -111,8 +111,8 @@ public sealed partial class Player : IPlayer
     private string? _missingDevice; // as in the snapshots
     private SharedFallback? _sharedFallback; // likewise
     private int _outputChoice; // likewise
-    private bool _startsAnew = true; // the next start is one from stop: nothing plays that it goes on from
     private OutputLoss? _loss; // likewise
+    private bool _startsAnew = true; // the next start is one from stop: nothing plays that it goes on from
     private PlayerError? _brokenOnPause; // the file broke while paused: Play fails with it
 
     /// <param name="time">What the player's limits and waits go by, all but one.</param>
@@ -407,7 +407,7 @@ public sealed partial class Player : IPlayer
         LogPlaying(_logger, next.Path);
         Publish(new PlayerSnapshot(PlayerState.Playing, next.Path, next.File?.Duration ?? TimeSpan.Zero, TimeSpan.Zero, null));
         if (error != AudioError.None) LoseOutputOfSwitch(TimeSpan.Zero, error);
-        else _wentOnAt = _tickedAt = _time.GetTimestamp();
+        else WatchOutputAnew(_time.GetTimestamp());
     }
 
     /// <summary>The output that was opened again at another rate for a file is not there.</summary>
@@ -521,6 +521,11 @@ public sealed partial class Player : IPlayer
         }
 
         if (OpenFile(path) is not { } file || !StartOutput(path)) return;
+        PublishStarted(path, file);
+    }
+
+    private void PublishStarted(string path, AudioFileInfo file)
+    {
         LogPlaying(_logger, path);
         Publish(new PlayerSnapshot(PlayerState.Playing, path, file.Duration, TimeSpan.Zero, null));
     }
@@ -553,8 +558,7 @@ public sealed partial class Player : IPlayer
             return;
         }
 
-        LogPlaying(_logger, path);
-        Publish(new PlayerSnapshot(PlayerState.Playing, path, file.Duration, TimeSpan.Zero, null));
+        PublishStarted(path, file);
     }
 
     /// <summary>What is heard plays at its level, or another file is about to start beside it, or it makes way for one that could not open.</summary>
@@ -586,8 +590,7 @@ public sealed partial class Player : IPlayer
         {
             // The output can't play both at their rates, so this is as without a crossfade.
             FadeOut(_fades.Replace, new Fade(AfterFade.Switch));
-            LogPlaying(_logger, path);
-            Publish(new PlayerSnapshot(PlayerState.Playing, path, file.Duration, TimeSpan.Zero, null));
+            PublishStarted(path, file);
             return;
         }
 
@@ -600,8 +603,7 @@ public sealed partial class Player : IPlayer
 
         var fade = new Fade(AfterFade.Switch) { Crossfade = isSilent ? null : crossfade, HasRoom = hasRoom };
         BeginFade(fade);
-        LogPlaying(_logger, path);
-        Publish(new PlayerSnapshot(PlayerState.Playing, path, file.Duration, TimeSpan.Zero, null));
+        PublishStarted(path, file);
         if (!isSilent) StartCrossfadeInTime(fade); // else it starts as after any fade
     }
 
@@ -660,7 +662,23 @@ public sealed partial class Player : IPlayer
         _equaliser = equaliser;
         _engine.TryExclusiveAgain();
         _startsAnew = true; // when it plays
-        if (OpenFile(path) is not { } file) return;
+        var opened = OpenInEngine(path);
+        if (opened is { Error: AudioError.NoOutputDevice or AudioError.OutputFailed, File: { } known } && position > TimeSpan.Zero && (known.Duration == TimeSpan.Zero || position < known.Duration))
+        {
+            // The file is fine: it waits there for an output, as after a lost one.
+            _resumesAt = position;
+            Volatile.Write(ref _current, new PlayerSnapshot(PlayerState.Paused, path, known.Duration, position, null) { OpenId = _openId });
+            SayWhyNothingPlays();
+            return;
+        }
+
+        if (!opened.Succeeded)
+        {
+            FailToOpen(path, opened);
+            return;
+        }
+
+        var file = opened.File!;
         // A seek to the end would end the file.
         if (file.Duration == TimeSpan.Zero || position < file.Duration) _engine.Seek(position);
         var reached = _engine.Position;
@@ -724,6 +742,7 @@ public sealed partial class Player : IPlayer
             case PlayerState.Paused when _fade is not null:
                 EndFade();
                 Resume(_fades.Resume);
+                SayWhyNothingPlays();
                 break;
             case PlayerState.Paused:
                 if (!_engine.HasMissingDeviceReturned || MoveOutput()) ResumeFromSilence(_fades.Resume);

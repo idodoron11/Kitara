@@ -158,19 +158,12 @@ public sealed class OutputDeviceTests(FadeTestBase.Files files) : FadeTestBase(f
         Assert.Equal(Rate + (Rate / 2), _heard.Count, tolerance: 2.0);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task A_device_that_does_not_open_stops_playback_with_the_reason(bool isPlaying)
+    [Fact]
+    public async Task A_device_that_does_not_open_stops_what_plays_with_the_reason()
     {
         var broken = new CaptureDevice(new AudioDevice("3", "Broken"), Rate, FailsToOpen: true);
         _capture.Devices = [_speakers, broken];
         await PlayAsync();
-        if (!isPlaying)
-        {
-            Do(player => player.Pause(), PlayerState.Paused);
-            ListenToSilence();
-        }
 
         MoveTo(broken);
 
@@ -178,6 +171,33 @@ public sealed class OutputDeviceTests(FadeTestBase.Files files) : FadeTestBase(f
         Assert.Equal((PlayerState.Stopped, AudioError.NoOutputDevice), (_player.Current.State, _player.Current.LastError!.Error));
         MoveTo(null);
         Assert.Null((await _player.OpenAsync(_files.Paths[1])).LastError);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)] // the same device at another rate
+    public async Task A_device_that_does_not_open_leaves_a_paused_track_at_its_place_and_says_so(bool isAnotherRate)
+    {
+        if (isAnotherRate) _player.SetOutputDevice(_headphones.Device, isExclusive: true);
+        await PlayAsync();
+        Do(player => player.Pause(), PlayerState.Paused);
+        ListenToSilence();
+        WaitUntil(() => _player.Current.Position == _engine.Position && _engine.IsFadedOut, "the pause is over");
+        var at = _player.Current.Position;
+        List<OutputLoss?> losses = [];
+        _player.Changed += (_, snapshot) => losses.Add(snapshot.OutputLoss);
+        _capture.Devices = [_speakers, _headphones with { IsTaken = true }];
+
+        _player.SetOutputDevice(_headphones.Device, isExclusive: isAnotherRate, isAnotherRate ? new FixedRate(2 * Rate) : null);
+
+        await _player.HoldNextAsync();
+        Assert.Equal((PlayerState.Paused, at, null), (_player.Current.State, _player.Current.Position, _player.Current.LastError));
+        Assert.Equal(new OutputLoss("Headphones", IsThere: true), _player.Current.OutputLoss);
+        Assert.Single(losses.OfType<OutputLoss>()); // told once
+
+        _capture.Devices = [_speakers, _headphones];
+        Do(player => player.Play(), PlayerState.Playing);
+        Assert.Equal((_headphones, at, null), (_capture.OpenDevice, _player.Current.Position, _player.Current.OutputLoss));
     }
 
     // ------------------------------------------------------------------ a device that is missing

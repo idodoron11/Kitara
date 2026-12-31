@@ -7,14 +7,14 @@ namespace Kitara.Audio;
 /// begin before that so that both are heard together (<see cref="SetOverlappingJoin"/>).
 /// Implementations: <see cref="DeviceAudioOutput"/> (a device of the system),
 /// <see cref="CaptureAudioOutput"/> (tests drain it on demand) and <see cref="NullAudioOutput"/>
-/// (miniaudio's null backend, for lifecycle tests).
+/// (miniaudio's null backend, for lifecycle tests and long runs without a device).
 /// </summary>
 /// <remarks>
 /// One producer thread for each deck calls <see cref="Write"/>, <see cref="Flush"/>, <see cref="ResizeDeck"/> and <see cref="MarkEndOfStream"/>.
-/// The control calls (list devices, open, silence, reopen, ask whether the default device has moved, start, stop, join, play a deck,
-/// fade, close, dispose) must not overlap each other nor, for open, reopen, start, stop, close and dispose, a producer.
-/// <see cref="HasFailed"/>, <see cref="Ticks"/>, <see cref="IsFadedOut"/>, <see cref="PlayingDeck"/>, <see cref="IsOverlapping"/>,
-/// <see cref="ReadPosition"/>, <see cref="FramesConsumed"/> and <see cref="UnderrunFrames"/> may be read from any thread. <see cref="DeviceLost"/>,
+/// The control calls (list devices, open, silence, reopen, ask whether the default device has moved, start, stop, join, end an overlap, play a deck,
+/// fade, close, the <see cref="Format"/>, dispose) must not overlap each other nor, for open, reopen, start, stop, close and dispose, a producer.
+/// <see cref="HasFailed"/>, <see cref="Ticks"/>, <see cref="IsFadedOut"/>, <see cref="IsSilenced"/>, <see cref="PlayingDeck"/>, <see cref="IsOverlapping"/>,
+/// <see cref="ReadPosition"/>, <see cref="FramesConsumed"/> and <see cref="UnderrunFrames"/> may be read, and <see cref="SetVolume"/> and <see cref="SetEqualiser"/> called, from any thread. <see cref="DeviceLost"/>,
 /// <see cref="Error"/> and <see cref="DefaultDeviceChanged"/> are raised on the output's own notification thread.
 /// </remarks>
 public interface IAudioOutput : IDisposable

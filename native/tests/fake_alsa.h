@@ -25,9 +25,10 @@ typedef struct fake_alsa_state {
     int opens;                           /* the error of opening it, as errno has it; 0 for none */
     int setsUp;                          /* likewise of taking the format */
     unsigned int periods;                /* the parts of its buffer; 0 for as many as asked for */
-    int hasNoMixer;                      /* it can't be shared: there is no dmix for it */
+    int hasNoMixer;                      /* it can't be shared: there is no dmix for it, and the default device is the card itself */
     int isLost;                          /* it takes nothing, and reports no more than an error for each write */
     uint32_t wantedFrames;               /* it takes so many frames, or a few more, and then none */
+    _Atomic uint32_t playsUpTo;          /* it plays no more than so many frames until the test lets it; UINT32_MAX for as fast as it is given them */
 
     /* What was done with it. */
     int opened, open, waited;            /* waited: it was busy, and the caller would now wait for as long as that lasts */

@@ -164,6 +164,22 @@ public sealed class OutputLossTests(FadeTestBase.Files files) : FadeTestBase(fil
     }
 
     [Fact]
+    public async Task Play_in_the_fade_of_a_pause_stays_paused_when_the_device_does_not_start_or_open_again()
+    {
+        await PlayOnHeadphonesAsync();
+        Do(player => player.Pause(), PlayerState.Paused);
+        await SettleAsync();
+        _breaking.FailsToPlayOnce = true;
+        _capture.Devices = [_speakers, _headphones with { IsTaken = true }];
+
+        _player.Play();
+
+        WaitForPause("Headphones");
+        Assert.True(_player.Current.OutputLoss!.IsThere);
+        AssertPosition(1);
+    }
+
+    [Fact]
     public async Task A_loss_while_stopped_changes_nothing()
     {
         await PlayOnHeadphonesAsync();

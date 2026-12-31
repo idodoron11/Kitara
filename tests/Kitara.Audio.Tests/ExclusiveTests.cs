@@ -255,18 +255,24 @@ public sealed partial class ExclusiveTests : IDisposable
     }
 
     [Theory]
-    [InlineData(true, false)]
-    [InlineData(false, false)]
-    [InlineData(true, true)] // at the end of a file
-    [InlineData(false, true)]
-    public void An_exclusive_device_plays_out_before_it_stops_or_closes(bool pauses, bool atEnd)
+    [InlineData(true, false, true)]
+    [InlineData(false, false, true)]
+    [InlineData(true, true, true)] // at the end of a file
+    [InlineData(false, true, true)]
+    [InlineData(true, false, false)]
+    [InlineData(false, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(false, true, false)]
+    public void A_device_plays_out_before_it_stops_or_closes(bool pauses, bool atEnd, bool isExclusive)
     {
-        var output = new StopsOutput(_capture) { Listen = () => Drain(480) };
-        using var engine = new AudioEngine(output, NullLogger<AudioEngine>.Instance) { OutputDevice = _dac.Device, OutputIsExclusive = true };
+        _capture.SimulatedTicks = 1; // as a device, which takes frames by itself
+        int TakeFrames(int count) => isExclusive ? Drain(count) : _capture.Drain(new float[count * 2]);
+        var output = new StopsOutput(_capture) { Listen = () => TakeFrames(480) };
+        using var engine = new AudioEngine(output, NullLogger<AudioEngine>.Instance) { OutputDevice = _dac.Device, OutputIsExclusive = isExclusive };
         Assert.Equal(AudioError.None, engine.Open(File("1.wav", Cd, frames: 960).Path).Error);
         Assert.Equal(AudioError.None, engine.Play());
-        if (atEnd) TakeUntil(() => engine.HasEnded, "it has ended");
-        else Take(100);
+        Assert.True(SpinWait.SpinUntil(() => TakeFrames(100) == 0 || !atEnd, TimeSpan.FromSeconds(20)), "it is over");
+        if (atEnd) Assert.True(SpinWait.SpinUntil(() => engine.HasEnded, TimeSpan.FromSeconds(20)), "it has ended");
 
         if (pauses) engine.Pause();
         else engine.Close();

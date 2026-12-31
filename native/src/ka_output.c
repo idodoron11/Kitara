@@ -578,8 +578,9 @@ ma_device_config ka_output_device_config(ka_output* o, uint32_t channels, const 
     cfg.pUserData = o;
     cfg.noPreSilencedOutputBuffer = MA_TRUE;    /* on_data writes every sample */
     cfg.noClip = MA_TRUE;
-    /* Else miniaudio asks for a period more than it has written, and a stop loses that: has_played_out counts only what the device holds. */
-    cfg.noFixedSizedCallback = exclusive != 0;
+    /* Else miniaudio asks for a period more than it has written, and a stop loses that: has_played_out counts only what the device holds. The callback then
+     * gets as many frames as the system wants, which can be another number each time. */
+    cfg.noFixedSizedCallback = MA_TRUE;
     cfg.wasapi.noAutoConvertSRC = MA_TRUE;      /* the Windows mixer never resamples behind Kitara's back */
     cfg.wasapi.noAutoStreamRouting = MA_TRUE;   /* nor does miniaudio, moving to another default device: the host reopens */
     return cfg;
@@ -948,7 +949,7 @@ KA_API void ka_output_silence(ka_output* o)
     ka_fade_out(&o->cut, 0, consumer_may_run(o));
 }
 
-/* What the device took before the hold has been heard, as far as closing the device would keep it from that. */
+/* What the device took before the hold has been heard, as far as stopping or closing the device would keep it from that. */
 static int has_played_out(ka_output* o)
 {
     if (!o->deviceOpen) return 1;
@@ -987,7 +988,7 @@ static uint32_t drain(ka_output* o, float* dst, uint32_t frameCount)
     for (int i = 0; i < DECKS; i++) ended[i] = !ka_deck_expects_data(&o->decks[i]);
     uint32_t wanted;
     uint32_t got = render(o, dst, frameCount, &wanted);
-    /* As in on_data, but only where no frames follow: a reader that is faster than time finds a
+    /* As in play, but only where no frames follow: a reader that is faster than time finds a
      * deck dry while they are only late. */
     int playing = ka_output_playing_deck(o);
     if (ended[playing] && (ended[!playing] || !ka_output_is_overlapping(o)) && got < wanted) {

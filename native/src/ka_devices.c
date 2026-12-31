@@ -226,11 +226,16 @@ int ka_devices_has_default_moved(ma_backend backend, const ma_device_id* openedI
 
 uint32_t ka_devices_lost_on_close(ma_backend backend, int isExclusive, uint32_t periodFrames, uint32_t periods)
 {
+    /* The frames are counted when they are made. Whether they are in the device's buffer by then depends on the system. */
     switch (backend) {
-    case ma_backend_wasapi:     return isExclusive ? 2 * periodFrames * periods : 0; /* two whole buffers take turns, and a stop waits for part of one at most */
-    case ma_backend_pulseaudio: return periodFrames; /* miniaudio has the server hold one, whatever the number is */
-    case ma_backend_alsa:       return periodFrames * periods;
-    default:                    return 0; /* the others play it out */
+    case ma_backend_wasapi:
+        /* Exclusively two whole buffers take turns, and a stop waits for part of one at most. In shared mode a stop plays out what is in the buffer. The last piece
+         * may still wait for room, and is in the buffer as soon as the device asks for more. */
+        return isExclusive ? 2 * periodFrames * periods : 1;
+    case ma_backend_pulseaudio: return periodFrames; /* miniaudio has the server hold one, whatever the number is, and makes frames only once there is room for them */
+    case ma_backend_alsa:       return periodFrames * (periods + 1); /* the whole buffer, and the period made last, which still waits for room in it */
+    case ma_backend_coreaudio:  return 2 * periodFrames; /* nobody documents that a stop waits for them: the ones made last, and those before them, which are playing */
+    default:                    return 0; /* the null backend: nobody hears it */
     }
 }
 

@@ -11,10 +11,12 @@ namespace Kitara.Audio;
 /// The control calls (<see cref="Open"/>, <see cref="Prepare"/>, <see cref="PrepareNextAsync"/>, <see cref="JoinPrepared"/>,
 /// <see cref="HoldJoin"/>, <see cref="FollowJoin"/>, <see cref="DropPrepared"/>, <see cref="PrepareSeek"/>, <see cref="SwitchToPrepared"/>,
 /// <see cref="EndCrossfadeAsync"/>, <see cref="CrossfadeToPrepared"/>,
-/// <see cref="CanJoinPrepared"/>, <see cref="OutputDevice"/>, <see cref="OutputIsExclusive"/>, <see cref="FixedRate"/>, <see cref="NeedsOtherRate"/>, <see cref="BufferLength"/>, <see cref="TryExclusiveAgain"/>, <see cref="ReopenOutput"/>, <see cref="HasDefaultDeviceMoved"/>,
+/// <see cref="CanJoinPrepared"/>, <see cref="HasJoined"/>, <see cref="IsCrossfadeHeldUp"/>, <see cref="HasEnded"/>, <see cref="OutputDevice"/>, <see cref="OutputIsExclusive"/>, <see cref="FixedRate"/>, <see cref="NeedsOtherRate"/>, <see cref="BufferLength"/>,
+/// <see cref="ExclusiveDenial"/>, <see cref="TryExclusiveAgain"/>, <see cref="MissingDevice"/>, <see cref="HasMissingDeviceReturned"/>, <see cref="IsOutputDeviceGone"/>, <see cref="ReopenOutput"/>, <see cref="HasDefaultDeviceMoved"/>,
 /// <see cref="Play"/>, <see cref="FadeOut"/>, <see cref="Pause"/>, <see cref="Seek"/>, <see cref="Close"/>, <see cref="IDisposable.Dispose"/>)
 /// come from one thread at a time (Playback's own thread).
-/// <see cref="Position"/>, <see cref="HasOutputFailed"/> and <see cref="OutputTicks"/> may be read, and <see cref="SetVolume"/> and <see cref="UpdateEqualiser"/> called, from any thread. <see cref="Ended"/>, <see cref="Joined"/>, <see cref="FadedOut"/> and <see cref="Failed"/>
+/// <see cref="Position"/>, <see cref="IsFadedOut"/>, <see cref="HasOutputFailed"/> and <see cref="OutputTicks"/> may be read, and <see cref="SetVolume"/>, <see cref="UpdateEqualiser"/> and <see cref="StopWaiting"/> called, from any thread.
+/// <see cref="Ended"/>, <see cref="Joined"/>, <see cref="FadedOut"/>, <see cref="DurationChanged"/>, <see cref="DefaultDeviceChanged"/> and <see cref="Failed"/>
 /// are raised on Audio's own threads (a producer or the output's notification thread).
 /// </remarks>
 public interface IAudioEngine : IDisposable

@@ -423,12 +423,13 @@ public sealed partial class NowPlaying : INowPlaying
         }
 
         Publish();
-        if (_isResumedPaused && _startUp == StartUpMode.ResumePlayback && saved.Playback.State == SavedPlaybackState.Playing) _player.Play();
+        // Without an output it waits for the user, who by the time there is one may not want it to play.
+        if (_isResumedPaused && _playerState.OutputLoss is null && _startUp == StartUpMode.ResumePlayback && saved.Playback.State == SavedPlaybackState.Playing) _player.Play();
     }
 
     /// <summary>
-    /// Opens the playing <paramref name="entry"/> paused at <paramref name="position"/>. When it cannot
-    /// open or wait there, it stays stopped at its start, with no error: Play tries it again.
+    /// Opens the playing <paramref name="entry"/> paused at <paramref name="position"/>, also when there is no output for it: Play then
+    /// looks for one again. When the file cannot open or wait there, it stays stopped at its start, with no error: Play tries it again.
     /// </summary>
     private void OpenPaused(Entry entry, TimeSpan position)
     {

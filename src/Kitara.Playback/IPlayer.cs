@@ -3,7 +3,7 @@ using Kitara.Audio;
 namespace Kitara.Playback;
 
 /// <summary>
-/// Playback's single-file player: open a file (it starts playing), play, pause, toggle, stop and seek.
+/// Playback's player: plays one file, and lets a next one follow it without a gap or in a crossfade.
 /// Every command is queued to Playback's own thread and returns at once; every change is raised as
 /// <see cref="Changed"/> on that thread, carrying an immutable snapshot. While playing, position
 /// updates are raised about 10 times a second. A pause, a stop and a replaced file are heard fading
@@ -34,7 +34,7 @@ public interface IPlayer : IDisposable
     /// <summary>
     /// Opens <paramref name="path"/>, replacing any open file, and pauses at <paramref name="position"/>
     /// without playing any of it. Stopped instead when nothing of the file is before or after that
-    /// position. Completes, and fails, as <see cref="OpenAsync"/> does.
+    /// position. Without an output that works it is paused there all the same (<see cref="PlayerSnapshot.OutputLoss"/>), and <see cref="Play"/> looks for one. Completes, and fails, as <see cref="OpenAsync"/> does.
     /// </summary>
     /// <param name="equaliser">As for <see cref="OpenAsync"/>.</param>
     /// <returns>The snapshot the open led to.</returns>
@@ -113,7 +113,8 @@ public interface IPlayer : IDisposable
     /// device by its identifier, then by its name, and plays on the default one while it is missing
     /// (<see cref="PlayerSnapshot.MissingDevice"/>).
     /// The choice stays. When the chosen device is lost while it plays, playback pauses where it is (<see cref="PlayerSnapshot.OutputLoss"/>) and stays paused; Play
-    /// then tries that device first. When the default one is lost, playback goes on with the one that takes its place, and pauses only if there is none within
+    /// then tries that device first. A chosen device that is there but can't be opened stops what plays, with an error; what is paused stays paused at its place,
+    /// with the reason in the same property, also when Play finds that out. When the default one is lost, playback goes on with the one that takes its place, and pauses only if there is none within
     /// two seconds. Any thread may call it, but not during Dispose.
     /// </summary>
     /// <param name="isExclusive">

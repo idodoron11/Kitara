@@ -4,7 +4,7 @@
  * for the stream of one file, and one consumer of them:
  *   KA_BACKEND_DEVICE   miniaudio, a playback device or the OS default one (the product);
  *   KA_BACKEND_CAPTURE  no device: whoever calls ka_output_capture_drain is the consumer (tests);
- *   KA_BACKEND_NULL     miniaudio's null backend, a real device thread with no sound (CI lifecycle tests).
+ *   KA_BACKEND_NULL     miniaudio's null backend, a real device thread with no sound (CI lifecycle tests, long runs).
  *
  * One deck plays while the next file waits in the other. Where the stream of the playing deck ends,
  * the callback goes on with the first frame of the other one, if the host asked for that join. The
@@ -26,9 +26,9 @@
  *
  * Threads: one producer thread for each deck calls ka_output_write / ka_output_writable /
  * ka_output_flush / ka_output_resize_deck / ka_output_end_of_stream; the control calls (list_devices, open, silence, reopen,
- * has_default_moved, start, stop, set_join, set_overlapping_join, play_deck, fade_out, fade_in, close, destroy) must not
+ * has_default_moved, start, stop, set_join, set_overlapping_join, end_overlap, play_deck, fade_out, fade_in, close, destroy) must not
  * overlap each other, nor, for open, reopen, start, stop, close and destroy, a producer. ka_output_set_volume,
- * ka_output_set_equaliser, ka_output_is_faded_out, ka_output_has_failed, ka_output_ticks, ka_output_playing_deck, ka_output_is_overlapping, ka_output_frames_consumed, ka_output_read_position and
+ * ka_output_set_equaliser, ka_output_is_faded_out, ka_output_is_silenced, ka_output_has_failed, ka_output_ticks, ka_output_playing_deck, ka_output_is_overlapping, ka_output_frames_consumed, ka_output_read_position and
  * ka_output_underrun_frames may be called from any thread. */
 #ifndef KITARA_AUDIO_H
 #define KITARA_AUDIO_H
@@ -116,9 +116,9 @@ KA_API int ka_output_list_devices(ka_output* output, ka_device* devices, int cap
 KA_API int ka_output_open(ka_output* output, uint32_t channels, uint32_t sampleRate, const char* deviceId, int exclusive, uint32_t* actualSampleRate);
 /* Has everything the output plays fall silent within 5 ms, without a click, whatever fades are under way,
  * and hold there: no more frames are taken until ka_output_reopen. ka_output_is_silenced says when it does, and when
- * stopping or closing the device takes nothing away that is still to be heard (up to 30 ms later on PulseAudio and
- * ALSA, and two buffers of the device in exclusive mode). A device that takes no more frames without saying so never
- * gets there; one that has failed, or is not started, holds already. */
+ * stopping or closing the device takes nothing away that is still to be heard (when the device has played what
+ * it was given: a period or two later, on ALSA a period more than its whole buffer, and on Windows two buffers in
+ * exclusive mode). A device that takes no more frames without saying so never gets there; one that has failed, or is not started, holds already. */
 KA_API void ka_output_silence(ka_output* output);
 KA_API int ka_output_is_silenced(ka_output* output);
 /* Closes the open device and opens another one, or the same again, with empty decks whose positions start

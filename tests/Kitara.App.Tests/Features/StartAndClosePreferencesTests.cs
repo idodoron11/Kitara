@@ -40,8 +40,6 @@ public sealed class StartAndClosePreferencesTests : IDisposable
         return _owner.OwnedWindows.OfType<PreferencesWindow>().Single();
     }
 
-    private static void Save(PreferencesWindow window) => Click(Part<Button>(window, "SaveButton"));
-
     private static string? PickedStartUp(PreferencesWindow window) =>
         window.GetVisualDescendants().OfType<RadioButton>().Single(r => r.IsChecked == true).Content as string;
 

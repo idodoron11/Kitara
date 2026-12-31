@@ -149,8 +149,6 @@ public sealed class HotkeysTabTests : IDisposable
 
     private static void Assign(PreferencesWindow preferences) => Click(Part<Button>(preferences, "AssignButton"));
 
-    private static void Save(PreferencesWindow preferences) => Click(Part<Button>(preferences, "SaveButton"));
-
     private static string Shown(string keys) => Host.Os == HostOs.MacOS
         ? keys.Replace("Ctrl+Shift+", "⇧⌘", StringComparison.Ordinal).Replace("Ctrl+", "⌘", StringComparison.Ordinal)
         : keys;

@@ -16,17 +16,11 @@ public sealed class JoinTests : IDisposable
 
     // ------------------------------------------------------------------ what is heard
 
-    /// <summary>The capture output as a device that runs at <paramref name="rate"/>.</summary>
-    private sealed class AtRate(CaptureAudioOutput capture, int rate) : ForwardingOutput(capture)
-    {
-        public override AudioOutputResult Open(AudioFormat format, AudioDevice? device) => base.Open(format with { SampleRate = rate }, device);
-    }
-
     /// <summary>Plays the files one after the other, each joining the one before, and returns all that is heard.</summary>
     private static async Task<float[]> PlayJoinedAsync(int rate, params string[] paths)
     {
         using var capture = new CaptureAudioOutput();
-        using var engine = new AudioEngine(new AtRate(capture, rate), NullLogger<AudioEngine>.Instance);
+        using var engine = new AudioEngine(new AtRate(capture) { Rate = rate }, NullLogger<AudioEngine>.Instance);
         var joins = 0;
         engine.Joined += (_, _) => Interlocked.Increment(ref joins);
         Assert.Equal(AudioError.None, engine.Open(paths[0]).Error);

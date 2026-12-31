@@ -64,7 +64,7 @@ public sealed partial class Player
         var wasStopped = _current.State == PlayerState.Stopped;
         (_missingDevice, _sharedFallback) = (null, null); // that was about another choice, as is the loss
         (_loss, _lost) = (null, null);
-        if (!IsWithoutOutput) MoveOutput();
+        if (!IsWithoutOutput) MoveOutputAsChosen();
         else if (_current.State == PlayerState.Playing) GoOnWithOutput(Fades.Cut);
         else Publish(_current);
         if (wasStopped) Publish(_current); // else that has been done, and a failure must not be told twice; before any file nothing was said about a device
@@ -77,8 +77,15 @@ public sealed partial class Player
     private void GoOnWithFixedRate()
     {
         var fadesToItsEnd = _fade is { Then: AfterFade.Close or AfterFade.Switch, Crossfade: null };
-        if (_engine.NeedsOtherRate && !fadesToItsEnd) MoveOutput();
+        if (_engine.NeedsOtherRate && !fadesToItsEnd) MoveOutputAsChosen();
         else LetStartAgain();
+    }
+
+    /// <summary><see cref="MoveOutput"/> because the user chose so, who is told when a paused file has no output then.</summary>
+    private void MoveOutputAsChosen()
+    {
+        var wasPaused = _current.State == PlayerState.Paused;
+        if (!MoveOutput() && wasPaused) SayWhyNothingPlays();
     }
 
     /// <summary>
@@ -129,7 +136,7 @@ public sealed partial class Player
         }
 
         LetStartAgain();
-        _wentOnAt = _tickedAt = _time.GetTimestamp();
+        WatchOutputAnew(_time.GetTimestamp());
         if (_current.IsPlayingOrPaused) Publish(_fade is null ? _current with { Position = _engine.Position } : _current);
         return true;
     }
@@ -271,21 +278,24 @@ public sealed partial class Player
             return;
         }
 
-        _wentOnAt = _tickedAt = _time.GetTimestamp();
+        WatchOutputAnew(_time.GetTimestamp());
         var duration = _current.Duration > TimeSpan.Zero ? _current.Duration : opened.File!.Duration;
         Publish(_current with { State = PlayerState.Playing, Position = from, Duration = duration });
     }
 
-    /// <summary>No output could be opened or started for the file, which is closed. A chosen device that is there but doesn't work is an error; else playback waits for one or stays paused.</summary>
+    /// <summary>
+    /// No output could be opened or started for the file, which is closed. What is paused stays so at its place, whatever is wrong; the caller says why if somebody asked for an output
+    /// (<see cref="SayWhyNothingPlays"/>). For what plays, a chosen device that is there but doesn't work is an error; else playback waits for one.
+    /// </summary>
     private void DoWithoutOutput(AudioError why)
     {
-        if (IsOnChosenDevice && _lost is not { IsReportedGone: true } && !_engine.IsOutputDeviceGone)
-        {
-            Fail(new PlayerError(why, _current.Path!, "The output device could not be opened."));
-        }
-        else if (_current.State == PlayerState.Paused)
+        if (_current.State == PlayerState.Paused)
         {
             Publish(_current with { Position = _resumesAt!.Value });
+        }
+        else if (IsOnChosenDevice && _lost is not { IsReportedGone: true } && !_engine.IsOutputDeviceGone)
+        {
+            Fail(new PlayerError(why, _current.Path!, "The output device could not be opened."));
         }
         else if (IsOnChosenDevice)
         {
@@ -298,16 +308,17 @@ public sealed partial class Player
         }
     }
 
-    private void PauseWithoutOutput(string? device)
+    private void PauseWithoutOutput(string? device, bool isThere = false)
     {
-        _loss = new OutputLoss(device);
+        _loss = new OutputLoss(device, isThere);
         Publish(_current with { State = PlayerState.Paused, Position = _resumesAt!.Value });
     }
 
-    /// <summary>After an attempt to resume: when it is still paused, that is because there is no output.</summary>
+    /// <summary>After an attempt to resume, to move to the output that was chosen, or to open a file paused: when it is still paused without an output, that is because there is none that works.</summary>
     private void SayWhyNothingPlays()
     {
-        if (IsWithoutOutput && _current.State == PlayerState.Paused) PauseWithoutOutput(IsOnChosenDevice ? _engine.OutputDevice!.Name : null);
+        if (IsWithoutOutput && _current.State == PlayerState.Paused)
+            PauseWithoutOutput(IsOnChosenDevice ? _engine.OutputDevice!.Name : null, isThere: IsOnChosenDevice && !_engine.IsOutputDeviceGone);
     }
 
     /// <summary>While it plays: tries again when there is no output, for as long as that is worth it, and notices when the output has stopped by itself.</summary>
@@ -327,11 +338,14 @@ public sealed partial class Player
         else if (_time.GetElapsedTime(_wentOnAt, _tickedAt) >= SoundAfter) _lost = null;
     }
 
+    /// <summary>From now on the output has the whole <see cref="StallLimit"/> to take frames, and <see cref="SoundAfter"/> to prove itself.</summary>
+    private void WatchOutputAnew(long now) => _wentOnAt = _tickedAt = now;
+
     private bool HasStalled()
     {
         var ticks = _engine.OutputTicks;
         var now = _time.GetTimestamp();
-        if (_time.GetElapsedTime(_lookedAt, now) > LongestLook) _wentOnAt = _tickedAt = now;
+        if (_time.GetElapsedTime(_lookedAt, now) > LongestLook) WatchOutputAnew(now);
         if (ticks != _ticks || ticks < 0) (_ticks, _tickedAt) = (ticks, now);
         _lookedAt = now;
         if (ticks < 0 || _time.GetElapsedTime(_tickedAt, now) < StallLimit) return false;

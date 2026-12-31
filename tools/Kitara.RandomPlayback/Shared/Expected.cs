@@ -65,6 +65,7 @@ internal sealed class Expected
     public double Lateness { get; init; }
 
     private (double Low, double High) _delay; // until the first sound of the playing Entry, or of the place sought
+    private TestTrack? _before; // what is heard until then, when the user asked for another while it played
     private (double Low, double High) _fade; // how much of the playing Entry is still heard in the fade out of a pause
     private double _fadeBefore; // how long at most the Entry before is still heard after a pause that came before the playing one had begun
     private double _pausedAtLeast; // the lowest position once that fade is over
@@ -162,7 +163,9 @@ internal sealed class Expected
     private int RateFor(TestTrack track) =>
         !IsExclusive || !_isOnChosen || Chosen!.IsInUse || Chosen.RefusesExclusive ? 0 : FixedRate?.For(track.SampleRate) ?? track.SampleRate;
 
-    private bool CanJoin(TestTrack next) => RateFor(Playing!.Track) == RateFor(next);
+    private bool CanJoin(TestTrack next) => CanJoin(Playing!.Track, next);
+
+    private bool CanJoin(TestTrack first, TestTrack next) => RateFor(first) == RateFor(next);
 
     /// <summary>The seconds of the playing Entry at which the next one starts, or it ends.</summary>
     private (double At, double Overlap) End
@@ -326,12 +329,18 @@ internal sealed class Expected
         var (wasPlaying, wasPaused) = (State == PlayerState.Playing, State == PlayerState.Paused);
         var crossfade = wasPlaying && Crossfade is { WhenSkipping: true } on && IsLongEnough(chosen.Track.Seconds, on) && chosen.Track.Path != Playing!.Track.Path && CanJoin(chosen.Track) ? on : null;
         var isAtLevel = wasPlaying && _delay.High == 0 && _atFullLevel > LevelIsFullAfter && Position.High + fade + 0.1 < Playing!.Track.PlaysFor && !isPassedOver;
+        // When what was asked for before hasn't begun and this one stands in for one that can't play, it is heard beside the one before that, if those two can be.
+        var before = wasPlaying ? _delay.High > 0 ? _before : Playing!.Track : null;
+        var mayCrossfade = wasPlaying && isPassedOver && _delay.High > 0 && before is not null && Crossfade is { WhenSkipping: true } wished && IsLongEnough(chosen.Track.Seconds, wished)
+            && CanJoin(before, chosen.Track) != CanJoin(chosen.Track) ? Crossfade : null;
         if (State == PlayerState.Paused && _fade.High == 0) _hasOutput = false; // it is opened again, and looks for its device
         Begin(chosen, goesBack);
         if (!wasPlaying) _delay = (0, Math.Max(wasPaused ? Cut : 0, _oldFadesInFull && _oldFade > 0 ? _oldFade + Cut : Math.Min(_oldFade, Cut)));
+        else if (mayCrossfade is not null) _delay = (0, fade + Cut);
         else if (crossfade is null) _delay = (isAtLevel ? fade - Cut : 0, fade + Cut);
         else _delay = (0, isAtLevel ? Cut : fade + Cut);
-        Overlap = crossfade?.Period.TotalSeconds ?? 0;
+        Overlap = (mayCrossfade ?? crossfade)?.Period.TotalSeconds ?? 0;
+        _before = before;
         _delay.High += Lateness;
         _oldFade = 0;
         _oldFadesInFull = false;
@@ -522,13 +531,25 @@ internal sealed class Expected
     {
         FixedRate = fixedRate;
         if (_delay.High > 0) _delay = (0, _delay.High + Cut);
-        if (device == Chosen && isExclusive == IsExclusive) return;
+        if (device == Chosen && isExclusive == IsExclusive)
+        {
+            WaitForFadeInsteadOfCrossfade();
+            return;
+        }
+
         (Chosen, IsExclusive) = (device, isExclusive);
         _lost = null;
         _saysDevice = State == PlayerState.Playing;
         _toldMissing = false;
         if (State == PlayerState.Playing || _hasOutput) FindDevice();
         if (State == PlayerState.Playing) _atFullLevel = 0;
+        WaitForFadeInsteadOfCrossfade();
+    }
+
+    /// <summary>A crossfade that was asked for and hasn't begun can't be when the device runs at another rate for each file now: the new one begins after a fade.</summary>
+    private void WaitForFadeInsteadOfCrossfade()
+    {
+        if (State == PlayerState.Playing && _delay.High > 0 && Overlap > 0 && _before is not null && !CanJoin(_before)) _delay.High += HasSmoothFades ? 0.5 : Cut;
     }
 
     /// <summary>What the output is open on; null when it is closed, and the default device when that is not the chosen one.</summary>

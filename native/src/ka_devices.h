@@ -33,7 +33,7 @@ int ka_devices_get_default(ma_context* context, ma_device_info* info);
  * default device now, or NULL when there is none. */
 int ka_devices_has_default_moved(ma_backend backend, const ma_device_id* openedId, uint32_t openedRate, uint32_t internalRate, const ma_device_info* info);
 
-/* How many frames that a device has taken are not heard any more when it is closed. */
+/* How many frames that a device has taken may not be heard any more when it is stopped or closed: how many more it has to take first. */
 uint32_t ka_devices_lost_on_close(ma_backend backend, int isExclusive, uint32_t periodFrames, uint32_t periods);
 
 /* Tells what happens to the devices where miniaudio does not do so itself: on Windows. `default_changed` is called when

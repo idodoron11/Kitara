@@ -6,7 +6,7 @@ namespace Kitara.Audio;
 /// <summary>Which device plays, and going on with another one.</summary>
 public sealed partial class AudioEngine
 {
-    /// <summary>What the 5 ms to silence may take, with up to 90 ms until an exclusive device has played it: one that is gone never gets there, and must not hold anybody up.</summary>
+    /// <summary>What the 5 ms to silence may take, with up to 90 ms until the device has played it: one that is gone never gets there, and must not hold anybody up.</summary>
     private static readonly TimeSpan SilenceLimit = TimeSpan.FromMilliseconds(200);
 
     /// <summary>How long a producer may wait for the disk with a file that only fades out, before that file isn't worth it.</summary>
@@ -201,12 +201,13 @@ public sealed partial class AudioEngine
     }
 
     /// <summary>
-    /// Waits, before the output stops or closes, until an exclusive device has played what it holds, which else is lost: the end of
-    /// a fade, so that it clicks, or of a file. In shared mode the output itself plays that out.
+    /// Waits, before the output stops or closes, until the device has played what it holds, which else is lost: the end of
+    /// a fade, so that it clicks, or of a file. How long that takes is the output's to know. An output that has no time of its own takes
+    /// nothing meanwhile, so there is no point in it; but one that is open exclusively acts as a device in this.
     /// </summary>
-    private void LetExclusiveDevicePlayOut()
+    private void LetDevicePlayOut()
     {
-        if (_isRunning && _exclusiveDevice is not null) WaitForSilence();
+        if (_isRunning && (_exclusiveDevice is not null || _output.Ticks >= 0)) WaitForSilence();
     }
 
     /// <summary>Opens the output again at the rate of the prepared file and puts that in the place of the open one. What the output took of this is heard to its end.</summary>
@@ -341,8 +342,10 @@ public sealed partial class AudioEngine
     }
 
     /// <summary>Where the output is in a file.</summary>
-    private TimeSpan PositionIn(OpenedFile file) =>
-        TimeAt(file.StartFrame + Math.Max(0, _output.ReadPosition(file.Deck) - file.StartWritten));
+    private TimeSpan PositionIn(OpenedFile file) => TimeAt(FrameIn(file));
+
+    /// <summary>The frame of the file that the output is at. Before the consumer applies a flush it is still in the frames written before it.</summary>
+    private long FrameIn(OpenedFile file) => file.StartFrame + Math.Max(0, _output.ReadPosition(file.Deck) - file.StartWritten);
 
     /// <summary>When a frame begins, rounded up, so that <see cref="FramesIn"/> gives the same frame again.</summary>
     private TimeSpan TimeAt(long frame) => new((long)((((Int128)frame * TimeSpan.TicksPerSecond) + _sampleRate - 1) / _sampleRate));

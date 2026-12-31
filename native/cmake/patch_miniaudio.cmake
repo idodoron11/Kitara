@@ -78,9 +78,7 @@ function(kitara_patch_miniaudio source target)
   change("open a card without waiting for it" "${opens}" "#include \"ka_alsa_exclusive.h\"
 
 ${opens}
-    if (ka_opens_without_waiting(shareMode, pDeviceID)) {
-        openMode |= KA_SND_PCM_NONBLOCK;
-    }
+    openMode |= KA_SND_PCM_NONBLOCK;
 ")
 
   # Once it is open, miniaudio's thread writes to it as to any other.
@@ -89,9 +87,7 @@ ${opens}
         return result;
     }
 ")
-  change("wait for a card that is open" "${opened}" "${opened}    if (ka_opens_without_waiting(pDescriptor->shareMode, pDescriptor->pDeviceID)) {
-        ((ma_snd_pcm_nonblock_proc)pDevice->pContext->alsa.snd_pcm_nonblock)(pPCM, 0);
-    }
+  change("wait for a card that is open" "${opened}" "${opened}    ((ma_snd_pcm_nonblock_proc)pDevice->pContext->alsa.snd_pcm_nonblock)(pPCM, 0);
 ")
 
   # What is left in pHWParams then is one format, and miniaudio finds that as the nearest one to anything.

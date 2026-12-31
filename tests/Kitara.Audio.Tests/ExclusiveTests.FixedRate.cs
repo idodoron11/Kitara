@@ -151,23 +151,12 @@ public sealed partial class ExclusiveTests
     [Fact]
     public void A_fixed_rate_that_was_refused_is_not_asked_for_again()
     {
-        var asked = new RatesOutput(_capture);
+        var asked = new AskedRates(_capture);
         using var engine = new AudioEngine(asked, Microsoft.Extensions.Logging.Abstractions.NullLogger<AudioEngine>.Instance) { OutputDevice = _dac.Device, OutputIsExclusive = true, FixedRate = new FixedRate(Highest) };
 
         foreach (var rate in new[] { Cd, High }) Assert.Equal(AudioError.None, engine.Open(File("1.wav", rate).Path).Error);
 
         Assert.Equal([Highest, 48000], asked.Rates);
-    }
-
-    private sealed class RatesOutput(IAudioOutput inner) : ForwardingOutput(inner)
-    {
-        public List<int> Rates { get; } = [];
-
-        public override AudioOutputResult Open(AudioFormat format, AudioDevice? device)
-        {
-            Rates.Add(format.SampleRate);
-            return base.Open(format, device);
-        }
     }
 
     [Theory]

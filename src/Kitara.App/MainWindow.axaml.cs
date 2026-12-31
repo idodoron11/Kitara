@@ -119,7 +119,7 @@ public sealed partial class MainWindow : Window
     /// <summary>
     /// The settings that hold the window's <b>Preferences</b> and <b>UI state</b>, and the user's
     /// <b>Hotkeys</b>, read at each key press. On macOS the global menu bar is rebuilt when
-    /// those it shows change: the <b>Hotkeys</b> and how shuffle orders the list.
+    /// those it shows change: the <b>Hotkeys</b>, how shuffle orders the list, and crossfade.
     /// </summary>
     public required ISettingsStore Settings
     {

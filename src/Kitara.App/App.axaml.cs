@@ -63,8 +63,8 @@ public sealed partial class App : Application
             KitaraModules modules;
             try
             {
-                // The Library's lock keeps a second Kitara out; it only says so and exits. Passing
-                // its files to the running Kitara is milestone 15's.
+                // The Library's lock keeps a second Kitara out; it only says so and exits.
+                // It doesn't pass its files to the running Kitara yet.
                 modules = KitaraModules.Open(settings, LibraryFolderToOpen(), Folders.Equaliser, () => new DeviceAudioOutput(), LoggerFactory);
             }
             catch (LibraryOpenException ex)
