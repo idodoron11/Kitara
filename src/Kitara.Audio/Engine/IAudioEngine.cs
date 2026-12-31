@@ -11,7 +11,7 @@ namespace Kitara.Audio;
 /// The control calls (<see cref="Open"/>, <see cref="Prepare"/>, <see cref="PrepareNextAsync"/>, <see cref="JoinPrepared"/>,
 /// <see cref="HoldJoin"/>, <see cref="FollowJoin"/>, <see cref="DropPrepared"/>, <see cref="PrepareSeek"/>, <see cref="SwitchToPrepared"/>,
 /// <see cref="EndCrossfadeAsync"/>, <see cref="CrossfadeToPrepared"/>,
-/// <see cref="CanJoinPrepared"/>, <see cref="OutputDevice"/>, <see cref="OutputIsExclusive"/>, <see cref="TryExclusiveAgain"/>, <see cref="ReopenOutput"/>, <see cref="HasDefaultDeviceMoved"/>,
+/// <see cref="CanJoinPrepared"/>, <see cref="OutputDevice"/>, <see cref="OutputIsExclusive"/>, <see cref="FixedRate"/>, <see cref="NeedsOtherRate"/>, <see cref="TryExclusiveAgain"/>, <see cref="ReopenOutput"/>, <see cref="HasDefaultDeviceMoved"/>,
 /// <see cref="Play"/>, <see cref="FadeOut"/>, <see cref="Pause"/>, <see cref="Seek"/>, <see cref="Close"/>, <see cref="IDisposable.Dispose"/>)
 /// come from one thread at a time (Playback's own thread).
 /// <see cref="Position"/>, <see cref="HasOutputFailed"/> and <see cref="OutputTicks"/> may be read, and <see cref="SetVolume"/> and <see cref="UpdateEqualiser"/> called, from any thread. <see cref="Ended"/>, <see cref="Joined"/>, <see cref="FadedOut"/> and <see cref="Failed"/>
@@ -158,12 +158,22 @@ public interface IAudioEngine : IDisposable
     AudioDevice? OutputDevice { get; set; }
 
     /// <summary>
-    /// Whether the chosen device is to be opened exclusively: at the rate of the file, so that nothing is resampled, unless the device refuses that rate. Off, as
+    /// Whether the chosen device is to be opened exclusively: at the rate of the file, so that nothing is resampled, unless the device refuses that rate or there is a <see cref="FixedRate"/>. Off, as
     /// at first, the default device, one that plays in place of a missing one, and a system that doesn't offer it: shared mode. So it is also when another program
     /// uses the device or the device doesn't allow it (<see cref="ExclusiveDenial"/>). Holds from the next
     /// <see cref="Open"/> or <see cref="ReopenOutput"/> on.
     /// </summary>
     bool OutputIsExclusive { get; set; }
+
+    /// <summary>
+    /// The rate at which files are sent to a device that is open exclusively; null, as at first, for their own. In shared mode it has no effect. A rate that
+    /// the device refuses gives way to its own, as that of a file does. It holds for the prepared file at once, which is held back (<see cref="HoldJoin"/>), and for the open one
+    /// with <see cref="ReopenOutput"/>, if that <see cref="NeedsOtherRate"/>.
+    /// </summary>
+    FixedRate? FixedRate { get; set; }
+
+    /// <summary>The open file is to be sent at another rate than the output runs at, since <see cref="FixedRate"/> was set: <see cref="ReopenOutput"/> is due.</summary>
+    bool NeedsOtherRate { get; }
 
     /// <summary>
     /// Why the chosen device plays in shared mode although <see cref="OutputIsExclusive"/>; null when it doesn't. Every <see cref="Open"/>, <see cref="ReopenOutput"/>

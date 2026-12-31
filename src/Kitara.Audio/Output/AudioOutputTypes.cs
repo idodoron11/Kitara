@@ -4,6 +4,14 @@ namespace Kitara.Audio;
 /// <param name="IsExclusive">No other program can use the device meanwhile: it runs at the rate asked for, or else at its own, and gets every frame as it was written.</param>
 public readonly record struct AudioFormat(int SampleRate, int Channels, bool IsExclusive = false);
 
+/// <summary>One sample rate to send files at, whatever their own is, for equipment that needs it.</summary>
+/// <param name="OnlyFromHigher">Files at that rate or below it keep their own.</param>
+public readonly record struct FixedRate(int SampleRate, bool OnlyFromHigher = false)
+{
+    /// <summary>The rate for a file.</summary>
+    public int For(int fileRate) => OnlyFromHigher && fileRate <= SampleRate ? fileRate : SampleRate;
+}
+
 /// <summary>An output device of this computer.</summary>
 /// <param name="Id">The system's own identifier; an empty one is that of no device.</param>
 /// <param name="Name">What the system shows the user. Two devices can have the same.</param>

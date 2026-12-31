@@ -152,13 +152,7 @@ public sealed class OutputDeviceTests : MainWindowTestBase
     public async Task A_setting_spoiled_by_hand_is_the_default_device(string json)
     {
         _settings.Set(NowPlayingSettings.OutputDevice, Headphones.Device);
-        _viewModel.Dispose();
-        _settings.Dispose();
-        var file = Directory.GetFiles(SettingsFolder).Single(path => File.ReadAllText(path).Contains("Headphones", StringComparison.Ordinal));
-        var saved = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(file, TestContext.Current.CancellationToken))!;
-        Assert.True(Replace(saved, "player.output.device", json));
-        await File.WriteAllTextAsync(file, saved.ToJsonString(), TestContext.Current.CancellationToken);
-        ReopenSettings();
+        await SpoilSettingAsync("player.output.device", json);
 
         await PlayToneAsync();
         var (_, picker) = OpenPlayerTab();
@@ -466,6 +460,104 @@ public sealed class OutputDeviceTests : MainWindowTestBase
 
         WaitForMessage("No output device could be opened. Check your output device.");
         Assert.Equal(PlayerState.Stopped, _nowPlaying.Current.State);
+    }
+
+    // ------------------------------------------------------------------ one sample rate for all
+
+    private static (ComboBox Rate, CheckBox OnlyHigher, TextBlock Note) ResamplingOf(Window preferences) =>
+        (Part<ComboBox>(preferences, "ResampleTo"), Part<CheckBox>(preferences, "ResampleOnlyHigher"), Part<TextBlock>(preferences, "ResampleNote"));
+
+    [AvaloniaFact]
+    public void A_rate_to_resample_to_can_be_chosen_in_exclusive_mode_only_and_shared_mode_says_why()
+    {
+        var (preferences, picker) = OpenPlayerTab(offersExclusive: true);
+        WaitForLines(picker, "Default device", "Speakers", "Headphones");
+        var (rate, onlyHigher, note) = ResamplingOf(preferences);
+        Assert.Equal(["Off", "44.1 kHz", "48 kHz", "96 kHz", "192 kHz"], LinesOf(rate));
+        Assert.Equal((0, false, false, true), (rate.SelectedIndex, rate.IsEnabled, onlyHigher.IsEnabled, note.IsVisible));
+        Assert.Equal("Only in exclusive mode: in shared mode the system sets the rate.", note.Text);
+
+        ModeOf(preferences).SelectedIndex = Exclusive;
+        Assert.Equal((true, false, false), (rate.IsEnabled, onlyHigher.IsEnabled, note.IsVisible));
+        rate.SelectedIndex = 3;
+        Assert.True(onlyHigher.IsEnabled);
+
+        ModeOf(preferences).SelectedIndex = Shared;
+        Assert.Equal((3, false, false, true), (rate.SelectedIndex, rate.IsEnabled, onlyHigher.IsEnabled, note.IsVisible)); // the choice is kept
+    }
+
+    [AvaloniaFact]
+    public async Task The_rate_applies_to_what_plays_and_holds_at_the_next_start()
+    {
+        _settings.Set(NowPlayingSettings.OutputDevice, Speakers.Device);
+        _settings.Set(NowPlayingSettings.OutputMode, OutputMode.Exclusive);
+        await PlayToneAsync();
+        var (preferences, _) = OpenPlayerTab(offersExclusive: true);
+        var (rate, onlyHigher, _) = ResamplingOf(preferences);
+
+        void ApplyAndWaitFor(int expected)
+        {
+            Click(Part<Button>(preferences, "ApplyButton"));
+            UiWaitUntil(() =>
+            {
+                _capture.Drain(new int[96]); // what plays is silenced before the device is opened again
+                return _capture.Format == new AudioFormat(expected, 2, IsExclusive: true);
+            }, $"it is open at {expected} Hz");
+        }
+
+        rate.SelectedIndex = 3;
+        ApplyAndWaitFor(96000);
+        onlyHigher.IsChecked = true; // the file has 48 kHz
+        ApplyAndWaitFor(48000);
+        rate.SelectedIndex = 1;
+        ApplyAndWaitFor(44100);
+        Assert.Equal(PlayerState.Playing, _nowPlaying.Current.State);
+        foreach (var window in new[] { preferences, (Window)preferences.Owner! }) window.Close();
+        ReopenSettings();
+
+        Assert.Equal((44100, true), (_settings.Get(NowPlayingSettings.ResampleTo), _settings.Get(NowPlayingSettings.ResampleOnlyHigher)));
+        (preferences, _) = OpenPlayerTab(offersExclusive: true);
+        (rate, onlyHigher, _) = ResamplingOf(preferences);
+        Assert.Equal((1, true, true), (rate.SelectedIndex, onlyHigher.IsChecked, onlyHigher.IsEnabled));
+        await PlayToneAsync();
+        Assert.Equal(new AudioFormat(44100, 2, IsExclusive: true), _capture.Format);
+    }
+
+    [AvaloniaTheory]
+    [InlineData("12345")]
+    [InlineData("-1")]
+    [InlineData("\"96 kHz\"")]
+    public async Task An_unknown_rate_in_the_settings_file_is_off(string json)
+    {
+        _settings.Set(NowPlayingSettings.OutputDevice, Speakers.Device);
+        _settings.Set(NowPlayingSettings.OutputMode, OutputMode.Exclusive);
+        _settings.Set(NowPlayingSettings.ResampleTo, 96000);
+        await SpoilSettingAsync("player.output.resampleTo", json);
+
+        await PlayToneAsync();
+        var (preferences, _) = OpenPlayerTab(offersExclusive: true);
+
+        Assert.Equal(new AudioFormat(48000, 2, IsExclusive: true), _capture.Format); // the file's own
+        Assert.Equal(0, ResamplingOf(preferences).Rate.SelectedIndex);
+    }
+
+    [AvaloniaFact]
+    public void Where_exclusive_mode_is_not_offered_no_rate_can_be_chosen()
+    {
+        var (preferences, _) = OpenPlayerTab(offersExclusive: false);
+
+        Assert.DoesNotContain(preferences.GetVisualDescendants().OfType<Control>(), part => part.Name is "ResampleTo" or "ResampleOnlyHigher" or "ResampleNote");
+    }
+
+    private async Task SpoilSettingAsync(string key, string json)
+    {
+        _viewModel.Dispose();
+        _settings.Dispose();
+        var file = Directory.GetFiles(SettingsFolder).Single(path => File.ReadAllText(path).Contains(key, StringComparison.Ordinal) && path.EndsWith(".json", StringComparison.Ordinal));
+        var saved = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(file, TestContext.Current.CancellationToken))!;
+        Assert.True(Replace(saved, key, json));
+        await File.WriteAllTextAsync(file, saved.ToJsonString(), TestContext.Current.CancellationToken);
+        ReopenSettings();
     }
 
     private static bool Replace(System.Text.Json.Nodes.JsonNode node, string key, string json)

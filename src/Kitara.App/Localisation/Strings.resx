@@ -450,6 +450,26 @@
     <value>Sound device:</value>
     <comment>Preferences dialog, Player tab: label of the drop-down list of sound devices (speakers, headphones) to play on.</comment>
   </data>
+  <data name="ResampleLabel" xml:space="preserve">
+    <value>Resample to:</value>
+    <comment>Preferences dialog, Player tab: label of the drop-down list with "Off" and sample rates such as "96 kHz". Every track is converted to the chosen rate for the sound device.</comment>
+  </data>
+  <data name="ResampleOff" xml:space="preserve">
+    <value>Off</value>
+    <comment>Preferences dialog, Player tab, after "Resample to:": every track keeps its own sample rate.</comment>
+  </data>
+  <data name="ResampleRate" xml:space="preserve">
+    <value>{rate} kHz</value>
+    <comment>Preferences dialog, Player tab, after "Resample to:": a sample rate in kilohertz. {rate} is the number, for example "44.1".</comment>
+  </data>
+  <data name="ResampleOnlyHigher" xml:space="preserve">
+    <value>Only for tracks with a higher rate</value>
+    <comment>Preferences dialog, Player tab: check box beside "Resample to: 96 kHz". While it is ticked, tracks at the chosen sample rate or below it keep their own.</comment>
+  </data>
+  <data name="ResampleNeedsExclusive" xml:space="preserve">
+    <value>Only in exclusive mode: in shared mode the system sets the rate.</value>
+    <comment>Preferences dialog, Player tab: note below "Resample to:", shown while that can't be used because the output mode "Shared" is chosen.</comment>
+  </data>
   <data name="DefaultDevice" xml:space="preserve">
     <value>Default device</value>
     <comment>Preferences dialog, Player tab: first entry of the list of sound devices. Kitara then plays on whichever device the operating system uses.</comment>

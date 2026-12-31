@@ -39,8 +39,8 @@ public sealed partial class KitaraModules : IDisposable
         _engine.SetVolume(VolumeSettings.GainIn(settings)); // before Now Playing, which may resume playback at once
         _player = new Player(_engine, loggers.CreateLogger<Player>());
         _player.SetSmoothFades(settings.Get(NowPlayingSettings.SmoothFades)); // before it too
-        var (device, isExclusive) = NowPlayingSettings.OutputIn(settings);
-        _player.SetOutputDevice(device, isExclusive);
+        var (device, isExclusive, fixedRate) = NowPlayingSettings.OutputIn(settings);
+        _player.SetOutputDevice(device, isExclusive, fixedRate);
         _nowPlaying = new NowPlaying(_player, library, loggers.CreateLogger<NowPlaying>(), startUp: StartAndCloseSettings.StartUpModeOf(settings),
             equaliser: EqualiserSettings.HeardIn(settings, equaliserPresets));
     }

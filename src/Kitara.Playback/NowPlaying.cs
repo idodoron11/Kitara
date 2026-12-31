@@ -322,7 +322,7 @@ public sealed partial class NowPlaying : INowPlaying
 
     public void SetSmoothFades(bool on) => _player.SetSmoothFades(on);
 
-    public void SetOutputDevice(AudioDevice? device, bool isExclusive = false) => _player.SetOutputDevice(device, isExclusive);
+    public void SetOutputDevice(AudioDevice? device, bool isExclusive = false, FixedRate? fixedRate = null) => _player.SetOutputDevice(device, isExclusive, fixedRate);
 
     public void SetCrossfade(CrossfadeSettings? settings)
     {
