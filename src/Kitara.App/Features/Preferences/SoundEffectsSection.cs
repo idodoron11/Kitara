@@ -1,6 +1,4 @@
-using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Layout;
 using Avalonia.Media;
 using Kitara.App.Commands;
 using Kitara.App.Features.NowPlaying;
@@ -26,7 +24,7 @@ public sealed class SoundEffectsSection(CommandDispatcher commands) : Preference
             Margin = Indent,
             Children =
             {
-                Row(Wrapped(Strings.CrossfadeFadeIn), fadeIn),
+                SecondsRow(Wrapped(Strings.CrossfadeFadeIn), fadeIn),
                 Check(edit, NowPlayingSettings.CrossfadeWhenSkipping, Strings.CrossfadeWhenSkipping, "CrossfadeWhenSkipping"),
                 Check(edit, NowPlayingSettings.CrossfadeExceptAlbums, Strings.CrossfadeExceptAlbums, "CrossfadeExceptAlbums"),
             },
@@ -43,42 +41,11 @@ public sealed class SoundEffectsSection(CommandDispatcher commands) : Preference
             {
                 new TextBlock { Text = Strings.SoundEffectsHeader, FontWeight = FontWeight.SemiBold },
                 Check(edit, NowPlayingSettings.SmoothFades, Strings.SmoothFades, "SmoothFades"),
-                Row(crossfade, period),
+                SecondsRow(crossfade, period),
                 details,
                 Check(edit, VolumeSettings.Logarithmic, Strings.LogarithmicVolume, "LogarithmicVolume"),
                 equaliser,
             },
-        };
-    }
-
-    /// <summary>A box with a number of seconds for <paramref name="setting"/>; the Default when it is emptied.</summary>
-    /// <param name="label">What it is read out as.</param>
-    private static NumericUpDown Seconds(PreferencesEdit edit, Setting<double> setting, double least, double most, decimal step, string label, string name)
-    {
-        var number = new NumericUpDown
-        {
-            Name = name,
-            Minimum = (decimal)least,
-            Maximum = (decimal)most,
-            Value = (decimal)Math.Clamp(edit.Get(setting), least, most),
-            Increment = step,
-            FormatString = "0.##",
-            MinWidth = 110,
-        };
-        AutomationProperties.SetName(number, label);
-        number.ValueChanged += (_, _) => edit.Set(setting, number.Value is { } value ? (double)value : setting.Default);
-        return number;
-    }
-
-    /// <summary>What a number of seconds is for, the number and its unit, beside each other or wrapped.</summary>
-    private static WrapPanel Row(Control label, NumericUpDown seconds)
-    {
-        label.VerticalAlignment = VerticalAlignment.Center;
-        return new WrapPanel
-        {
-            ItemSpacing = 8,
-            LineSpacing = 4,
-            Children = { label, seconds, new TextBlock { Text = Strings.CrossfadeUnit, VerticalAlignment = VerticalAlignment.Center } },
         };
     }
 }

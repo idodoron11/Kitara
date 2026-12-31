@@ -41,6 +41,7 @@ public sealed partial class KitaraModules : IDisposable
         _player.SetSmoothFades(settings.Get(NowPlayingSettings.SmoothFades)); // before it too
         var (device, isExclusive, fixedRate) = NowPlayingSettings.OutputIn(settings);
         _player.SetOutputDevice(device, isExclusive, fixedRate);
+        _player.SetBufferLength(NowPlayingSettings.BufferLengthIn(settings));
         _nowPlaying = new NowPlaying(_player, library, loggers.CreateLogger<NowPlaying>(), startUp: StartAndCloseSettings.StartUpModeOf(settings),
             equaliser: EqualiserSettings.HeardIn(settings, equaliserPresets));
     }

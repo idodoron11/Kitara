@@ -1,7 +1,9 @@
 using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Kitara.App.Localisation;
 using Kitara.Settings;
 
 namespace Kitara.App.Features.Preferences;
@@ -100,6 +102,41 @@ public abstract class PreferencesSection
 
     /// <summary>A text that wraps when the page is too narrow for it.</summary>
     protected static TextBlock Wrapped(string text) => new() { Text = text, TextWrapping = TextWrapping.Wrap };
+
+    /// <summary>A box with a number of seconds for <paramref name="setting"/>; the Default when it is emptied.</summary>
+    /// <param name="label">What it is read out as.</param>
+    protected static NumericUpDown Seconds(PreferencesEdit edit, Setting<double> setting, double least, double most, decimal step, string label, string name)
+    {
+        ArgumentNullException.ThrowIfNull(edit);
+        ArgumentNullException.ThrowIfNull(setting);
+        var number = new NumericUpDown
+        {
+            Name = name,
+            Minimum = (decimal)least,
+            Maximum = (decimal)most,
+            Value = (decimal)Math.Clamp(edit.Get(setting), least, most),
+            Increment = step,
+            FormatString = "0.##",
+            MinWidth = 110,
+        };
+        AutomationProperties.SetName(number, label);
+        number.ValueChanged += (_, _) => edit.Set(setting, number.Value is { } value ? (double)value : setting.Default);
+        return number;
+    }
+
+    /// <summary>What a number of seconds is for, the number and its unit, beside each other or wrapped.</summary>
+    protected static WrapPanel SecondsRow(Control label, NumericUpDown seconds)
+    {
+        ArgumentNullException.ThrowIfNull(label);
+        ArgumentNullException.ThrowIfNull(seconds);
+        label.VerticalAlignment = VerticalAlignment.Center;
+        return new WrapPanel
+        {
+            ItemSpacing = 8,
+            LineSpacing = 4,
+            Children = { label, seconds, new TextBlock { Text = Strings.CrossfadeUnit, VerticalAlignment = VerticalAlignment.Center } },
+        };
+    }
 
     /// <summary>
     /// A row of controls after a label. The labels of every row on a page share one column, so
