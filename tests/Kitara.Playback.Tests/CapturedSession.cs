@@ -16,6 +16,7 @@ internal sealed class CapturedSession : RandomSession
 
     private readonly CaptureAudioOutput _capture;
     private readonly ListenedOutput _output;
+    private readonly Lock _opening = new();
     private readonly AudioEngine _engine;
     private readonly WatchedEngine _watched;
     private readonly IReadOnlyList<TestTrack> _tracks;
@@ -31,7 +32,7 @@ internal sealed class CapturedSession : RandomSession
     private CapturedSession(int seed, IReadOnlyList<TestTrack> tracks, ILibrary library, CaptureAudioOutput capture) : base(seed, tracks, new Plugs(capture))
     {
         (_tracks, _capture) = (tracks, capture);
-        _output = new ListenedOutput(capture);
+        _output = new LockedOutput(capture, _opening);
         _engine = new AudioEngine(_output, Errors.For<AudioEngine>());
         _watched = new WatchedEngine(_engine, _output);
         Player = new Player(_watched, Errors.For<Player>(), _time);
@@ -155,7 +156,7 @@ internal sealed class CapturedSession : RandomSession
             if (isCutting) SpinWait.SpinUntil(() => !_watched.IsCutting, 200);
             if (got > 0)
             {
-                var length = got / (double)rate;
+                var length = got / (double)_heardRate; // it may have been opened at another since
                 (seconds, taken) = (seconds - length, taken + length);
                 (_untold, _sinceCommand) = (_untold + length, _sinceCommand + length);
                 if (taken > silentAfter && _heard[^1] != (0, 0)) throw new PlaybackFault($"{taken:0.00} s after {LastCommand} it is {Expected.State}, but something is still heard.", isHang: false);
@@ -187,6 +188,11 @@ internal sealed class CapturedSession : RandomSession
     }
 
     private int Drain(int frames)
+    {
+        lock (_opening) return DrainOpen(frames);
+    }
+
+    private int DrainOpen(int frames)
     {
         var format = _capture.Format;
         if (format.Channels == 0) return 0;
@@ -259,6 +265,25 @@ internal sealed class CapturedSession : RandomSession
         Player.Dispose();
         _engine.Dispose();
         _capture.Dispose();
+    }
+
+    /// <summary>A device takes nothing any more once it is being closed, so nothing is taken from the capture output in that time, which the player's thread may do at any moment.</summary>
+    private sealed class LockedOutput(IAudioOutput inner, Lock opening) : ListenedOutput(inner)
+    {
+        public override AudioOutputResult Open(AudioFormat format, AudioDevice? device)
+        {
+            lock (opening) return base.Open(format, device);
+        }
+
+        public override AudioOutputResult Reopen(AudioDevice? device, int sampleRate, bool isExclusive)
+        {
+            lock (opening) return base.Reopen(device, sampleRate, isExclusive);
+        }
+
+        public override void Close()
+        {
+            lock (opening) base.Close();
+        }
     }
 
     private sealed class Plugs(CaptureAudioOutput capture) : IDevices

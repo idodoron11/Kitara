@@ -66,6 +66,7 @@ internal sealed class Expected
 
     private (double Low, double High) _delay; // until the first sound of the playing Entry, or of the place sought
     private (double Low, double High) _fade; // how much of the playing Entry is still heard in the fade out of a pause
+    private double _fadeBefore; // how long at most the Entry before is still heard after a pause that came before the playing one had begun
     private double _pausedAtLeast; // the lowest position once that fade is over
     private double _oldFade; // how long at most another Entry is heard after a stop, also when a pause and a seek of the next one follow
     private bool _oldFadesInFull; // that stopped because what was asked for can't play: the next start waits for its fade, and doesn't cut it as after a stop by the user
@@ -97,7 +98,7 @@ internal sealed class Expected
     public double LeastReadAhead => State == PlayerState.Playing && Overlap == 0 && _delay.High == 0 ? Math.Max(0, Math.Min(ReadAhead, Playing!.Track.PlaysFor - Position.High) - 0.1) : 0;
 
     /// <summary>How long something is still heard at most though nothing plays.</summary>
-    public double FadesFor => State == PlayerState.Paused ? Math.Max(_fade.High, _oldFade) : State == PlayerState.Playing ? double.PositiveInfinity : _oldFade;
+    public double FadesFor => State == PlayerState.Paused ? Math.Max(_fade.High, Math.Max(_oldFade, _fadeBefore)) : State == PlayerState.Playing ? double.PositiveInfinity : _oldFade;
 
     // The output.
     public CaptureDevice? Chosen { get; private set; }
@@ -207,6 +208,7 @@ internal sealed class Expected
         {
             if (high <= 0) return true;
             _oldFade = Math.Max(0, _oldFade - low);
+            _fadeBefore = Math.Max(0, _fadeBefore - low);
             if (State == PlayerState.Paused)
             {
                 Position = (Position.Low, Math.Min(Position.High + Math.Min(high, _fade.High), Playing!.Track.PlaysFor));
@@ -412,6 +414,7 @@ internal sealed class Expected
         State = PlayerState.Paused;
         _fade = (isAtLevel ? FadeOfPause - Cut : 0, FadeOfPause + Cut + Lateness);
         _pausedAtLeast = Position.Low;
+        _fadeBefore = _delay.High; // it began with the length that fades had then
         if (_delay.High > 0) _delay = (0, Math.Max(_delay.High, FadeOfPause + Cut)); // what was about to start begins after that fade now
     }
 
