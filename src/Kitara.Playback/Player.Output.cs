@@ -248,14 +248,15 @@ public sealed partial class Player
     }
 
     /// <summary>Opens the file again where it was and plays it. When there is no output for that, <see cref="DoWithoutOutput"/>.</summary>
-    private void GoOnWithOutput(TimeSpan fadeIn)
+    /// <param name="keepsPlace">As for that.</param>
+    private void GoOnWithOutput(TimeSpan fadeIn, bool keepsPlace = false)
     {
         var path = _current.Path!;
         var position = _resumesAt!.Value;
         var opened = OpenInEngine(path);
         if (!opened.Succeeded)
         {
-            if (opened.Error is AudioError.NoOutputDevice or AudioError.OutputFailed) DoWithoutOutput(opened.Error);
+            if (opened.Error is AudioError.NoOutputDevice or AudioError.OutputFailed) DoWithoutOutput(opened.Error, keepsPlace);
             else FailToOpen(path, opened);
             return;
         }
@@ -267,7 +268,7 @@ public sealed partial class Player
         if (started != AudioError.None)
         {
             LetGoOfOutput(position);
-            DoWithoutOutput(started);
+            DoWithoutOutput(started, keepsPlace);
             return;
         }
 
@@ -277,9 +278,10 @@ public sealed partial class Player
     }
 
     /// <summary>No output could be opened or started for the file, which is closed. A chosen device that is there but doesn't work is an error; else playback waits for one or stays paused.</summary>
-    private void DoWithoutOutput(AudioError why)
+    /// <param name="keepsPlace">It has waited paused for an output, so it goes on waiting, whatever is wrong with that one.</param>
+    private void DoWithoutOutput(AudioError why, bool keepsPlace = false)
     {
-        if (IsOnChosenDevice && _lost is not { IsReportedGone: true } && !_engine.IsOutputDeviceGone)
+        if (!keepsPlace && IsOnChosenDevice && _lost is not { IsReportedGone: true } && !_engine.IsOutputDeviceGone)
         {
             Fail(new PlayerError(why, _current.Path!, "The output device could not be opened."));
         }
@@ -298,16 +300,17 @@ public sealed partial class Player
         }
     }
 
-    private void PauseWithoutOutput(string? device)
+    private void PauseWithoutOutput(string? device, bool isThere = false)
     {
-        _loss = new OutputLoss(device);
+        _loss = new OutputLoss(device, isThere);
         Publish(_current with { State = PlayerState.Paused, Position = _resumesAt!.Value });
     }
 
-    /// <summary>After an attempt to resume: when it is still paused, that is because there is no output.</summary>
+    /// <summary>After an attempt to resume, or to open a file paused: when it is still paused without an output, that is because there is none that works.</summary>
     private void SayWhyNothingPlays()
     {
-        if (IsWithoutOutput && _current.State == PlayerState.Paused) PauseWithoutOutput(IsOnChosenDevice ? _engine.OutputDevice!.Name : null);
+        if (IsWithoutOutput && _current.State == PlayerState.Paused)
+            PauseWithoutOutput(IsOnChosenDevice ? _engine.OutputDevice!.Name : null, isThere: IsOnChosenDevice && !_engine.IsOutputDeviceGone);
     }
 
     /// <summary>While it plays: tries again when there is no output, for as long as that is worth it, and notices when the output has stopped by itself.</summary>

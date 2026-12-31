@@ -26,9 +26,10 @@ public sealed record PlayerError(AudioError Error, string Path, string Message)
     public bool IsOfOutput => Error is AudioError.NoOutputDevice or AudioError.DeviceLost or AudioError.OutputFailed;
 }
 
-/// <summary>Why the player paused by itself: there was no output any more. Each time is another object.</summary>
-/// <param name="Device">The name of the chosen output device, which was lost; null when that isn't it, and no device could be opened.</param>
-public sealed record OutputLoss(string? Device);
+/// <summary>Why the player is paused without an output: there was none any more, or none when a file was opened paused. Each time is another object.</summary>
+/// <param name="Device">The name of the chosen output device, which was lost or could not be opened; null when that isn't it, and no device could be opened.</param>
+/// <param name="IsThere">The chosen device is still there, but could not be opened: another program can have it for itself, for example.</param>
+public sealed record OutputLoss(string? Device, bool IsThere = false);
 
 /// <summary>Why the chosen output device plays in shared mode although <b>exclusive mode</b> is chosen.</summary>
 /// <param name="Device">Its name.</param>
@@ -67,7 +68,7 @@ public sealed record PlayerSnapshot(PlayerState State, string? Path, TimeSpan Du
     /// </summary>
     public SharedFallback? SharedFallback { get; init; }
 
-    /// <summary>Why the player paused by itself, for as long as it stays paused or until another output device is chosen; else null.</summary>
+    /// <summary>Why the player is paused without an output, for as long as it stays paused or until another output device is chosen; else null.</summary>
     public OutputLoss? OutputLoss { get; init; }
 
     /// <summary>How often another output device or mode was chosen so far: what a snapshot with another number says about the device is about another choice.</summary>

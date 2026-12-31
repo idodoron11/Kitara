@@ -11,7 +11,7 @@ namespace Kitara.App.Features.Messages;
 /// <summary>
 /// The window's non-modal message: it names what went wrong when a file cannot be opened or
 /// played (also one that was passed over for another), until the owner dismisses it or the next file starts playing; it says at each start that
-/// the chosen output device is missing or not had in <b>exclusive mode</b>, and why playback paused by itself when the device is lost, while that is so; and it shows how a <b>Scan</b> is going, with Cancel, and what it did. What is about playback wins over the scan's text
+/// the chosen output device is missing or not had in <b>exclusive mode</b>, and why playback is paused when the device is lost or none works, while that is so; and it shows how a <b>Scan</b> is going, with Cancel, and what it did. What is about playback wins over the scan's text
 /// until it is dismissed. UI-thread-only (see <see cref="NowPlayingViewModel"/>).
 /// </summary>
 public sealed partial class MessageBarViewModel : NowPlayingViewModel, IScanMessages
@@ -120,8 +120,12 @@ public sealed partial class MessageBarViewModel : NowPlayingViewModel, IScanMess
         };
     }
 
-    private static string Describe(OutputLoss loss) =>
-        loss.Device is { } device ? Message.Format(Strings.OutputDeviceLost, ("device", device)) : Strings.NoOutputDeviceLeft;
+    private static string Describe(OutputLoss loss) => loss switch
+    {
+        { IsThere: true } => Strings.NoOutputDevice,
+        { Device: { } device } => Message.Format(Strings.OutputDeviceLost, ("device", device)),
+        _ => Strings.NoOutputDeviceLeft,
+    };
 
     private static string Describe(SharedFallback fallback) =>
         Message.Format(fallback.Why == ExclusiveDenial.InUse ? Strings.OutputDeviceInUse : Strings.ExclusiveModeRefused, ("device", fallback.Device));

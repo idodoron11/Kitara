@@ -31,19 +31,22 @@ public sealed class NowPlayingRestartTests : IDisposable
 
     private sealed class Session : IDisposable
     {
-        private readonly CaptureAudioOutput _capture = new();
         private readonly AudioEngine _engine;
         private readonly Player _player;
 
-        public Session(string libraryFolder, StartUpMode startUp, TimeProvider? time)
+        public Session(string libraryFolder, StartUpMode startUp, TimeProvider? time, IReadOnlyList<CaptureDevice>? devices, AudioDevice? chosen)
         {
+            if (devices is not null) Output.Devices = devices;
             Library = SqliteLibrary.Open(libraryFolder, new TagReader(), NullLogger<SqliteLibrary>.Instance);
-            _engine = new AudioEngine(_capture, NullLogger<AudioEngine>.Instance);
+            _engine = new AudioEngine(Output, NullLogger<AudioEngine>.Instance);
             Engine = new BreakingEngine(_engine);
             _player = new Player(Engine, NullLogger<Player>.Instance);
+            _player.SetOutputDevice(chosen, isExclusive: chosen is not null);
             NowPlaying = new NowPlaying(_player, Library, NullLogger<NowPlaying>.Instance, startUp: startUp, time: time);
             Recorder = new NowPlayingRecorder(NowPlaying);
         }
+
+        public CaptureAudioOutput Output { get; } = new();
 
         public BreakingEngine Engine { get; }
 
@@ -54,6 +57,8 @@ public sealed class NowPlayingRestartTests : IDisposable
         public NowPlayingRecorder Recorder { get; }
 
         public NowPlayingSnapshot Now => NowPlaying.Current;
+
+        public IPlayer Player => _player;
 
         public string? PlayerPath => _player.Current.Path;
 
@@ -93,7 +98,7 @@ public sealed class NowPlayingRestartTests : IDisposable
         public void PlayOut()
         {
             NowPlaying.Settle(_player);
-            _capture.PlayOut(() => Now.State == PlayerState.Stopped, "playback has stopped", () => $"the player: {_player.Current}; Now Playing: {Now.State}");
+            Output.PlayOut(() => Now.State == PlayerState.Stopped, "playback has stopped", () => $"the player: {_player.Current}; Now Playing: {Now.State}");
         }
 
         /// <summary>Ends as a killed process does: nothing more reaches the Library.</summary>
@@ -109,16 +114,17 @@ public sealed class NowPlayingRestartTests : IDisposable
             NowPlaying.Dispose();
             _player.Dispose();
             _engine.Dispose();
-            _capture.Dispose();
+            Output.Dispose();
             Library.Dispose();
         }
     }
 
     /// <summary>Closes the running session, then starts the next one over the Library in the folder.</summary>
-    private Session Start(string library = "library", StartUpMode startUp = StartUpMode.DoNothing, TimeProvider? time = null)
+    private Session Start(string library = "library", StartUpMode startUp = StartUpMode.DoNothing, TimeProvider? time = null,
+        IReadOnlyList<CaptureDevice>? devices = null, AudioDevice? chosen = null)
     {
         _session?.Dispose();
-        return _session = new Session(Path.Combine(_folder, library), startUp, time);
+        return _session = new Session(Path.Combine(_folder, library), startUp, time, devices, chosen);
     }
 
     /// <summary>Ends the running session without a clean exit, then starts the next one.</summary>
@@ -444,6 +450,95 @@ public sealed class NowPlayingRestartTests : IDisposable
         Assert.Equal((PlayerState.Stopped, TimeSpan.Zero, Mp3(file)), (second.Now.State, second.Now.Position, second.Now.Playing?.Entry.Path));
         Assert.True(now.HasPlayableEntry); // Play tries it again
         Assert.DoesNotContain(second.Recorder.Seen, seen => seen.Snapshot.State == PlayerState.Playing);
+    }
+
+    private static readonly CaptureDevice Headphones = new(new AudioDevice("1", "Headphones"), 48000);
+
+    /// <summary>What there is to play on as Kitara starts, and what is chosen.</summary>
+    public enum Devices
+    {
+        None,
+        ChosenIsMissing,
+        ChosenIsTaken,
+    }
+
+    /// <summary>Starts again with "Two" at 2 s, and nothing that it can play on.</summary>
+    private async Task<Session> StartWithoutOutputAsync(StartUpMode startUp, Devices devices)
+    {
+        var first = Start();
+        await first.NowPlaying.PlayNowAsync(await AddTracksAsync("One", "Two"), 1);
+        first.SeekTo(2);
+        return Start(
+            startUp: startUp,
+            devices: devices == Devices.ChosenIsTaken ? [Headphones with { IsTaken = true }] : [],
+            chosen: devices == Devices.None ? null : Headphones.Device);
+    }
+
+    [Theory]
+    [InlineData(StartUpMode.ResumePosition, Devices.None)]
+    [InlineData(StartUpMode.ResumePosition, Devices.ChosenIsMissing)]
+    [InlineData(StartUpMode.ResumePosition, Devices.ChosenIsTaken)]
+    [InlineData(StartUpMode.ResumePlayback, Devices.None)]
+    [InlineData(StartUpMode.ResumePlayback, Devices.ChosenIsMissing)]
+    [InlineData(StartUpMode.ResumePlayback, Devices.ChosenIsTaken)]
+    public async Task Without_a_usable_device_the_entry_waits_at_its_position_and_play_goes_on_from_there_once_there_is_one(StartUpMode startUp, Devices devices)
+    {
+        var second = await StartWithoutOutputAsync(startUp, devices);
+
+        var now = second.Restored();
+        await second.NowPlaying.PlayRandomAsync([]); // whatever start-up asked for has run
+        now = second.Now;
+        Assert.Equal((PlayerState.Paused, TimeSpan.FromSeconds(2), "Two"), (now.State, now.Position, Title(now)));
+        Assert.Equal(3, now.Duration.TotalSeconds, 0.2);
+        Assert.Equal((null, null, true), (now.LastError, now.PassedOver, now.HasPlayableEntry));
+        Assert.Equal(new OutputLoss(devices == Devices.ChosenIsTaken ? "Headphones" : null, IsThere: devices == Devices.ChosenIsTaken), now.OutputLoss);
+        await second.WaitUntilSavedAsync(SavedPlaybackState.Paused, 2);
+
+        // In vain, which costs nothing.
+        second.NowPlaying.Play();
+        second.NowPlaying.Settle(second.Player);
+        Assert.Equal((PlayerState.Paused, TimeSpan.FromSeconds(2), now.OutputLoss), (second.Now.State, second.Now.Position, second.Now.OutputLoss));
+        Assert.Equal((null, now.Duration), (second.Now.LastError, second.Now.Duration));
+
+        // Nothing starts by itself when there is one.
+        second.Output.Devices = [Headphones];
+        second.Output.SimulateDefaultDevice(Headphones);
+        second.NowPlaying.Settle(second.Player);
+        Assert.Equal(PlayerState.Paused, second.Now.State);
+        Assert.DoesNotContain(second.Recorder.Seen, seen => seen.Snapshot.State == PlayerState.Playing);
+
+        second.NowPlaying.Play();
+        var playing = second.Recorder.WaitFor(s => s.State == PlayerState.Playing);
+        Assert.Equal((TimeSpan.FromSeconds(2), "Two", null), (playing.Position, Title(playing), playing.OutputLoss));
+    }
+
+    [Theory]
+    [InlineData(StartUpMode.ResumePosition)]
+    [InlineData(StartUpMode.ResumePlayback)]
+    public async Task A_position_without_a_usable_device_is_kept_over_another_restart(StartUpMode startUp)
+    {
+        var second = await StartWithoutOutputAsync(startUp, Devices.ChosenIsTaken);
+        second.Restored();
+        second.NowPlaying.Seek(TimeSpan.FromSeconds(1));
+        second.Recorder.WaitFor(s => s.Position == TimeSpan.FromSeconds(1));
+
+        var now = Start(startUp: startUp).Restored();
+
+        Assert.Equal((PlayerState.Paused, TimeSpan.FromSeconds(1), null), (now.State, now.Position, now.OutputLoss));
+    }
+
+    [Fact]
+    public async Task A_position_after_the_end_of_the_file_is_not_kept_without_a_device_either()
+    {
+        await Start().Library.SaveNowPlayingAsync(new SavedNowPlaying(
+            [new(null, TaggedMedia.Mp3(_folder, "short.mp3", new TestTags(Title: "Short")))],
+            new SavedPlayback(0, Path.Combine(_folder, "short.mp3"), TimeSpan.FromSeconds(60), SavedPlaybackState.Paused)));
+
+        var second = Start(startUp: StartUpMode.ResumePosition, devices: []);
+
+        second.Restored();
+        await second.NowPlaying.PlayRandomAsync([]);
+        Assert.Equal((PlayerState.Stopped, TimeSpan.Zero, true), (second.Now.State, second.Now.Position, second.Now.HasPlayableEntry));
     }
 
     [Fact]

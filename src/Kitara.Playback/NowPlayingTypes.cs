@@ -128,7 +128,7 @@ public sealed record NowPlayingSnapshot(
     /// </summary>
     public SharedFallback? SharedFallback { get; init; }
 
-    /// <summary>Why playback paused by itself, for as long as it stays paused or until another output device is chosen; else null. Each time is another object.</summary>
+    /// <summary>Why playback is paused without an output, for as long as it stays paused or until another output device is chosen; else null. Each time is another object.</summary>
     public OutputLoss? OutputLoss { get; init; }
 
     /// <summary>As <see cref="PlayerSnapshot.OutputChoice"/>.</summary>

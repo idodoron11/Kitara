@@ -57,7 +57,7 @@ public sealed record AudioFileInfo(string Path, string Codec, int SampleRate, in
 
 /// <summary>The typed result of <see cref="IAudioEngine.Open"/>.</summary>
 /// <param name="Error">None, or why the file could not be opened.</param>
-/// <param name="File">What was opened; null when <paramref name="Error"/> is not None.</param>
+/// <param name="File">What was opened, or would have been with an output that works; null when the file itself could not be opened.</param>
 /// <param name="Message">A human-readable detail (FFmpeg's or the device's message), or null.</param>
 public sealed record AudioOpenResult(AudioError Error, AudioFileInfo? File, string? Message)
 {

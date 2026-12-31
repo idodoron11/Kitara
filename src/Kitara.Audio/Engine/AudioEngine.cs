@@ -123,7 +123,7 @@ public sealed partial class AudioEngine : IAudioEngine
         if (!output.Succeeded)
         {
             decoder.Dispose();
-            return OpenFailed(path, AudioOpenResult.Failed(ErrorOf(output), $"The output device could not be opened ({output.Error})."));
+            return OpenFailed(path, new AudioOpenResult(ErrorOf(output), opened.File, $"The output device could not be opened ({output.Error})."));
         }
 
         var configured = ConfigureDecoder(path, decoder, output.Format.SampleRate);

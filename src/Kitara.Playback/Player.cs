@@ -660,7 +660,23 @@ public sealed partial class Player : IPlayer
         _equaliser = equaliser;
         _engine.TryExclusiveAgain();
         _startsAnew = true; // when it plays
-        if (OpenFile(path) is not { } file) return;
+        var opened = OpenInEngine(path);
+        if (opened is { Error: AudioError.NoOutputDevice or AudioError.OutputFailed, File: { } known } && position > TimeSpan.Zero && (known.Duration == TimeSpan.Zero || position < known.Duration))
+        {
+            // The file is fine: it waits there for an output, as after a lost one.
+            _resumesAt = position;
+            Volatile.Write(ref _current, new PlayerSnapshot(PlayerState.Paused, path, known.Duration, position, null) { OpenId = _openId });
+            SayWhyNothingPlays();
+            return;
+        }
+
+        if (!opened.Succeeded)
+        {
+            FailToOpen(path, opened);
+            return;
+        }
+
+        var file = opened.File!;
         // A seek to the end would end the file.
         if (file.Duration == TimeSpan.Zero || position < file.Duration) _engine.Seek(position);
         var reached = _engine.Position;
@@ -712,7 +728,7 @@ public sealed partial class Player : IPlayer
                 Fail(error);
                 break;
             case PlayerState.Paused when IsWithoutOutput:
-                GoOnWithOutput(_fades.Resume);
+                GoOnWithOutput(_fades.Resume, keepsPlace: true);
                 SayWhyNothingPlays();
                 break;
             case PlayerState.Paused when _fade is { Then: AfterFade.Switch } or { SeekTo: not null }:
