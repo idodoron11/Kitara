@@ -112,12 +112,10 @@ public abstract class OverlapTestBase : IDisposable
         }
     }
 
-    /// <summary>Counts how often a prepared file was let start by itself, and how often one that was asked for beside another.</summary>
+    /// <summary>Counts how often a file that was asked for was started beside another.</summary>
     private protected sealed class CountingEngine(IAudioEngine inner) : ForwardingEngine(inner)
     {
-        private int _lets, _starts;
-
-        public int Lets => Volatile.Read(ref _lets);
+        private int _starts;
 
         public int Starts => Volatile.Read(ref _starts);
 
@@ -147,12 +145,6 @@ public abstract class OverlapTestBase : IDisposable
             Starting?.Invoke();
             base.CrossfadeToPrepared(crossfade);
             Interlocked.Increment(ref _starts);
-        }
-
-        public override void JoinPrepared(Crossfade? crossfade)
-        {
-            base.JoinPrepared(crossfade);
-            Interlocked.Increment(ref _lets);
         }
     }
 

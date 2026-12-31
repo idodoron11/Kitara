@@ -11,7 +11,16 @@ internal abstract class ForwardingEngine(IAudioEngine inner) : IAudioEngine
 
     public virtual Task<AudioOpenResult> PrepareNextAsync(string path, IFileEqualiser? equaliser) => inner.PrepareNextAsync(path, equaliser);
 
-    public virtual void JoinPrepared(Crossfade? crossfade) => inner.JoinPrepared(crossfade);
+    /// <summary>How often a prepared file was let start by itself.</summary>
+    public int Lets => Volatile.Read(ref _lets);
+
+    private int _lets;
+
+    public virtual void JoinPrepared(Crossfade? crossfade)
+    {
+        inner.JoinPrepared(crossfade);
+        Interlocked.Increment(ref _lets);
+    }
 
     public virtual bool HoldJoin() => inner.HoldJoin();
 
@@ -157,16 +166,6 @@ internal sealed class BreakingEngine(IAudioEngine inner) : ForwardingEngine(inne
     public void BreakFile(string path) => _broke?.Invoke(this, new AudioFailedEventArgs(AudioError.CorruptFile, "broke", path));
 
     private volatile bool _failsToPlayOnce;
-    private int _lets;
-
-    /// <summary>How often a prepared file was let start by itself.</summary>
-    public int Lets => Volatile.Read(ref _lets);
-
-    public override void JoinPrepared(Crossfade? crossfade)
-    {
-        base.JoinPrepared(crossfade);
-        Interlocked.Increment(ref _lets);
-    }
 
     /// <summary>The next time that the output is to start, it doesn't.</summary>
     public bool FailsToPlayOnce { set => _failsToPlayOnce = value; }
