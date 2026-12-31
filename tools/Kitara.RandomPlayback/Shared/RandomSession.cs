@@ -1,0 +1,334 @@
+using System.Diagnostics;
+using System.Globalization;
+using Kitara.Audio;
+using Kitara.Playback;
+
+namespace Kitara.RandomPlayback;
+
+/// <summary>Kitara did something else than expected, or nothing at all.</summary>
+/// <param name="isHang">It didn't come back from a command, so it can't be closed either.</param>
+internal sealed class PlaybackFault(string message, bool isHang) : Exception(message)
+{
+    public bool IsHang { get; } = isHang;
+}
+
+/// <summary>
+/// Gives random commands to Now Playing, over the real Library, player and Audio engine, and compares what it says after each of them with what is <see cref="Expected"/>.
+/// How playback goes on between them is for the one that derives from this: as fast as it is taken, or in real time.
+/// </summary>
+internal abstract class RandomSession : IDisposable
+{
+    /// <summary>How long Kitara may take for one command, or to say what is expected of it. A hang is found by that, so it is far longer than a busy computer needs.</summary>
+    protected static readonly TimeSpan Limit = TimeSpan.FromSeconds(30);
+
+    private const int MostEntries = 30;
+
+    private readonly int _seed;
+    private readonly IReadOnlyList<Song> _songs;
+    private readonly IDevices _devices;
+    private readonly Queue<string> _log = [];
+    private int _step;
+
+    protected RandomSession(int seed, IReadOnlyList<Song> songs, IDevices devices)
+    {
+        (_seed, _songs, _devices) = (seed, songs, devices);
+        devices.Present = [PretendedDevices.Speakers, PretendedDevices.Monitor, .. PretendedDevices.ToChoose];
+    }
+
+    /// <summary>What is given the commands. Set by the one that derives from this, before the first of them.</summary>
+    protected NowPlaying NowPlaying { get; init; } = null!;
+
+    protected Player Player { get; init; } = null!;
+
+    protected Expected Expected { get; set; } = new();
+
+    /// <summary>How much Now Playing's position may be off in seconds, beside what isn't known of it.</summary>
+    protected abstract double Tolerance { get; }
+
+    /// <summary>How near the start of an Entry nobody can say which one plays.</summary>
+    protected abstract double Margin { get; }
+
+    /// <summary>What was done so far, the last commands of it.</summary>
+    public string Log => string.Join(Environment.NewLine, _log);
+
+    /// <summary>The last command, for what happens beside it.</summary>
+    public string LastCommand { get; private set; } = "nothing yet";
+
+    public int Step => _step;
+
+    // ------------------------------------------------------------------ for the one that derives from this
+
+    /// <summary>What is expected at this moment; null when the start of another Entry is too near to say.</summary>
+    protected abstract Expected? ExpectedNow();
+
+    /// <summary>What the output does that isn't as expected, as far as that is known; null when nothing is.</summary>
+    protected virtual string? FindDifference(Expected expected) => null;
+
+    /// <summary>The system's default device now.</summary>
+    protected CaptureDevice DefaultDevice { get; private set; } = PretendedDevices.Speakers;
+
+    /// <summary>All was as expected, with Now Playing at this position.</summary>
+    protected virtual void Agreed(Expected now, double position) => Expected = now;
+
+    /// <summary>A command is about to be chosen: <see cref="Expected"/> has to be about now.</summary>
+    protected virtual void CatchUp() { }
+
+    /// <summary>What went wrong inside Kitara, which only its log tells: that goes there.</summary>
+    protected ErrorLog Errors { get; } = new();
+
+    /// <summary>The last command has been given, and all that it asks for has been done.</summary>
+    protected virtual void Given() { }
+
+    /// <summary>Playback goes on for at least so long, and until it is certain which Entry plays then.</summary>
+    protected abstract void GoOn(double seconds);
+
+    // ------------------------------------------------------------------ the commands
+
+    public void Run(IEnumerable<Command> commands)
+    {
+        foreach (var command in commands)
+        {
+            _step++;
+            try
+            {
+                if (Prepare(command) is not { } prepared) continue;
+                var (what, act) = prepared;
+                LastCommand = what;
+                Note($"{_step}: {what}, {command.Seconds.ToString("0.###", CultureInfo.InvariantCulture)} s");
+                act();
+                Settle($"'{what}'");
+                Given();
+                Check();
+                if (command.Seconds > 0)
+                {
+                    GoOn(command.Seconds);
+                    Check();
+                }
+
+                if (Errors.First is { } error) throw new PlaybackFault($"After {what} Kitara logged {error}", isHang: false);
+            }
+            catch (PlaybackFault fault)
+            {
+                throw new PlaybackFault($"{fault.Message}{Environment.NewLine}Seed {_seed}, step {_step}. Expected: {Expected}{Environment.NewLine}The last commands:{Environment.NewLine}{Log}", fault.IsHang);
+            }
+        }
+    }
+
+    private void Note(string line)
+    {
+        _log.Enqueue(line);
+        if (_log.Count > 40) _log.Dequeue();
+    }
+
+    /// <summary>Waits until Now Playing and the player have done all that was asked of them.</summary>
+    protected void Settle(string after)
+    {
+        Wait(NowPlaying.QueueLastAsync([]), "Now Playing");
+        Wait(Player.HoldNextAsync(), "The player");
+        Wait(NowPlaying.QueueLastAsync([]), "Now Playing"); // which lets the next Entry start again
+
+        void Wait(Task task, string who)
+        {
+            if (!task.Wait(Limit)) throw new PlaybackFault($"{who} hangs: {after} wasn't done within {Limit.TotalSeconds} s. The player: {Player.Current}", isHang: true);
+        }
+    }
+
+    /// <summary>Waits until Now Playing says what is expected. It says some of it a moment later than it is so: a position every 100 ms, and a lost device once that is known.</summary>
+    protected void Check()
+    {
+        var clock = Stopwatch.StartNew();
+        string? difference = null;
+        while (clock.Elapsed < Limit)
+        {
+            var now = NowPlaying.Current;
+            if (ExpectedNow() is { } expected)
+            {
+                difference = expected.FindDifference(now, Tolerance) ?? FindDifference(expected);
+                if (difference is null)
+                {
+                    Agreed(expected, now.Position.TotalSeconds);
+                    return;
+                }
+            }
+
+            Thread.Sleep(2);
+        }
+
+        throw new PlaybackFault($"After {LastCommand} {difference}, for {Limit.TotalSeconds} s. The player: {Player.Current}", isHang: false);
+    }
+
+    /// <summary>Has the playing Entry get past its end, or the start of the next in a crossfade, if that is as near as this.</summary>
+    private void KeepFromEnd(double seconds)
+    {
+        while (Expected.UntilPastEnd(seconds, Margin) is > 0 and var until)
+        {
+            GoOn(until);
+            Check();
+        }
+    }
+
+    /// <summary>What a command is now, or null when it can't be given: what it says, and what gives it and then expects what it leads to.</summary>
+    private (string What, Action Act)? Prepare(Command command)
+    {
+        KeepFromEnd(command.Kind switch
+        {
+            CommandKind.Pause or CommandKind.PlayOrPause => Expected.FadeOfPause + 0.1,
+            _ => 0.05,
+        });
+        CatchUp();
+        var (a, b) = (command.A, command.B);
+        var expected = Expected;
+        var entries = expected.Entries;
+        var isOpen = expected.State is PlayerState.Playing or PlayerState.Paused;
+        ExpectedEntry? any = entries.Count == 0 ? null : Pick(entries, a);
+        switch (command.Kind)
+        {
+            case CommandKind.PlayNow:
+                var count = 6 + (int)(b * 10);
+                var random = new Random((int)(a * int.MaxValue));
+                Song[] list = [.. Enumerable.Range(0, count).Select(_ => _songs[random.Next(_songs.Count)])];
+                var start = (int)(command.C * count);
+                return ($"play {Names(list)} from {start + 1}", () =>
+                {
+                    Do(NowPlaying.PlayNowAsync([.. list.Select(song => song.Track)], start));
+                    expected.PlayNow(list, start);
+                });
+            case CommandKind.PlayEntry when any is not null:
+                return ($"play Entry {entries.IndexOf(any) + 1}, {any}", () =>
+                {
+                    NowPlaying.PlayEntry(any.Id!.Value);
+                    expected.PlayEntry(any);
+                });
+            case CommandKind.Next: return ("next", () => { NowPlaying.Next(); expected.SkipToNext(); });
+            case CommandKind.Previous when expected.Restarts(Margin + Tolerance + 0.1) is not null:
+                return ("previous", () => { NowPlaying.Previous(); expected.SkipToPrevious(); });
+            case CommandKind.Play: return ("play", () => { NowPlaying.Play(); expected.Play(); });
+            case CommandKind.Pause: return ("pause", () => { NowPlaying.Pause(); expected.Pause(); });
+            case CommandKind.PlayOrPause:
+                return ("play or pause", () =>
+                {
+                    NowPlaying.TogglePlayPause();
+                    if (expected.State == PlayerState.Playing) expected.Pause();
+                    else expected.Play();
+                });
+            case CommandKind.Stop: return ("stop", () => { NowPlaying.Stop(); expected.Stop(); });
+            case CommandKind.Seek when isOpen: return Seek(a * (expected.Playing!.Song.PlaysFor - 0.7));
+            case CommandKind.SeekNearEnd when isOpen: return Seek(Math.Max(0, expected.Playing!.Song.PlaysFor - 0.7 - (a * 4)));
+            case CommandKind.QueueNext when entries.Count < MostEntries:
+                Song[] next = b < 0.7 ? [Pick(_songs, a)] : [Pick(_songs, a), Pick(_songs, command.C)];
+                return ($"queue {Names(next)} next", () => { Do(NowPlaying.QueueNextAsync([.. next.Select(song => song.Track)])); expected.QueueNext(next); });
+            case CommandKind.QueueLast when entries.Count < MostEntries:
+                var last = Pick(_songs, a);
+                return ($"queue {last.Name} last", () => { Do(NowPlaying.QueueLastAsync([last.Track])); expected.QueueLast([last]); });
+            case CommandKind.Remove when entries.Count > 4:
+                ExpectedEntry[] taken = [.. new[] { Pick(entries, a), Pick(entries, b) }.Distinct().Where(entry => entry != expected.Playing)];
+                return taken.Length == 0 ? null : Remove(taken);
+            case CommandKind.RemovePlaying when entries.Count > 4 && isOpen: return Remove([expected.Playing!]);
+            case CommandKind.Move when expected.Queued.Count == 0 && entries.Count > 2:
+                ExpectedEntry? after = b < 0.1 ? null : Pick(entries, b);
+                if (after == any) return null;
+                return ($"move Entry {entries.IndexOf(any!) + 1}, {any}, to after {(after is null ? 0 : entries.IndexOf(after) + 1)}", () =>
+                {
+                    NowPlaying.Move([any!.Id!.Value], after?.Id);
+                    expected.Move(any, after);
+                });
+            case CommandKind.Repeat:
+                var repeat = (RepeatMode)(int)(a * 3);
+                return ($"repeat {repeat}", () => { NowPlaying.SetRepeat(repeat); expected.Repeat = repeat; });
+            case CommandKind.StopAfter when isOpen: return ("stop after this one", () => { NowPlaying.ToggleStopAfterCurrent(); expected.ToggleStopAfterCurrent(); });
+            case CommandKind.MoveFile when _songs.Single(song => song.Fate == SongFate.Moving) is var moving && expected.CanMoveFile(moving):
+                return ($"move the file of {moving.Name}", () => moving.Move(expected.MoveFile(moving)));
+            case CommandKind.Volume:
+                var gain = 0.2 + (0.8 * a);
+                return ($"volume {gain:0.00}", () => NowPlaying.SetVolume(gain));
+            case CommandKind.Equaliser: return Equaliser(a, b, command.C);
+            case CommandKind.Crossfade:
+                var crossfade = a < 0.3 ? null : new CrossfadeSettings(TimeSpan.FromSeconds(1 + (int)(b * 3)), TimeSpan.FromSeconds(Math.Round(command.C, 1)), ExceptAlbums: true, WhenSkipping: a > 0.6);
+                return (crossfade is null ? "crossfade off" : $"crossfade {crossfade.Period.TotalSeconds} s, {crossfade.FadeIn.TotalSeconds} s, when skipping: {crossfade.WhenSkipping}", () =>
+                {
+                    NowPlaying.SetCrossfade(crossfade);
+                    expected.Crossfade = crossfade;
+                });
+            case CommandKind.SmoothFades:
+                return ($"smooth fades {a < 0.6}", () => { NowPlaying.SetSmoothFades(a < 0.6); expected.HasSmoothFades = a < 0.6; });
+            case CommandKind.Buffer:
+                var length = TimeSpan.FromSeconds(a < 0.4 ? 1 : 2 + (int)(b * 29));
+                return ($"buffer {length.TotalSeconds} s", () => NowPlaying.SetBufferLength(length));
+            case CommandKind.Device:
+                var device = a < 0.25 ? null : Pick(PretendedDevices.ToChoose, b);
+                return Choose(device, isExclusive: device is not null && command.C < 0.6, expected.FixedRate);
+            case CommandKind.FixedRate:
+                return Choose(expected.Chosen, expected.IsExclusive, a < 0.3 ? null : new FixedRate(b < 0.3 ? 44100 : b < 0.7 ? 48000 : 96000, OnlyFromHigher: command.C < 0.5));
+            case CommandKind.Unplug:
+                // Mostly the one that plays, as the others make no difference.
+                var gone = b < 0.8 && expected.Chosen is { } chosen ? chosen : Pick(PretendedDevices.ToChoose, a);
+                if (!expected.IsPluggedIn(gone)) return null;
+                return ($"unplug {gone.Device.Name}", () => { _devices.Unplug(gone, null); expected.Unplug(gone); });
+            case CommandKind.PlugIn when PretendedDevices.ToChoose.FirstOrDefault(each => !expected.IsPluggedIn(each)) is { } back && expected.CanPlugIn(back):
+                return ($"plug in {back.Device.Name}", () =>
+                {
+                    expected.PlugIn(back);
+                    _devices.Present = AllPresent();
+                });
+            case CommandKind.OtherDefault: return ($"the default device is {OtherDefault.Device.Name}", () => { _devices.MakeDefault(TakeOtherDefault()); expected.ChangeDefault(isLost: false); });
+            case CommandKind.UnplugDefault:
+                return ($"unplug the default device, {OtherDefault.Device.Name} takes its place", () =>
+                {
+                    var before = DefaultDevice;
+                    _devices.Unplug(before, TakeOtherDefault());
+                    expected.ChangeDefault(isLost: true);
+                    _devices.Present = AllPresent(); // it is there again, but not the default one
+                });
+            default: return null;
+        }
+
+        (string, Action) Seek(double seconds)
+        {
+            var place = TimeSpan.FromSeconds(Math.Round(seconds, 3));
+            return ($"seek to {place.TotalSeconds}", () => { NowPlaying.Seek(place); expected.Seek(place.TotalSeconds); });
+        }
+
+        (string, Action) Remove(ExpectedEntry[] taken)
+        {
+            EntryId[] ids = [.. taken.Select(entry => entry.Id!.Value)];
+            return ($"remove {string.Join(" and ", taken.Select(entry => $"Entry {entries.IndexOf(entry) + 1}, {entry}"))}", () => { NowPlaying.Remove(ids); expected.Remove(taken); });
+        }
+
+        (string, Action) Choose(CaptureDevice? device, bool isExclusive, FixedRate? rate) =>
+            ($"use {device?.Device.Name ?? "the default device"}{(isExclusive ? " exclusively" : "")}{(rate is { } at ? $" at {at.SampleRate}{(at.OnlyFromHigher ? " from higher rates" : "")}" : "")}", () =>
+            {
+                NowPlaying.SetOutputDevice(device?.Device, isExclusive, rate);
+                expected.ChooseDevice(device, isExclusive, rate);
+            });
+    }
+
+    private CaptureDevice OtherDefault => DefaultDevice == PretendedDevices.Speakers ? PretendedDevices.Monitor : PretendedDevices.Speakers;
+
+    private CaptureDevice TakeOtherDefault() => DefaultDevice = OtherDefault;
+
+    private IReadOnlyList<CaptureDevice> AllPresent() =>
+        [PretendedDevices.Speakers, PretendedDevices.Monitor, .. PretendedDevices.ToChoose.Where(Expected.IsPluggedIn)];
+
+    private (string, Action)? Equaliser(double a, double b, double c)
+    {
+        if (a < 0.2) return ("equaliser off", () => NowPlaying.SetEqualiser(null));
+        if (a < 0.35) return ("the playing Track has the chosen curve", NowPlaying.UseChosenCurve);
+        if (a < 0.6) return ("equaliser by genre", () => NowPlaying.SetEqualiser(new EqualiserChoice(null, EqualiserPresets.BuiltIn)));
+        var gains = new double[b < 0.5 ? 10 : 15];
+        var random = new Random((int)(c * int.MaxValue));
+        for (var i = 0; i < gains.Length; i++) gains[i] = Math.Round((random.NextDouble() * 20) - 10, 1);
+        return ($"equaliser with {gains.Length} bands", () => NowPlaying.SetEqualiser(new EqualiserChoice(new EqualiserCurve(-3, gains), EqualiserPresets.BuiltIn)));
+    }
+
+    private static T Pick<T>(IReadOnlyList<T> from, double at) => from[(int)(at * from.Count)];
+
+    private static string Names(IEnumerable<Song> songs) => string.Concat(songs.Select(song => song.Name));
+
+    /// <summary>Waits for a command that says when it is done.</summary>
+    private void Do(Task command)
+    {
+        if (!command.Wait(Limit)) throw new PlaybackFault($"Now Playing hangs: '{LastCommand}' wasn't done within {Limit.TotalSeconds} s. The player: {Player.Current}", isHang: true);
+    }
+
+    public abstract void Dispose();
+}
