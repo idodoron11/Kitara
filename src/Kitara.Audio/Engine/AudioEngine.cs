@@ -21,6 +21,9 @@ public sealed partial class AudioEngine : IAudioEngine
     /// </summary>
     private const int ChunksPerSecond = 10;
 
+    /// <summary>How long a producer may take to end before its file is left behind, which it then closes itself: longer than any read that doesn't hang.</summary>
+    private static readonly TimeSpan ReadingLimit = TimeSpan.FromMilliseconds(100);
+
     private readonly IAudioOutput _output;
     private readonly ILogger<AudioEngine> _logger;
     private volatile OpenedFile? _file; // the open one; changes under _positionLock, and while a producer runs under _endLock too
@@ -46,7 +49,7 @@ public sealed partial class AudioEngine : IAudioEngine
     private Overlap? _overlap; // how it joins, while it does; null for directly after the end
 
     private readonly Lock _lengthLock = new();
-    private readonly List<Thread> _fileThreads = []; // that open a file or count its length, also for earlier files; the controlling thread's
+    private readonly List<Thread> _fileThreads = []; // that open a file, count its length or were left with it, also for earlier files; the controlling thread's
 
     private readonly Lock _positionLock = new();
 
@@ -88,6 +91,9 @@ public sealed partial class AudioEngine : IAudioEngine
         }
     }
 
+    /// <summary>For tests: called before a file is read on, with its path, on the thread that reads it. As long as it doesn't return, the source hangs.</summary>
+    internal Action<string>? Reading { get; set; }
+
     public bool IsFadedOut => _output.IsFadedOut;
 
     public bool HasEnded => _file?.Producer.HasEnded ?? false;
@@ -110,7 +116,7 @@ public sealed partial class AudioEngine : IAudioEngine
 
     public AudioOpenResult Open(string path, IFileEqualiser? equaliser = null)
     {
-        Close();
+        CloseAll(); // a file that was left with a hanging disk holds up no other
 
         var reading = new CancellationTokenSource();
         var opened = FFmpegDecoder.Open(path, reading.Token, out var decoder);
@@ -439,9 +445,8 @@ public sealed partial class AudioEngine : IAudioEngine
         }
 
         if (_file is not { } old || _next is null) throw new InvalidOperationException("Nothing is prepared.");
-        old.StopProducer();
         MakeNextTheOpenFile(playNow: true);
-        CloseFile(old);
+        LeaveFile(old);
         return AudioError.None;
     }
 
@@ -465,6 +470,26 @@ public sealed partial class AudioEngine : IAudioEngine
         }
     }
 
+    /// <summary>
+    /// Has nothing more of the file go to its deck, and closes it; or, when its disk holds up its producer, leaves that to its producer, whose thread
+    /// <see cref="Close"/> waits for.
+    /// </summary>
+    private void LeaveFile(OpenedFile file)
+    {
+        if (file.IsLeft) return;
+        CancelLengthCount(file);
+        var isStopped = file.Producer.LeaveFile();
+        file.LeaveDeck();
+        if (isStopped)
+        {
+            CloseFile(file);
+            return;
+        }
+
+        file.Producer.CloseWhenStopped();
+        if (!file.Producer.Thread!.Join(ReadingLimit)) _fileThreads.Add(file.Producer.Thread);
+    }
+
     /// <summary>Closes a file whose producer has stopped.</summary>
     private void CloseFile(OpenedFile file)
     {
@@ -480,9 +505,7 @@ public sealed partial class AudioEngine : IAudioEngine
         (_loading, _next) = (null, null);
         foreach (var file in dropped)
         {
-            if (file is null) continue;
-            file.StopProducer(); // one that waits can have been in the deck before
-            CloseFile(file);
+            if (file is not null) LeaveFile(file);
         }
     }
 
@@ -592,6 +615,13 @@ public sealed partial class AudioEngine : IAudioEngine
         var thread = Thread.CurrentThread;
         if (thread == _file?.Producer.Thread || thread == _next?.Producer.Thread || thread == _fading?.Producer.Thread || _fileThreads.Contains(thread))
             throw new InvalidOperationException("Close the engine from the controlling thread, not from an Audio event handler.");
+        CloseAll();
+        JoinFileThreads(); // last: the sound has stopped by now, also when a slow disk holds one up
+    }
+
+    /// <summary>As <see cref="Close"/>, but without waiting for the threads that a slow disk holds up.</summary>
+    private void CloseAll()
+    {
         _isCut = false;
         KeepFromJoining();
         DropPrepared();
@@ -601,16 +631,13 @@ public sealed partial class AudioEngine : IAudioEngine
             LetExclusiveDevicePlayOut();
             _fading?.LeaveDeck();
             _fading = null;
-            file.StopProducer();
-            CancelLengthCount(file);
+            LeaveFile(file);
             _isRunning = false;
             lock (_positionLock) (_file, _heldPosition) = (null, null);
             CloseOutput();
             _sampleRate = 0;
             _exclusiveDevice = null;
-            CloseFile(file);
         }
-        JoinFileThreads(); // last: the sound has stopped by now, also when a slow disk holds one up
     }
 
     public void Dispose()

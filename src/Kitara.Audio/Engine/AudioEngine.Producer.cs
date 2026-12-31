@@ -193,6 +193,22 @@ public sealed partial class AudioEngine
             lock (_deckLock) _hasLeftDeck = true;
         }
 
+        /// <summary>The file is left. True when this one has stopped, or never ran, so that it doesn't close the file: whoever asks does.</summary>
+        public bool LeaveFile()
+        {
+            lock (_deckLock)
+            {
+                file.IsLeft = true;
+                return _hasFinished || (Thread is null && _before?.Thread is not { IsAlive: true });
+            }
+        }
+
+        /// <summary>For a file that was left: one that never ran begins only to wait for the one before it, and to close the file then.</summary>
+        public void CloseWhenStopped()
+        {
+            if (Thread is null) Start(opensAgain: true);
+        }
+
         public void StopAndJoin()
         {
             RequestStop();
@@ -337,6 +353,7 @@ public sealed partial class AudioEngine
         {
             if (_frames != 0 || _endOfFile) return;
             _offset = 0;
+            engine.Reading?.Invoke(file.Path);
             _frames = file.Decoder.Read(_buffer);
             _endOfFile = _frames == 0;
         }
