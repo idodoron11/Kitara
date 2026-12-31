@@ -64,11 +64,17 @@ public sealed class ClosingTests : FadeTestBase
         var back = new CaptureDevice(gone, Rate);
         _capture.Devices = [_speakers, back];
 
+        WaitUntil(() => _output.HasFrames(4 * RampFrames), "there is enough to fall silent with");
+        var asked = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _breaking.FadingOut = asked.SetResult;
+
         _player.Play();
-        ListenUntil(() => _player.Current.State == PlayerState.Playing, "it plays");
+        await asked.Task.WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken); // else the test takes the whole fade before the player gets to it
+        ListenToSilence();
+        WaitUntil(() => _player.Current.State == PlayerState.Playing, "it plays");
 
         Assert.Equal(back, _capture.OpenDevice);
-        Assert.InRange(_heard.FindIndex(heard => heard.Gain == 0), Rate, Rate + (Rate * 80 / 1000)); // sooner than the fade of a stop
+        Assert.InRange(_heard.Count, Rate, Rate + RampFrames); // not the fade of a stop
     }
 
     /// <summary>Disposes the player on another thread, until the cut was asked for, with enough in the deck to hear all of it.</summary>

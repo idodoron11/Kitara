@@ -47,9 +47,13 @@ public sealed class BufferLengthTests : IDisposable
     /// <summary>While the source stalls nothing more reaches either deck; and it can break after so many frames.</summary>
     private sealed class SlowOutput(IAudioOutput inner) : ListenedOutput(inner)
     {
+        private readonly ThreadLocal<int> _writtenHere = new();
         private int _opened;
 
         public volatile bool Stalls;
+
+        /// <summary>What this thread wrote. The engine reads ahead on another one.</summary>
+        public int WrittenHere => _writtenHere.Value;
 
         public bool HasNoMemory { get; set; }
 
@@ -74,7 +78,13 @@ public sealed class BufferLengthTests : IDisposable
 
         public override int Write(ReadOnlySpan<float> interleavedFrames, int deck)
         {
-            if (Stalls) return 0;
+            var written = Stalls ? 0 : WriteUnlessBroken(interleavedFrames, deck);
+            _writtenHere.Value += written;
+            return written;
+        }
+
+        private int WriteUnlessBroken(ReadOnlySpan<float> interleavedFrames, int deck)
+        {
             if (deck != 0) return base.Write(interleavedFrames, deck);
             var left = BreaksAt - ReadPosition(0) - LeftIn(0);
             if (left <= 0) throw new IOException("The disk has gone.");
@@ -189,11 +199,10 @@ public sealed class BufferLengthTests : IDisposable
     public void A_file_starts_before_the_long_buffer_is_full()
     {
         _engine.BufferLength = Long;
-        _output.Stalls = false;
-        Assert.Equal(AudioError.None, _engine.Open(Write()).Error);
-        _output.Stalls = true; // what the open waited for is there, and at most what was read since
-        Assert.InRange(_output.LeftIn(0), Rate, (30 * Rate) - 1);
 
+        Assert.Equal(AudioError.None, _engine.Open(Write()).Error);
+
+        Assert.InRange(_output.WrittenHere, Rate, Rate + (Rate / 10)); // that is what the open took time for: a second, however far the engine reads by itself meanwhile
         Assert.Equal(AudioError.None, _engine.Play());
         Take(Rate);
         AssertHeardWithoutGap(Rate);

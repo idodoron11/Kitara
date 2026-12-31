@@ -190,6 +190,42 @@ public sealed class OutputLossTests(FadeTestBase.Files files) : FadeTestBase(fil
         AssertPosition(_heard.Count / (double)Rate);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_loss_while_play_fades_in_keeps_the_place(bool isChosen)
+    {
+        _player.SetSmoothFades(true);
+        if (isChosen) await PlayOnHeadphonesAsync();
+        else await PlayAsync();
+        Do(player => player.Pause(), PlayerState.Paused);
+        ListenUntil(() => _capture.IsFadedOut, "it is silent");
+        await SettleAsync();
+        Do(player => player.Play(), PlayerState.Playing);
+        Listen(Rate / 10);
+        Assert.InRange(_last.Gain, 0.01, 0.9); // in the middle of the fade
+        var place = _heard.Count(heard => heard.Gain > 0) + 1; // one frame at the bottom of the fade is silent
+
+        if (isChosen)
+        {
+            Unplug(_headphones);
+            WaitForPause("Headphones");
+            Assert.Equal(place, _player.Current.Position.TotalSeconds * Rate, 2.0);
+            Do(player => player.Play(), PlayerState.Playing);
+        }
+        else
+        {
+            Unplug(_speakers, nextDefault: _headphones);
+            WaitUntil(() => _capture.OpenDevice == _headphones, "it has moved");
+            Assert.Equal(PlayerState.Playing, _player.Current.State);
+        }
+
+        var from = _heard.Count;
+        ListenUntil(() => _heard.Count > from && _last.Gain == 1, "it plays in full");
+        var first = _heard.Skip(from).First(heard => heard.Gain > 0);
+        Assert.InRange(first.Frame, (place - 3) % Files.Period, (place + 3) % Files.Period);
+    }
+
     [Fact]
     public async Task A_loss_while_a_seek_waits_for_silence_pauses_at_the_place_asked_for()
     {

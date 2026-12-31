@@ -645,7 +645,7 @@ public sealed partial class NowPlaying : INowPlaying
         _list.LetGoOfRemoved();
         _next = null; // the player discards it
         _player.Stop();
-        _followFrom++; // what the player still raises is about files that are over
+        _followFrom = Math.Max(_followFrom, _player.Current.OpenId) + 1; // what the player still raises is about files that are over, also when the last one was opened again for another output
         var isSame = _playing?.Entry.Id == _list.Playing?.Id;
         if (!isSame) _playing = _list.Playing is { } playing ? new PlayingEntry(playing, FieldsOf(playing)) : null;
         _playerState = new PlayerSnapshot(
