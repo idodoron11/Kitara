@@ -3,19 +3,22 @@ using Kitara.Audio;
 namespace Kitara.RandomPlayback;
 
 /// <summary>
-/// The null output, which takes sound in real time and makes none, as if it were several devices. What is asked of a device is answered here; the sound goes to the null output at the
-/// rate that the device would run at. It also adds up what a listener would have missed, which the output itself forgets whenever it is opened.
+/// The null output, which takes sound in real time and makes none, as if it were several devices. What is asked of a device is answered here; the sound goes to the null output, which
+/// runs at 48 kHz in shared mode and at any rate in exclusive mode. It also adds up what a listener would have missed, which the output itself forgets whenever it is opened.
 /// </summary>
 internal sealed class NullDevices : IAudioOutput, IDevices
 {
     private readonly NullAudioOutput _inner = new();
     private readonly Lock _lock = new();
+    private readonly AudioDevice _null; // exclusive mode is only for a device that is named
     private IReadOnlyList<CaptureDevice> _present = [];
     private CaptureDevice? _default, _open;
-    private bool _isOpenedAsDefault, _isExclusive;
+    private bool _isOpenedAsDefault;
     private volatile bool _isLost;
     private long _lastUnderrun; // frames, since the output was opened
     private double _underrun; // seconds, since the start
+
+    public NullDevices() => _null = _inner.ListDevices()![0];
 
     public IAudioOutput Output => this;
 
@@ -81,7 +84,7 @@ internal sealed class NullDevices : IAudioOutput, IDevices
 
     public bool SupportsExclusive => true;
 
-    public AudioFormat Format => _open is null ? default : _inner.Format with { IsExclusive = _isExclusive };
+    public AudioFormat Format => _open is null ? default : _inner.Format;
 
     public bool HasFailed => _isLost || _inner.HasFailed;
 
@@ -95,12 +98,12 @@ internal sealed class NullDevices : IAudioOutput, IDevices
         }
     }
 
-    public AudioOutputResult Open(AudioFormat format, AudioDevice? device = null) => OpenOn(device, format, rate => _inner.Open(new AudioFormat(rate, format.Channels)));
+    public AudioOutputResult Open(AudioFormat format, AudioDevice? device = null) => OpenOn(device, format, to => _inner.Open(format, to));
 
     public AudioOutputResult Reopen(AudioDevice? device = null, int sampleRate = 0, bool isExclusive = false) =>
-        OpenOn(device, new AudioFormat(sampleRate, 2, isExclusive), rate => _inner.Reopen(sampleRate: rate));
+        OpenOn(device, new AudioFormat(sampleRate, 2, isExclusive), to => _inner.Reopen(to, sampleRate, isExclusive));
 
-    private AudioOutputResult OpenOn(AudioDevice? device, AudioFormat format, Func<int, AudioOutputResult> open)
+    private AudioOutputResult OpenOn(AudioDevice? device, AudioFormat format, Func<AudioDevice?, AudioOutputResult> open)
     {
         lock (_lock)
         {
@@ -113,11 +116,11 @@ internal sealed class NullDevices : IAudioOutput, IDevices
                 : AudioOutputError.None;
             if (error == AudioOutputError.NoOutputDevice) _inner.Close();
             if (error != AudioOutputError.None) return new AudioOutputResult(error);
-            var opened = open(format.IsExclusive && format.SampleRate != 0 ? format.SampleRate : found!.SampleRate);
+            var opened = open(format.IsExclusive ? _null : null);
             _lastUnderrun = _inner.UnderrunFrames;
             if (!opened.Succeeded) return opened;
-            (_open, _isOpenedAsDefault, _isExclusive, _isLost) = (found, device is null, format.IsExclusive, false);
-            return opened with { Format = Format };
+            (_open, _isOpenedAsDefault, _isLost) = (found, device is null, false);
+            return opened;
         }
     }
 

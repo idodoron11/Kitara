@@ -28,6 +28,7 @@ internal abstract class RandomSession : IDisposable
     private readonly IDevices _devices;
     private readonly Queue<string> _log = [];
     private int _step;
+    private (int Starts, PlayingEntry? Playing) _agreed; // on what plays
 
     protected RandomSession(int seed, IReadOnlyList<Song> songs, IDevices devices)
     {
@@ -147,8 +148,10 @@ internal abstract class RandomSession : IDisposable
             if (ExpectedNow() is { } expected)
             {
                 difference = expected.FindDifference(now, Tolerance) ?? FindDifference(expected);
+                if (expected.Starts > _agreed.Starts && now.Playing is not null && ReferenceEquals(now.Playing, _agreed.Playing)) difference ??= $"{expected.Playing} hasn't started again";
                 if (difference is null)
                 {
+                    _agreed = (expected.Starts, now.Playing);
                     Agreed(expected, now.Position.TotalSeconds);
                     return;
                 }

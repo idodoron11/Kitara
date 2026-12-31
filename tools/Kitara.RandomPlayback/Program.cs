@@ -66,7 +66,7 @@ using (var library = SqliteLibrary.Open(Path.Combine(folder, "library"), new Tag
             }
         }
 
-        // It goes on with a new session, and the next command starts another list.
+        // It goes on with a new session.
         var closing = Task.Run(session.Dispose);
         if (!closing.Wait(TimeSpan.FromMinutes(1)))
         {
@@ -80,8 +80,19 @@ using (var library = SqliteLibrary.Open(Path.Combine(folder, "library"), new Tag
 
     IEnumerable<Command> UntilOver(RealTimeSession session)
     {
+        var isFirst = true;
         while (!report.IsOver && commands.MoveNext())
         {
+            if (isFirst)
+            {
+                isFirst = false;
+                if (commands.Current is var first && first.Kind != CommandKind.PlayNow) // after a fault
+                {
+                    yield return Command.First(first.A, first.B, first.C);
+                    continue;
+                }
+            }
+
             report.Now(session.LastCommand);
             yield return commands.Current;
         }

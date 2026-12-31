@@ -225,9 +225,13 @@ internal sealed class Expected
         _lost = null;
     }
 
+    /// <summary>How often an Entry started. One that starts again looks like itself.</summary>
+    public int Starts { get; private set; }
+
     /// <summary>It is the playing Entry from here on, at its start.</summary>
     private void Begin(ExpectedEntry entry, bool goesBack)
     {
+        Starts++;
         var place = Queued.IndexOf(entry);
         if (entry != Playing)
         {

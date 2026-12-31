@@ -29,12 +29,15 @@ internal readonly record struct Command(CommandKind Kind, double A, double B, do
         (CommandKind.Device, 4), (CommandKind.FixedRate, 3), (CommandKind.Unplug, 3), (CommandKind.PlugIn, 4), (CommandKind.OtherDefault, 2), (CommandKind.UnplugDefault, 2),
     ];
 
+    /// <summary>What every session starts with: all else needs a list.</summary>
+    public static Command First(double a, double b, double c) => new(CommandKind.PlayNow, a, b, c, 1);
+
     /// <summary>The commands of a <paramref name="seed"/>, without end.</summary>
     public static IEnumerable<Command> From(int seed)
     {
         var random = new Random(seed); // whose numbers for a seed stay the same in every version of .NET
         var total = Weights.Sum(each => each.Weight);
-        yield return new Command(CommandKind.PlayNow, random.NextDouble(), random.NextDouble(), random.NextDouble(), 1);
+        yield return First(random.NextDouble(), random.NextDouble(), random.NextDouble());
         while (true)
         {
             var pick = random.Next(total);
