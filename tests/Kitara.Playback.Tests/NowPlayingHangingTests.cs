@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using Kitara.Audio;
 using Kitara.Audio.Tests;
@@ -19,6 +20,7 @@ public sealed class NowPlayingHangingTests : LibraryTestBase
     private readonly NowPlaying _nowPlaying;
     private readonly NowPlayingRecorder _recorder;
     private readonly ManualResetEventSlim _isBack = new();
+    private readonly ConcurrentBag<Thread> _late = [];
     private string _hanging = "";
     private volatile bool _fails; // once it is back
     private volatile int _asked; // how often the disk was
@@ -43,6 +45,7 @@ public sealed class NowPlayingHangingTests : LibraryTestBase
         {
             if (Path.GetFileNameWithoutExtension(path) is not { Length: 1 } title || !Volatile.Read(ref _hanging).Contains(title, StringComparison.Ordinal)) return;
             _hangsInPool |= Thread.CurrentThread.IsThreadPoolThread;
+            _late.Add(Thread.CurrentThread);
             _isBack.Wait(TimeSpan.FromSeconds(60));
             if (_fails) throw new IOException("It went away.");
         }
@@ -56,6 +59,7 @@ public sealed class NowPlayingHangingTests : LibraryTestBase
         _player.Dispose();
         _engine.Dispose();
         _capture.Dispose();
+        Assert.All(_late, thread => Assert.True(thread.Join(TimeSpan.FromSeconds(20)), "timed out waiting for a late thread")); // it can open a file only now, and the folder is deleted next
         base.Dispose();
     }
 

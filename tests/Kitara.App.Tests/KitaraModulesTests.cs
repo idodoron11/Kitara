@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using Kitara.App.Features.Equaliser;
 using Kitara.App.Features.NowPlaying;
@@ -105,6 +106,7 @@ public sealed class KitaraModulesTests : IDisposable
         var path = TestMedia.WriteToneWav(_folder, "song.wav", 48000, 30 * 48000);
         var (modules, _) = Open();
         using var never = new ManualResetEventSlim();
+        var late = new ConcurrentBag<Thread>();
         try
         {
             if (hangsInSeek)
@@ -113,7 +115,12 @@ public sealed class KitaraModulesTests : IDisposable
                 await WaitForAsync(modules.NowPlaying, s => s.State == PlayerState.Playing);
             }
 
-            void Hang(string _) => never.Wait(TimeSpan.FromSeconds(60));
+            void Hang(string _)
+            {
+                late.Add(Thread.CurrentThread);
+                never.Wait(TimeSpan.FromSeconds(60));
+            }
+
             modules.Engine.Reading = modules.Engine.Opening = Hang;
             ((NowPlaying)modules.NowPlaying).AskingDisk = Hang;
             if (!hangsInSeek) _ = modules.NowPlaying.PlayFileAsync(path);
@@ -132,7 +139,9 @@ public sealed class KitaraModulesTests : IDisposable
         finally
         {
             never.Set();
-            SpinWait.SpinUntil(() => IsClosed(path), TimeSpan.FromSeconds(10)); // the folder is deleted next
+            // The folder is deleted next. Those that were still to open the file do so only now, and the one that waits for another to close it comes last.
+            Assert.All(late, thread => Assert.True(thread.Join(TimeSpan.FromSeconds(20)), "timed out waiting for a late thread"));
+            Assert.True(SpinWait.SpinUntil(() => IsClosed(path), TimeSpan.FromSeconds(20)), "timed out waiting until the file is closed");
         }
     }
 
