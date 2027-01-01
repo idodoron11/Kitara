@@ -203,6 +203,8 @@ public sealed partial class Player : IPlayer
 
     public void SetSmoothFades(bool on) => _fades = on ? Fades.Smooth : Fades.Short;
 
+    public void BeginToClose() => _engine.BeginToClose();
+
     public void Dispose()
     {
         if (_queue.IsAddingCompleted) return;
@@ -212,6 +214,7 @@ public sealed partial class Player : IPlayer
         _engine.Failed -= OnFailed;
         _engine.DurationChanged -= OnDurationChanged;
         _engine.DefaultDeviceChanged -= OnDefaultDeviceChanged;
+        _engine.BeginToClose();
         _engine.StopWaiting();
         TryPost(CloseWithoutClick);
         _queue.CompleteAdding();

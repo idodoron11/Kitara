@@ -20,6 +20,7 @@ public sealed class NowPlayingHangingTests : LibraryTestBase
     private readonly ManualResetEventSlim _isBack = new();
     private string _hanging = "";
     private volatile bool _fails; // once it is back
+    private volatile bool _hangsInPool; // where the Library misses it
 
     public NowPlayingHangingTests()
     {
@@ -33,6 +34,7 @@ public sealed class NowPlayingHangingTests : LibraryTestBase
         void Wait(string path)
         {
             if (Path.GetFileNameWithoutExtension(path) is not { Length: 1 } title || !Volatile.Read(ref _hanging).Contains(title, StringComparison.Ordinal)) return;
+            _hangsInPool |= Thread.CurrentThread.IsThreadPoolThread;
             _isBack.Wait(TimeSpan.FromSeconds(60));
             if (_fails) throw new IOException("It went away.");
         }
@@ -119,23 +121,48 @@ public sealed class NowPlayingHangingTests : LibraryTestBase
         Assert.Equal("A", Now.Playing!.Fields[FieldCode.Title].Text);
     }
 
-    [Fact]
-    public async Task Closing_waits_for_none_of_it_and_saves_where_it_was()
+    /// <summary>All that was asked before counts for what is saved, so the last start does.</summary>
+    [Theory]
+    [InlineData(11)]
+    [InlineData(40)]
+    public async Task Closing_waits_for_none_of_it_and_saves_where_it_was(int starts)
     {
         _hanging = "ABC";
         await PlayAsync("ABC");
-        for (var i = 0; i < 10; i++) _ = PlayAsync("ABC", i % 3);
-        _nowPlaying.PlayEntry(Now.Entries[1].Id);
+        using ManualResetEventSlim isHeld = new(), closes = new();
+        _nowPlaying.Changed += (_, _) => // on Now Playing's thread: all but the first still wait for their turn as closing begins
+        {
+            isHeld.Set();
+            closes.Wait(TimeSpan.FromSeconds(60));
+        };
+        for (var i = 0; i < starts; i++) _ = PlayAsync("ABC", i % 3);
+        _nowPlaying.PlayEntry(Now.Entries[1].Id); // of a list that is gone by then
 
-        var since = Stopwatch.GetTimestamp();
-        _nowPlaying.Dispose();
-        _player.Dispose();
-        _engine.Dispose();
+        Assert.True(isHeld.Wait(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken));
+        var opens = 0;
+        _engine.Opening = _ => Interlocked.Increment(ref opens);
 
-        Assert.InRange(Stopwatch.GetElapsedTime(since), TimeSpan.Zero, TimeSpan.FromSeconds(2));
+        // On a thread of its own, as in Kitara: this one is of the pool, which the Library needs meanwhile.
+        var closing = Task.Factory.StartNew(
+            () =>
+            {
+                var since = Stopwatch.GetTimestamp();
+                _nowPlaying.Dispose();
+                _player.Dispose();
+                _engine.Dispose();
+                return Stopwatch.GetElapsedTime(since);
+            },
+            CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        while (!_nowPlaying.QueueNextAsync([]).IsCompleted) await Task.Delay(1, TestContext.Current.CancellationToken); // it takes commands until it closes
+        closes.Set();
+        var took = await closing;
+
+        Assert.InRange(took, TimeSpan.Zero, TimeSpan.FromSeconds(2));
+        Assert.Equal(0, opens); // so how long it takes hardly depends on how many were asked for
+        Assert.False(_hangsInPool);
         var saved = await _library.ReadNowPlayingAsync(TestContext.Current.CancellationToken);
         Assert.Equal(3, saved.Entries.Count);
-        Assert.Equal(Kitara.Library.SavedPlaybackState.Playing, saved.Playback.State);
+        Assert.Equal(new Kitara.Library.SavedPlayback((starts - 1) % 3, Mp3("ABC"[(starts - 1) % 3].ToString()), TimeSpan.Zero, Kitara.Library.SavedPlaybackState.Playing), saved.Playback);
     }
 }
 

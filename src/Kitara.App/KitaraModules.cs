@@ -22,7 +22,7 @@ public sealed partial class KitaraModules : IDisposable
 
     /// <summary>
     /// How long a command waits for a disk, several times at most, before it goes on without. Longer than a drive that works needs, so that what it gives is there in time; and
-    /// short enough for Kitara to end within 2 s though one hangs.
+    /// short enough for Kitara to end within 2 s though one hangs: while it closes, Now Playing and the player each wait so long in vain once at most, and the engine for its threads.
     /// </summary>
     private static readonly TimeSpan PatienceWithDisks = TimeSpan.FromMilliseconds(300);
 

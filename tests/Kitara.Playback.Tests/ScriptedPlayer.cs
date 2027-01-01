@@ -158,6 +158,8 @@ public sealed class ScriptedPlayer : IPlayer
 
     public void SetBufferLength(TimeSpan length) { }
 
+    public void BeginToClose() { }
+
     public void SetOutputDevice(AudioDevice? device, bool isExclusive, FixedRate? fixedRate) => OutputDevice = device;
 
     /// <summary>The playing file reaches its end: the next one starts, if there is one and it is not held.</summary>
