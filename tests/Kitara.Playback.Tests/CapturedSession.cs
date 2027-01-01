@@ -14,7 +14,7 @@ internal sealed class CapturedSession : RandomSession
 {
     private const double Window = 0.1; // of the sound that is listened to
 
-    /// <summary>How long a call waits for a disk. Far less than that of a user would be: a disk that works answers in a moment here, and it is no fault when one is late.</summary>
+    /// <summary>How long a call waits for a disk that hangs. For one that works it has all the time it needs, or on a slow computer that would be taken for one that hangs, too.</summary>
     private static readonly TimeSpan Patience = TimeSpan.FromMilliseconds(50);
 
     private readonly CaptureAudioOutput _capture;
@@ -37,12 +37,12 @@ internal sealed class CapturedSession : RandomSession
     {
         (_tracks, _capture) = (tracks, capture);
         _output = new LockedOutput(capture, _opening);
-        _engine = new AudioEngine(_output, Errors.For<AudioEngine>(), patience: Patience);
+        _engine = new AudioEngine(_output, Errors.For<AudioEngine>(), patience: Limit);
         _engine.Reading = _engine.Opening = _ => _disksAnswer.Wait();
         _watched = new WatchedEngine(_engine, _output);
         Player = new Player(_watched, Errors.For<Player>(), _time);
         _engine.FadedOut += (_, _) => _watched.HasFadedOut(); // after the player, which has it in its queue by then
-        NowPlaying = new NowPlaying(Player, library, Errors.For<NowPlaying>(), new Random(seed), patience: Patience);
+        NowPlaying = new NowPlaying(Player, library, Errors.For<NowPlaying>(), new Random(seed), patience: Limit);
         _output.Listen = () =>
         {
             var got = Drain(48);
@@ -68,12 +68,15 @@ internal sealed class CapturedSession : RandomSession
     {
         if (!hangs)
         {
+            _engine.Patience = Limit;
             _disksAnswer.Set();
             return true;
         }
 
         // What fades out meanwhile has enough to do so: nothing more of it comes.
         if (Expected.State == PlayerState.Playing && _capture.Format is { SampleRate: > 0 and var rate } && !SpinWait.SpinUntil(() => HasPlenty(rate * 6 / 10), 1000)) return false;
+        _engine.Patience = Patience;
+        Settle(LastCommand); // what waits now does so for a disk that works
         _disksAnswer.Reset();
         Hangs++;
         return true;
@@ -157,10 +160,13 @@ internal sealed class CapturedSession : RandomSession
         return step;
     }
 
-    /// <summary>Waits until the file at this path can start by itself.</summary>
-    private void WaitForNext(string path) =>
-        WaitUntil(() => _watched.CanFollow == path && _output.LeftIn(1 - _output.PlayingDeck) >= _capture.Format.SampleRate / 10,
-            () => $"{Path.GetFileName(path)} isn't made ready to follow, but {Path.GetFileName(_watched.CanFollow) ?? "nothing"}");
+    /// <summary>
+    /// Waits until this file can start by itself, and as it is to. Before Now Playing has heard how long the playing one is, as after a disk that hung, it has the next one follow
+    /// without a crossfade, and puts that right a moment later.
+    /// </summary>
+    private void WaitForNext(string path, double overlap) =>
+        WaitUntil(() => _watched.CanFollow is var (follower, overlaps) && follower == path && overlaps == overlap && _output.LeftIn(1 - _output.PlayingDeck) >= _capture.Format.SampleRate / 10,
+            () => $"{Path.GetFileName(path)} isn't made ready to follow with a crossfade of {overlap} s, but {(_watched.CanFollow is var (follower, overlaps) ? $"{Path.GetFileName(follower)} with {overlaps} s" : "nothing")}");
 
     protected override void GoOn(double seconds)
     {
@@ -181,9 +187,9 @@ internal sealed class CapturedSession : RandomSession
         var next = Expected.MustBeReady(seconds);
         while (seconds > 1e-9)
         {
-            if (next is not null && !_watched.IsFading) // what fades out needs sound for that, and only then the next one is made ready
+            if (next is var (path, overlap) && !_watched.IsFading) // what fades out needs sound for that, and only then the next one is made ready
             {
-                WaitForNext(next);
+                WaitForNext(path, overlap);
                 next = null;
             }
 
@@ -339,10 +345,11 @@ internal sealed class CapturedSession : RandomSession
     private sealed class WatchedEngine(IAudioEngine inner, IAudioOutput output) : ForwardingEngine(inner)
     {
         private string? _prepared;
-        private volatile string? _canFollow;
+        private volatile Tuple<string, double>? _canFollow;
         private volatile int _followsDeck;
 
-        public string? CanFollow => output.PlayingDeck == _followsDeck ? _canFollow : null; // else it does already
+        /// <summary>That file, and for how many seconds the two overlap.</summary>
+        public Tuple<string, double>? CanFollow => output.PlayingDeck == _followsDeck ? _canFollow : null; // else it does already
 
         /// <summary>What was asked to fade out hasn't, or that hasn't been told yet.</summary>
         public bool IsFading { get; private set; }
@@ -425,7 +432,7 @@ internal sealed class CapturedSession : RandomSession
             StartsBeside = null;
             base.JoinPrepared(crossfade);
             _followsDeck = output.PlayingDeck;
-            _canFollow = _prepared;
+            _canFollow = Tuple.Create(_prepared!, crossfade?.Period.TotalSeconds ?? 0);
         }
     }
 }

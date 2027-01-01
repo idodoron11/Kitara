@@ -245,9 +245,9 @@ internal sealed class Expected
 
     // ------------------------------------------------------------------ time
 
-    /// <summary>What is known to come within so many seconds: the file that Kitara must have ready to follow without a gap. Null for nothing, or when it needn't.</summary>
-    public string? MustBeReady(double seconds) =>
-        State == PlayerState.Playing && Next is { } next && CanJoin(next.Track) && Position.High + seconds >= End.At - 0.05 ? next.Track.Path : null;
+    /// <summary>What is known to come within so many seconds: the file that Kitara must have ready to follow without a gap, and for how long the two overlap. Null for nothing, or when it needn't.</summary>
+    public (string Path, double Overlap)? MustBeReady(double seconds) =>
+        State == PlayerState.Playing && Next is { } next && CanJoin(next.Track) && Position.High + seconds >= End.At - 0.05 ? (next.Track.Path, End.Overlap) : null;
 
     /// <summary>
     /// How long to wait before what follows may be changed: a next Entry that starts in the fade of a pause is the paused one from then on, and a longer crossfade can have it start at once.
