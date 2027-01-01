@@ -41,6 +41,19 @@ public sealed class DiskPatienceTests
     }
 
     [Fact]
+    public void A_new_one_has_the_same_limit_for_all_its_waits_together_whatever_was_waited_before()
+    {
+        _patience.BeginToClose();
+        Wait(answers: false);
+        var waits = new WaitsInVain(_patience);
+
+        var anew = _patience.Anew();
+        for (var i = 0; i < 3; i++) anew.Wait(_ => false, TimeSpan.FromMilliseconds(200));
+
+        Assert.Equal([200, 100, 0], waits.Each);
+    }
+
+    [Fact]
     public void One_under_way_as_closing_begins_is_the_last()
     {
         _patience.Wait(_ =>

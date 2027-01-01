@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using Kitara.Audio;
 using Kitara.Audio.Tests;
 using Kitara.Fields;
@@ -13,6 +12,9 @@ namespace Kitara.Playback.Tests;
 public sealed class NowPlayingHangingTests : LibraryTestBase
 {
     private static readonly TimeSpan Patience = TimeSpan.FromMilliseconds(100);
+
+    /// <summary>Only so that a test fails, and doesn't hang, when something waits for the drive: that stays away longer.</summary>
+    private static readonly TimeSpan Guard = TimeSpan.FromSeconds(20);
 
     private readonly CaptureAudioOutput _capture = new();
     private readonly AudioEngine _engine;
@@ -68,7 +70,7 @@ public sealed class NowPlayingHangingTests : LibraryTestBase
     private string? Playing => Path.GetFileNameWithoutExtension(Now.Playing?.Entry.Path);
 
     private Task PlayAsync(string titles, int start = 0) =>
-        _nowPlaying.PlayNowAsync([.. titles.Select(title => _tracks[title.ToString()])], start).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        _nowPlaying.PlayNowAsync([.. titles.Select(title => _tracks[title.ToString()])], start).WaitAsync(Guard, TestContext.Current.CancellationToken);
 
     [Fact]
     public async Task An_entry_whose_drive_hangs_is_the_playing_one_with_its_length_and_any_other_starts_meanwhile()
@@ -117,7 +119,7 @@ public sealed class NowPlayingHangingTests : LibraryTestBase
     {
         var path = TaggedMedia.Mp3(Directory.CreateDirectory(Path.Combine(_folder, "other")).FullName, "D.mp3", new TestTags(Title: "The title"));
         _hanging = "D";
-        await _nowPlaying.PlayFileAsync(path).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await _nowPlaying.PlayFileAsync(path).WaitAsync(Guard, TestContext.Current.CancellationToken);
         Assert.Equal(("D", 0), (Playing, Now.Playing!.Fields.Count));
         if (isLeftBefore) await PlayAsync("A");
 
@@ -133,12 +135,33 @@ public sealed class NowPlayingHangingTests : LibraryTestBase
         Assert.Equal("A", Now.Playing!.Fields[FieldCode.Title].Text);
     }
 
+    public enum Drive
+    {
+        NeverAnswers,
+        HangsOnlyInOpens,
+        AnswersTooLate,
+    }
+
     /// <summary>All that was asked before counts for what is saved, so the last start does.</summary>
     [Theory]
-    [InlineData(11)]
-    [InlineData(40)]
-    public async Task Closing_waits_for_none_of_it_and_saves_where_it_was(int starts)
+    [InlineData(Drive.NeverAnswers, 1)]
+    [InlineData(Drive.NeverAnswers, 41)]
+    [InlineData(Drive.HangsOnlyInOpens, 41)]
+    [InlineData(Drive.AnswersTooLate, 41)]
+    public async Task Closing_waits_as_long_however_much_was_asked_for_and_saves_where_it_was(Drive drive, int starts)
     {
+        WaitsInVain ofNowPlaying = new(_nowPlaying.Patience), ofEngine = new(_engine.Patience);
+        using var isTooLate = new SemaphoreSlim(0);
+        if (drive == Drive.HangsOnlyInOpens) _nowPlaying.AskingDisk = null;
+        if (drive == Drive.AnswersTooLate)
+        {
+            _nowPlaying.AskingDisk = _ => isTooLate.Wait(TimeSpan.FromSeconds(60));
+            _nowPlaying.Patience.Waited += (_, answers) =>
+            {
+                if (!answers) isTooLate.Release();
+            };
+        }
+
         _hanging = "ABC";
         await PlayAsync("ABC");
         using var closes = HoldNowPlaying();
@@ -146,11 +169,13 @@ public sealed class NowPlayingHangingTests : LibraryTestBase
         _nowPlaying.PlayEntry(Now.Entries[1].Id); // of a list that is gone by then
 
         var (asked, opens) = (_asked, 0);
-        _engine.Opening = _ => Interlocked.Increment(ref opens);
+        if (drive == Drive.NeverAnswers) _engine.Opening = _ => Interlocked.Increment(ref opens);
+        var before = (NowPlaying: ofNowPlaying.Total, Engine: ofEngine.Total);
 
-        var took = await CloseAsync(closes);
+        await CloseAsync(closes);
 
-        if (starts == 11) Assert.InRange(took, TimeSpan.Zero, TimeSpan.FromSeconds(2)); // a little work is left for each, which adds up on a slow computer
+        Assert.InRange(ofNowPlaying.Total - before.NowPlaying, 0, Patience.TotalMilliseconds);
+        Assert.InRange(ofEngine.Total - before.Engine, 0, 2 * Patience.TotalMilliseconds); // for all that was asked, and for the threads to end
         Assert.Equal(0, opens); // what could hold it up is not even asked
         Assert.Equal(asked, _asked);
         Assert.False(_hangsInPool);
@@ -177,23 +202,20 @@ public sealed class NowPlayingHangingTests : LibraryTestBase
     }
 
     /// <summary>Closes all, and lets Now Playing go on once that has begun.</summary>
-    /// <returns>How long it took.</returns>
-    private async Task<TimeSpan> CloseAsync(ManualResetEventSlim goesOn)
+    private async Task CloseAsync(ManualResetEventSlim goesOn)
     {
         // On a thread of its own, as in Kitara: this one is of the pool, which the Library needs meanwhile.
         var closing = Task.Factory.StartNew(
             () =>
             {
-                var since = Stopwatch.GetTimestamp();
                 _nowPlaying.Dispose();
                 _player.Dispose();
                 _engine.Dispose();
-                return Stopwatch.GetElapsedTime(since);
             },
             CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
         while (!_nowPlaying.QueueNextAsync([]).IsCompleted) await Task.Delay(1, TestContext.Current.CancellationToken); // it takes commands until it closes
         goesOn.Set();
-        return await closing;
+        await closing.WaitAsync(Guard, TestContext.Current.CancellationToken);
     }
 
     /// <summary>What is asked for last, with a file whose drive hangs, while another plays.</summary>
@@ -212,7 +234,12 @@ public sealed class NowPlayingHangingTests : LibraryTestBase
     [MemberData(nameof(LastOfAll))]
     public async Task What_was_asked_for_last_is_saved_at_its_start_whatever_the_one_before_still_did(Last last, bool isBeforeOver)
     {
-        if (last == Last.SkipPastMissing) File.Delete(Mp3("C"));
+        if (last == Last.SkipPastMissing)
+        {
+            File.Delete(Mp3("C"));
+            _nowPlaying.Patience.Each = Guard / 10; // or a slow computer doesn't say in time that it is missing
+        }
+
         await PlayAsync("ACB");
         Take(4800, "the one before plays");
         _recorder.WaitFor(s => s.Position > TimeSpan.Zero);
@@ -256,13 +283,15 @@ public sealed class NowPlayingHangingTests : LibraryTestBase
 /// <summary>What is asked of disks, of which one doesn't answer.</summary>
 public sealed class DiskQuestionsTests
 {
-    private readonly DiskQuestions _disks = new(TimeSpan.FromMilliseconds(50));
+    private readonly DiskQuestions _disks = new(TimeSpan.FromSeconds(20)); // what a disk that works needs on a slow computer
     private readonly string _path = Path.GetFullPath("song.mp3");
 
     [Fact]
     public void A_disk_that_owes_an_answer_is_asked_nothing_else_and_its_late_answer_counts_for_the_next_who_asks_the_same()
     {
         using var isBack = new ManualResetEventSlim();
+        var ofOneThatWorks = _disks.Patience.Each;
+        _disks.Patience.Each = TimeSpan.FromMilliseconds(50);
         Assert.Equal("?", Ask("there", () =>
         {
             isBack.Wait(TimeSpan.FromSeconds(20));
@@ -271,6 +300,7 @@ public sealed class DiskQuestionsTests
         Assert.Equal("?", Ask("other", () => throw new InvalidOperationException("It was asked.")));
 
         isBack.Set();
+        _disks.Patience.Each = ofOneThatWorks;
 
         var late = "?";
         Assert.True(SpinWait.SpinUntil(() => (late = Ask("there", () => "asked again")) != "?", TimeSpan.FromSeconds(20)));

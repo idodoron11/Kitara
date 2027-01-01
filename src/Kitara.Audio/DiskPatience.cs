@@ -16,6 +16,9 @@ public sealed class DiskPatience(TimeSpan each)
     /// <summary>How long each wait is. Tests change it, so that only a disk that is to hang is taken for one, however slow the computer is.</summary>
     internal TimeSpan Each { get; set; } = each;
 
+    /// <summary>For tests: called after each wait with how long it was given and whether the disk answered, on the thread that waited.</summary>
+    internal Action<TimeSpan, bool>? Waited { get; set; }
+
     /// <summary>From here on there is one limit for all waits, one under way included. Any thread may call it.</summary>
     public void BeginToClose() => Interlocked.CompareExchange(ref _left, Each.Ticks, NotClosing);
 
@@ -26,9 +29,19 @@ public sealed class DiskPatience(TimeSpan each)
         var left = Interlocked.Read(ref _left);
         var time = atMost is { } most && (IsEndless || most < Each) ? most : Each;
         if (!IsEndless && left != NotClosing && left < time.Ticks) time = new TimeSpan(left);
-        if (wait(time)) return true;
+        var answers = wait(time);
+        Waited?.Invoke(time, answers);
+        if (answers) return true;
         if (!IsEndless && Interlocked.Read(ref _left) != NotClosing) Interlocked.Add(ref _left, -time.Ticks);
         return false;
+    }
+
+    /// <summary>Another one as long, for what has to be waited for whatever was waited before: all its waits that are in vain share one limit.</summary>
+    public DiskPatience Anew()
+    {
+        var anew = new DiskPatience(Each) { Waited = Waited };
+        anew.BeginToClose();
+        return anew;
     }
 
     /// <summary>A part of the patience.</summary>

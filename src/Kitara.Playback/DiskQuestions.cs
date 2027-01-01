@@ -13,6 +13,9 @@ internal sealed class DiskQuestions(TimeSpan patience)
 {
     private readonly DiskPatience _patience = new(patience);
 
+    /// <summary>For tests.</summary>
+    public DiskPatience Patience => _patience;
+
     /// <summary>How long an answer that nobody waited for any more still counts.</summary>
     private static readonly TimeSpan Fresh = TimeSpan.FromSeconds(5);
 
