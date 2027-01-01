@@ -1,7 +1,9 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using Kitara.Audio;
 using Kitara.Audio.Tests;
 using Kitara.Fields;
+using Kitara.Library;
 using Kitara.Tags.Tests;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -18,8 +20,11 @@ public sealed class NowPlayingHangingTests : LibraryTestBase
     private readonly NowPlaying _nowPlaying;
     private readonly NowPlayingRecorder _recorder;
     private readonly ManualResetEventSlim _isBack = new();
+    private readonly ConcurrentBag<Thread> _late = [];
     private string _hanging = "";
     private volatile bool _fails; // once it is back
+    private volatile int _asked; // how often the disk was
+    private volatile bool _hangsInPool; // where the Library misses it
 
     public NowPlayingHangingTests()
     {
@@ -27,12 +32,20 @@ public sealed class NowPlayingHangingTests : LibraryTestBase
         ScanAsync().GetAwaiter().GetResult();
         _engine = new AudioEngine(_capture, NullLogger<AudioEngine>.Instance, patience: Patience) { Reading = Wait, Opening = Wait };
         _player = new Player(_engine, NullLogger<Player>.Instance);
-        _nowPlaying = new NowPlaying(_player, _library, NullLogger<NowPlaying>.Instance, new Random(1), patience: Patience) { AskingDisk = Wait };
+        _nowPlaying = new NowPlaying(_player, _library, NullLogger<NowPlaying>.Instance, new Random(1), patience: Patience) { AskingDisk = Ask };
         _recorder = new NowPlayingRecorder(_nowPlaying);
+
+        void Ask(string path)
+        {
+            Interlocked.Increment(ref _asked);
+            Wait(path);
+        }
 
         void Wait(string path)
         {
             if (Path.GetFileNameWithoutExtension(path) is not { Length: 1 } title || !Volatile.Read(ref _hanging).Contains(title, StringComparison.Ordinal)) return;
+            _hangsInPool |= Thread.CurrentThread.IsThreadPoolThread;
+            _late.Add(Thread.CurrentThread);
             _isBack.Wait(TimeSpan.FromSeconds(60));
             if (_fails) throw new IOException("It went away.");
         }
@@ -46,6 +59,7 @@ public sealed class NowPlayingHangingTests : LibraryTestBase
         _player.Dispose();
         _engine.Dispose();
         _capture.Dispose();
+        Assert.All(_late, thread => Assert.True(thread.Join(TimeSpan.FromSeconds(20)), "timed out waiting for a late thread")); // it can open a file only now, and the folder is deleted next
         base.Dispose();
     }
 
@@ -119,23 +133,123 @@ public sealed class NowPlayingHangingTests : LibraryTestBase
         Assert.Equal("A", Now.Playing!.Fields[FieldCode.Title].Text);
     }
 
-    [Fact]
-    public async Task Closing_waits_for_none_of_it_and_saves_where_it_was()
+    /// <summary>All that was asked before counts for what is saved, so the last start does.</summary>
+    [Theory]
+    [InlineData(11)]
+    [InlineData(40)]
+    public async Task Closing_waits_for_none_of_it_and_saves_where_it_was(int starts)
     {
         _hanging = "ABC";
         await PlayAsync("ABC");
-        for (var i = 0; i < 10; i++) _ = PlayAsync("ABC", i % 3);
-        _nowPlaying.PlayEntry(Now.Entries[1].Id);
+        using var closes = HoldNowPlaying();
+        for (var i = 0; i < starts; i++) _ = PlayAsync("ABC", i % 3);
+        _nowPlaying.PlayEntry(Now.Entries[1].Id); // of a list that is gone by then
 
-        var since = Stopwatch.GetTimestamp();
-        _nowPlaying.Dispose();
-        _player.Dispose();
-        _engine.Dispose();
+        var (asked, opens) = (_asked, 0);
+        _engine.Opening = _ => Interlocked.Increment(ref opens);
 
-        Assert.InRange(Stopwatch.GetElapsedTime(since), TimeSpan.Zero, TimeSpan.FromSeconds(2));
+        var took = await CloseAsync(closes);
+
+        if (starts == 11) Assert.InRange(took, TimeSpan.Zero, TimeSpan.FromSeconds(2)); // a little work is left for each, which adds up on a slow computer
+        Assert.Equal(0, opens); // what could hold it up is not even asked
+        Assert.Equal(asked, _asked);
+        Assert.False(_hangsInPool);
         var saved = await _library.ReadNowPlayingAsync(TestContext.Current.CancellationToken);
         Assert.Equal(3, saved.Entries.Count);
-        Assert.Equal(Kitara.Library.SavedPlaybackState.Playing, saved.Playback.State);
+        Assert.Equal(PlaysFromItsStart((starts - 1) % 3, "ABC"[(starts - 1) % 3]), saved.Playback);
+    }
+
+    private SavedPlayback PlaysFromItsStart(int place, char title) => new(place, Mp3(title.ToString()), TimeSpan.Zero, SavedPlaybackState.Playing);
+
+    /// <summary>Has its thread stand still, so that all that is asked from here on still waits for its turn when closing begins.</summary>
+    /// <returns>What lets it go on.</returns>
+    private ManualResetEventSlim HoldNowPlaying()
+    {
+        ManualResetEventSlim isHeld = new(), goesOn = new();
+        _nowPlaying.Changed += (_, _) =>
+        {
+            isHeld.Set();
+            goesOn.Wait(TimeSpan.FromSeconds(60));
+        };
+        _nowPlaying.FollowCursor(null); // which raises it
+        Assert.True(isHeld.Wait(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken), "timed out waiting until it is held");
+        return goesOn;
+    }
+
+    /// <summary>Closes all, and lets Now Playing go on once that has begun.</summary>
+    /// <returns>How long it took.</returns>
+    private async Task<TimeSpan> CloseAsync(ManualResetEventSlim goesOn)
+    {
+        // On a thread of its own, as in Kitara: this one is of the pool, which the Library needs meanwhile.
+        var closing = Task.Factory.StartNew(
+            () =>
+            {
+                var since = Stopwatch.GetTimestamp();
+                _nowPlaying.Dispose();
+                _player.Dispose();
+                _engine.Dispose();
+                return Stopwatch.GetElapsedTime(since);
+            },
+            CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        while (!_nowPlaying.QueueNextAsync([]).IsCompleted) await Task.Delay(1, TestContext.Current.CancellationToken); // it takes commands until it closes
+        goesOn.Set();
+        return await closing;
+    }
+
+    /// <summary>What is asked for last, with a file whose drive hangs, while another plays.</summary>
+    public enum Last
+    {
+        Entry,
+        Tracks,
+        Skip,
+        SkipPastMissing,
+    }
+
+    public static TheoryData<Last, bool> LastOfAll => new MatrixTheoryData<Last, bool>(Enum.GetValues<Last>(), [false, true]);
+
+    /// <summary>The Entry before plays on until the closing: where that is, that it ends or that another follows it is not about the one asked for.</summary>
+    [Theory]
+    [MemberData(nameof(LastOfAll))]
+    public async Task What_was_asked_for_last_is_saved_at_its_start_whatever_the_one_before_still_did(Last last, bool isBeforeOver)
+    {
+        if (last == Last.SkipPastMissing) File.Delete(Mp3("C"));
+        await PlayAsync("ACB");
+        Take(4800, "the one before plays");
+        _recorder.WaitFor(s => s.Position > TimeSpan.Zero);
+        using var closes = HoldNowPlaying();
+        _hanging = "B";
+        switch (last)
+        {
+            case Last.Entry:
+                _nowPlaying.PlayEntry(Now.Entries[2].Id);
+                break;
+            case Last.Tracks:
+                _ = PlayAsync("ACB", start: 2);
+                break;
+            case Last.Skip:
+                _nowPlaying.Next();
+                _nowPlaying.Next();
+                break;
+            case Last.SkipPastMissing:
+                _nowPlaying.Next();
+                break;
+        }
+
+        var (place, joins) = (_player.Current.Position, _player.Current.JoinCount);
+        _capture.PlayOut(
+            () => _player.Current is var now && (now.State == PlayerState.Stopped || now.JoinCount > joins || _engine.HasEnded || (!isBeforeOver && now.Position > place)),
+            "the one before has played on",
+            take: () =>
+            {
+                if (!isBeforeOver) Thread.Sleep(1); // else it is over before the player looks where it is
+                return _capture.Drain(new float[48 * 2]);
+            });
+
+        await CloseAsync(closes);
+
+        var saved = await _library.ReadNowPlayingAsync(TestContext.Current.CancellationToken);
+        Assert.Equal(["A", "C", "B"], saved.Entries.Select(entry => Path.GetFileNameWithoutExtension(entry.Path)));
+        Assert.Equal(PlaysFromItsStart(2, 'B'), saved.Playback);
     }
 }
 

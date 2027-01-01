@@ -359,11 +359,16 @@ public sealed partial class NowPlaying : INowPlaying
         _player.Changed -= OnPlayerChanged;
         _library.Changed -= OnLibraryChanged;
         _positionSaveTimer.Dispose();
+        _disks.BeginToClose();
+        _player.BeginToClose();
         _queue.CompleteAdding();
         if (Thread.CurrentThread != _thread) _thread.Join();
     }
 
     // ------------------------------------------------------------------ Now Playing's thread
+
+    /// <summary>What was asked before Dispose still runs, for what is saved.</summary>
+    private bool IsClosing => _queue.IsAddingCompleted;
 
     private bool IsPlaying => !_stopRequested && _playerState.State == PlayerState.Playing;
 
@@ -377,7 +382,7 @@ public sealed partial class NowPlaying : INowPlaying
         foreach (var action in _queue.GetConsumingEnumerable())
         {
             Try(action);
-            PrepareNext();
+            if (!IsClosing) PrepareNext(); // else nothing is to follow any more
         }
 
         // Disposed: what was asked before has run.
@@ -592,6 +597,15 @@ public sealed partial class NowPlaying : INowPlaying
         foreach (var entry in candidates)
         {
             var error = files.FindError(entry.Path);
+            if (error is null && IsClosing && _disks.OwesAnswer(entry.Path))
+            {
+                // It would not be heard before the end, so the player isn't asked: many such starts would hold up the closing, most of all on a busy computer.
+                LeaveFileOfPlayer();
+                _playerState = _playerState with { State = PlayerState.Playing, Path = entry.Path, Duration = TimeSpan.Zero, Position = TimeSpan.Zero, LastError = null, HasEnded = false };
+                FollowStarted(entry, FieldValues.Empty, passed, passedOver, goesBack?.Invoke(entry) ?? false, isChosen);
+                return;
+            }
+
             if (error is null)
             {
                 var fields = FieldsOf(entry);
@@ -640,6 +654,13 @@ public sealed partial class NowPlaying : INowPlaying
         Publish();
     }
 
+    /// <summary>What the player has, and may have next, is not about the playing Entry any more.</summary>
+    private void LeaveFileOfPlayer()
+    {
+        _next = null; // the player discards it
+        _followFrom = Math.Max(_followFrom, _player.Current.OpenId) + 1; // what it still raises is about files that are over, also when the last one was opened again for another output
+    }
+
     private void KeepPlayed()
     {
         // With Repeat All they play again: without them, each round would be shorter than the last.
@@ -650,9 +671,8 @@ public sealed partial class NowPlaying : INowPlaying
     private void StopAtPlaying(PlayerError? playingFailed = null, PlayerError? passedOver = null)
     {
         _list.LetGoOfRemoved();
-        _next = null; // the player discards it
         _player.Stop();
-        _followFrom = Math.Max(_followFrom, _player.Current.OpenId) + 1; // what the player still raises is about files that are over, also when the last one was opened again for another output
+        LeaveFileOfPlayer();
         var isSame = _playing?.Entry.Id == _list.Playing?.Id;
         if (!isSame) _playing = _list.Playing is { } playing ? new PlayingEntry(playing, FieldsOf(playing)) : null;
         _playerState = new PlayerSnapshot(
@@ -806,7 +826,7 @@ public sealed partial class NowPlaying : INowPlaying
         TimePositionSaves();
         Volatile.Write(ref _current, snapshot);
         Changed?.Invoke(this, snapshot);
-        if (!StateNow().IsSameButPosition(_saved)) Save();
+        if (!IsClosing && !StateNow().IsSameButPosition(_saved)) Save(); // else once, at the end
     }
 
     /// <summary>The first <b>Upcoming entries</b>: the same object as in the last snapshot while they are the same.</summary>

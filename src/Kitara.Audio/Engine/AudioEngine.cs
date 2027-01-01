@@ -22,7 +22,7 @@ public sealed partial class AudioEngine : IAudioEngine
     /// <summary>How long a producer may take to end before its file is left behind, which it then closes itself: longer than any read that doesn't hang.</summary>
     private static readonly TimeSpan ReadingLimit = TimeSpan.FromMilliseconds(100);
 
-    private readonly TimeSpan _patience;
+    private readonly DiskPatience _patience;
     private readonly IAudioOutput _output;
     private readonly ILogger<AudioEngine> _logger;
     private volatile OpenedFile? _file; // the open one; changes under _positionLock, and while a producer runs under _endLock too
@@ -60,7 +60,7 @@ public sealed partial class AudioEngine : IAudioEngine
     /// </param>
     public AudioEngine(IAudioOutput output, ILogger<AudioEngine> logger, TimeProvider? time = null, TimeSpan? patience = null)
     {
-        _patience = patience ?? Timeout.InfiniteTimeSpan;
+        _patience = new DiskPatience(patience ?? Timeout.InfiniteTimeSpan);
         _time = time ?? TimeProvider.System;
         _output = output;
         _logger = logger;
@@ -143,7 +143,7 @@ public sealed partial class AudioEngine : IAudioEngine
     {
         _opening = opening;
         var hangs = _late is { Opened.IsCompleted: false } late && Path.GetPathRoot(late.Path) == Path.GetPathRoot(opening.Path);
-        opening.Opened.Wait(hangs ? _patience / 10 : _patience);
+        _patience.Wait(opening.Opened.Wait, hangs ? _patience.Part(10) : null);
         if (!opening.Opened.IsCompleted)
         {
             _late = opening;
@@ -572,7 +572,7 @@ public sealed partial class AudioEngine : IAudioEngine
         }
 
         file.Producer.CloseWhenStopped();
-        if (!file.Producer.Thread!.Join(ReadingLimit)) _fileThreads.Add(file.Producer.Thread);
+        if (!_patience.Wait(file.Producer.Thread!.Join, ReadingLimit)) _fileThreads.Add(file.Producer.Thread);
     }
 
     /// <summary>Closes a file whose producer has stopped.</summary>
@@ -631,14 +631,14 @@ public sealed partial class AudioEngine : IAudioEngine
         thread.Start();
     }
 
-    /// <summary>Waits until none of the threads that were to stop has its file open. Those that the disk holds up are left: they touch nothing but their file any more, and close it.</summary>
+    /// <summary>Waits until none of the threads that were to stop has its file open. Those that the disk holds up are left: they touch nothing but their file any more, and close it. This has a limit of its own, whatever was waited before: the output is closed next, which one that isn't held up may be using until it stops.</summary>
     private void JoinFileThreads()
     {
         var since = Stopwatch.GetTimestamp();
         foreach (var thread in _fileThreads)
         {
-            if (_patience == Timeout.InfiniteTimeSpan) thread.Join();
-            else if (!thread.Join(Max(_patience - Stopwatch.GetElapsedTime(since), TimeSpan.Zero))) LogThreadLeft(_logger, thread.Name);
+            if (_patience.IsEndless) thread.Join();
+            else if (!thread.Join(Max(_patience.Part(1) - Stopwatch.GetElapsedTime(since), TimeSpan.Zero))) LogThreadLeft(_logger, thread.Name);
         }
 
         _fileThreads.Clear();

@@ -18,7 +18,7 @@ namespace Kitara.Audio;
 /// <see cref="ExclusiveDenial"/>, <see cref="TryExclusiveAgain"/>, <see cref="MissingDevice"/>, <see cref="HasMissingDeviceReturned"/>, <see cref="IsOutputDeviceGone"/>, <see cref="ReopenOutput"/>, <see cref="HasDefaultDeviceMoved"/>,
 /// <see cref="Play"/>, <see cref="FadeOut"/>, <see cref="Pause"/>, <see cref="Seek"/>, <see cref="Close"/>, <see cref="IDisposable.Dispose"/>)
 /// come from one thread at a time (Playback's own thread).
-/// <see cref="Position"/>, <see cref="IsFadedOut"/>, <see cref="HasOutputFailed"/> and <see cref="OutputTicks"/> may be read, and <see cref="SetVolume"/>, <see cref="UpdateEqualiser"/> and <see cref="StopWaiting"/> called, from any thread.
+/// <see cref="Position"/>, <see cref="IsFadedOut"/>, <see cref="HasOutputFailed"/> and <see cref="OutputTicks"/> may be read, and <see cref="SetVolume"/>, <see cref="UpdateEqualiser"/>, <see cref="BeginToClose"/> and <see cref="StopWaiting"/> called, from any thread.
 /// <see cref="Ended"/>, <see cref="Joined"/>, <see cref="FadedOut"/>, <see cref="DurationChanged"/>, <see cref="DefaultDeviceChanged"/> and <see cref="Failed"/>
 /// are raised on Audio's own threads (a producer or the output's notification thread).
 /// </para>
@@ -203,6 +203,12 @@ public interface IAudioEngine : IDisposable
 
     /// <summary>The next time that the output is opened, <see cref="OutputIsExclusive"/> counts again, whatever the device said before.</summary>
     void TryExclusiveAgain();
+
+    /// <summary>
+    /// The engine is to be closed soon, but may still be asked for something. From here on all its waits for disks that hang last together no longer than one
+    /// did before; only the last, for the threads that read, has that limit once more. Disks that work are waited for as ever.
+    /// </summary>
+    void BeginToClose();
 
     /// <summary>
     /// The engine is about to be closed for good. A device that is in use although only the engine itself had it a moment ago is asked again for up to 0.2 s: from here on

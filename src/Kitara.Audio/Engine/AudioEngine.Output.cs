@@ -76,6 +76,8 @@ public sealed partial class AudioEngine
 
     public void TryExclusiveAgain() => _denial = null;
 
+    public void BeginToClose() => _patience.BeginToClose();
+
     public void StopWaiting() => _stopsWaiting.Cancel();
 
     public bool HasDefaultDeviceMoved => _file is not null && _output.HasDefaultMoved;

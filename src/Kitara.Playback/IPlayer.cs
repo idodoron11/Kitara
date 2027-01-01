@@ -136,4 +136,7 @@ public interface IPlayer : IDisposable
     /// plays goes on without a gap when this changes, and the device is not opened again. Any thread may call it, but not during Dispose.
     /// </summary>
     void SetBufferLength(TimeSpan length);
+
+    /// <summary>As <see cref="IAudioEngine.BeginToClose"/>: it takes commands until Dispose, but disks that hang hold it up no longer than once more. Any thread may call it, but not after Dispose.</summary>
+    void BeginToClose();
 }

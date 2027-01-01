@@ -15,6 +15,7 @@ public sealed class AudioEngineTests : IDisposable
     {
         using var ended = new ManualResetEventSlim();
         engine.Ended += (_, _) => ended.Set();
+        if (engine.HasEnded) ended.Set(); // a short file can be over before this listens: whoever waited for it to join has taken its frames meanwhile
         Assert.Equal(AudioError.None, engine.Play());
         var captured = new List<float>();
         var buffer = new float[4096 * 2];

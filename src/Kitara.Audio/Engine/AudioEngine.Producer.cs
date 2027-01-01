@@ -151,9 +151,9 @@ public sealed partial class AudioEngine
 
         /// <summary>Waits until it has begun, which is not worth it when the disk is known to hold up the one before.</summary>
         /// <returns>False when the disk holds it up.</returns>
-        public bool WaitForFirst(TimeSpan patience)
+        public bool WaitForFirst(DiskPatience patience)
         {
-            if (_before is not { _isHeldUp: true, Thread.IsAlive: true } && _hasBegun.Wait(patience)) return true;
+            if (_before is not { _isHeldUp: true, Thread.IsAlive: true } && patience.Wait(_hasBegun.Wait)) return true;
             lock (_deckLock) _isHeldUp = !_hasFirst;
             return false;
         }
@@ -190,7 +190,7 @@ public sealed partial class AudioEngine
             _isOver && _failure is null ? new(engine, file, rate) { _isOver = true, _ended = _ended, _endOfFile = true, _isEndMarked = true, _hasReadAll = true } : file.ReadOn(rate);
 
         /// <summary>Starts it, for a deck that holds nothing, with the first chunk from the position on. One that is over only says so there.</summary>
-        public void GoOnFrom(TimeSpan position, TimeSpan patience)
+        public void GoOnFrom(TimeSpan position, DiskPatience patience)
         {
             if (_isOver)
             {
@@ -207,7 +207,7 @@ public sealed partial class AudioEngine
         /// Stops this producer of a file that was left, so that another goes on with it. False when it closes the file
         /// instead, as soon as the disk lets it: it doesn't stop in time, or had just finished.
         /// </summary>
-        public bool TryHandOver(TimeSpan patience)
+        public bool TryHandOver(TimeSpan limit)
         {
             lock (_deckLock)
             {
@@ -216,7 +216,7 @@ public sealed partial class AudioEngine
             }
 
             RequestStop();
-            if (Thread!.Join(patience)) return true;
+            if (Thread!.Join(limit)) return true;
             lock (_deckLock)
             {
                 if (_hasFinished) return true;
@@ -310,10 +310,10 @@ public sealed partial class AudioEngine
         }
 
         /// <summary>Another is to go on with the file, which waits for this one. So does the caller, unless the disk holds this up. Nothing of it goes to the deck from here on.</summary>
-        public void MakeWay(TimeSpan patience)
+        public void MakeWay(DiskPatience patience)
         {
             RequestStop();
-            if (!_isHeldUp && Thread is { } thread) _isHeldUp = !thread.Join(patience);
+            if (!_isHeldUp && Thread is { } thread) _isHeldUp = !patience.Wait(thread.Join);
             LeaveDeck();
         }
 
