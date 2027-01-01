@@ -117,14 +117,13 @@ internal sealed class Expected
     }
 
     /// <summary>
-    /// Whether what this leads to can be said before the disks are back. Not when a file is tried that only fails as it is opened, nor for a place at which the next Entry, which may be
-    /// read already, is to start beside this one.
+    /// Whether what this leads to can be said before the disks are back. Not when a file is tried that only fails as it is opened, nor for a place at the very end.
     /// </summary>
     /// <param name="chosen">For <see cref="CommandKind.PlayEntry"/>.</param>
     /// <param name="place">For a seek.</param>
     public bool IsKnownWithoutDisks(CommandKind kind, ExpectedEntry? chosen, double place)
     {
-        if (kind is CommandKind.Seek or CommandKind.SeekNearEnd) return Playing is null || place < Playing.Track.PlaysFor - (Crossfade is null ? 0 : LongestCrossfade) - 0.2;
+        if (kind is CommandKind.Seek or CommandKind.SeekNearEnd) return Playing is null || place < Playing.Track.PlaysFor - 0.2;
         var tried = kind switch
         {
             CommandKind.PlayEntry => From(chosen!),

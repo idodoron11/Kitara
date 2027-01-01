@@ -38,6 +38,7 @@ public sealed partial class AudioEngine
         private bool _hasFirst;    // the first frames are decoded, or there are none
         private volatile bool _isLate; // they were to be heard before that
         private bool _hasSought;
+        private TimeSpan? _placeToFind; // until it has the decoder; under the lock of the deck
         private readonly ManualResetEventSlim _hasBegun = new(), _mayGoOn = new();
         private volatile bool _isHeldUp; // the disk took longer for it than anybody waits, and isn't done yet
         private Producer? _before = before is { Thread: null } ? before._before : before; // may still use the decoder
@@ -58,6 +59,35 @@ public sealed partial class AudioEngine
         /// acts on that asks under the lock of the ends: else it can have been left since, however short the way is.
         /// </summary>
         private bool IsOpenFile => engine._file == file;
+
+        /// <summary>Starts it out of the deck, to find a place as soon as it has the decoder, and then to wait for <see cref="EnterDeck"/>.</summary>
+        public void StartToFind(TimeSpan position)
+        {
+            _placeToFind = position;
+            Start(
+                () =>
+                {
+                    lock (_deckLock) (position, _placeToFind) = (_placeToFind.Value, null);
+                    SeekAndDecode(position);
+                },
+                waits: true);
+        }
+
+        /// <summary>
+        /// While the disk holds up the one before, this one has yet to begin, so it can as well find another place: many seeks then leave no more than one thread waiting.
+        /// It is out of the deck again after that. False when it has begun.
+        /// </summary>
+        public bool TryFindInstead(TimeSpan position)
+        {
+            lock (_deckLock)
+            {
+                if (_placeToFind is null || _stopRequested.IsSet) return false;
+                _placeToFind = position;
+                _isInDeck = _isLate = false;
+                _mayGoOn.Reset();
+                return true;
+            }
+        }
 
         /// <summary>To begin with: seeks the decoder and decodes the first chunk, which goes to the deck if this may.</summary>
         public void SeekAndDecode(TimeSpan position)
@@ -85,7 +115,9 @@ public sealed partial class AudioEngine
             {
                 _hasFirst = true;
                 _isHeldUp = false;
-                if (_isInDeck && !_hasLeftDeck) FlushOutput();
+                if (!_isInDeck || _hasLeftDeck) return;
+                FlushOutput();
+                _isLate = false; // also when there are none
             }
         }
 
@@ -97,7 +129,9 @@ public sealed partial class AudioEngine
             lock (_deckLock)
             {
                 _isInDeck = true;
-                FlushOutput();
+                // Its thread can be between decoding the first and putting them there, which it then does itself.
+                if (_hasFirst) FlushOutput();
+                else Wrote(engine._output.Flush([], file.Deck));
             }
 
             BeLate();
@@ -132,6 +166,7 @@ public sealed partial class AudioEngine
         {
             RiseIfLate();
             Wrote(engine._output.Flush(Pending, file.Deck));
+            MarkEndOnceWritten();
         }
 
         /// <summary>Frames from the middle of a file that come after silence would click, so they rise over 5 ms. The fade in of the output was over before.</summary>
@@ -194,7 +229,7 @@ public sealed partial class AudioEngine
         public void Prefill()
         {
             while (!_stopRequested.IsSet && Pump()) { }
-            lock (_deckLock) (_hasFirst, _isHeldUp) = (true, false);
+            lock (_deckLock) (_hasFirst, _isHeldUp, _isLate) = (true, false, false);
         }
 
         /// <summary>Why decoding failed, when nobody was told. For one that has begun and waits.</summary>
@@ -428,10 +463,17 @@ public sealed partial class AudioEngine
                 if (_hasLeftDeck) return false;
                 RiseIfLate();
                 if (_frames > 0) return Wrote(engine._output.Write(Pending, file.Deck)) > 0;
-                if (!_isEndMarked) engine._output.MarkEndOfStream(file.Deck);
-                _isEndMarked = _hasReadAll = true;
+                MarkEndOnceWritten();
                 return false;
             }
+        }
+
+        /// <summary>The output learns of the end with the last frames: what stops this one right after them doesn't make a stream of it that breaks off.</summary>
+        private void MarkEndOnceWritten()
+        {
+            if (!_endOfFile || _frames > 0 || _isEndMarked) return;
+            engine._output.MarkEndOfStream(file.Deck);
+            _isEndMarked = _hasReadAll = true;
         }
 
         private ReadOnlySpan<float> Pending => _buffer.AsSpan(_offset * Channels, _frames * Channels);
@@ -451,7 +493,8 @@ public sealed partial class AudioEngine
             _offset = 0;
             engine.Reading?.Invoke(file.Path);
             _frames = file.Decoder.Read(_buffer);
-            _endOfFile = _frames == 0;
+            _endOfFile = _frames * Channels < _buffer.Length; // only at the end it gives less than it is asked for
+            engine.Decoded?.Invoke(file.Path);
         }
 
         /// <summary>Nothing more is decoded, and the failure is reported once what is in the deck has been heard; of no interest once another takes over.</summary>

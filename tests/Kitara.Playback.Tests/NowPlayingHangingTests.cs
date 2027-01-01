@@ -96,6 +96,29 @@ public sealed class NowPlayingHangingTests : LibraryTestBase
         Assert.Equal(Mp3("A"), next.PassedOver!.Path);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_file_outside_the_Library_has_its_title_once_its_drive_gives_it(bool isLeftBefore)
+    {
+        var path = TaggedMedia.Mp3(Directory.CreateDirectory(Path.Combine(_folder, "other")).FullName, "D.mp3", new TestTags(Title: "The title"));
+        _hanging = "D";
+        await _nowPlaying.PlayFileAsync(path).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Assert.Equal(("D", 0), (Playing, Now.Playing!.Fields.Count));
+        if (isLeftBefore) await PlayAsync("A");
+
+        _isBack.Set();
+
+        if (!isLeftBefore)
+        {
+            _recorder.WaitFor(s => s.Playing?.Fields[FieldCode.Title].Text == "The title");
+            return;
+        }
+
+        Take(4800, "the other plays");
+        Assert.Equal("A", Now.Playing!.Fields[FieldCode.Title].Text);
+    }
+
     [Fact]
     public async Task Closing_waits_for_none_of_it_and_saves_where_it_was()
     {

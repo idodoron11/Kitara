@@ -102,9 +102,14 @@ public sealed partial class AudioEngine : IAudioEngine
     /// <summary>For tests: likewise, before a file is opened.</summary>
     internal Action<string>? Opening { get; set; }
 
+    /// <summary>For tests: called with its path after some of a file was decoded, on that thread, before the frames go anywhere.</summary>
+    internal Action<string>? Decoded { get; set; }
+
     public bool IsFadedOut => _output.IsFadedOut;
 
     public bool HasEnded => _file?.Producer.HasEnded ?? false;
+
+    public bool IsHeldUp => _file?.Producer is { IsLate: true, IsEndMarked: false }; // not when it failed
 
     public TimeSpan Position
     {
@@ -130,7 +135,10 @@ public sealed partial class AudioEngine : IAudioEngine
         }));
     }
 
-    /// <summary>Gives what was asked for some time to open: little when its drive is known to hang, as several files of that can be asked for quickly.</summary>
+    /// <summary>
+    /// Gives what was asked for some time to open: little when its drive is known to hang, as several files of that can be asked for quickly. On Linux and macOS all drives
+    /// have one root, so there a file of another drive has little time meanwhile too; asking which drive it is on can hang itself.
+    /// </summary>
     private AudioOpenResult Await(Loading opening)
     {
         _opening = opening;
@@ -459,10 +467,11 @@ public sealed partial class AudioEngine : IAudioEngine
         KeepFromJoining();
         var file = _file;
         if (position < TimeSpan.Zero) position = TimeSpan.Zero;
+        var waiting = file.Reader.TryFindInstead(position) ? file.Reader : null;
         if (file.Place is null)
         {
             // The decoder goes to the new place; what the deck holds of the old one plays meanwhile.
-            file.Producer.MakeWay(_patience);
+            if (waiting is null) file.Producer.MakeWay(_patience);
             var isEndKnown = file.Producer.IsEndMarked;
             file.Producer = file.Producer.WithoutDecoding();
             file.Producer.Start();
@@ -471,6 +480,12 @@ public sealed partial class AudioEngine : IAudioEngine
         }
 
         LogSeek(_logger, position);
+        if (waiting is not null)
+        {
+            file.Place = new PreparedPlace(waiting, FramesIn(position));
+            return;
+        }
+
         file.DropPlace();
         FindPlace(file, position, FramesIn(position));
     }
@@ -480,7 +495,7 @@ public sealed partial class AudioEngine : IAudioEngine
     {
         var producer = file.ReadOn(_sampleRate, isInDeck: false);
         file.Place = new PreparedPlace(producer, frame);
-        producer.Start(() => producer.SeekAndDecode(position), waits: true);
+        producer.StartToFind(position);
         if (!producer.WaitForFirst(_patience)) LogSeekLate(_logger, file.Path);
     }
 

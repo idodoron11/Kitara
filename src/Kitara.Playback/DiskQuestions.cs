@@ -4,7 +4,8 @@ namespace Kitara.Playback;
 
 /// <summary>
 /// Asks the disks about files, and waits only so long for the answer: a drive or share that hangs can take long to say anything. While one owes an answer, it is
-/// asked nothing else. For one thread.
+/// asked nothing else. A disk is the root of a path: on Linux and macOS that is the same for all, so there one that hangs keeps the others from being asked. Asking which
+/// one a file is on can hang itself. For one thread.
 /// </summary>
 /// <param name="patience">How long; <see cref="Timeout.InfiniteTimeSpan"/> for as long as it takes.</param>
 internal sealed class DiskQuestions(TimeSpan patience)
@@ -16,6 +17,9 @@ internal sealed class DiskQuestions(TimeSpan patience)
 
     /// <summary>For tests: called before each question, with its path, on the thread that asks it. As long as it doesn't return, the disk hangs.</summary>
     public Action<string>? Asking { get; set; }
+
+    /// <summary>Called on any thread when an answer has come that nobody waited for any more: the disk can be asked again.</summary>
+    public Action? Answered { get; set; }
 
     /// <summary>The answer about the file at <paramref name="path"/>, or <paramref name="unknown"/> when its disk doesn't give one in time.</summary>
     /// <param name="question">The same for the same question, whose answer may have come since it was asked.</param>
@@ -37,6 +41,7 @@ internal sealed class DiskQuestions(TimeSpan patience)
         });
         if (Task.WaitAny([asked], patience) == 0) return (T)asked.GetAwaiter().GetResult().Answer!;
         _unanswered[disk] = (question, asked);
+        asked.ContinueWith(_ => Answered?.Invoke(), TaskScheduler.Default);
         return unknown;
     }
 }

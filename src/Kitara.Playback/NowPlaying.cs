@@ -59,7 +59,7 @@ public sealed partial class NowPlaying : INowPlaying
         Random? random = null, StartUpMode startUp = StartUpMode.DoNothing, TimeProvider? time = null,
         EqualiserChoice? equaliser = null, TimeSpan? patience = null)
     {
-        _disks = new DiskQuestions(patience ?? Timeout.InfiniteTimeSpan);
+        _disks = new DiskQuestions(patience ?? Timeout.InfiniteTimeSpan) { Answered = () => TryEnqueue(FillInFields) };
         _equaliser = equaliser;
         _startUp = startUp;
         _positionSaveTimer = (time ?? TimeProvider.System).CreateTimer(_ => TryEnqueue(Save), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
@@ -692,6 +692,15 @@ public sealed partial class NowPlaying : INowPlaying
 
     /// <summary>Null when the disk doesn't give them in time.</summary>
     private FieldValues? ReadFileFields(string path) => _disks.Ask(path, $"tags of {path}", () => Wait(_library.ReadFileFieldsAsync(path)), unknown: null);
+
+    /// <summary>A disk has answered late: if that kept the Fields of the playing Entry from being read, it gets them now.</summary>
+    private void FillInFields()
+    {
+        if (_playing is not { Fields.Count: 0 } playing || ReadFieldsOf(playing.Entry) is not { Count: > 0 } fields) return;
+        _playing = playing with { Fields = fields };
+        if (_playingEqualiser?.Follow(fields) == true) _player.UpdateEqualiser();
+        Publish();
+    }
 
     /// <summary>The <paramref name="fields"/> of each of <paramref name="entries"/>, in order, read from the Library in one go (more for a file that it does not know).</summary>
     private FieldValues[] FieldsOf(IReadOnlyList<Entry> entries, IReadOnlyList<FieldCode> fields)

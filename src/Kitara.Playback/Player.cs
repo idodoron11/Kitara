@@ -109,6 +109,7 @@ public sealed partial class Player : IPlayer
     private readonly ITimer _fadeTimer; // runs out when a fade takes too long
     private Fade? _fade;
     private NextFile? _next;
+    private bool _joinWaitsForDisk; // that file may start, but first the place asked for in the open one is to be heard
     private IFileEqualiser? _equaliser; // of the snapshot's file
     private int _joinCount;
     private string? _missingDevice; // as in the snapshots
@@ -224,7 +225,7 @@ public sealed partial class Player : IPlayer
     {
         while (!_queue.IsCompleted)
         {
-            var wait = _fade is not null || IsOpening ? FadeInterval : _current.State == PlayerState.Playing ? PositionInterval : Timeout.InfiniteTimeSpan;
+            var wait = _fade is not null || IsOpening || _joinWaitsForDisk ? FadeInterval : _current.State == PlayerState.Playing ? PositionInterval : Timeout.InfiniteTimeSpan;
             if (_queue.TryTake(out var action, wait))
             {
                 Try(FollowJoin); // a command is about the file that is heard
@@ -240,6 +241,7 @@ public sealed partial class Player : IPlayer
             if (_current.State == PlayerState.Playing && Stopwatch.GetElapsedTime(_lastPositionUpdate) >= PositionInterval) Try(UpdatePosition);
             Try(EndHeldUpCrossfade);
             Try(FollowOpening);
+            if (_joinWaitsForDisk) Try(JoinWhenReady);
             Try(WatchOutput);
         }
 
@@ -360,13 +362,23 @@ public sealed partial class Player : IPlayer
         TryPost(StopIfEnded); // it may have ended, and what runs now may still count on it
     }
 
-    /// <summary>Lets the next file start where the open one ends or their crossfade begins, or at once if it waited for this. Not while a fade leads somewhere else first.</summary>
+    /// <summary>
+    /// Lets the next file start where the open one ends or their crossfade begins, or at once if it waited for this. Not while a fade leads somewhere else first, nor
+    /// before the disk has given the place where the open one is to be heard, which may be in the crossfade already.
+    /// </summary>
     private void JoinWhenReady()
     {
+        _joinWaitsForDisk = false;
         if (_next is not { IsReady: true, IsHeld: false } next || _fade is not (null or { Then: AfterFade.Hold, SeekTo: null })) return;
         if (!_engine.CanJoinPrepared)
         {
             StartNextAfterEnd();
+            return;
+        }
+
+        if (_engine.IsHeldUp)
+        {
+            _joinWaitsForDisk = true;
             return;
         }
 

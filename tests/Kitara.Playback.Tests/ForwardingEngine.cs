@@ -34,6 +34,8 @@ internal abstract class ForwardingEngine(IAudioEngine inner) : IAudioEngine
 
     public virtual Task EndCrossfadeAsync() => inner.EndCrossfadeAsync();
 
+    public virtual bool IsHeldUp => inner.IsHeldUp;
+
     public virtual bool IsCrossfadeHeldUp => inner.IsCrossfadeHeldUp;
 
     public virtual void CrossfadeToPrepared(Crossfade crossfade) => inner.CrossfadeToPrepared(crossfade);

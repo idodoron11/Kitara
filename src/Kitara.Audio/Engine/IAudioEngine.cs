@@ -14,7 +14,7 @@ namespace Kitara.Audio;
 /// The control calls (<see cref="Open"/>, <see cref="Prepare"/>, <see cref="PrepareNextAsync"/>, <see cref="JoinPrepared"/>,
 /// <see cref="FinishOpening"/>, <see cref="HoldJoin"/>, <see cref="FollowJoin"/>, <see cref="DropPrepared"/>, <see cref="PrepareSeek"/>, <see cref="SwitchToPrepared"/>,
 /// <see cref="EndCrossfadeAsync"/>, <see cref="CrossfadeToPrepared"/>,
-/// <see cref="CanJoinPrepared"/>, <see cref="HasJoined"/>, <see cref="IsCrossfadeHeldUp"/>, <see cref="HasEnded"/>, <see cref="OutputDevice"/>, <see cref="OutputIsExclusive"/>, <see cref="FixedRate"/>, <see cref="NeedsOtherRate"/>, <see cref="BufferLength"/>,
+/// <see cref="CanJoinPrepared"/>, <see cref="HasJoined"/>, <see cref="IsHeldUp"/>, <see cref="IsCrossfadeHeldUp"/>, <see cref="HasEnded"/>, <see cref="OutputDevice"/>, <see cref="OutputIsExclusive"/>, <see cref="FixedRate"/>, <see cref="NeedsOtherRate"/>, <see cref="BufferLength"/>,
 /// <see cref="ExclusiveDenial"/>, <see cref="TryExclusiveAgain"/>, <see cref="MissingDevice"/>, <see cref="HasMissingDeviceReturned"/>, <see cref="IsOutputDeviceGone"/>, <see cref="ReopenOutput"/>, <see cref="HasDefaultDeviceMoved"/>,
 /// <see cref="Play"/>, <see cref="FadeOut"/>, <see cref="Pause"/>, <see cref="Seek"/>, <see cref="Close"/>, <see cref="IDisposable.Dispose"/>)
 /// come from one thread at a time (Playback's own thread).
@@ -123,6 +123,9 @@ public interface IAudioEngine : IDisposable
     /// </summary>
     /// <returns>Completes, on any thread, once another file can take its place; at once when nothing is heard beside the open one.</returns>
     Task EndCrossfadeAsync();
+
+    /// <summary>The open file is to be heard, but its disk holds up the place asked for: it is silent until that comes.</summary>
+    bool IsHeldUp { get; }
 
     /// <summary>
     /// Whether a crossfade stands still, because the file before the open one has nothing left to play and its next frames are late. The two keep in step,
