@@ -105,6 +105,9 @@ public sealed partial class AudioEngine : IAudioEngine
     /// <summary>For tests: called with its path after some of a file was decoded, on that thread, before the frames go anywhere.</summary>
     internal Action<string>? Decoded { get; set; }
 
+    /// <summary>For tests: as <see cref="DiskPatience.Each"/>.</summary>
+    internal TimeSpan Patience { set => _patience.Each = value; }
+
     public bool IsFadedOut => _output.IsFadedOut;
 
     public bool HasEnded => _file?.Producer.HasEnded ?? false;
