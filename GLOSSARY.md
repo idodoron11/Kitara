@@ -122,6 +122,18 @@ _Avoid_: up next, remaining tracks
 The **Entries** before the playing one that the **Now Playing list** still keeps.
 _Avoid_: history, recently played
 
+**Crossfade**:
+The overlap of two **Tracks** where the next one starts by itself: it begins a set time before the playing one ends, which falls silent while the new one rises. The new **Track** is the playing one from the start of the overlap. Without it, one follows the other without a gap. A **Track** that the user starts while another plays can overlap that one in the same way, if a **Preference** says so.
+_Avoid_: transition, blend, mix
+
+**Exclusive mode**:
+The way of playing in which Kitara has the output device for itself, from the start of playback until it stops, also while paused: no other program can use it. The device runs at the sample rate of the playing **Track**, so what is in a mono or stereo file reaches it unchanged when the volume is full and the equaliser is off or flat; or, if the user chose that, at one fixed rate that **Tracks** are resampled to, all or only those with a higher one. Before a **Track** that is sent at another rate there is a short gap, and no **Crossfade**. When another program uses the device, or the device does not allow it, Kitara plays on it in shared mode instead and says so; it tries again when playback next starts from stop. In shared mode, the way of playing without exclusive mode, the system mixes Kitara's sound with that of other programs at the rate set for the device.
+_Avoid_: bit-perfect mode, hog mode, WASAPI mode
+
+**Equaliser preset**:
+A named curve of the equaliser: a pre-amplifier and the gain of each of 10 or 15 bands. Kitara comes with a set of them, which cannot be changed. The user's own are files, and one takes the place of Kitara's with the same name. A curve that is no preset is the manual one. A **Track** can name a preset of its own, which then goes before the one the user chose; the user can also have it chosen by the **Track**'s genre.
+_Avoid_: equaliser profile, sound mode, equaliser setting
+
 ## Layout
 
 **Region**:

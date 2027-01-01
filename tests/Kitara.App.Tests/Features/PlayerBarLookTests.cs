@@ -5,42 +5,14 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Media;
 using Avalonia.Platform;
 using Avalonia.Threading;
-using Avalonia.VisualTree;
 using Kitara.App.Controls;
-using Kitara.Audio;
 using Kitara.Audio.Tests;
-using Kitara.Playback;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Kitara.App.Tests.Features;
 
 /// <summary>The player bar's look: icons coloured by tokens, sizes from the UI font.</summary>
-public sealed class PlayerBarLookTests : PlaybackTestBase
+public sealed class PlayerBarLookTests : MainWindowTestBase
 {
-    private readonly MainWindowViewModel _viewModel;
-
-    public PlayerBarLookTests()
-    {
-        _viewModel = new MainWindowViewModel(_nowPlaying, _library);
-    }
-
-    public override void Dispose()
-    {
-        _viewModel.Dispose();
-        base.Dispose();
-    }
-
-    private MainWindow ShowWindow()
-    {
-        var window = new MainWindow { DataContext = _viewModel };
-        window.Show();
-        Dispatcher.UIThread.RunJobs();
-        return window;
-    }
-
-    private static T Part<T>(Window window, string name) where T : Control =>
-        window.GetVisualDescendants().OfType<T>().Single(c => c.Name == name);
-
     /// <summary>The darkest pixel inside <paramref name="control"/>: on an outline icon, a fully covered stroke pixel.</summary>
     private static (byte R, byte G, byte B) DarkestPixel(Window window, Control control)
     {
@@ -123,9 +95,9 @@ public sealed class PlayerBarLookTests : PlaybackTestBase
         var window = ShowWindow();
 
         // A 20 px icon with a 4 px gap above and below it.
-        string[] buttons = ["PreviousButton", "PlayPauseButton", "NextButton", "StopButton", "RepeatButton", "ShuffleButton"];
+        string[] buttons = ["PreviousButton", "PlayPauseButton", "NextButton", "StopButton", "RepeatButton", "ShuffleButton", "VolumeButton"];
         Assert.All(buttons, name => Assert.Equal(28, Part<Button>(window, name).Bounds.Height));
-        // Previous, play/pause and next stand together, in that order; stop follows, and repeat and shuffle are at the far end.
+        // Previous, play/pause and next stand together, in that order; stop follows, and repeat, shuffle and volume are at the far end.
         Assert.Equal(buttons, buttons.OrderBy(name => Part<Button>(window, name).Bounds.X));
         window.Close();
     }

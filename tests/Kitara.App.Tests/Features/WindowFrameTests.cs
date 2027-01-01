@@ -1,25 +1,38 @@
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Kitara.App.Frame;
+using Kitara.Audio.Tests;
 using Kitara.Platform;
+using Kitara.Settings;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Kitara.App.Tests.Features;
 
-/// <summary>The window frame per OS, headless.</summary>
-public sealed class WindowFrameTests
+/// <summary>The window frame per OS, headless, without a view model.</summary>
+public sealed class WindowFrameTests : IDisposable
 {
+    private readonly string _folder = TestMedia.TempFolder();
+    private readonly SettingsStore _settings;
+
+    public WindowFrameTests() => _settings = SettingsStore.Open(_folder, NullLogger<SettingsStore>.Instance);
+
+    public void Dispose()
+    {
+        _settings.Dispose();
+        Directory.Delete(_folder, recursive: true);
+    }
+
     private static T? Part<T>(Window window, string name) where T : Control =>
         window.GetVisualDescendants().OfType<T>().SingleOrDefault(c => c.Name == name);
 
-    private static MainWindow Show(HostOs os)
+    private MainWindow Show(HostOs os)
     {
-        var window = new MainWindow { HostOs = os };
+        var window = new MainWindow { HostOs = os, Settings = _settings };
         window.Show();
         Dispatcher.UIThread.RunJobs();
         return window;
@@ -132,7 +145,7 @@ public sealed class WindowFrameTests
     {
         var window = Show(HostOs.Windows);
         var caption = Part<HeaderBar>(window, "HeaderBar")!;
-        var point = caption.TranslatePoint(new Point(caption.Bounds.Width / 2, caption.Bounds.Height / 2), window)!.Value;
+        var point = CentreOf(window, caption);
 
         DoubleClick(window, point);
         Assert.Equal(WindowState.Maximized, window.WindowState);
@@ -142,15 +155,6 @@ public sealed class WindowFrameTests
         DoubleClick(window, point);
         Assert.Equal(WindowState.Normal, window.WindowState);
         window.Close();
-    }
-
-    private static void DoubleClick(Window window, Point point)
-    {
-        window.MouseDown(point, MouseButton.Left);
-        window.MouseUp(point, MouseButton.Left);
-        window.MouseDown(point, MouseButton.Left);
-        window.MouseUp(point, MouseButton.Left);
-        Dispatcher.UIThread.RunJobs();
     }
 
     [Fact]

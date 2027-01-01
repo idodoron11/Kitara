@@ -1,4 +1,3 @@
-using Avalonia.Threading;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Kitara.App.Commands;
@@ -17,22 +16,19 @@ namespace Kitara.App.Features.PlayingTracks;
 /// </summary>
 public sealed partial class PlayingTracksViewModel : NowPlayingViewModel
 {
-    private readonly ISettingsStore? _settings;
+    private readonly ISettingsStore _settings;
+    private readonly SettingsFollower _follower;
     private ListChange? _lastChange; // what LastChangeText was made for
     private (Entry? Playing, IReadOnlyList<Entry> Upcoming)? _upcomingShown; // what Entries was made from, in that view
 
-    /// <param name="settings">Keeps what the Panel shows as <b>UI state</b>, and holds how the playing Entry is set off; without it both are at their <b>Defaults</b> at first.</param>
-    public PlayingTracksViewModel(INowPlaying nowPlaying, ILibrary library, ISettingsStore? settings) : base(nowPlaying)
+    /// <param name="settings">Keeps what the Panel shows as <b>UI state</b>, and holds how the playing Entry is set off.</param>
+    public PlayingTracksViewModel(INowPlaying nowPlaying, ILibrary library, ISettingsStore settings) : base(nowPlaying)
     {
         _settings = settings;
         Texts = new EntryTexts(library);
-        if (settings is not null)
-        {
-            settings.Changed += OnSettingsChanged;
-            ShowsUpcoming = settings.Get(UiStateSettings.PlayingTracksShowUpcoming);
-            Highlight = settings.Get(NowPlayingSettings.HighlightInPlayingTracks);
-        }
-
+        ShowsUpcoming = settings.Get(UiStateSettings.PlayingTracksShowUpcoming);
+        _follower = new SettingsFollower(settings);
+        _follower.Follow(NowPlayingSettings.HighlightInPlayingTracks, highlight => Highlight = highlight);
         Apply(nowPlaying.Current);
     }
 
@@ -79,7 +75,7 @@ public sealed partial class PlayingTracksViewModel : NowPlayingViewModel
     public void ToggleShowsUpcoming()
     {
         ShowsUpcoming = !ShowsUpcoming;
-        _settings?.Set(UiStateSettings.PlayingTracksShowUpcoming, ShowsUpcoming);
+        _settings.Set(UiStateSettings.PlayingTracksShowUpcoming, ShowsUpcoming);
         ShowEntries(NowPlaying.Current);
     }
 
@@ -135,7 +131,7 @@ public sealed partial class PlayingTracksViewModel : NowPlayingViewModel
 
     protected override void Dispose(bool disposing)
     {
-        if (_settings is not null) _settings.Changed -= OnSettingsChanged;
+        _follower.Dispose();
         Texts.Dispose();
         base.Dispose(disposing);
     }
@@ -174,11 +170,5 @@ public sealed partial class PlayingTracksViewModel : NowPlayingViewModel
         if (_upcomingShown is { } shown && ReferenceEquals(shown.Playing, playing) && ReferenceEquals(shown.Upcoming, snapshot.Upcoming)) return;
         _upcomingShown = (playing, snapshot.Upcoming);
         Entries = [.. (playing is null ? snapshot.Upcoming : snapshot.Upcoming.Prepend(playing)).Take(Kitara.Playback.NowPlaying.UpcomingLimit)];
-    }
-
-    private void OnSettingsChanged(object? sender, SettingsChange change)
-    {
-        if (!change.ChangedIds.Contains(NowPlayingSettings.HighlightInPlayingTracks.Id)) return;
-        Dispatcher.UIThread.Post(() => Highlight = _settings!.Get(NowPlayingSettings.HighlightInPlayingTracks));
     }
 }

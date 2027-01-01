@@ -6,28 +6,27 @@ using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Kitara.App.Controls.TrackList;
+using Kitara.App.Features.Equaliser;
 using Kitara.App.Features.PlayingTracks;
-using Kitara.App.Features.Preferences;
 using Kitara.App.Frame;
-using Kitara.App.Localisation;
 using Kitara.App.Theme;
-using Kitara.Settings;
 using Kitara.Tags.Tests;
 using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
-using Kitara.Audio;
 using Kitara.Audio.Tests;
+using Kitara.Audio;
+using Kitara.Fields;
+using Kitara.Library;
 using Kitara.Platform;
 using Kitara.Playback;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Kitara.App.Tests.Snapshots;
 
 /// <summary>
 /// Headless snapshots of the main window at 1280x800, its open <b>Main menu</b> and <b>Quick menu</b>, the header bar with command
-/// buttons, the button editor and the Preferences dialog (bundled Inter font), in Kitara Light and,
+/// buttons, the button editor, the volume pop-up and the Preferences dialog (bundled Inter font), in Kitara Light and,
 /// for the main window, the menu, the header bar and Preferences, in Kitara Dark, against Kitara's own
 /// committed baselines, one set per OS (macOS's header bar has neither menu control). The main window
 /// (empty and playing), the menu and Preferences are also drawn at render scaling 1.5, 2.0 and 2.5
@@ -36,7 +35,7 @@ namespace Kitara.App.Tests.Snapshots;
 /// missing baseline writes the rendered image to <c>snapshots-actual/</c> in the test output folder,
 /// which CI uploads when the tests fail; to accept it, copy it over the baseline in this folder.
 /// </summary>
-public sealed class MainWindowSnapshotTests : PlaybackTestBase
+public sealed class MainWindowSnapshotTests : MainWindowTestBase
 {
     /// <summary>The largest difference in any colour channel that any number of pixels may have.</summary>
     internal const int ChannelTolerance = 16;
@@ -54,19 +53,7 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
     /// <summary>The render scalings above 1 that the main views are also drawn at.</summary>
     private static readonly double[] HigherScalings = [1.5, 2.0, 2.5];
 
-    private readonly MainWindowViewModel _viewModel;
     private readonly List<string> _mismatches = [];
-
-    public MainWindowSnapshotTests()
-    {
-        _viewModel = new MainWindowViewModel(_nowPlaying, _library);
-    }
-
-    public override void Dispose()
-    {
-        _viewModel.Dispose();
-        base.Dispose();
-    }
 
     private static string OsName => Host.Os switch
     {
@@ -76,14 +63,6 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
     };
 
     private static string BaselineFolder([CallerFilePath] string thisFile = "") => Path.GetDirectoryName(thisFile)!;
-
-    private MainWindow ShowWindow()
-    {
-        var window = new MainWindow { DataContext = _viewModel, Width = 1280, Height = 800 };
-        window.Show();
-        Dispatcher.UIThread.RunJobs();
-        return window;
-    }
 
     [AvaloniaFact]
     public void The_empty_main_window_matches_its_baseline()
@@ -130,8 +109,7 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
             // Near the right edge of the Album column.
             var bounds = list.RowBounds(row);
             var point = list.TranslatePoint(new Point(list.ColumnWidths.Take(4).Sum() - 6, bounds.Center.Y), window)!.Value;
-            window.MouseDown(point, MouseButton.Left, modifiers);
-            window.MouseUp(point, MouseButton.Left, modifiers);
+            Click(window, point, modifiers: modifiers);
         }
 
         Check(window, "track-list-selection");
@@ -151,8 +129,7 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
         var time = window.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "TimeText");
         UiWaitUntil(() => time.Text == "0:01 / 0:03", "the time shows 0:01");
         var point = panel.TranslatePoint(panel.RowBounds(4).Center, window)!.Value;
-        window.MouseDown(point, MouseButton.Left);
-        window.MouseUp(point, MouseButton.Left);
+        Click(window, point);
         window.MouseMove(new Point(400, 700)); // no hover
         _nowPlaying.ToggleSkip([panel.Entries[3].Id, panel.Entries[4].Id]);
         UiWaitUntil(() => panel.Skipped!.Count == 2, "two are skipped");
@@ -182,10 +159,7 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
     private static IReadOnlyList<MenuItem> OpenMenuOf(Window window, string buttonName)
     {
         var button = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == buttonName);
-        var centre = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
-        window.MouseDown(centre, MouseButton.Left);
-        window.MouseUp(centre, MouseButton.Left);
-        Dispatcher.UIThread.RunJobs();
+        Click(window, button);
         return [.. ((MenuFlyout)button.Flyout!).Items.OfType<MenuItem>()];
     }
 
@@ -193,9 +167,7 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
     public void The_open_main_menu_matches_its_baseline()
     {
         // The Title button's menu, with Windows's Hotkeys on every OS (macOS has no Title button).
-        var window = new MainWindow { HostOs = HostOs.Windows, DataContext = _viewModel, Width = 1280, Height = 800 };
-        window.Show();
-        Dispatcher.UIThread.RunJobs();
+        var window = ShowWindow(HostOs.Windows);
         var menu = TopLevel.GetTopLevel(OpenMenuOf(window, "TitleButton")[0])!;
 
         CheckAtEveryScaling(menu, "main-menu");
@@ -206,8 +178,7 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
     [AvaloniaFact]
     public void The_open_controls_menu_with_a_check_mark_matches_its_baseline()
     {
-        var window = new MainWindow { HostOs = HostOs.Windows, DataContext = _viewModel, Width = 1280, Height = 800 };
-        window.Show();
+        var window = ShowWindow(HostOs.Windows);
         _viewModel.PlayerBar.CycleRepeatCommand.Execute(null);
         UiWaitUntil(() => _viewModel.PlayerBar.Repeat == RepeatMode.All, "repeat is on");
         var controls = OpenMenuOf(window, "TitleButton").Single(i => (string?)i.Header == "Controls");
@@ -230,20 +201,9 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
     [AvaloniaFact]
     public void The_open_quick_menu_with_its_theme_list_matches_its_baseline()
     {
-        // The Menu button's menu, with Windows's Hotkeys on every OS (macOS has no Menu button); with
-        // settings and Preferences, so Edit Preferences and Theme show, and Theme's list open.
-        using var settings = SettingsStore.Open(Path.Combine(_folder, "settings"), NullLogger<SettingsStore>.Instance);
-        var window = new MainWindow
-        {
-            HostOs = HostOs.Windows,
-            DataContext = _viewModel,
-            Width = 1280,
-            Height = 800,
-            Settings = settings,
-            Preferences = new PreferencesDialog(new PreferencesContext(settings, new NoExit()), () => []),
-        };
-        window.Show();
-        Dispatcher.UIThread.RunJobs();
+        // The Menu button's menu, with Windows's Hotkeys on every OS (macOS has no Menu button);
+        // with Preferences, so Edit Preferences shows, and Theme's list open.
+        var window = ShowWindow(HostOs.Windows, sections: _ => []);
         var items = OpenMenuOf(window, "MenuButton");
         var menu = TopLevel.GetTopLevel(items[0])!;
         Check(menu, "quick-menu");
@@ -260,23 +220,8 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
     [AvaloniaFact]
     public void The_preferences_dialog_on_each_tab_matches_its_baseline()
     {
-        using var settings = SettingsStore.Open(Path.Combine(_folder, "settings"), NullLogger<SettingsStore>.Instance);
-        var languages = Languages.For(System.Globalization.CultureInfo.GetCultureInfo("en-GB"), pseudoLocaleListed: false);
-        MainWindow window = null!;
-        window = new MainWindow
-        {
-            DataContext = _viewModel,
-            Width = 1280,
-            Height = 800,
-            Settings = settings,
-            Preferences = new PreferencesDialog(new PreferencesContext(settings, new NoExit()), () =>
-                [new LanguageSection(languages), new ThemeModeSection(), new FontSection(), new HotkeysSection(window.Commands, window.HostOs), new OnStartupSection(), new NowPlayingSection(window.Commands), new ShuffleSection(), new PlaybackSection(), new ConfirmCloseSection()]),
-        };
-        window.Show();
-        Dispatcher.UIThread.RunJobs();
-        _ = window.Commands.RunAsync("EditPreferences");
-        Dispatcher.UIThread.RunJobs();
-        var preferences = window.OwnedWindows.OfType<PreferencesWindow>().Single();
+        var window = ShowWindow(sections: w => AllSections(w, English));
+        var preferences = OpenPreferences(window);
         var tabs = preferences.GetVisualDescendants().OfType<TabControl>().Single(t => t.Name == "Tabs");
 
         CheckAtEveryScaling(preferences, "preferences-general");
@@ -289,6 +234,12 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
         tabs.SelectedIndex = 3;
         Dispatcher.UIThread.RunJobs();
         CheckAtEveryScaling(preferences, "preferences-player");
+        if (AudioDevice.SupportsExclusive) // on macOS the tab has no choice of the mode, as the images above show, so there is no such image of it
+        {
+            preferences.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "OutputMode").SelectedIndex = 1; // shows its warning
+            Check(preferences, "preferences-player-exclusive");
+        }
+
         tabs.SelectedIndex = 4;
         Dispatcher.UIThread.RunJobs();
         preferences.GetVisualDescendants().OfType<ComboBox>().Single(c => c.Name == "DoubleClickWhenPlaying").SelectedIndex = 1; // shows its note
@@ -315,12 +266,9 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
     [AvaloniaFact]
     public void The_header_bar_with_command_buttons_and_its_editor_match_their_baselines()
     {
-        using var settings = SettingsStore.Open(Path.Combine(_folder, "settings"), NullLogger<SettingsStore>.Instance);
-        settings.Set(HeaderBarSettings.Buttons,
+        _settings.Set(HeaderBarSettings.Buttons,
             [new HeaderButton("PlaybackPlayPause", "Play/Pause"), new HeaderButton(HeaderButton.Separator, ""), new HeaderButton("PlaybackStop", "Stop")]);
-        var window = new MainWindow { DataContext = _viewModel, Width = 1280, Height = 800, Settings = settings };
-        window.Show();
-        Dispatcher.UIThread.RunJobs();
+        var window = ShowWindow();
 
         Check(window, "header-bar-buttons");
         CheckInKitaraDark(window, "header-bar-buttons-dark");
@@ -335,23 +283,89 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
         AssertAllMatched();
     }
 
-    private sealed class NoExit : IApplicationExit
+    [AvaloniaFact]
+    public void The_volume_pop_up_and_its_button_match_their_baselines_also_while_muted()
     {
-        public void Exit()
-        {
-        }
+        var window = ShowWindow();
+        _viewModel.Volume.Set(0.7);
+        var button = Part<Button>(window, "VolumeButton");
+        Click(window, button);
+        var popup = TopLevel.GetTopLevel(VolumePopup(window))!;
 
-        public void Restart()
-        {
-        }
+        CheckAtEveryScaling(popup, "volume-popup");
+
+        _viewModel.Volume.ToggleMuteCommand.Execute(null);
+        Dispatcher.UIThread.RunJobs();
+        Check(popup, "volume-popup-muted");
+        CheckInKitaraDark(popup, "volume-popup-muted-dark");
+        button.Flyout!.Hide();
+        window.MouseMove(new Point(400, 700)); // no hover
+        Dispatcher.UIThread.RunJobs();
+        Check(window, "volume-button-muted");
+        CheckInKitaraDark(window, "volume-button-muted-dark");
+        window.Close();
+        AssertAllMatched();
     }
 
-    private static RawInputModifiers Command => Host.Os == HostOs.MacOS ? RawInputModifiers.Meta : RawInputModifiers.Control;
+    [AvaloniaFact]
+    public async Task The_equaliser_window_matches_its_baselines_off_with_a_preset_and_saving_one()
+    {
+        var window = ShowWindow();
+        await window.Commands.RunAsync("ViewEqualiser");
+        Dispatcher.UIThread.RunJobs();
+        var equaliser = window.OwnedWindows.OfType<EqualiserWindow>().Single();
+        Check(equaliser, "equaliser-off");
+
+        _settings.Set(EqualiserSettings.IsOn, true);
+        _settings.Set(EqualiserSettings.Preset, "Rock");
+        CheckAtEveryScaling(equaliser, "equaliser");
+        Click(equaliser, Part<RadioButton>(equaliser, "FifteenBands"));
+        Check(equaliser, "equaliser-15-bands");
+
+        Click(equaliser, Part<Button>(equaliser, "SavePresetButton"));
+        var save = equaliser.OwnedWindows.OfType<SavePresetWindow>().Single();
+        Part<TextBox>(save, "NameBox").Text = "AC/DC";
+        Click(Part<Button>(save, "SaveButton"));
+        Part<Button>(save, "CancelButton").Focus(); // no blinking caret
+        Check(save, "equaliser-save-preset");
+        window.Close();
+        AssertAllMatched();
+    }
+
+    [AvaloniaFact]
+    public async Task The_equaliser_window_matches_its_baselines_by_genre_and_with_a_tracks_own_preset()
+    {
+        TaggedMedia.Flac(_music, "own.flac", new TestTags(Title: "Own", Genre: "Jazz"));
+        await AddMusicAsync(1);
+        var window = ShowWindow();
+        await window.Commands.RunAsync("ViewEqualiser");
+        var equaliser = window.OwnedWindows.OfType<EqualiserWindow>().Single();
+        _settings.Set(EqualiserSettings.IsOn, true);
+        _settings.Set(EqualiserSettings.ByGenre, true);
+        await PlayAsync(() => equaliser.GetVisualDescendants().OfType<Slider>().Any(slider => slider.Value != 0));
+        Check(equaliser, "equaliser-by-genre");
+        CheckInKitaraDark(equaliser, "equaliser-by-genre-dark");
+
+        SetEqualiserName("Own", "Bass Booster");
+        _settings.Set(EqualiserSettings.ByGenre, false);
+        await PlayAsync(() => Part<Slider>(equaliser, "PreAmp").Value == -6);
+        Check(equaliser, "equaliser-own-preset");
+        Click(equaliser, Part<Button>(equaliser, "ResetButton"));
+        Check(equaliser, "equaliser-own-preset-left");
+        window.Close();
+        AssertAllMatched();
+
+        async Task PlayAsync(Func<bool> until)
+        {
+            var list = await _library.ReadTrackListAsync(new TrackListQuery([FieldCode.Title]), TestContext.Current.CancellationToken);
+            await _nowPlaying.PlayNowAsync([list.TrackAt(0)], 0);
+            UiWaitUntil(until, "the curve is shown");
+        }
+    }
 
     /// <summary>Nine FLAC tracks with every factory column's field set (one unrated, one rated 0).</summary>
     private async Task<TrackListView> FillAsync(Window window)
     {
-        var music = Directory.CreateDirectory(Path.Combine(_folder, "music")).FullName;
         var tracks = new (string Artist, string Album, string Title, uint Year, string Genre, uint TrackNo, string? Rating)[]
         {
             ("Air", "Moon Safari", "La Femme d'Argent", 1998, "Electronic", 1, "100"),
@@ -367,14 +381,12 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
         for (var i = 0; i < tracks.Length; i++)
         {
             var t = tracks[i];
-            var path = TaggedMedia.Flac(music, $"{i}.flac", new TestTags(Title: t.Title, Artist: t.Artist, Album: t.Album, Year: t.Year, Genre: t.Genre, TrackNo: t.TrackNo));
+            var path = TaggedMedia.Flac(_music, $"{i}.flac", new TestTags(Title: t.Title, Artist: t.Artist, Album: t.Album, Year: t.Year, Genre: t.Genre, TrackNo: t.TrackNo));
             if (t.Rating is { } rating) TaggedMedia.Edit(path, file => file.Tag<TagLib.Ogg.XiphComment>(TagLib.TagTypes.Xiph).SetField("RATING", rating));
         }
 
-        await _viewModel.TrackList.AddCommand.ExecuteAsync(new[] { music });
-        var list = window.GetVisualDescendants().OfType<TrackListView>().Single();
-        UiWaitUntil(() => list.Rows?.Count == tracks.Length, "the list shows every track");
-        return list;
+        await AddMusicAsync(tracks.Length);
+        return window.GetVisualDescendants().OfType<TrackListView>().Single();
     }
 
     /// <summary>
@@ -430,6 +442,14 @@ public sealed class MainWindowSnapshotTests : PlaybackTestBase
     {
         Dispatcher.UIThread.RunJobs();
         AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+        // A button that was pressed grows back for a moment, and its text is drawn a little smaller until then.
+        UiWaitUntil(
+            () =>
+            {
+                AvaloniaHeadlessPlatform.ForceRenderTimerTick();
+                return window.GetVisualDescendants().OfType<Button>().All(button => button.RenderTransform is not { } moved || moved.Value.IsIdentity);
+            },
+            "every button has its size again");
         using var frame = window.CaptureRenderedFrame()!;
         var fileName = $"{name}.{OsName}.png";
         var baselinePath = Path.Combine(BaselineFolder(), fileName);

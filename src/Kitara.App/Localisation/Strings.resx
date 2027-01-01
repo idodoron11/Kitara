@@ -120,6 +120,30 @@
     <value>{artist} - {title}</value>
     <comment>Player bar: the playing track as "Artist - Title". {artist} and {title} are the track's tags, shown as they are.</comment>
   </data>
+  <data name="VolumeTip" xml:space="preserve">
+    <value>Volume ({percent}%)</value>
+    <comment>Tooltip of the player bar's button that opens the volume slider. {percent} is the volume, a whole number from 0 to 100.</comment>
+  </data>
+  <data name="VolumeMutedTip" xml:space="preserve">
+    <value>Volume (muted)</value>
+    <comment>Tooltip of the player bar's volume button while the sound is muted.</comment>
+  </data>
+  <data name="VolumeName" xml:space="preserve">
+    <value>Volume</value>
+    <comment>Name of the volume slider for screen readers.</comment>
+  </data>
+  <data name="VolumePercent" xml:space="preserve">
+    <value>{percent}%</value>
+    <comment>The volume beside its slider. {percent} is a whole number from 0 to 100.</comment>
+  </data>
+  <data name="MuteTip" xml:space="preserve">
+    <value>Mute</value>
+    <comment>Tooltip of the button beside the volume slider that silences the sound.</comment>
+  </data>
+  <data name="UnmuteTip" xml:space="preserve">
+    <value>Unmute</value>
+    <comment>Tooltip of the button beside the volume slider while the sound is muted: it brings the sound back.</comment>
+  </data>
   <data name="ElapsedOfTotal" xml:space="preserve">
     <value>{0} / {1}</value>
     <comment>Player bar: how far the playing track is, as "elapsed / total". {0} and {1} are times such as 3:05.</comment>
@@ -152,15 +176,31 @@
   </data>
   <data name="NoOutputDevice" xml:space="preserve">
     <value>No output device could be opened. Check your output device.</value>
-    <comment>Message bar: no sound device (speakers, headphones) could be opened for playback.</comment>
+    <comment>Message bar: no sound device (speakers, headphones) could be opened for playback, for example because another program has it for itself. A track that waits paused stays so.</comment>
   </data>
   <data name="OutputDeviceLost" xml:space="preserve">
-    <value>The output device was lost. Check your output device.</value>
-    <comment>Message bar: the sound device went away during playback (unplugged, for example).</comment>
+    <value>{device} was disconnected. Playback is paused.</value>
+    <comment>Message bar: the sound device that the user chose went away during playback (unplugged, for example). {device} is its name, for example "Headphones (USB Audio)".</comment>
+  </data>
+  <data name="NoOutputDeviceLeft" xml:space="preserve">
+    <value>No output device is available. Playback is paused.</value>
+    <comment>Message bar: the computer's last sound device went away during playback, or it has none when Kitara starts with a paused track or when the user resumes.</comment>
   </data>
   <data name="OutputDeviceFailed" xml:space="preserve">
     <value>The output device failed. Check your output device.</value>
     <comment>Message bar: the sound device stopped working for another reason.</comment>
+  </data>
+  <data name="OutputDeviceMissing" xml:space="preserve">
+    <value>{device} was not found. Playing on the default device.</value>
+    <comment>Message bar: the sound device that the user chose is not there as playback starts. {device} is its name, for example "Headphones (USB Audio)".</comment>
+  </data>
+  <data name="OutputDeviceInUse" xml:space="preserve">
+    <value>{device} is in use by another program. Playing in shared mode.</value>
+    <comment>Message bar: the user chose the output mode "Exclusive", but another program uses the sound device as playback starts, so Kitara plays beside it (the output mode "Shared"). {device} is its name, for example "Headphones (USB Audio)".</comment>
+  </data>
+  <data name="ExclusiveModeRefused" xml:space="preserve">
+    <value>{device} doesn't allow exclusive mode. Playing in shared mode.</value>
+    <comment>Message bar: the user chose the output mode "Exclusive", but the sound device can't be used like that, so Kitara plays with the output mode "Shared". {device} is its name, for example "Headphones (USB Audio)".</comment>
   </data>
   <data name="PreferencesRestoredFromBackup" xml:space="preserve">
     <value>Your preferences could not be read, so Kitara restored them from their backup.</value>
@@ -381,6 +421,222 @@
   <data name="OnStartupResumePosition" xml:space="preserve">
     <value>Resume position</value>
     <comment>Preferences dialog, Player tab, after "On startup:": the last track is opened where it was when Kitara closed, but paused.</comment>
+  </data>
+  <data name="AudioPlayerHeader" xml:space="preserve">
+    <value>Audio player</value>
+    <comment>Preferences dialog, Player tab: heading over settings of how the sound leaves the computer.</comment>
+  </data>
+  <data name="OutputModeLabel" xml:space="preserve">
+    <value>Output mode:</value>
+    <comment>Preferences dialog, Player tab: label of the drop-down list with the two ways to use the sound device, "Shared" and "Exclusive".</comment>
+  </data>
+  <data name="OutputModeShared" xml:space="preserve">
+    <value>Shared</value>
+    <comment>Preferences dialog, Player tab, output mode: Kitara uses the sound device together with other programs.</comment>
+  </data>
+  <data name="OutputModeExclusive" xml:space="preserve">
+    <value>Exclusive</value>
+    <comment>Preferences dialog, Player tab, output mode: only Kitara can use the sound device while it plays.</comment>
+  </data>
+  <data name="ExclusiveNeedsDevice" xml:space="preserve">
+    <value>Choose a sound device: exclusive mode needs one.</value>
+    <comment>Preferences dialog, Player tab: note below the list of sound devices, in the place of ExclusiveWarning, while the output mode "Exclusive" is chosen and no device is. It can't be saved then.</comment>
+  </data>
+  <data name="ExclusiveWarning" xml:space="preserve">
+    <value>Other programs can't use this device while Kitara is playing or paused.</value>
+    <comment>Preferences dialog, Player tab: note below the list of sound devices, shown while the output mode "Exclusive" is chosen.</comment>
+  </data>
+  <data name="SoundDeviceLabel" xml:space="preserve">
+    <value>Sound device:</value>
+    <comment>Preferences dialog, Player tab: label of the drop-down list of sound devices (speakers, headphones) to play on.</comment>
+  </data>
+  <data name="ResampleLabel" xml:space="preserve">
+    <value>Resample to:</value>
+    <comment>Preferences dialog, Player tab: label of the drop-down list with "Off" and sample rates such as "96 kHz". Every track is converted to the chosen rate for the sound device.</comment>
+  </data>
+  <data name="ResampleOff" xml:space="preserve">
+    <value>Off</value>
+    <comment>Preferences dialog, Player tab, after "Resample to:": every track keeps its own sample rate.</comment>
+  </data>
+  <data name="ResampleRate" xml:space="preserve">
+    <value>{rate} kHz</value>
+    <comment>Preferences dialog, Player tab, after "Resample to:": a sample rate in kilohertz. {rate} is the number, for example "44.1".</comment>
+  </data>
+  <data name="ResampleOnlyHigher" xml:space="preserve">
+    <value>Only for tracks with a higher rate</value>
+    <comment>Preferences dialog, Player tab: check box beside "Resample to: 96 kHz". While it is ticked, tracks at the chosen sample rate or below it keep their own.</comment>
+  </data>
+  <data name="ResampleNeedsExclusive" xml:space="preserve">
+    <value>Only in exclusive mode: in shared mode the system sets the rate.</value>
+    <comment>Preferences dialog, Player tab: note below "Resample to:", shown while that can't be used because the output mode "Shared" is chosen.</comment>
+  </data>
+  <data name="LargerBuffer" xml:space="preserve">
+    <value>Larger buffer, if playback stutters</value>
+    <comment>Preferences dialog, Player tab: check box, followed by a box with a number (2 to 30) and then by the text of SecondsUnit. While it is ticked, Kitara reads that much of the music ahead of what is heard, so that a slow disk or network is not heard.</comment>
+  </data>
+  <data name="DefaultDevice" xml:space="preserve">
+    <value>Default device</value>
+    <comment>Preferences dialog, Player tab: first entry of the list of sound devices. Kitara then plays on whichever device the operating system uses.</comment>
+  </data>
+  <data name="SoundEffectsHeader" xml:space="preserve">
+    <value>Sound effects</value>
+    <comment>Preferences dialog, Player tab: heading over settings of what is done to the sound.</comment>
+  </data>
+  <data name="SmoothFades" xml:space="preserve">
+    <value>Smooth fade when pausing, stopping or skipping</value>
+    <comment>Preferences dialog, Player tab: check box. While it is ticked, the sound fades out over half a second on pause, on stop and before another track that the user starts, and fades in on resume.</comment>
+  </data>
+  <data name="Crossfade" xml:space="preserve">
+    <value>Crossfade tracks for</value>
+    <comment>Preferences dialog, Player tab: check box, followed by a box with a number and then by the text of SecondsUnit. While it is ticked, a track that starts by itself begins that many seconds before the one before it ends, which fades out.</comment>
+  </data>
+  <data name="CrossfadeFadeIn" xml:space="preserve">
+    <value>Fade in new track for</value>
+    <comment>Preferences dialog, Player tab, under "Crossfade tracks for 5 seconds": followed by a box with a number and then by the text of SecondsUnit: how long the new track takes to its full volume.</comment>
+  </data>
+  <data name="SecondsUnit" xml:space="preserve">
+    <value>seconds</value>
+    <comment>Preferences dialog, Player tab: follows the numbers in "Crossfade tracks for 5 seconds", "Fade in new track for 0.5 seconds" and "Larger buffer, if playback stutters 10 seconds".</comment>
+  </data>
+  <data name="CrossfadeWhenSkipping" xml:space="preserve">
+    <value>Crossfade when skipping tracks</value>
+    <comment>Preferences dialog, Player tab, under "Crossfade tracks for 5 seconds": check box. While it is ticked, a track that the user starts while another plays begins at once, and the other fades out over those seconds.</comment>
+  </data>
+  <data name="CrossfadeExceptAlbums" xml:space="preserve">
+    <value>Do not crossfade when playing albums</value>
+    <comment>Preferences dialog, Player tab, under "Crossfade tracks for 5 seconds": check box. While it is ticked, a track that comes right after the one before it on their album follows it without a gap instead.</comment>
+  </data>
+  <data name="LogarithmicVolume" xml:space="preserve">
+    <value>Use logarithmic volume scaling</value>
+    <comment>Preferences dialog, Player tab: check box. While it is ticked, the lower part of the volume slider is much quieter, so quiet levels are easier to set.</comment>
+  </data>
+  <data name="EqualiserButton" xml:space="preserve">
+    <value>Equaliser…</value>
+    <comment>Preferences dialog, Player tab: button that opens the equaliser window, where the loudness of low, middle and high sounds is set.</comment>
+  </data>
+  <data name="EqualiserTitle" xml:space="preserve">
+    <value>Equaliser</value>
+    <comment>Title of the equaliser window, where the loudness of low, middle and high sounds is set.</comment>
+  </data>
+  <data name="EqualiserOn" xml:space="preserve">
+    <value>Use the equaliser</value>
+    <comment>Equaliser window: check box that turns the equaliser on and off.</comment>
+  </data>
+  <data name="EqualiserPreset" xml:space="preserve">
+    <value>Preset:</value>
+    <comment>Equaliser window: label of the list of ready-made settings, such as Rock or Classical. Their names are not translated.</comment>
+  </data>
+  <data name="EqualiserManual" xml:space="preserve">
+    <value>Manual</value>
+    <comment>Equaliser window: the entry of the preset list for a setting of the sliders that is no preset.</comment>
+  </data>
+  <data name="EqualiserByGenre" xml:space="preserve">
+    <value>Auto-Select by Genre</value>
+    <comment>Equaliser window: the entry of the preset list with which each track gets the preset that is named like its genre.</comment>
+  </data>
+  <data name="EqualiserTrackPreset" xml:space="preserve">
+    <value>This track has its own preset, “{name}”.</value>
+    <comment>Equaliser window, below the sliders, about the track that plays: this preset is used and not the one chosen in the list. {name} is the preset's name.</comment>
+  </data>
+  <data name="EqualiserTrackPresetLeft" xml:space="preserve">
+    <value>This track has its own preset, “{name}”. Yours is used until it ends.</value>
+    <comment>Equaliser window, below the sliders, about the track that plays, after the user moved a slider or chose another preset. {name} is the name of the track's preset. “Yours” is what the sliders or the list are set to; “it” is the track.</comment>
+  </data>
+  <data name="EqualiserTrackPresetMissing" xml:space="preserve">
+    <value>This track has its own preset, “{name}”, which was not found.</value>
+    <comment>Equaliser window, below the sliders, about the track that plays. No preset has this name, so the equaliser changes nothing. {name} is the name.</comment>
+  </data>
+  <data name="EqualiserPreAmp" xml:space="preserve">
+    <value>Pre-amp</value>
+    <comment>Equaliser window: label of the slider that makes everything louder or quieter before the equaliser acts. Short for pre-amplifier.</comment>
+  </data>
+  <data name="EqualiserDecibels" xml:space="preserve">
+    <value>{gain} dB</value>
+    <comment>Equaliser window: a mark on the scale beside the sliders, and a slider's tooltip. {gain} is a number such as +15.</comment>
+  </data>
+  <data name="EqualiserKilohertzShort" xml:space="preserve">
+    <value>{frequency}k</value>
+    <comment>Equaliser window: text under a slider, by the frequency it acts on in kilohertz, such as 16k. Keep it very short.</comment>
+  </data>
+  <data name="EqualiserHertz" xml:space="preserve">
+    <value>{frequency} Hz</value>
+    <comment>Equaliser window: what screen readers call a slider, by the frequency it acts on. {frequency} is a number such as 62.5.</comment>
+  </data>
+  <data name="EqualiserKilohertz" xml:space="preserve">
+    <value>{frequency} kHz</value>
+    <comment>Equaliser window: what screen readers call a slider, by the frequency it acts on. {frequency} is a number such as 16.</comment>
+  </data>
+  <data name="EqualiserSavePreset" xml:space="preserve">
+    <value>Save Preset…</value>
+    <comment>Equaliser window: button that asks for a name and saves the setting of the sliders under it.</comment>
+  </data>
+  <data name="EqualiserDeletePreset" xml:space="preserve">
+    <value>Delete…</value>
+    <comment>Equaliser window: button that deletes the chosen preset, one that the user saved. It asks first.</comment>
+  </data>
+  <data name="EqualiserPresetMissing" xml:space="preserve">
+    <value>“{name}” not found</value>
+    <comment>Equaliser window: shown in the preset list when the chosen preset is no longer there. {name} is its name.</comment>
+  </data>
+  <data name="EqualiserTenBands" xml:space="preserve">
+    <value>10 bands</value>
+    <comment>Equaliser window: choice of how many sliders there are, each for a range of frequencies (a band).</comment>
+  </data>
+  <data name="EqualiserFifteenBands" xml:space="preserve">
+    <value>15 bands</value>
+    <comment>Equaliser window: choice of how many sliders there are, each for a range of frequencies (a band).</comment>
+  </data>
+  <data name="EqualiserReset" xml:space="preserve">
+    <value>Reset</value>
+    <comment>Equaliser window: button that sets every slider to 0.</comment>
+  </data>
+  <data name="EqualiserDeleteQuestion" xml:space="preserve">
+    <value>Delete the preset “{name}”?</value>
+    <comment>Question with Yes and No in the equaliser window. {name} is the name of a preset the user saved.</comment>
+  </data>
+  <data name="EqualiserPresetNotDeleted" xml:space="preserve">
+    <value>The preset “{name}” could not be deleted: {reason}</value>
+    <comment>Message with OK in the equaliser window. {name} is the preset's name; {reason} is the system's explanation.</comment>
+  </data>
+  <data name="EqualiserSavePresetTitle" xml:space="preserve">
+    <value>Save Preset</value>
+    <comment>Title of the small window that asks for the name of an equaliser preset.</comment>
+  </data>
+  <data name="EqualiserPresetName" xml:space="preserve">
+    <value>Name of the preset:</value>
+    <comment>Save Preset window of the equaliser: label of the box to type a name in.</comment>
+  </data>
+  <data name="EqualiserSave" xml:space="preserve">
+    <value>Save</value>
+    <comment>Save Preset window of the equaliser: button that saves the preset.</comment>
+  </data>
+  <data name="EqualiserReplaceQuestion" xml:space="preserve">
+    <value>You already have a preset “{name}”. Replace it?</value>
+    <comment>Question with Yes and No when an equaliser preset is saved. {name} is the name of a preset the user saved before.</comment>
+  </data>
+  <data name="EqualiserPresetNotSaved" xml:space="preserve">
+    <value>The preset could not be saved: {reason}</value>
+    <comment>Save Preset window of the equaliser: shown below the name. {reason} is the system's explanation.</comment>
+  </data>
+  <data name="EqualiserNameEmpty" xml:space="preserve">
+    <value>Type a name for the preset.</value>
+    <comment>Save Preset window of the equaliser: shown below the empty box when Save is pressed.</comment>
+  </data>
+  <data name="EqualiserNameCharacter" xml:space="preserve">
+    <value>A name can't contain any of these characters: &lt; &gt; : " / \ | ? *</value>
+    <comment>Save Preset window of the equaliser: why the name can't be used. Presets are files, and not every system allows these characters in a file's name.</comment>
+  </data>
+  <data name="EqualiserNameDot" xml:space="preserve">
+    <value>A name can't begin or end with a dot.</value>
+    <comment>Save Preset window of the equaliser: why the name can't be used. Presets are files.</comment>
+  </data>
+  <data name="EqualiserNameReserved" xml:space="preserve">
+    <value>This name is reserved. Choose another one.</value>
+    <comment>Save Preset window of the equaliser: why the name can't be used. It is an entry of the preset list itself, such as Manual, or a name that Windows keeps for devices, such as CON.</comment>
+  </data>
+  <data name="EqualiserNameTooLong" xml:space="preserve">
+    <value>This name is too long.</value>
+    <comment>Save Preset window of the equaliser: why the name can't be used.</comment>
   </data>
   <data name="ClearListOnRestart" xml:space="preserve">
     <value>Clear playing tracks list and current playing track on restart</value>

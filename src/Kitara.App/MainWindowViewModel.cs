@@ -1,11 +1,13 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
+using Kitara.App.Features.Equaliser;
 using Kitara.App.Features.Messages;
 using Kitara.App.Features.NowPlaying;
 using Kitara.App.Features.PlayerBar;
 using Kitara.App.Features.PlayingTracks;
 using Kitara.App.Features.Scanning;
 using Kitara.App.Features.TrackList;
+using Kitara.App.Features.Volume;
 using Kitara.Library;
 using Kitara.Playback;
 using Kitara.Settings;
@@ -19,13 +21,16 @@ namespace Kitara.App;
 /// </summary>
 public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 {
-    /// <param name="settings">What Now Playing's <b>Preferences</b> are kept in; without it they last as long as Kitara runs.</param>
-    public MainWindowViewModel(INowPlaying nowPlaying, ILibrary library, ISettingsStore? settings = null)
+    /// <param name="settings">Holds the <b>Preferences</b> of Now Playing, of the volume, of the equaliser and of how the lists set off what plays, and the Playing Tracks <b>Panel</b>'s <b>UI state</b>.</param>
+    /// <param name="equaliserPresets">The <b>Equaliser presets</b> to choose from.</param>
+    public MainWindowViewModel(INowPlaying nowPlaying, ILibrary library, ISettingsStore settings, EqualiserPresetStore equaliserPresets)
     {
         NowPlaying = nowPlaying;
         Library = library;
         NowPlayingPreferences = new NowPlayingPreferences(nowPlaying, settings);
-        PlayerBar = new PlayerBarViewModel(nowPlaying, NowPlayingPreferences);
+        Volume = new VolumeViewModel(nowPlaying, settings);
+        Equaliser = new EqualiserViewModel(nowPlaying, settings, equaliserPresets);
+        PlayerBar = new PlayerBarViewModel(nowPlaying, NowPlayingPreferences, Volume);
         Message = new MessageBarViewModel(nowPlaying);
         Scanner = new LibraryScanner(library, Message);
         TrackList = new TrackListViewModel(library, nowPlaying, Scanner, settings);
@@ -42,6 +47,12 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public ILibrary Library { get; }
 
     public PlayerBarViewModel PlayerBar { get; }
+
+    /// <summary>The volume and mute.</summary>
+    public VolumeViewModel Volume { get; }
+
+    /// <summary>The equaliser.</summary>
+    public EqualiserViewModel Equaliser { get; }
 
     /// <summary>The non-modal message naming why a file could not be opened or played.</summary>
     public MessageBarViewModel Message { get; }
@@ -72,6 +83,8 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         Scanner.Dispose();
         Message.Dispose();
         PlayerBar.Dispose();
+        Equaliser.Dispose();
+        Volume.Dispose();
         NowPlayingPreferences.Dispose();
     }
 }

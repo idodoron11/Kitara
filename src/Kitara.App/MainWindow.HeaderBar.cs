@@ -41,7 +41,7 @@ public sealed partial class MainWindow
     private void SetHeaderBarShown(bool shown)
     {
         ShowHeaderBar(shown);
-        _settings?.Set(HeaderBarSettings.Visible, shown);
+        _settings.Set(HeaderBarSettings.Visible, shown);
     }
 
     private void ShowHeaderBar(bool shown)
@@ -61,16 +61,14 @@ public sealed partial class MainWindow
 
     /// <summary>
     /// Opens the header bar's button editor over this window; Save stores the buttons (a
-    /// <b>Preference</b>), or keeps them in memory, until the window closes, when it has no settings.
+    /// <b>Preference</b>).
     /// </summary>
     public async Task ConfigureToolbarAsync()
     {
         var editor = new ToolbarEditorWindow(Commands, _headerButtons);
-        if (_settings is not null) WindowPlacement.Attach(editor, _settings, RememberedPlacement.ToolbarEditor, ScreenList);
+        WindowPlacement.Attach(editor, _settings, RememberedPlacement.ToolbarEditor, ScreenList);
         await editor.ShowDialog(this);
-        if (editor.Result is not { } buttons) return;
-        if (_settings is not null) _settings.Set(HeaderBarSettings.Buttons, buttons);
-        else ShowHeaderButtons(buttons);
+        if (editor.Result is { } buttons) _settings.Set(HeaderBarSettings.Buttons, buttons);
     }
 
     private void ShowHeaderButtons(IReadOnlyList<HeaderButton> buttons)

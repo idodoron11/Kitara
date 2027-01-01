@@ -23,11 +23,12 @@ public abstract class PlaybackTestBase : IDisposable
     protected readonly SqliteLibrary _library;
     protected readonly NowPlaying _nowPlaying;
 
-    protected PlaybackTestBase()
+    /// <param name="tagReader">What the <b>Library</b> reads tags with; the real one by default.</param>
+    protected PlaybackTestBase(ITagReader? tagReader = null)
     {
         _engine = new AudioEngine(_capture, NullLogger<AudioEngine>.Instance);
         _player = new Player(_engine, NullLogger<Player>.Instance);
-        _library = SqliteLibrary.Open(Path.Combine(_folder, "library"), new TagReader(), NullLogger<SqliteLibrary>.Instance, probe: new FFmpegAudioProbe());
+        _library = SqliteLibrary.Open(Path.Combine(_folder, "library"), tagReader ?? new TagReader(), NullLogger<SqliteLibrary>.Instance, probe: new FFmpegAudioProbe());
         _nowPlaying = new NowPlaying(_player, _library, NullLogger<NowPlaying>.Instance);
     }
 

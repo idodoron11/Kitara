@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Headless.XUnit;
 using Kitara.App.Commands;
 
 namespace Kitara.App.Tests.Commands;
@@ -34,7 +35,9 @@ public sealed class PlayingTracksMenuTests
         Assert.True(Skip(new() { Count = 2, IsSkipped = true }).IsChecked);
     }
 
-    [Fact]
+    // On the UI thread: it makes a MenuItem, and on another thread that can take over the UI thread
+    // while the app is set up for the next UI test. That test then never runs, and nothing reports it.
+    [AvaloniaFact]
     public void Stop_after_track_is_ticked_while_set_and_names_the_track()
     {
         MenuEntry StopAfter(IReadOnlyList<MenuEntry> menu) => menu.Single(entry => entry.Target == PlayingTracksMenu.StopAfter);

@@ -169,7 +169,7 @@ internal sealed partial class EntryList
         KeepQueued(entry => !isTaken(entry));
         if (IsShuffled)
         {
-            shuffle.TakeOut(isTaken);
+            shuffle.TakeOut(isTaken, _queued.Select(entry => entry.Id).ToHashSet());
             _entries = [.. _entries.Where(entry => !isTaken(entry))];
             _playing = shuffle.Current is { } last ? IndexOf(last) : -1;
         }

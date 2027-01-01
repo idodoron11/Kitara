@@ -262,7 +262,8 @@ public sealed partial class SqliteLibrary : ILibrary
     public Task<FieldValues> ReadFileFieldsAsync(string path, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(path);
-        return Task.Run(
+        // On a thread of its own: a drive that hangs would keep one of the pool from everybody else.
+        return Task.Factory.StartNew(
             () =>
             {
                 try
@@ -278,7 +279,7 @@ public sealed partial class SqliteLibrary : ILibrary
 
                 return FieldValues.Empty;
             },
-            cancellationToken);
+            cancellationToken, TaskCreationOptions.LongRunning, TaskScheduler.Default);
     }
 
     /// <inheritdoc />

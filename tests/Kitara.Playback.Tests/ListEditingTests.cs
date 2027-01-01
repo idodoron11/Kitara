@@ -337,7 +337,7 @@ public sealed class ListEditingTests : NowPlayingTestBase
         Assert.Empty(Now.Upcoming);
         Assert.Null(Now.Next);
         Assert.Equal(new ListChange(ListChangeKind.Clear, 4), Now.LastChange);
-        PlayOut(() => Now.State != PlayerState.Playing, "it has ended");
+        PlayOut(_nowPlaying, () => Now.State != PlayerState.Playing, "it has ended");
         Assert.Equal(PlayerState.NoFile, Now.State);
         Assert.Null(Now.Playing);
     }
@@ -355,7 +355,8 @@ public sealed class ListEditingTests : NowPlayingTestBase
         await QueueNextAsync("E");
 
         Assert.Equal(("ED", "ED", "B"), (List, Upcoming, Playing));
-        PlayOut(() => Playing == "E", "the queued one starts");
+        PlayTracks(_nowPlaying, 1);
+        Assert.Equal("E", Playing);
         await DoAsync(_nowPlaying.Previous); // B is not in the list
         Assert.Equal("E", Playing);
     }
@@ -371,7 +372,7 @@ public sealed class ListEditingTests : NowPlayingTestBase
         Assert.Null(Now.Next);
 
         _nowPlaying.Stop();
-        PlayOut(() => Now.Playing is null, "nothing is the playing one");
+        PlayOut(_nowPlaying, () => Now.Playing is null, "nothing is the playing one");
 
         Assert.Null(Now.StopAfter);
         await DoAsync(_nowPlaying.Play);
@@ -521,7 +522,8 @@ public sealed class ListEditingTests : NowPlayingTestBase
 
         Assert.Equal(before, (List, Upcoming));
         Assert.Equal((PlayerState.Playing, "F"), (Now.State, Playing));
-        PlayOut(() => Playing == before.Upcoming[..1], "the old list goes on");
+        PlayTracks(_nowPlaying, 1);
+        Assert.Equal(before.Upcoming[..1], Playing);
     }
 
     [Theory]

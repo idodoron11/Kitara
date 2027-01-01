@@ -23,6 +23,7 @@ public sealed class KitaraFoldersTests : IDisposable
 
         string data = Path.Combine(_executableFolder, "Data");
         Assert.Equal(new KitaraFolders(Path.Combine(data, "Settings"), Path.Combine(data, "Logs"), Path.Combine(data, "Library")) { IsPortable = true }, folders);
+        Assert.Equal(Path.Combine(data, "Equaliser"), folders.Equaliser);
     }
 
     [Theory]
@@ -35,6 +36,7 @@ public sealed class KitaraFoldersTests : IDisposable
 
         Assert.Equal(_installed, folders);
         Assert.False(folders.IsPortable);
+        Assert.Equal(Path.Combine(_installed.Settings, "Equaliser"), folders.Equaliser);
     }
 
     [Fact]

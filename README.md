@@ -6,10 +6,13 @@ audio format, a large tagged library, static and smart playlists, format convers
 CD ripping and burning, and syncing to phones and other devices.
 
 > Status: early development. Kitara scans folders and files into a library, lists its music by
-> artist and album, and plays it through the default output device in shared mode. The Now Playing
-> list has a queue, shuffle, repeat, a skip list and undo, and comes back after a restart.
-> Hotkeys, header-bar buttons, fonts, language, and a light and a dark theme can be set in
-> Preferences. There are no playlists, no tag editing, and no sorting or searching of the library yet.
+> artist and album, and plays it through the output device you choose, in shared mode or, on Windows
+> and Linux, exclusively at the rate of the file or a fixed one. The Now Playing list has a queue,
+> shuffle, repeat, a skip list and undo, and comes back after a restart. Tracks follow each other
+> without a gap or in a crossfade, a pause and a stop fade out, and there is a volume, a larger buffer
+> if you need one, and an equaliser with presets of your own. Hotkeys, header-bar buttons,
+> fonts, language, and a light and a dark theme can be set in Preferences. There are no playlists, no
+> tag editing, and no sorting or searching of the library yet.
 
 ## Build, test and run
 
@@ -49,9 +52,15 @@ on Windows, `~/Library/Logs/Kitara` on macOS and `$XDG_STATE_HOME/kitara/logs` (
 `Warning`, `Error`, `Critical` or `None`) to change how much it logs; the default is `Information`.
 
 Portable mode (Windows and Linux): put an empty file named `portable` beside the Kitara executable,
-and Kitara keeps its settings, logs and default library in a `Data` folder beside it (`Data/Settings`,
-`Data/Logs` and `Data/Library`) instead of the user's folders, for example to run it from a USB stick.
+and Kitara keeps its settings, logs, default library and your equaliser presets in a `Data` folder beside it (`Data/Settings`,
+`Data/Logs`, `Data/Library` and `Data/Equaliser`) instead of the user's folders, for example to run it from a USB stick.
 macOS ignores the marker.
+
+Equaliser presets that you save are `.sde` files, a text format that Winamp uses too, in the folder
+`Equaliser`: in `%APPDATA%\Kitara` on Windows, `~/Library/Application Support/Kitara` on macOS and
+`$XDG_CONFIG_HOME/kitara` (default `~/.config/kitara`) on Linux, or in `Data` in portable mode. Kitara makes the
+folder when it saves the first one. Files copied into it, with 10 or 15 bands, are in the list once the
+equaliser window is opened or comes to the front again; the log says why one was left out.
 
 To check that longer translations fit, set `KITARA_PSEUDO_LOCALE=1`: the language list in
 Edit ▸ Edit Preferences ▸ General then offers the pseudo-locale (en-XA), which the build generates
@@ -84,8 +93,9 @@ how to open it (on macOS, clear the quarantine flag with `xattr -dr com.apple.qu
 | `src/Kitara.App` | Avalonia app: composition root, views, view models. The only project that references Avalonia. |
 | `src/Kitara.Platform` | Per-OS services (folders and the like). |
 | `src/Kitara.{Fields,Tags,Library,Audio,Playback,Playlists,Settings,Layout}` | Core modules. They never reference Avalonia or Platform. |
-| `native/` | The native wrapper (CMake): output ring, miniaudio output, capture output, and its C test program. |
+| `native/` | The native wrapper (CMake): output rings (one per playing file, so they join without a gap), the sound processing in the audio callback (the equaliser, the volume, the fades and the crossfade), miniaudio output (miniaudio is patched for exclusive mode when it is configured: `cmake/patch_miniaudio.cmake`), capture output, and its C tests, on Linux also with stand-ins for ALSA and PulseAudio. |
 | `tests/` | xUnit v3 test projects. |
+| `tools/` | Developer tools, not shipped: a generator of big Libraries, benchmarks, and `Kitara.RandomPlayback`, which plays by random commands for hours without a sound or a window and reports underruns, faults and growing memory (its `Program.cs` says how). |
 | `build/` | Packaging scripts and the macOS bundle's `Info.plist`. |
 | `external/ffmpeg/` | Kitara's FFmpeg: `build.sh` (built and released by the FFmpeg workflow as `ffmpeg-<version>-k<n>`) and `pin.json` (the pinned release and its SHA-256 per RID). |
 | `external/taglib-sharp/` | TagLib#, Kitara's fork ([idodoron11/Kitara-taglib](https://github.com/idodoron11/Kitara-taglib)), as a submodule pinned to a commit on its `kitara` branch (cut from `TaglibSharp-2.3.0.0`). `external/Directory.Build.props` keeps Kitara's build settings off it. Only `Kitara.Tags` references it. |

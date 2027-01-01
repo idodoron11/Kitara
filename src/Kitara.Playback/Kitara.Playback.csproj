@@ -6,4 +6,8 @@
     <ProjectReference Include="..\Kitara.Audio\Kitara.Audio.csproj" />
     <ProjectReference Include="..\Kitara.Library\Kitara.Library.csproj" />
   </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="Kitara.Playback.Tests" />
+    <InternalsVisibleTo Include="Kitara.App.Tests" />
+  </ItemGroup>
 </Project>

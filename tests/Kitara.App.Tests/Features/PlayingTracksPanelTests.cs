@@ -3,7 +3,6 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
-using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
@@ -16,12 +15,10 @@ using Kitara.App.Theme;
 using Kitara.Audio.Tests;
 using Kitara.Fields;
 using Kitara.Library;
-using Kitara.Platform;
 using Kitara.Playback;
 using Kitara.Settings;
 using Kitara.Tags.Tests;
 using Microsoft.Data.Sqlite;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Kitara.App.Tests.Features;
 
@@ -30,26 +27,14 @@ namespace Kitara.App.Tests.Features;
 /// its rows show, playing from it, its view of <b>Upcoming entries</b>, the highlights, playback that
 /// follows the cursor, its width, and a list of 100,000 <b>Entries</b>.
 /// </summary>
-public sealed class PlayingTracksPanelTests : PlaybackTestBase
+public sealed class PlayingTracksPanelTests : MainWindowTestBase
 {
-    private readonly SettingsStore _settings;
     private readonly CountingLibrary _counted;
-    private readonly MainWindowViewModel _viewModel;
-    private readonly string _music;
 
     public PlayingTracksPanelTests()
+        : base(wrapLibrary: library => new CountingLibrary(library))
     {
-        _settings = SettingsStore.Open(Path.Combine(_folder, "settings"), NullLogger<SettingsStore>.Instance);
-        _counted = new CountingLibrary(_library);
-        _viewModel = new MainWindowViewModel(_nowPlaying, _counted, _settings);
-        _music = Directory.CreateDirectory(Path.Combine(_folder, "music")).FullName;
-    }
-
-    public override void Dispose()
-    {
-        _viewModel.Dispose();
-        _settings.Dispose();
-        base.Dispose();
+        _counted = (CountingLibrary)_viewModel.Library;
     }
 
     /// <summary>The real Library, noting how many <b>Tracks</b> each batch of <b>Fields</b> was asked for.</summary>
@@ -94,14 +79,6 @@ public sealed class PlayingTracksPanelTests : PlaybackTestBase
         public void Dispose() { } // the test class owns the inner one
     }
 
-    private MainWindow ShowWindow(double width = 1280)
-    {
-        var window = new MainWindow { DataContext = _viewModel, Settings = _settings, Width = width, Height = 800 };
-        window.Show();
-        Dispatcher.UIThread.RunJobs();
-        return window;
-    }
-
     private static PlayingTracksView PanelOf(Window window) => window.GetVisualDescendants().OfType<PlayingTracksView>().Single();
 
     private static TrackListView TracksOf(Window window) => window.GetVisualDescendants().OfType<TrackListView>().Single();
@@ -114,8 +91,7 @@ public sealed class PlayingTracksPanelTests : PlaybackTestBase
     private async Task<IReadOnlyList<TrackId>> AddAsync(params string[] titles)
     {
         foreach (var title in titles) TaggedMedia.Mp3(_music, title + ".mp3", new TestTags(Title: title, Artist: "Artist of " + title, Album: "Album", TrackNo: (uint)(Array.IndexOf(titles, title) + 1)));
-        await _viewModel.TrackList.AddCommand.ExecuteAsync(new[] { _music });
-        UiWaitUntil(() => _viewModel.TrackList.Rows.Count == titles.Length, "the tracks are listed");
+        await AddMusicAsync(titles.Length);
         return _viewModel.TrackList.Rows.Tracks;
     }
 
@@ -138,17 +114,8 @@ public sealed class PlayingTracksPanelTests : PlaybackTestBase
         var window = (Window)TopLevel.GetTopLevel(list)!;
         for (var i = 0; i < times; i++)
         {
-            window.MouseDown(RectOf(list, row).Center, button);
-            window.MouseUp(RectOf(list, row).Center, button);
+            WindowDriver.Click(window, RectOf(list, row).Center, button);
         }
-
-        Dispatcher.UIThread.RunJobs();
-    }
-
-    private static void Press(Window window, Key key, PhysicalKey physical)
-    {
-        window.KeyPress(key, RawInputModifiers.None, physical, null);
-        Dispatcher.UIThread.RunJobs();
     }
 
     /// <summary>Renders until nothing waits to be drawn: a change made while a frame is on its way is drawn with the next one.</summary>
@@ -261,7 +228,7 @@ public sealed class PlayingTracksPanelTests : PlaybackTestBase
         WaitForTitles(panel, "One", "Two");
         Click(panel, 1);
 
-        Press(window, Key.F9, PhysicalKey.F9);
+        Press(window, Key.F9);
 
         UiWaitUntil(() => panel.Skipped!.SetEquals([panel.Entries[1].Id]), "it is skipped");
         window.Close();
@@ -300,17 +267,17 @@ public sealed class PlayingTracksPanelTests : PlaybackTestBase
         Click(panel, 2, times: 2);
         WaitUntilPlays(panel, 2);
 
-        Press(window, Key.End, PhysicalKey.End);
+        Press(window, Key.End);
         Assert.Equal([4], SelectedIn(panel));
-        Press(window, Key.Enter, PhysicalKey.Enter);
+        Press(window, Key.Enter);
         WaitUntilPlays(panel, 4); // the Track of row 0 too
 
-        Press(window, Key.Home, PhysicalKey.Home);
-        Press(window, Key.Down, PhysicalKey.ArrowDown);
-        Press(window, Key.Down, PhysicalKey.ArrowDown);
-        Press(window, Key.Up, PhysicalKey.ArrowUp);
+        Press(window, Key.Home);
+        Press(window, Key.Down);
+        Press(window, Key.Down);
+        Press(window, Key.Up);
         Assert.Equal([1], SelectedIn(panel));
-        Press(window, Key.Enter, PhysicalKey.Enter);
+        Press(window, Key.Enter);
         WaitUntilPlays(panel, 1);
         Assert.Equal(5, panel.Entries.Count);
         window.Close();
@@ -357,7 +324,7 @@ public sealed class PlayingTracksPanelTests : PlaybackTestBase
         WaitUntilPlays(panel, 0);
         window.Close();
 
-        using (var again = new MainWindowViewModel(_nowPlaying, _library, _settings)) Assert.True(again.PlayingTracks.ShowsUpcoming);
+        using (var again = new MainWindowViewModel(_nowPlaying, _library, _settings, _presets)) Assert.True(again.PlayingTracks.ShowsUpcoming);
     }
 
     [AvaloniaFact]
@@ -417,13 +384,11 @@ public sealed class PlayingTracksPanelTests : PlaybackTestBase
         Click(panel, 1, button: MouseButton.Right);
         var item = Shown().Single(i => (string?)i.Header == "Show Upcoming Tracks");
         Assert.False(item.IsChecked);
-        item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        WindowDriver.Click(item);
         CloseMenu();
         Assert.True(_viewModel.PlayingTracks.ShowsUpcoming);
 
-        window.KeyPress(Key.Apps, RawInputModifiers.None, PhysicalKey.ContextMenu, null);
-        window.KeyRelease(Key.Apps, RawInputModifiers.None, PhysicalKey.ContextMenu, null);
-        Dispatcher.UIThread.RunJobs();
+        Press(window, Key.Apps);
         Assert.True(Shown().Single(i => (string?)i.Header == "Show Upcoming Tracks").IsChecked);
         CloseMenu();
         window.Close();
@@ -435,6 +400,7 @@ public sealed class PlayingTracksPanelTests : PlaybackTestBase
         var tracks = await AddAsync("One", "Playing", "Two");
         var window = ShowWindow();
         var panel = PanelOf(window);
+        _nowPlaying.SetRepeat(RepeatMode.One); // so the file after it is not opened to follow it
         await _nowPlaying.PlayNowAsync(tracks, 1); // the playing file is in use
         WaitForTitles(panel, "One", "Playing", "Two");
         var gone = panel.Entries[2];
@@ -579,7 +545,7 @@ public sealed class PlayingTracksPanelTests : PlaybackTestBase
 
         var before = panel.RowsDrawn;
         Click(panel, 0); // the keys go to the panel
-        Press(window, Key.End, PhysicalKey.End);
+        Press(window, Key.End);
         UiWaitUntil(() => panel.Texts!.Of(panel.Entries[^1]).Title == "Title 399", "the last rows' texts are read");
         RenderFrames();
 

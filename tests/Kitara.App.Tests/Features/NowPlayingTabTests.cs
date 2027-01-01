@@ -1,7 +1,5 @@
-using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless.XUnit;
-using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Kitara.App.Commands;
@@ -35,30 +33,11 @@ public sealed class NowPlayingTabTests : IDisposable
         if (Directory.Exists(_folder)) Directory.Delete(_folder, recursive: true);
     }
 
-    private sealed class NoExit : IApplicationExit
-    {
-        public void Exit()
-        {
-        }
-
-        public void Restart()
-        {
-        }
-    }
-
     private PreferencesWindow Open()
     {
-        _ = new PreferencesDialog(new PreferencesContext(_settings, new NoExit()), () => [new NowPlayingSection(_commands), new ShuffleSection(), new PlaybackSection()]).ShowAsync(_owner);
+        _ = new PreferencesDialog(new PreferencesContext(_settings, new FakeApplicationExit()), () => [new NowPlayingSection(_commands), new ShuffleSection(), new PlaybackSection()]).ShowAsync(_owner);
         Dispatcher.UIThread.RunJobs();
         return _owner.OwnedWindows.OfType<PreferencesWindow>().Single();
-    }
-
-    private static T Part<T>(Visual root, string name) where T : Control => root.GetVisualDescendants().OfType<T>().Single(c => c.Name == name);
-
-    private static void Save(PreferencesWindow window)
-    {
-        Part<Button>(window, "SaveButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Dispatcher.UIThread.RunJobs();
     }
 
     [AvaloniaFact]

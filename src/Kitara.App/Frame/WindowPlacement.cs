@@ -16,6 +16,8 @@ public sealed record RememberedPlacement(Setting<WindowPosition?> Position, Sett
     public static RememberedPlacement Preferences { get; } = new(UiStateSettings.PreferencesWindowPosition);
 
     public static RememberedPlacement ToolbarEditor { get; } = new(UiStateSettings.ToolbarEditorWindowPosition);
+
+    public static RememberedPlacement Equaliser { get; } = new(UiStateSettings.EqualiserWindowPosition);
 }
 
 /// <summary>

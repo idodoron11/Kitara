@@ -136,8 +136,45 @@ public sealed class FormatTests : IDisposable
     // periodic tone, so a lossy decoder's warm-up makes its offset unmeasurable (-1.8 ms seen).
     private static readonly Dictionary<string, double> SeekToleranceMs = new()
     {
-        [".mka"] = 20, [".wma"] = 20, [".spx"] = 5,
+        [".spx"] = 5,
     };
+
+    /// <summary>Their files give times that are only right to the millisecond.</summary>
+    private static readonly string[] Inexact = [".mka", ".webm", ".wma"];
+
+    [Theory]
+    [MemberData(nameof(Extensions))]
+    public void Each_sample_after_a_seek_is_that_of_an_unbroken_decode(string extension)
+    {
+        // At the file's own rate, so no resampler stands between; also near the end, and from the first sample on, where a lossy
+        // decoder would still warm up. In the first 0.2 s it can: some of what an encoder put before the sound has no place to be found at.
+        var sample = FormatMedia.Create(_folder, extension, sweep: true);
+        if (sample is null) Assert.Skip($"no committed {extension} sample yet (see Media/Committed/ORIGIN.txt)");
+        using var capture = new CaptureAudioOutput();
+        var output = new AtRate(capture);
+        using var engine = new AudioEngine(output, NullLogger<AudioEngine>.Instance);
+        string? failure = null;
+        engine.Failed += (_, e) => failure = e.Message;
+        output.Rate = engine.Open(sample.Path).File!.SampleRate;
+        engine.Open(sample.Path);
+        var unbroken = AudioEngineTests.PlayToEnd(engine, capture);
+
+        // Opus in WebM starts to decode less far before the place than in Ogg, and what it gives first is then within -50 dB.
+        var (tolerance, limit) = Inexact.Contains(extension) ? (output.Rate / 1000, 3e-3) : (0, 1e-4);
+
+        for (var at = 9500; at < unbroken.Length / 2; at += 9001)
+        {
+            engine.Open(sample.Path);
+            engine.Seek(new TimeSpan((((long)at * TimeSpan.TicksPerSecond) + output.Rate - 1) / output.Rate));
+            Assert.Null(failure);
+            var seeked = AudioEngineTests.PlayToEnd(engine, capture);
+
+            var from = (unbroken.Length - seeked.Length) / 2; // both end with the file
+            Assert.InRange(from, at - tolerance, at + tolerance);
+            for (var i = 0; i < seeked.Length; i++)
+                if (Math.Abs(unbroken[(from * 2) + i] - seeked[i]) > limit) Assert.Fail($"after a seek to frame {at}, frame {i / 2} is {seeked[i]} and not {unbroken[(from * 2) + i]}");
+        }
+    }
 
     /// <summary>Opens a file in a fresh engine, plays it, and times the first frame reaching the output.</summary>
     private sealed class FirstFrame : IDisposable
@@ -146,7 +183,7 @@ public sealed class FormatTests : IDisposable
         {
             Capture = new CaptureAudioOutput();
             Engine = new AudioEngine(Capture, NullLogger<AudioEngine>.Instance);
-            Engine.DurationChanged += (_, duration) => { Exact = duration; ExactKnown.Set(); };
+            Engine.DurationChanged += (_, file) => { Exact = file.Duration; ExactKnown.Set(); };
             var buffer = new float[1024 * 2];
             var clock = Stopwatch.StartNew();
             Open = Engine.Open(path);

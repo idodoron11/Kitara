@@ -267,9 +267,9 @@ public sealed partial class QueueingTests : NowPlayingTestBase
     public async Task A_queued_entry_that_cannot_play_is_passed_over_once()
     {
         await AddAsync(["A", "B", "C", "X"]);
+        File.Delete(Path.Combine(_music, "X.mp3"));
         await PlayAsync("A", "B", "C");
         await _nowPlaying.QueueNextAsync(Tracks("X"));
-        File.Delete(Path.Combine(_music, "X.mp3"));
 
         NextStarts("B");
         Assert.Empty(Queued);

@@ -11,8 +11,6 @@ namespace Kitara.App.Features;
 /// </summary>
 public abstract class NowPlayingViewModel : ObservableObject, IDisposable
 {
-    private bool _disposed;
-
     protected NowPlayingViewModel(INowPlaying nowPlaying)
     {
         NowPlaying = nowPlaying;
@@ -20,6 +18,9 @@ public abstract class NowPlayingViewModel : ObservableObject, IDisposable
     }
 
     protected INowPlaying NowPlaying { get; }
+
+    /// <summary>Nothing is shown any more; work that ends later checks it.</summary>
+    protected bool IsDisposed { get; private set; }
 
     /// <summary>Shows <paramref name="snapshot"/>. Derived constructors call it once with <see cref="INowPlaying.Current"/>.</summary>
     protected abstract void Apply(NowPlayingSnapshot snapshot);
@@ -33,13 +34,13 @@ public abstract class NowPlayingViewModel : ObservableObject, IDisposable
     /// <summary>Ends the subscription; a derived class that follows more ends that too.</summary>
     protected virtual void Dispose(bool disposing)
     {
-        _disposed = true;
+        IsDisposed = true;
         NowPlaying.Changed -= OnNowPlayingChanged;
     }
 
     private void OnNowPlayingChanged(object? sender, NowPlayingSnapshot snapshot) =>
         Dispatcher.UIThread.Post(() =>
         {
-            if (!_disposed) Apply(snapshot);
+            if (!IsDisposed) Apply(snapshot);
         });
 }

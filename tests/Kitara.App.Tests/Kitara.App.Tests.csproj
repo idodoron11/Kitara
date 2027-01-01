@@ -7,6 +7,10 @@
     <EnableCustomCulture>true</EnableCustomCulture>
   </PropertyGroup>
   <ItemGroup>
+    <!-- Finding, clicking and pressing keys, in every test. -->
+    <Using Include="Kitara.App.Tests.WindowDriver" Static="true" />
+  </ItemGroup>
+  <ItemGroup>
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="Avalonia.Headless.XUnit" />
     <PackageReference Include="Avalonia.Skia" />
@@ -23,7 +27,10 @@
     <Compile Include="..\Kitara.Audio.Tests\Media\EncodedMedia.cs" Link="Media\EncodedMedia.cs" />
     <Compile Include="..\Kitara.Audio.Tests\Media\BadMedia.cs" Link="Media\BadMedia.cs" />
     <Compile Include="..\Kitara.Audio.Tests\NoDeviceOutput.cs" Link="NoDeviceOutput.cs" />
+    <Compile Include="..\Kitara.Audio.Tests\WaitsInVain.cs" Link="WaitsInVain.cs" />
+    <Compile Include="..\Kitara.Playback.Tests\ScriptedPlayer.cs" Link="ScriptedPlayer.cs" />
     <Compile Include="..\Kitara.Tags.Tests\Media\TaggedMedia.cs" Link="Media\TaggedMedia.cs" />
+    <Compile Include="..\Kitara.Settings.Tests\FakeTime.cs" Link="FakeTime.cs" />
     <None Include="..\Kitara.Audio.Tests\Media\Committed\tone.mp3" Link="Media\Committed\tone.mp3" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
   <ItemGroup>

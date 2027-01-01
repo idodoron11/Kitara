@@ -1,3 +1,4 @@
+using Kitara.Audio;
 using Kitara.Library;
 
 namespace Kitara.Playback;
@@ -241,4 +242,73 @@ public interface INowPlaying : IDisposable
 
     /// <summary>Moves within the playing Entry, clamped to it, while playing or paused.</summary>
     void Seek(TimeSpan position);
+
+    /// <summary>
+    /// Sets the gain on everything that plays, 0 (silent) to 1 (unchanged, as at first). Unlike the
+    /// other commands it is not queued: it is heard at once, whatever the list is busy with. Any thread may call it, but not during Dispose.
+    /// </summary>
+    void SetVolume(double gain);
+
+    /// <summary>
+    /// Sets how each <b>Track</b> gets its curve, null for off (as at first). It counts for what plays and for all that follows. Each has
+    /// its own from its first sample, also while two overlap, and a file outside the <b>Library</b> by the genre in its tags. Off or flat, the samples are unchanged. As the
+    /// volume, it is not queued: it is heard at once, without a click. Any thread may call it, but not during Dispose.
+    /// </summary>
+    void SetEqualiser(EqualiserChoice? choice);
+
+    /// <summary>
+    /// What the <b>Track</b> that plays or is paused says about its curve; null when none does. It follows <see cref="UseChosenCurve"/> at once, and
+    /// <see cref="Changed"/> is raised after any other change of it.
+    /// </summary>
+    TrackEqualiser? PlayingEqualiser { get; }
+
+    /// <summary>
+    /// The user chose a curve: the playing Track has that one now, also when it has a preset of its own. The next to start has its own again, and so has the
+    /// same one when it repeats. Not while the presets are chosen by genre. As <see cref="SetEqualiser"/>, it is not queued.
+    /// </summary>
+    void UseChosenCurve();
+
+    /// <summary>
+    /// Whether pause, stop and another <b>Entry</b> started while one plays fade out what is heard over half a
+    /// second, and resuming fades in over a quarter (on at first). Off, they act at once, or for stop and
+    /// resume nearly so, still without a click. Holds from the next command on. Any thread may call it.
+    /// </summary>
+    void SetSmoothFades(bool on);
+
+    /// <summary>
+    /// Chooses the output device; null, as at first, for the system's default one, which is then followed when it changes. What plays goes on there
+    /// from the same position after a short gap, and what is paused stays paused. Every start of playback looks for the
+    /// device by its identifier, then by its name, and plays on the default one while it is missing
+    /// (<see cref="NowPlayingSnapshot.MissingDevice"/>).
+    /// The choice stays. When the chosen device is lost while it plays, playback pauses where it is (<see cref="NowPlayingSnapshot.OutputLoss"/>) and stays paused; Play
+    /// then tries that device first. A chosen device that is there but can't be opened stops what plays, with an error; what is paused stays paused at its place,
+    /// with the reason in the same property, also when Play finds that out. When the default one is lost, playback goes on with the one that takes its place, and pauses only if there is none within
+    /// two seconds. Any thread may call it, but not during Dispose.
+    /// </summary>
+    /// <param name="isExclusive">
+    /// <b>Exclusive mode</b>, as <see cref="IAudioEngine.OutputIsExclusive"/>. Other programs can't use the device from the start of playback until it stops, also not
+    /// while it is paused. A <b>Track</b> for which the device has to change its rate starts after a short gap, and never overlaps the one before.
+    /// When another program uses the device, or it doesn't allow this, it plays in shared mode (<see cref="NowPlayingSnapshot.SharedFallback"/>) until playback next
+    /// starts from stop, another device or mode is chosen, or the device was lost and is opened again: that tries it once more.
+    /// </param>
+    /// <param name="fixedRate">
+    /// The rate at which every <b>Track</b> is sent to the device in <b>exclusive mode</b>, or only those with a higher one; null, as at first, for each one's own. <b>Tracks</b> sent at
+    /// one rate join or overlap, whatever their own are. In shared mode it has no effect. Another one applies to what plays at once, from the same position.
+    /// </param>
+    void SetOutputDevice(AudioDevice? device, bool isExclusive = false, FixedRate? fixedRate = null);
+
+    /// <summary>
+    /// How much of each <b>Track</b> is read ahead of what is heard, for a slow disk or network: 1 s, as at first, or more. Playback starts as soon as before, and all that acts on the sound acts as fast. What
+    /// plays goes on without a gap when this changes, and the device is not opened again. With more than 1 s the next Track is opened that much sooner too, so that its
+    /// start is there also when the disk stalls around the end of the playing one. Any thread may call it, but not during Dispose.
+    /// </summary>
+    void SetBufferLength(TimeSpan length);
+
+    /// <summary>
+    /// Sets how an <b>Entry</b> that follows by itself overlaps the end of the one before; null, as at first, for not at
+    /// all. It then is the playing Entry from the start of the overlap. A change counts for the playing Entry too, unless the
+    /// next has started already. With <see cref="CrossfadeSettings.WhenSkipping"/> an Entry that the user starts overlaps the one that
+    /// plays as well, unless one of the two is marked not to crossfade, the new one is too short for it, or both are the same file.
+    /// </summary>
+    void SetCrossfade(CrossfadeSettings? settings);
 }

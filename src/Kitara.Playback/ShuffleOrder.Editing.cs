@@ -12,11 +12,16 @@ internal sealed partial class ShuffleOrder
     /// <summary>The playing Entry, or the last that played when that one is not in the order; null without either.</summary>
     public Entry? Current => _place < 0 ? null : Order[_place];
 
-    /// <summary>Takes Entries out of what played and what is still to play.</summary>
-    public void TakeOut(Func<Entry, bool> isTaken)
+    /// <summary>
+    /// Takes Entries out of what played and what is still to play. When the current one is among them, the last that
+    /// played before it is current then, but none of the <paramref name="queued"/>: such a one plays later, so playback is not at it.
+    /// </summary>
+    public void TakeOut(Func<Entry, bool> isTaken, IReadOnlySet<EntryId> queued)
     {
-        _place = Order.Take(_place + 1).Count(entry => !isTaken(entry)) - 1;
-        Order = [.. Order.Where(entry => !isTaken(entry))];
+        Entry[] played = [.. Order.Take(_place + 1).Where(entry => !isTaken(entry))];
+        while (played is [.., var last] && queued.Contains(last.Id)) played = played[..^1];
+        Order = [.. played, .. Order.Skip(_place + 1).Where(entry => !isTaken(entry))];
+        _place = played.Length - 1;
         _nextRound = null;
         KeepToPlayOnce();
     }

@@ -33,17 +33,30 @@ FetchContent_Declare(libebur128
   SOURCE_SUBDIR kitara-no-cmake)
 FetchContent_MakeAvailable(miniaudio libebur128)
 
+# Everything includes the changed copy.
+include(cmake/patch_miniaudio.cmake)
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS cmake/patch_miniaudio.cmake)
+set(KITARA_MINIAUDIO_DIR "${CMAKE_BINARY_DIR}/miniaudio")
+kitara_patch_miniaudio("${miniaudio_SOURCE_DIR}/miniaudio.h" "${KITARA_MINIAUDIO_DIR}/miniaudio.h")
+
 # Everything except the exported entry points is compiled once and shared by the library and the
 # test program, so the tests exercise the same objects that ship.
 add_library(kitara_audio_objects OBJECT
   src/ka_ring.c
+  src/ka_deck.c
+  src/ka_gain.c
+  src/ka_fade.c
+  src/ka_crossfade.c
+  src/ka_equaliser.c
   src/ka_convert.c
+  src/ka_cards.c
+  src/ka_devices.c
   src/ka_output.c
   src/miniaudio_impl.c)
-target_include_directories(kitara_audio_objects PUBLIC include src "${miniaudio_SOURCE_DIR}")
+target_include_directories(kitara_audio_objects PUBLIC include src "${KITARA_MINIAUDIO_DIR}")
 target_compile_definitions(kitara_audio_objects PRIVATE KA_BUILDING)
 
-# libebur128 (unused until milestone 06), compiled into the same library.
+# libebur128 (not used yet), compiled into the same library.
 add_library(ebur128_objects OBJECT "${libebur128_SOURCE_DIR}/ebur128/ebur128.c")
 target_include_directories(ebur128_objects PUBLIC "${libebur128_SOURCE_DIR}/ebur128")
 if(WIN32)
@@ -59,7 +72,9 @@ if(MSVC)
 endif()
 
 set(KITARA_SYSTEM_LIBS)
-if(APPLE)
+if(WIN32)
+  list(APPEND KITARA_SYSTEM_LIBS ole32)
+elseif(APPLE)
   list(APPEND KITARA_SYSTEM_LIBS "-framework CoreFoundation" "-framework CoreAudio" "-framework AudioToolbox")
 elseif(UNIX)
   find_package(Threads REQUIRED)
@@ -70,9 +85,27 @@ add_library(kitara_audio SHARED $<TARGET_OBJECTS:kitara_audio_objects> $<TARGET_
 target_link_libraries(kitara_audio PRIVATE ${KITARA_SYSTEM_LIBS})
 
 enable_testing()
-add_executable(kitara_audio_tests tests/kitara_audio_tests.c $<TARGET_OBJECTS:kitara_audio_objects>)
-target_include_directories(kitara_audio_tests PRIVATE include src "${miniaudio_SOURCE_DIR}")
+add_executable(kitara_audio_tests tests/kitara_audio_tests.c tests/ring_with_steps.c $<TARGET_OBJECTS:kitara_audio_objects>)
+target_include_directories(kitara_audio_tests PRIVATE include src "${KITARA_MINIAUDIO_DIR}")
 # The test program links the wrapper's objects directly, not the DLL: no dllimport.
 target_compile_definitions(kitara_audio_tests PRIVATE KA_BUILDING)
 target_link_libraries(kitara_audio_tests PRIVATE ${KITARA_SYSTEM_LIBS})
 add_test(NAME kitara_audio_tests COMMAND kitara_audio_tests)
+
+if(UNIX AND NOT APPLE)
+  # Exclusive mode on Linux, with stand-ins for ALSA and PulseAudio. miniaudio loads those libraries by name, and gets the ones
+  # that the program is linked to. They have a folder of their own, where nothing else finds them.
+  set(KITARA_FAKES_DIR "${CMAKE_BINARY_DIR}/test-fakes")
+  add_library(kitara_fake_alsa SHARED tests/fake_alsa.c)
+  set_target_properties(kitara_fake_alsa PROPERTIES OUTPUT_NAME asound SOVERSION 2)
+  add_library(kitara_fake_pulse SHARED tests/fake_pulse.c)
+  set_target_properties(kitara_fake_pulse PROPERTIES OUTPUT_NAME pulse SOVERSION 0)
+  set_target_properties(kitara_fake_alsa kitara_fake_pulse PROPERTIES
+    C_VISIBILITY_PRESET default LIBRARY_OUTPUT_DIRECTORY "${KITARA_FAKES_DIR}")
+  add_executable(kitara_alsa_tests tests/alsa_tests.c $<TARGET_OBJECTS:kitara_audio_objects>)
+  target_include_directories(kitara_alsa_tests PRIVATE include src "${KITARA_MINIAUDIO_DIR}")
+  target_compile_definitions(kitara_alsa_tests PRIVATE KA_BUILDING)
+  target_link_libraries(kitara_alsa_tests PRIVATE kitara_fake_alsa kitara_fake_pulse ${KITARA_SYSTEM_LIBS})
+  add_test(NAME kitara_alsa_tests COMMAND kitara_alsa_tests)
+  set_tests_properties(kitara_alsa_tests PROPERTIES TIMEOUT 120)
+endif()

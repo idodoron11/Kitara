@@ -7,7 +7,7 @@ public sealed partial class NowPlayingTests
 
     private NowPlayingSnapshot PlayOutUntilStopped()
     {
-        PlayOut(() => _nowPlaying.Current.State == PlayerState.Stopped, "playback has stopped");
+        PlayOut(_nowPlaying, () => _nowPlaying.Current.State == PlayerState.Stopped, "playback has stopped");
         return _nowPlaying.Current;
     }
 
@@ -126,9 +126,10 @@ public sealed partial class NowPlayingTests
     [Fact]
     public async Task When_the_chosen_entry_cannot_play_playback_stops_before_it_instead_of_going_past()
     {
-        await _nowPlaying.PlayNowAsync(await AddTracksAsync("One", "Two", "Three"), 0);
-        _nowPlaying.SetStopAfter(IdOf(1));
+        var tracks = await AddTracksAsync("One", "Two", "Three");
         Lose("Two");
+        await _nowPlaying.PlayNowAsync(tracks, 0);
+        _nowPlaying.SetStopAfter(IdOf(1));
 
         var stopped = PlayOutUntilStopped();
 

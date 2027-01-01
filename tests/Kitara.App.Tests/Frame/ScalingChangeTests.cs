@@ -6,10 +6,7 @@ using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Kitara.App.Controls.TrackList;
 using Kitara.App.Features.Preferences;
-using Kitara.App.Localisation;
 using Kitara.Platform;
-using Kitara.Settings;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Kitara.App.Tests.Frame;
 
@@ -18,7 +15,7 @@ namespace Kitara.App.Tests.Frame;
 /// is shown) is laid out again on the new monitor's device pixels and drawn at its resolution, so
 /// nothing is stretched or blurred.
 /// </summary>
-public sealed class ScalingChangeTests : PlaybackTestBase
+public sealed class ScalingChangeTests : MainWindowTestBase
 {
     public static TheoryData<double> Scalings => [1.5, 2.0, 2.5];
 
@@ -26,10 +23,7 @@ public sealed class ScalingChangeTests : PlaybackTestBase
     [MemberData(nameof(Scalings))]
     public void The_main_window_moved_to_another_scaling_lays_out_on_its_device_pixels(double scaling)
     {
-        using var viewModel = new MainWindowViewModel(_nowPlaying, _library);
-        var window = new MainWindow { HostOs = HostOs.Windows, DataContext = viewModel, Width = 1280, Height = 800 };
-        window.Show();
-        Dispatcher.UIThread.RunJobs();
+        var window = ShowWindow(HostOs.Windows);
 
         window.SetRenderScaling(scaling);
 
@@ -50,23 +44,8 @@ public sealed class ScalingChangeTests : PlaybackTestBase
     [MemberData(nameof(Scalings))]
     public void The_preferences_dialog_moved_to_another_scaling_lays_out_on_its_device_pixels(double scaling)
     {
-        using var settings = SettingsStore.Open(Path.Combine(_folder, "settings"), NullLogger<SettingsStore>.Instance);
-        using var viewModel = new MainWindowViewModel(_nowPlaying, _library);
-        var languages = Languages.For(System.Globalization.CultureInfo.GetCultureInfo("en-GB"), pseudoLocaleListed: false);
-        MainWindow window = null!;
-        window = new MainWindow
-        {
-            DataContext = viewModel,
-            Width = 1280,
-            Height = 800,
-            Settings = settings,
-            Preferences = new PreferencesDialog(new PreferencesContext(settings, new NoExit()), () =>
-                [new LanguageSection(languages), new ThemeModeSection(), new FontSection(), new HotkeysSection(window.Commands, window.HostOs)]),
-        };
-        window.Show();
-        _ = window.Commands.RunAsync("EditPreferences");
-        Dispatcher.UIThread.RunJobs();
-        var preferences = window.OwnedWindows.OfType<PreferencesWindow>().Single();
+        var window = ShowWindow(sections: w => [new LanguageSection(English), new ThemeModeSection(), new FontSection(), new HotkeysSection(w.Commands, w.HostOs)]);
+        var preferences = OpenPreferences(window);
 
         preferences.SetRenderScaling(scaling);
 
@@ -104,15 +83,4 @@ public sealed class ScalingChangeTests : PlaybackTestBase
     }
 
     private static bool OnGrid(double dip, double scaling) => Math.Abs((dip * scaling) - Math.Round(dip * scaling)) < 0.01;
-
-    private sealed class NoExit : IApplicationExit
-    {
-        public void Exit()
-        {
-        }
-
-        public void Restart()
-        {
-        }
-    }
 }

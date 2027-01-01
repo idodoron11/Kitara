@@ -3,67 +3,50 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
-using Avalonia.Media.Imaging;
 using Avalonia.Platform;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Kitara.App.Controls;
-using Kitara.Audio;
 using Kitara.Audio.Tests;
 using Kitara.Playback;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Kitara.App.Tests.Features;
 
 /// <summary>The main window, headless, with real Playback and Audio over capture output.</summary>
-public sealed class MainWindowTests : PlaybackTestBase
+public sealed class MainWindowTests : MainWindowTestBase
 {
     [AvaloniaFact]
     public async Task The_player_bar_shows_the_open_files_name_and_its_button_pauses_on_click()
     {
         var path = TestMedia.WriteToneWav(_folder, "Some Song.wav", 48000, 96_000);
-        using var viewModel = new MainWindowViewModel(_nowPlaying, _library);
-        var window = new MainWindow { DataContext = viewModel };
-        window.Show();
+        var window = ShowWindow();
 
-        await viewModel.OpenCommand.ExecuteAsync(path);
-        UiWaitUntil(() => _player.Current.State == PlayerState.Playing && viewModel.PlayerBar.IsPlaying, "playing");
+        await _viewModel.OpenCommand.ExecuteAsync(path);
+        UiWaitUntil(() => _player.Current.State == PlayerState.Playing && _viewModel.PlayerBar.IsPlaying, "playing");
 
         var name = window.GetVisualDescendants().OfType<TextBlock>().Single(t => t.Name == "DisplayNameText");
         Assert.Equal("Some Song.wav", name.Text);
 
         var button = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "PlayPauseButton");
-        var centre = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
-        window.MouseDown(centre, MouseButton.Left);
-        window.MouseUp(centre, MouseButton.Left);
+        Click(window, button);
 
         UiWaitUntil(() => _player.Current.State == PlayerState.Paused, "paused by the click");
         window.Close();
     }
+
     // The PlayerFlat progress bar rows of the factory skin table.
     private static readonly (byte R, byte G, byte B) Fill = (0x64, 0x64, 0x64);
     private static readonly (byte R, byte G, byte B) Track = (0xC1, 0xC1, 0xC1);
 
-    private (MainWindow Window, MainWindowViewModel ViewModel) ShowWindow()
-    {
-        var viewModel = new MainWindowViewModel(_nowPlaying, _library);
-        var window = new MainWindow { DataContext = viewModel };
-        window.Show();
-        return (window, viewModel);
-    }
-
     /// <summary>Opens a 10 s file and pauses it at 0, so the position only moves by seeking.</summary>
-    private async Task OpenPausedAsync(MainWindowViewModel viewModel)
+    private async Task OpenPausedAsync()
     {
         var path = TestMedia.WriteToneWav(_folder, "ten-seconds.wav", 48000, 10 * 48000);
-        await viewModel.OpenCommand.ExecuteAsync(path);
-        UiWaitUntil(() => viewModel.PlayerBar.IsPlaying, "playing");
+        await _viewModel.OpenCommand.ExecuteAsync(path);
+        UiWaitUntil(() => _viewModel.PlayerBar.IsPlaying, "playing");
         _player.Pause();
-        UiWaitUntil(() => _player.Current.State == PlayerState.Paused && !viewModel.PlayerBar.IsPlaying, "paused");
+        UiWaitUntil(() => _player.Current.State == PlayerState.Paused && !_viewModel.PlayerBar.IsPlaying, "paused");
     }
-
-    private static T Part<T>(Window window, string name) where T : Control =>
-        window.GetVisualDescendants().OfType<T>().Single(c => c.Name == name);
 
     /// <summary>The point at <paramref name="fraction"/> of the bar's width, on its vertical centre, in window coordinates.</summary>
     private static Point At(SeekBar bar, Window window, double fraction) =>
@@ -97,18 +80,16 @@ public sealed class MainWindowTests : PlaybackTestBase
     [InlineData(0.85)]
     public async Task Clicking_at_x_percent_of_the_progress_bar_seeks_to_x_percent_and_the_bar_fills_to_there(double fraction)
     {
-        var (window, viewModel) = ShowWindow();
-        using var _ = viewModel;
-        await OpenPausedAsync(viewModel);
+        var window = ShowWindow();
+        await OpenPausedAsync();
         var bar = Part<SeekBar>(window, "ProgressBar");
         AssertColour(Track, PixelAt(window, At(bar, window, 0.1)), "an empty bar at 10 %");
 
         var point = At(bar, window, fraction);
-        window.MouseDown(point, MouseButton.Left);
-        window.MouseUp(point, MouseButton.Left);
+        Click(window, point);
 
         UiWaitUntil(() => Math.Abs(_player.Current.Position.TotalSeconds - 10 * fraction) <= 0.5, $"the player is at {10 * fraction} s");
-        UiWaitUntil(() => Math.Abs(viewModel.PlayerBar.Progress - fraction) < 0.01, "the bar follows the player");
+        UiWaitUntil(() => Math.Abs(_viewModel.PlayerBar.Progress - fraction) < 0.01, "the bar follows the player");
         Assert.Equal(PlayerState.Paused, _player.Current.State);
         AssertColour(Fill, PixelAt(window, At(bar, window, fraction - 0.05)), "just before the click");
         AssertColour(Track, PixelAt(window, At(bar, window, fraction + 0.05)), "just after the click");
@@ -118,9 +99,8 @@ public sealed class MainWindowTests : PlaybackTestBase
     [AvaloniaFact]
     public async Task Dragging_along_the_progress_bar_seeks_only_on_release_to_the_release_point()
     {
-        var (window, viewModel) = ShowWindow();
-        using var _ = viewModel;
-        await OpenPausedAsync(viewModel);
+        var window = ShowWindow();
+        await OpenPausedAsync();
         var bar = Part<SeekBar>(window, "ProgressBar");
 
         window.MouseDown(At(bar, window, 0.2), MouseButton.Left);
@@ -142,8 +122,7 @@ public sealed class MainWindowTests : PlaybackTestBase
     [AvaloniaFact]
     public void With_no_file_open_the_transport_buttons_and_the_progress_bar_are_disabled()
     {
-        var (window, viewModel) = ShowWindow();
-        using var _ = viewModel;
+        var window = ShowWindow();
         Dispatcher.UIThread.RunJobs();
 
         Assert.False(Part<Button>(window, "PlayPauseButton").IsEffectivelyEnabled);
@@ -155,17 +134,14 @@ public sealed class MainWindowTests : PlaybackTestBase
     [AvaloniaFact]
     public async Task The_stop_button_stops_at_the_start_and_the_time_shows_beside_the_file_name()
     {
-        var (window, viewModel) = ShowWindow();
-        using var _ = viewModel;
-        await OpenPausedAsync(viewModel);
-        viewModel.PlayerBar.SeekCommand.Execute(0.42);
+        var window = ShowWindow();
+        await OpenPausedAsync();
+        _viewModel.PlayerBar.SeekCommand.Execute(0.42);
         var time = Part<TextBlock>(window, "TimeText");
         UiWaitUntil(() => time.Text == "0:04 / 0:10", "the time text shows the seek");
 
         var stop = Part<Button>(window, "StopButton");
-        var centre = stop.TranslatePoint(new Point(stop.Bounds.Width / 2, stop.Bounds.Height / 2), window)!.Value;
-        window.MouseDown(centre, MouseButton.Left);
-        window.MouseUp(centre, MouseButton.Left);
+        Click(window, stop);
 
         UiWaitUntil(() => _player.Current.State == PlayerState.Stopped && time.Text == "0:00 / 0:10", "stopped at the start");
         window.Close();

@@ -279,6 +279,10 @@
     <value>Equaliser</value>
     <comment>An item of the main menu, in Controls. Runs the command the Hotkeys list calls "Player: Toggle Equaliser".</comment>
   </data>
+  <data name="ViewEqualiser" xml:space="preserve">
+    <value>Show Equaliser</value>
+    <comment>An item of the main menu, in Controls. Opens the window with the equaliser. Runs the command the Hotkeys list calls "View: Show Equaliser".</comment>
+  </data>
   <data name="GeneralToggleDsp" xml:space="preserve">
     <value>DSP Effects</value>
     <comment>An item of the main menu, in Controls. Runs the command the Hotkeys list calls "Player: Toggle DSP Effects".</comment>

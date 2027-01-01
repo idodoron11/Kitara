@@ -2,11 +2,13 @@ using System.ComponentModel;
 using Avalonia.Controls;
 using CommunityToolkit.Mvvm.Input;
 using Kitara.App.Commands;
+using Kitara.App.Features.Equaliser;
 using Kitara.App.Features.Messages;
 using Kitara.App.Features.NowPlaying;
 using Kitara.App.Features.PlayerBar;
 using Kitara.App.Features.PlayingTracks;
 using Kitara.App.Features.Preferences;
+using Kitara.App.Features.Volume;
 using Kitara.App.Frame;
 using Kitara.App.Localisation;
 using Kitara.Platform;
@@ -25,15 +27,15 @@ public sealed partial class MainWindow
     public CommandDispatcher Commands { get; } = new();
 
     /// <summary>
-    /// The Preferences dialog that <c>EditPreferences</c> opens over this window. Until one is
-    /// given (tests that need no settings), the <b>Command</b> has no handler and stays hidden.
+    /// The Preferences dialog that <c>EditPreferences</c> opens over this window. Null, the default,
+    /// means the window has no Preferences dialog: the <b>Command</b> has no handler and stays hidden.
     /// </summary>
     public PreferencesDialog? Preferences
     {
         get => _preferences;
         init
         {
-            ArgumentNullException.ThrowIfNull(value);
+            if (value is null) return;
             _preferences = value;
             Commands.Register(CommandNames.EditPreferences, () => value.ShowAsync(this));
             ShowMacMenu();
@@ -63,8 +65,10 @@ public sealed partial class MainWindow
         {
             Commands.Register(name, () => ViewModel?.PlayerBar.Skip(TimeSpan.FromSeconds(seconds)));
         }
-        var playActions = new PlayActions(() => ViewModel, () => Settings, () => TrackList.SelectedTracks);
+        var playActions = new PlayActions(() => ViewModel, () => _settings, () => TrackList.SelectedTracks);
         NowPlayingCommands.Register(Commands, () => ViewModel, playActions);
+        VolumeCommands.Register(Commands, () => ViewModel?.Volume, PlayerControls.ShowVolume);
+        EqualiserCommands.Register(Commands, () => ViewModel?.Equaliser, ShowEqualiser);
         TrackList.ActivateCommand = new AsyncRelayCommand(() => Commands.RunAsync(playActions.DoubleClickCommand()));
         TrackList.UserSelected += (_, _) => ViewModel?.OnUserSelected(() => TrackList.SelectedTracks.First);
         Commands.Register("GeneralGotoNowPlayingTrack", PlayingTracks.ScrollToPlaying);
@@ -77,6 +81,13 @@ public sealed partial class MainWindow
         Commands.Register(HeaderButton.Separator, () => { });
         _menuActions[MainMenu.AddFilesToLibrary] = AddFilesAsync;
         RegisterShuffleActions();
+        _menuActions[MainMenu.Crossfade] = () =>
+        {
+            ViewModel?.NowPlayingPreferences.ToggleCrossfade();
+            return Task.CompletedTask;
+        };
+        RegisterThemeActions();
+        RegisterSnapshotActions();
         // The menus of Windows and Linux are built as they open; the macOS menu bar has to follow.
         Commands.StateChanged += (_, _) =>
         {
@@ -128,6 +139,5 @@ public sealed partial class MainWindow
     }
 
     /// <summary>The <b>Hotkeys</b> in effect now.</summary>
-    private IReadOnlyList<HotkeyBinding> Hotkeys() =>
-        Settings is { } settings ? HotkeySettings.InEffect(HostOs, settings) : DefaultHotkeys.For(HostOs);
+    private IReadOnlyList<HotkeyBinding> Hotkeys() => HotkeySettings.InEffect(HostOs, _settings);
 }

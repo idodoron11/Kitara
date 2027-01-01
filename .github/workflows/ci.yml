@@ -61,6 +61,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.targets.outputs.matrix) }}
+    # Never put a secret here: a crash dump of the tests can hold their environment, and anyone can download it.
+    # Give it to the one step that needs it.
     env:
       DOTNET_NOLOGO: true
       DOTNET_CLI_TELEMETRY_OPTOUT: true
@@ -86,8 +88,43 @@ jobs:
       - name: Fetch Kitara's FFmpeg (pinned)
         run: build/fetch-ffmpeg.sh "$RID"
 
+      # Takes about 3 minutes, as long as the random commands of the Playback tests do. A test that hangs ends the step at the limit, and the next step names it.
+      # A test process that crashes, as native code can make it, leaves a dump with all its stacks. On Linux and macOS that
+      # can hold the process's whole environment. The dump is public, and GitHub masks secrets only in logs: never give this step one.
       - name: Test (JIT)
-        run: dotnet test --solution Kitara.slnx -c Release
+        timeout-minutes: 15
+        env:
+          DOTNET_DbgEnableMiniDump: 1
+          DOTNET_DbgMiniDumpType: 3 # triage: the smallest
+          DOTNET_DbgMiniDumpName: ${{ runner.temp }}/dumps/%e.%p.dmp
+          DOTNET_EnableCrashReport: 1 # the stacks as JSON too; not on Windows
+          DOTNET_CreateDumpDiagnostics: 1
+        run: >
+          mkdir -p "$RUNNER_TEMP/dumps" &&
+          dotnet test --solution Kitara.slnx -c Release
+          --long-running 120 --xunit-diagnostics on
+          --diagnostic --diagnostic-verbosity Information --diagnostic-output-directory "$RUNNER_TEMP/test-logs"
+
+      - name: Name the tests that ran for over two minutes
+        if: failure()
+        run: grep -rhoE "\[Long Running Test\].*" "$RUNNER_TEMP/test-logs" | sort -u || echo "None did."
+
+      # The wrapper goes with them, to find the functions in the stacks. All of it is public.
+      - name: Gather crash dumps
+        if: failure()
+        run: |
+          if [ -z "$(ls -A "$RUNNER_TEMP/dumps")" ]; then echo "No process crashed."; exit 0; fi
+          cp native/build/default/bin/*kitara_audio.* "$RUNNER_TEMP/dumps/"
+          ls -l "$RUNNER_TEMP/dumps"
+
+      - name: Upload crash dumps
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: dumps-${{ matrix.rid }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/dumps/
+          if-no-files-found: ignore
+          retention-days: 14
 
       # A failing UI snapshot test writes the image it rendered; upload it so the change can be seen
       # (and, if right, committed as the new baseline in tests/Kitara.App.Tests/Snapshots/).
@@ -167,21 +204,43 @@ jobs:
 
       - name: Smoke test the packaged app (Linux)
         if: runner.os == 'Linux'
+        timeout-minutes: 3
         run: |
           dir=$(mktemp -d)
           tar -xzf "${{ steps.package.outputs.path }}" -C "$dir"
-          set +e
-          timeout 10 xvfb-run -a "$dir/kitara-$RID-${SHA::7}/Kitara"
-          code=$?
-          set -e
-          # 124: still running when timeout stopped it, which is what a healthy GUI app does.
-          if [ "$code" -ne 124 ]; then echo "Kitara exited early with code $code"; exit 1; fi
-          # The Native AOT app loaded Kitara's FFmpeg (the composition root logs it at start).
+          xvfb-run -a "$dir/kitara-$RID-${SHA::7}/Kitara" & run=$!
+          for _ in $(seq 10); do sleep 1; kill -0 "$run" 2>/dev/null || break; done
+          failure=
+          if ! kill -0 "$run" 2>/dev/null; then
+            # A healthy GUI app still runs after those 10 s.
+            code=0; wait "$run" || code=$?
+            failure="Kitara exited early with code $code"
+          fi
           logs="${XDG_STATE_HOME:-$HOME/.local/state}/kitara/logs"
-          cat "$logs"/kitara-*.log
-          grep -E 'Kitara FFmpeg [^ ]+ loaded' "$logs"/kitara-*.log
-          # ... and opened the Library (SQLite under Native AOT) in the default folder.
-          grep -E 'Library opened in ' "$logs"/kitara-*.log
+          cat "$logs"/kitara-*.log || true
+          if [ -z "$failure" ]; then
+            # The Native AOT app loaded Kitara's FFmpeg (the composition root logs it at start)
+            # and opened the Library (SQLite under Native AOT) in the default folder.
+            grep -qE 'Kitara FFmpeg [^ ]+ loaded' "$logs"/kitara-*.log || failure='Kitara did not load FFmpeg within 10 s'
+            grep -qE 'Library opened in ' "$logs"/kitara-*.log || failure="${failure:-Kitara did not open the Library within 10 s}"
+            if [ -n "$failure" ]; then
+              # Where it stands: every thread's stack, by the debugger that comes with the runner's Clang.
+              lldb=$(compgen -c lldb | grep -xE 'lldb(-[0-9]+)?' | sort -V | tail -n 1 || true)
+              symbols="out/publish/$RID/Kitara.dbg" # which the package leaves out
+              [ -e "$symbols" ] || symbols=
+              pids=$(pgrep -x Kitara) || failure='Kitara was not started within 10 s: xvfb-run still waits for the X server'
+              for pid in $pids; do
+                ps -L -o tid,stat,wchan:32,time,comm -p "$pid" || true
+                [ -z "$lldb" ] || sudo timeout -k 5 60 "$lldb" --batch -p "$pid" ${symbols:+-o "target symbols add $symbols"} -o 'thread backtrace all' || true
+              done
+            fi
+          fi
+          [ -z "$failure" ] || echo "::error::$failure"
+          pkill -KILL -x Kitara || true
+          for _ in $(seq 10); do kill -0 "$run" 2>/dev/null || break; sleep 0.5; done # xvfb-run ends the X server
+          kill -KILL "$run" 2>/dev/null || true # unless that never got ready
+          pkill -KILL -x Xvfb || true
+          [ -z "$failure" ]
 
       - name: Upload (Windows, zip)
         if: runner.os == 'Windows'

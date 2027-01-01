@@ -1,4 +1,5 @@
 using Avalonia.Headless.XUnit;
+using Kitara.Playback;
 using Kitara.Settings;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -7,13 +8,15 @@ namespace Kitara.App.Tests.Features;
 /// <summary>The message bar's notice when a settings file could not be read at start-up (a real settings store in a temporary folder).</summary>
 public sealed class SettingsRecoveryMessageTests : PlaybackTestBase
 {
+    private readonly EqualiserPresetStore _presets = new("not read", NullLogger<EqualiserPresetStore>.Instance);
+
     private string SettingsFolder => Path.Combine(_folder, "settings");
 
     [AvaloniaFact]
     public void Settings_that_read_cleanly_show_no_message()
     {
         using var settings = OpenSettings();
-        using var viewModel = new MainWindowViewModel(_nowPlaying, _library);
+        using var viewModel = new MainWindowViewModel(_nowPlaying, _library, settings, _presets);
 
         viewModel.Message.ShowSettingsRecoveries(settings.Recoveries);
 
@@ -28,7 +31,7 @@ public sealed class SettingsRecoveryMessageTests : PlaybackTestBase
         File.WriteAllText(Path.Combine(SettingsFolder, SettingsStore.PreferencesFileName + ".bak"), "{ \"schemaVersion\": 1 }");
 
         using var reopened = OpenSettings();
-        using var viewModel = new MainWindowViewModel(_nowPlaying, _library);
+        using var viewModel = new MainWindowViewModel(_nowPlaying, _library, reopened, _presets);
         viewModel.Message.ShowSettingsRecoveries(reopened.Recoveries);
 
         Assert.True(viewModel.Message.IsVisible);
@@ -43,7 +46,7 @@ public sealed class SettingsRecoveryMessageTests : PlaybackTestBase
         File.WriteAllText(Path.Combine(SettingsFolder, SettingsStore.UiStateFileName), "damaged");
 
         using var settings = OpenSettings();
-        using var viewModel = new MainWindowViewModel(_nowPlaying, _library);
+        using var viewModel = new MainWindowViewModel(_nowPlaying, _library, settings, _presets);
         viewModel.Message.ShowSettingsRecoveries(settings.Recoveries);
 
         Assert.Equal(

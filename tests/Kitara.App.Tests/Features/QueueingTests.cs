@@ -1,19 +1,14 @@
 using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
-using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Kitara.App.Controls.TrackList;
-using Kitara.App.Features.NowPlaying;
 using Kitara.Fields;
 using Kitara.Platform;
 using Kitara.Playback;
-using Kitara.Settings;
 using Kitara.Tags.Tests;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Kitara.App.Tests.Features;
 
@@ -21,58 +16,35 @@ namespace Kitara.App.Tests.Features;
 /// The track list's selected <b>Tracks</b>, its context menu and the play and queue <b>Commands</b>, headless
 /// over a real <b>Library</b> and real Playback.
 /// </summary>
-public sealed partial class QueueingTests : PlaybackTestBase
+public sealed partial class QueueingTests : MainWindowTestBase
 {
-    private static readonly RawInputModifiers Command = Host.Os == HostOs.MacOS ? RawInputModifiers.Meta : RawInputModifiers.Control;
-
-    private readonly MainWindowViewModel _viewModel;
     private readonly MainWindow _window;
     private readonly TrackListView _list;
-    private readonly SettingsStore _settings;
 
     public QueueingTests()
     {
-        _settings = SettingsStore.Open(Path.Combine(_folder, "settings"), NullLogger<SettingsStore>.Instance);
-        _viewModel = new MainWindowViewModel(_nowPlaying, _library);
-        _window = new MainWindow { DataContext = _viewModel, Width = 1280, Height = 800, Settings = _settings };
-        _window.Show();
-        Dispatcher.UIThread.RunJobs();
-        _list = _window.GetVisualDescendants().OfType<TrackListView>().Single(c => c.Name == "TrackList");
-    }
-
-    public override void Dispose()
-    {
-        _window.Close();
-        _viewModel.Dispose();
-        _settings.Dispose();
-        base.Dispose();
+        _window = ShowWindow();
+        _list = Part<TrackListView>(_window, "TrackList");
     }
 
     /// <summary>Lists the Tracks A1, A2, B1, B2 and Loose (which has no album), in that order.</summary>
     private async Task FillAsync()
     {
-        var music = Directory.CreateDirectory(Path.Combine(_folder, "music")).FullName;
         foreach (var (title, artist, album, track) in new[]
         {
             ("A1", "1", "A", 1u), ("A2", "1", "A", 2u), ("B1", "2", "B", 1u), ("B2", "2", "B", 2u), ("Loose", "3", null, 0u),
         })
         {
-            TaggedMedia.Mp3(music, title + ".mp3", new TestTags(Title: title, Artist: artist, Album: album, TrackNo: track));
+            TaggedMedia.Mp3(_music, title + ".mp3", new TestTags(Title: title, Artist: artist, Album: album, TrackNo: track));
         }
 
-        await _viewModel.TrackList.AddCommand.ExecuteAsync(new[] { music });
-        UiWaitUntil(() => _list.Rows?.Count == 5, "the tracks are listed");
-        Dispatcher.UIThread.RunJobs();
+        await AddMusicAsync(5);
     }
 
     private Point PointOf(int row) => _list.TranslatePoint(_list.RowBounds(row).Center, _window)!.Value;
 
-    private void Click(int row, RawInputModifiers modifiers = RawInputModifiers.None, MouseButton button = MouseButton.Left)
-    {
-        _window.MouseDown(PointOf(row), button, modifiers);
-        _window.MouseUp(PointOf(row), button, modifiers);
-        Dispatcher.UIThread.RunJobs();
-    }
+    private void Click(int row, RawInputModifiers modifiers = RawInputModifiers.None, MouseButton button = MouseButton.Left) =>
+        WindowDriver.Click(_window, PointOf(row), button, modifiers);
 
     private int[] Selected => [.. Enumerable.Range(0, _list.Rows!.Count).Where(_list.IsSelected)];
 
@@ -81,15 +53,11 @@ public sealed partial class QueueingTests : PlaybackTestBase
 
     private void Choose(string header)
     {
-        MenuShown.Single(i => (string?)i.Header == header).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+        WindowDriver.Click(MenuShown.Single(i => (string?)i.Header == header));
         CloseMenu();
     }
 
-    private void CloseMenu()
-    {
-        _window.KeyPress(Key.Escape, RawInputModifiers.None, PhysicalKey.Escape, null);
-        Dispatcher.UIThread.RunJobs();
-    }
+    private void CloseMenu() => Press(_window, Key.Escape);
 
     private void WaitForList(params string[] titles) => UiWaitUntil(
         () => _nowPlaying.Current.Entries.Select(entry => Path.GetFileNameWithoutExtension(entry.Path)).SequenceEqual(titles),
@@ -195,9 +163,7 @@ public sealed partial class QueueingTests : PlaybackTestBase
         await FillAsync();
         Click(1);
 
-        _window.KeyPress(Key.Apps, RawInputModifiers.None, PhysicalKey.ContextMenu, null);
-        _window.KeyRelease(Key.Apps, RawInputModifiers.None, PhysicalKey.ContextMenu, null);
-        Dispatcher.UIThread.RunJobs();
+        Press(_window, Key.Apps);
 
         Assert.NotEmpty(MenuShown);
         Assert.Equal([1], Selected);
@@ -232,14 +198,14 @@ public sealed partial class QueueingTests : PlaybackTestBase
         var ran = new List<string>();
         _window.Commands.Ran += (_, name) => ran.Add(name);
 
-        _window.KeyPress(Key.Enter, Command, PhysicalKey.Enter, null); // nothing selected
+        Press(_window, Key.Enter, Command); // nothing selected
         _list.Focus();
         Click(0);
-        _window.KeyPress(Key.Enter, Command, PhysicalKey.Enter, null);
+        Press(_window, Key.Enter, Command);
         WaitForList("A1");
         Click(1);
         Click(2, Command);
-        _window.KeyPress(Key.Enter, Command | RawInputModifiers.Shift, PhysicalKey.Enter, null);
+        Press(_window, Key.Enter, Command | RawInputModifiers.Shift);
         WaitForList("A2", "B1", "A1");
 
         Assert.Equal(["PlaybackPlayLast", "PlaybackPlayLast", "PlaybackPlayNext"], ran);
@@ -252,7 +218,7 @@ public sealed partial class QueueingTests : PlaybackTestBase
     [AvaloniaFact]
     public void Without_a_library_shown_the_queue_commands_do_nothing()
     {
-        var window = new MainWindow();
+        var window = new MainWindow { Settings = _settings };
 
         Assert.True(window.Commands.RunAsync("PlaybackPlayNext").Result);
     }

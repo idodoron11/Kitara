@@ -7,9 +7,6 @@ using Avalonia.Input.Raw;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
-using Kitara.Audio.Tests;
-using Kitara.Fields;
-using Kitara.Library;
 using Kitara.Platform;
 using Kitara.Playback;
 using Kitara.Tags.Tests;
@@ -23,52 +20,8 @@ namespace Kitara.App.Tests.Features;
 /// Windows frame. The OS folder and file pickers are the one thing stood in for
 /// (<see cref="MainWindow.ShowFolderDialog"/>, <see cref="MainWindow.ShowAddFilesDialog"/>).
 /// </summary>
-public sealed class AddingMusicTests : PlaybackTestBase
+public sealed class AddingMusicTests : MainWindowTestBase
 {
-    private readonly MainWindowViewModel _viewModel;
-    private readonly string _music;
-    private readonly List<FolderPickerOpenOptions> _folderDialogs = [];
-    private readonly List<FilePickerOpenOptions> _addFilesDialogs = [];
-    private string? _folderPick;
-    private IReadOnlyList<string> _filesPick = [];
-
-    public AddingMusicTests()
-    {
-        _viewModel = new MainWindowViewModel(_nowPlaying, _library);
-        _music = Directory.CreateDirectory(Path.Combine(_folder, "music")).FullName;
-    }
-
-    public override void Dispose()
-    {
-        _viewModel.Dispose();
-        base.Dispose();
-    }
-
-    private MainWindow ShowWindow()
-    {
-        var window = new MainWindow
-        {
-            HostOs = HostOs.Windows,
-            DataContext = _viewModel,
-            ShowFolderDialog = options =>
-            {
-                _folderDialogs.Add(options);
-                return Task.FromResult(_folderPick);
-            },
-            ShowAddFilesDialog = options =>
-            {
-                _addFilesDialogs.Add(options);
-                return Task.FromResult(_filesPick);
-            },
-        };
-        window.Show();
-        Dispatcher.UIThread.RunJobs();
-        return window;
-    }
-
-    private static T Part<T>(Window window, string name) where T : Control =>
-        window.GetVisualDescendants().OfType<T>().Single(c => c.Name == name);
-
     private string Song(string name, string title) =>
         TaggedMedia.Mp3(_music, name, new TestTags(Title: title, Artist: "Artist"));
 
@@ -81,7 +34,7 @@ public sealed class AddingMusicTests : PlaybackTestBase
     [AvaloniaFact]
     public async Task The_hint_names_the_file_menu_and_shows_only_while_the_library_is_empty()
     {
-        var window = ShowWindow();
+        var window = ShowWindow(HostOs.Windows);
         var hint = Part<TextBlock>(window, "OpenHint");
         Assert.True(hint.IsEffectivelyVisible);
         Assert.Contains("File menu", hint.Text, StringComparison.Ordinal);
@@ -99,15 +52,15 @@ public sealed class AddingMusicTests : PlaybackTestBase
     {
         Song("a.mp3", "Alpha");
         TaggedMedia.Flac(Directory.CreateDirectory(Path.Combine(_music, "sub")).FullName, "b.flac", new TestTags(Title: "Beta", Artist: "Artist"));
-        _folderPick = _music;
-        var window = ShowWindow();
+        _pickers.Folder = _music;
+        var window = ShowWindow(HostOs.Windows);
 
         MainMenuDriver.Click(window, "File", "Scan Folders for New Files…");
 
         UiWaitUntil(() => _viewModel.TrackList.Rows.Count == 2, "the picked folder's tracks are listed");
         Assert.Equal(["Alpha", "Beta"], ListedTitles().Order(StringComparer.Ordinal));
-        Assert.Single(_folderDialogs);
-        Assert.False(_folderDialogs[0].AllowMultiple);
+        Assert.Single(_pickers.FolderDialogs);
+        Assert.False(_pickers.FolderDialogs[0].AllowMultiple);
         Assert.Equal(PlayerState.NoFile, _player.Current.State);
         window.Close();
     }
@@ -116,12 +69,12 @@ public sealed class AddingMusicTests : PlaybackTestBase
     public void A_cancelled_folder_picker_adds_nothing()
     {
         Song("a.mp3", "Alpha");
-        var window = ShowWindow();
+        var window = ShowWindow(HostOs.Windows);
 
         MainMenuDriver.Click(window, "File", "Scan Folders for New Files…");
         Dispatcher.UIThread.RunJobs();
 
-        Assert.Single(_folderDialogs);
+        Assert.Single(_pickers.FolderDialogs);
         Assert.True(_viewModel.TrackList.IsEmpty);
         window.Close();
     }
@@ -132,14 +85,14 @@ public sealed class AddingMusicTests : PlaybackTestBase
         var one = Song("one.mp3", "One");
         Song("not-picked.mp3", "Not picked");
         var two = TaggedMedia.Flac(_music, "two.flac", new TestTags(Title: "Two", Artist: "Artist"));
-        _filesPick = [one, two];
-        var window = ShowWindow();
+        _pickers.FilesToAdd = [one, two];
+        var window = ShowWindow(HostOs.Windows);
 
         MainMenuDriver.Click(window, "File", "Add Files to Library…");
 
         UiWaitUntil(() => _viewModel.TrackList.Rows.Count == 2, "the picked files are listed");
         Assert.Equal(["One", "Two"], ListedTitles().Order(StringComparer.Ordinal));
-        var options = Assert.Single(_addFilesDialogs);
+        var options = Assert.Single(_pickers.AddFilesDialogs);
         Assert.True(options.AllowMultiple);
         var filter = Assert.Single(options.FileTypeFilter!);
         Assert.Contains("*.mp3", filter.Patterns!);
@@ -158,7 +111,7 @@ public sealed class AddingMusicTests : PlaybackTestBase
         var one = Song("one.mp3", "One");
         Song("not-dropped.mp3", "Not dropped");
         var two = TaggedMedia.Flac(_music, "two.flac", new TestTags(Title: "Two", Artist: "Artist"));
-        var window = ShowWindow();
+        var window = ShowWindow(HostOs.Windows);
         var data = new DataTransfer();
         data.Add(DataTransferItem.CreateFile((await window.StorageProvider.TryGetFileFromPathAsync(one))!));
         data.Add(DataTransferItem.CreateFile((await window.StorageProvider.TryGetFileFromPathAsync(two))!));

@@ -1,10 +1,5 @@
-using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
-using Avalonia.Input;
-using Avalonia.Interactivity;
-using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Kitara.App.Controls;
 using Kitara.App.Features.NowPlaying;
@@ -12,7 +7,6 @@ using Kitara.App.Frame;
 using Kitara.Audio.Tests;
 using Kitara.Platform;
 using Kitara.Playback;
-using Kitara.Settings;
 using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Kitara.App.Tests.Features;
@@ -21,44 +15,8 @@ namespace Kitara.App.Tests.Features;
 /// Repeat and Stop After Current from the main window: the player bar's button, the <b>Commands</b>, the
 /// check marks in the menus, the header bar's captions, and Repeat kept as a <b>Preference</b>.
 /// </summary>
-public sealed class RepeatAndStopAfterTests : PlaybackTestBase
+public sealed class RepeatAndStopAfterTests : MainWindowTestBase
 {
-    private readonly SettingsStore _settings;
-    private readonly MainWindowViewModel _viewModel;
-
-    public RepeatAndStopAfterTests()
-    {
-        _settings = SettingsStore.Open(Path.Combine(_folder, "settings"), NullLogger<SettingsStore>.Instance);
-        _viewModel = new MainWindowViewModel(_nowPlaying, _library, _settings);
-    }
-
-    public override void Dispose()
-    {
-        _viewModel.Dispose();
-        _settings.Dispose();
-        base.Dispose();
-    }
-
-    private MainWindow ShowWindow(HostOs os)
-    {
-        var window = new MainWindow { HostOs = os, DataContext = _viewModel, Settings = _settings };
-        window.Show();
-        Dispatcher.UIThread.RunJobs();
-        return window;
-    }
-
-    private static T Part<T>(Window window, string name) where T : Control =>
-        window.GetVisualDescendants().OfType<T>().Single(c => c.Name == name);
-
-    private static void ClickRepeat(Window window)
-    {
-        var button = Part<Button>(window, "RepeatButton");
-        var centre = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
-        window.MouseDown(centre, MouseButton.Left);
-        window.MouseUp(centre, MouseButton.Left);
-        Dispatcher.UIThread.RunJobs();
-    }
-
     private void UiWaitForRepeat(RepeatMode mode) => UiWaitUntil(() => _viewModel.PlayerBar.Repeat == mode, $"repeat is {mode}");
 
     private async Task PlayFileAsync()
@@ -80,7 +38,7 @@ public sealed class RepeatAndStopAfterTests : PlaybackTestBase
         Note();
         foreach (var mode in new[] { RepeatMode.All, RepeatMode.One, RepeatMode.Off })
         {
-            ClickRepeat(window);
+            Click(window, Part<Button>(window, "RepeatButton"));
             UiWaitForRepeat(mode);
             Note();
         }
@@ -95,12 +53,29 @@ public sealed class RepeatAndStopAfterTests : PlaybackTestBase
     }
 
     [AvaloniaFact]
+    public void A_change_off_the_UI_thread_reaches_Now_Playing_without_waiting_for_the_UI_thread()
+    {
+        using var repeats = new ManualResetEventSlim();
+        _nowPlaying.Changed += (_, snapshot) =>
+        {
+            if (snapshot.Repeat == RepeatMode.All) repeats.Set();
+        };
+
+        var thread = new Thread(() => _settings.Set(NowPlayingSettings.Repeat, RepeatMode.All));
+        thread.Start();
+        thread.Join();
+
+        // This is the UI thread, and it runs none of its queued work while it waits here.
+        Assert.True(repeats.Wait(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken));
+    }
+
+    [AvaloniaFact]
     public void Two_quick_clicks_move_two_steps()
     {
         var window = ShowWindow(HostOs.Windows);
 
-        ClickRepeat(window);
-        ClickRepeat(window);
+        Click(window, Part<Button>(window, "RepeatButton"));
+        Click(window, Part<Button>(window, "RepeatButton"));
 
         UiWaitForRepeat(RepeatMode.One);
         window.Close();
@@ -120,7 +95,7 @@ public sealed class RepeatAndStopAfterTests : PlaybackTestBase
 
         // The next start.
         using var nowPlaying = new NowPlaying(_player, _library, NullLogger<NowPlaying>.Instance);
-        using var viewModel = new MainWindowViewModel(nowPlaying, _library, _settings);
+        using var viewModel = new MainWindowViewModel(nowPlaying, _library, _settings, _presets);
         UiWaitUntil(() => viewModel.PlayerBar.Repeat == RepeatMode.One, "repeat is back");
     }
 
@@ -134,7 +109,7 @@ public sealed class RepeatAndStopAfterTests : PlaybackTestBase
             var item = MainMenuDriver.Find(window, "Controls", "Repeat");
             Assert.Equal(MenuItemToggleType.CheckBox, item.ToggleType);
             marks.Add(item.IsChecked);
-            item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Click(item);
             UiWaitForRepeat(next);
             Part<Button>(window, "TitleButton").Flyout!.Hide();
         }
@@ -200,7 +175,7 @@ public sealed class RepeatAndStopAfterTests : PlaybackTestBase
         Assert.Equal("Repeat off", Caption());
         foreach (var (mode, caption) in new[] { (RepeatMode.All, "Repeat on"), (RepeatMode.One, "Repeat on"), (RepeatMode.Off, "Repeat off") })
         {
-            ClickRepeat(window); // the player bar's, not its own
+            Click(window, Part<Button>(window, "RepeatButton")); // the player bar's, not its own
             UiWaitForRepeat(mode);
             Assert.Equal(caption, Caption());
         }

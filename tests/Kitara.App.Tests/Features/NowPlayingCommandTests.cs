@@ -1,15 +1,9 @@
-using Avalonia;
 using Avalonia.Controls;
-using Avalonia.Headless;
 using Avalonia.Headless.XUnit;
 using Avalonia.Input;
-using Avalonia.Threading;
-using Avalonia.VisualTree;
 using Kitara.App.Commands;
 using Kitara.Playback;
-using Kitara.Settings;
 using Kitara.Tags.Tests;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Kitara.App.Tests.Features;
 
@@ -17,37 +11,18 @@ namespace Kitara.App.Tests.Features;
 /// Moving through the <b>Now Playing list</b> from the main window: the player bar's buttons, the
 /// <b>Commands</b>, the media keys and the mouse's side buttons.
 /// </summary>
-public sealed class NowPlayingCommandTests : PlaybackTestBase
+public sealed class NowPlayingCommandTests : MainWindowTestBase
 {
-    private readonly MainWindowViewModel _viewModel;
-    private readonly SettingsStore _settings;
-
-    public NowPlayingCommandTests()
-    {
-        _viewModel = new MainWindowViewModel(_nowPlaying, _library);
-        _settings = SettingsStore.Open(Path.Combine(_folder, "settings"), NullLogger<SettingsStore>.Instance);
-    }
-
-    public override void Dispose()
-    {
-        _viewModel.Dispose();
-        _settings.Dispose();
-        base.Dispose();
-    }
-
     /// <summary>The window over a Library of two albums, A1 and A2, B1 and B2, listed in that order.</summary>
     private async Task<MainWindow> ShowAlbumsAsync()
     {
-        var music = Directory.CreateDirectory(Path.Combine(_folder, "music")).FullName;
         foreach (var name in new[] { "A1", "A2", "B1", "B2" })
         {
-            TaggedMedia.Mp3(music, name + ".mp3", new TestTags(Title: name, Album: name[..1], TrackNo: (uint)(name[1] - '0')));
+            TaggedMedia.Mp3(_music, name + ".mp3", new TestTags(Title: name, Album: name[..1], TrackNo: (uint)(name[1] - '0')));
         }
 
-        var window = new MainWindow { DataContext = _viewModel, Settings = _settings };
-        window.Show();
-        await _viewModel.TrackList.AddCommand.ExecuteAsync(new[] { music });
-        UiWaitUntil(() => _viewModel.TrackList.Rows.Count == 4, "the tracks are listed");
+        var window = ShowWindow();
+        await AddMusicAsync(4);
         return window;
     }
 
@@ -60,40 +35,21 @@ public sealed class NowPlayingCommandTests : PlaybackTestBase
     private void UiWaitUntilPlays(string name) =>
         UiWaitUntil(() => _viewModel.PlayerBar.IsPlaying && _viewModel.PlayerBar.DisplayName == name, $"{name} plays");
 
-    private static Button Button(Window window, string name) => window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == name);
-
-    private static void Click(Window window, string name)
-    {
-        var button = Button(window, name);
-        var centre = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), window)!.Value;
-        window.MouseDown(centre, MouseButton.Left);
-        window.MouseUp(centre, MouseButton.Left);
-        Dispatcher.UIThread.RunJobs();
-    }
-
-    private static void ClickSideButton(Window window, MouseButton button)
-    {
-        var centre = new Point(window.Bounds.Width / 2, window.Bounds.Height / 2);
-        window.MouseDown(centre, button);
-        window.MouseUp(centre, button);
-        Dispatcher.UIThread.RunJobs();
-    }
-
     [AvaloniaFact]
     public async Task The_player_bars_previous_and_next_buttons_move_through_the_list()
     {
         var window = await ShowAlbumsAsync();
-        Assert.False(Button(window, "PreviousButton").IsEffectivelyEnabled);
-        Assert.False(Button(window, "NextButton").IsEffectivelyEnabled);
+        Assert.False(Part<Button>(window, "PreviousButton").IsEffectivelyEnabled);
+        Assert.False(Part<Button>(window, "NextButton").IsEffectivelyEnabled);
         await PlayAsync(1, "A2");
 
-        Click(window, "NextButton");
+        Click(window, Part<Button>(window, "NextButton"));
         UiWaitUntilPlays("B1");
-        Click(window, "PreviousButton");
+        Click(window, Part<Button>(window, "PreviousButton"));
         UiWaitUntilPlays("A2");
 
-        Assert.Equal("Previous Track", ToolTip.GetTip(Button(window, "PreviousButton")));
-        Assert.Equal("Next Track", ToolTip.GetTip(Button(window, "NextButton")));
+        Assert.Equal("Previous Track", ToolTip.GetTip(Part<Button>(window, "PreviousButton")));
+        Assert.Equal("Next Track", ToolTip.GetTip(Part<Button>(window, "NextButton")));
         window.Close();
     }
 
@@ -103,13 +59,13 @@ public sealed class NowPlayingCommandTests : PlaybackTestBase
         var window = await ShowAlbumsAsync();
         await PlayAsync(0, "A1");
 
-        window.KeyPress(Key.MediaNextTrack, RawInputModifiers.None, PhysicalKey.None, null);
+        Press(window, Key.MediaNextTrack);
         UiWaitUntilPlays("A2");
-        window.KeyPress(Key.MediaPreviousTrack, RawInputModifiers.None, PhysicalKey.None, null);
+        Press(window, Key.MediaPreviousTrack);
         UiWaitUntilPlays("A1");
-        window.KeyPress(Key.MediaPlayPause, RawInputModifiers.None, PhysicalKey.None, null);
+        Press(window, Key.MediaPlayPause);
         UiWaitUntil(() => _nowPlaying.Current.State == PlayerState.Paused, "paused");
-        window.KeyPress(Key.MediaStop, RawInputModifiers.None, PhysicalKey.None, null);
+        Press(window, Key.MediaStop);
         UiWaitUntil(() => _nowPlaying.Current.State == PlayerState.Stopped, "stopped");
         window.Close();
     }
@@ -120,13 +76,13 @@ public sealed class NowPlayingCommandTests : PlaybackTestBase
         var window = await ShowAlbumsAsync();
         await PlayAsync(0, "A1");
 
-        ClickSideButton(window, MouseButton.XButton2);
+        Click(window, window, MouseButton.XButton2);
         UiWaitUntilPlays("A2");
-        ClickSideButton(window, MouseButton.XButton1);
+        Click(window, window, MouseButton.XButton1);
         UiWaitUntilPlays("A1");
 
         _settings.Set(HotkeySettings.MouseXButton2, "PlaybackNextAlbum");
-        ClickSideButton(window, MouseButton.XButton2);
+        Click(window, window, MouseButton.XButton2);
         UiWaitUntilPlays("B1");
         window.Close();
     }
@@ -160,10 +116,10 @@ public sealed class NowPlayingCommandTests : PlaybackTestBase
     public async Task An_entry_that_is_passed_over_shows_its_message_while_the_next_plays()
     {
         var window = await ShowAlbumsAsync();
+        File.Delete(Path.Combine(_folder, "music", "A2.mp3")); // before A1 plays: that is so short that the next is opened at once
         await PlayAsync(0, "A1");
-        File.Delete(Path.Combine(_folder, "music", "A2.mp3"));
 
-        Click(window, "NextButton");
+        Click(window, Part<Button>(window, "NextButton"));
         UiWaitUntilPlays("B1");
         UiWaitUntil(() => _viewModel.Message.IsVisible, "the message shows");
         Assert.Equal("Can't play \u201cA2.mp3\u201d: the file could not be read.", _viewModel.Message.Text);

@@ -42,6 +42,13 @@ public static class UiStateSettings
     public static readonly Setting<WindowPosition?> ToolbarEditorWindowPosition =
         Setting.UiState<WindowPosition?>("window.toolbarEditor.position", null, SettingsJson.Default.WindowPosition);
 
+    /// <summary>
+    /// Where the equaliser window was when it last closed. <b>Default</b>: none, so it opens
+    /// centred on the main window.
+    /// </summary>
+    public static readonly Setting<WindowPosition?> EqualiserWindowPosition =
+        Setting.UiState<WindowPosition?>("window.equaliser.position", null, SettingsJson.Default.WindowPosition);
+
     /// <summary>The width of the Playing Tracks panel, in device-independent pixels. <b>Default</b>: 250.</summary>
     public static readonly Setting<double> PlayingTracksWidth =
         Setting.UiState("panel.playingTracks.width", 250.0, SettingsJson.Default.Double);

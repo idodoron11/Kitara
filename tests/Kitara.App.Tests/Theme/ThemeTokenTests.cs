@@ -7,6 +7,9 @@ using Avalonia.Styling;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Kitara.App.Theme;
+using Kitara.Audio.Tests;
+using Kitara.Settings;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Kitara.App.Tests.Theme;
 
@@ -213,12 +216,15 @@ public sealed partial class ThemeTokenTests
         Assert.Contains("K.ListSelectionBg", keys); // named in code only
         Assert.Contains("K.PlayerFill", keys); // named in XAML only
 
-        var window = new MainWindow();
-        window.Show();
-        Dispatcher.UIThread.RunJobs();
-        var scope = window.GetVisualDescendants().OfType<ThemeVariantScope>().First();
+        var folder = TestMedia.TempFolder();
+        var settings = SettingsStore.Open(folder, NullLogger<SettingsStore>.Instance);
+        MainWindow? window = null;
         try
         {
+            window = new MainWindow { Settings = settings };
+            window.Show();
+            Dispatcher.UIThread.RunJobs();
+            var scope = window.GetVisualDescendants().OfType<ThemeVariantScope>().First();
             foreach (var theme in new[] { BuiltInTheme.KitaraLight, BuiltInTheme.KitaraDark })
             {
                 ActiveTheme.Show(Application.Current!.Resources, theme);
@@ -229,7 +235,9 @@ public sealed partial class ThemeTokenTests
         finally
         {
             ActiveTheme.Show(Application.Current!.Resources, BuiltInTheme.KitaraLight);
-            window.Close();
+            window?.Close();
+            settings.Dispose();
+            Directory.Delete(folder, recursive: true);
         }
     }
 }

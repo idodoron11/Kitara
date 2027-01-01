@@ -18,6 +18,7 @@ public sealed class ActiveTheme : IDisposable
     private readonly IResourceDictionary _resources;
     private readonly ISettingsStore _settings;
     private readonly ISystemTheme _system;
+    private readonly SettingsFollower _follower;
 
     /// <summary>Shows the <b>Theme</b> the stored mode picks now, and follows later changes.</summary>
     public ActiveTheme(IResourceDictionary resources, ISettingsStore settings, ISystemTheme system)
@@ -28,9 +29,9 @@ public sealed class ActiveTheme : IDisposable
         _resources = resources;
         _settings = settings;
         _system = system;
-        _settings.Changed += OnSettingsChanged;
         _system.Changed += OnSystemChanged;
-        Update();
+        _follower = new SettingsFollower(settings);
+        _follower.Follow([ThemeSettings.Mode], Update);
     }
 
     /// <summary>The <b>Theme</b> shown now.</summary>
@@ -45,16 +46,15 @@ public sealed class ActiveTheme : IDisposable
 
     public void Dispose()
     {
-        _settings.Changed -= OnSettingsChanged;
+        _follower.Dispose();
         _system.Changed -= OnSystemChanged;
     }
 
-    private void OnSettingsChanged(object? sender, SettingsChange change)
+    private void OnSystemChanged(object? sender, EventArgs e)
     {
-        if (change.ChangedIds.Contains(ThemeSettings.Mode.Id)) OnUiThread(Update);
+        if (Dispatcher.UIThread.CheckAccess()) Update();
+        else Dispatcher.UIThread.Post(Update);
     }
-
-    private void OnSystemChanged(object? sender, EventArgs e) => OnUiThread(Update);
 
     private void Update()
     {
@@ -66,11 +66,5 @@ public sealed class ActiveTheme : IDisposable
         };
         Current = theme;
         Show(_resources, theme);
-    }
-
-    private static void OnUiThread(Action action)
-    {
-        if (Dispatcher.UIThread.CheckAccess()) action();
-        else Dispatcher.UIThread.Post(action);
     }
 }

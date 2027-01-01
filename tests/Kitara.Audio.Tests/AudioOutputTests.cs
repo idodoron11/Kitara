@@ -35,7 +35,7 @@ public sealed class AudioOutputTests
         int written = 0, drained = 0;
         while (drained < 3 * 44100)
         {
-            written += output.Write(tone.AsSpan(written * Channels, Math.Min(10_000, 3 * 44100 - written) * Channels));
+            written += output.Write(tone.AsSpan(written * Channels, Math.Min(10_000, 3 * 44100 - written) * Channels), deck: 0);
             drained += capture.Drain(captured.AsSpan(drained * Channels));
         }
 
@@ -51,7 +51,7 @@ public sealed class AudioOutputTests
         Assert.True(output.Open(new AudioFormat(48000, Channels)).Succeeded);
         Assert.True(output.Start().Succeeded);
 
-        Assert.Equal(1000, output.Write(Tone(48000, 1000)));
+        Assert.Equal(1000, output.Write(Tone(48000, 1000), deck: 0));
         Assert.Equal(0, output.FramesConsumed);
         Assert.Equal(300, capture.Drain(new float[300 * Channels]));
         Assert.Equal(300, output.FramesConsumed);
@@ -66,9 +66,9 @@ public sealed class AudioOutputTests
         Assert.True(output.Start().Succeeded);
         var tone = Tone(48000, 2000);
 
-        output.Write(tone.AsSpan(0, 1000 * Channels));
-        output.Flush();
-        output.Write(tone.AsSpan(1000 * Channels));
+        output.Write(tone.AsSpan(0, 1000 * Channels), deck: 0);
+        output.Flush([], deck: 0);
+        output.Write(tone.AsSpan(1000 * Channels), deck: 0);
 
         var captured = new float[2000 * Channels];
         Assert.Equal(1000, capture.Drain(captured));
@@ -81,8 +81,8 @@ public sealed class AudioOutputTests
     {
         using IAudioOutput output = new CaptureAudioOutput();
         Assert.True(output.Open(new AudioFormat(96000, Channels)).Succeeded);
-        Assert.Equal(96000, output.Write(new float[100_000 * Channels]));
-        Assert.Equal(0, output.Write(new float[1 * Channels]));
+        Assert.Equal(96000, output.Write(new float[100_000 * Channels], deck: 0));
+        Assert.Equal(0, output.Write(new float[1 * Channels], deck: 0));
     }
 
     [Fact]
@@ -96,13 +96,13 @@ public sealed class AudioOutputTests
             Assert.True(open.Format.SampleRate > 0);
             Assert.Equal(0, output.FramesConsumed);
 
-            Assert.Equal(4800, output.Write(Tone(open.Format.SampleRate, 4800)));
+            Assert.Equal(4800, output.Write(Tone(open.Format.SampleRate, 4800), deck: 0));
             Assert.True(output.Start().Succeeded);
             Assert.True(SpinWait.SpinUntil(() => output.FramesConsumed == 4800, TimeSpan.FromSeconds(5)),
                 $"consumed {output.FramesConsumed} of 4800");
 
             Assert.True(output.Stop().Succeeded);
-            output.Write(Tone(open.Format.SampleRate, 4800));
+            output.Write(Tone(open.Format.SampleRate, 4800), deck: 0);
             Thread.Sleep(50); // the null device would consume within one period if it were running
             Assert.Equal(4800, output.FramesConsumed);
             output.Close();
@@ -114,7 +114,7 @@ public sealed class AudioOutputTests
     {
         using IAudioOutput output = new NullAudioOutput();
         Assert.Equal(AudioOutputError.NotOpen, output.Start().Error);
-        Assert.Equal(0, output.Write(Tone(48000, 10)));
+        Assert.Equal(0, output.Write(Tone(48000, 10), deck: 0));
     }
 
     [Fact]
@@ -164,5 +164,81 @@ public sealed class AudioOutputTests
 
         await disposed.Task.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
         output.Dispose(); // a second dispose is harmless
+    }
+
+    /// <summary>An output whose notification thread ends before the call that wakes it has returned.</summary>
+    private sealed class LateToWake() : NativeAudioOutput(NativeMethods.BackendCapture)
+    {
+        private int _frees;
+
+        public int Frees => Volatile.Read(ref _frees);
+
+        public bool WasFreedTooEarly { get; private set; }
+
+        public void Lose() => NativeMethods.ka_output_capture_raise(Handle, NativeMethods.EventDeviceLost, "gone");
+
+        private protected override void Wake()
+        {
+            base.Wake();
+            WasFreedTooEarly = SpinWait.SpinUntil(() => Frees > 0, TimeSpan.FromMilliseconds(300));
+        }
+
+        private protected override void Destroy()
+        {
+            Interlocked.Increment(ref _frees);
+            base.Destroy();
+        }
+    }
+
+    [Fact]
+    public void An_output_is_freed_only_when_the_call_that_wakes_its_thread_has_returned()
+    {
+        var output = new LateToWake();
+        output.Dispose();
+        output.Dispose();
+        Assert.False(output.WasFreedTooEarly);
+        Assert.Equal(1, output.Frees);
+    }
+
+    [Fact]
+    public void An_output_that_a_handler_disposes_is_freed_once_that_has_returned()
+    {
+        var output = new LateToWake();
+        Assert.True(output.Open(new AudioFormat(48000, Channels)).Succeeded);
+        var freesInHandler = -1;
+        output.DeviceLost += (_, _) =>
+        {
+            output.Dispose();
+            freesInHandler = output.Frees;
+        };
+
+        output.Lose();
+
+        Assert.True(SpinWait.SpinUntil(() => output.Frees > 0, TimeSpan.FromSeconds(20)), "it is freed");
+        output.Dispose();
+        Assert.Equal((0, 1), (freesInHandler, output.Frees));
+    }
+
+    /// <summary>Whatever goes wrong here ends the process, on any system: a native object used after it was freed, or a thread that outlives it.</summary>
+    [Fact]
+    public void Many_outputs_can_be_made_used_and_disposed_at_the_same_time()
+    {
+        var failures = 0;
+        var threads = Enumerable.Range(0, 4).Select(worker => new Thread(() =>
+        {
+            for (var round = 0; round < 60; round++)
+            {
+                using NativeAudioOutput output = (worker + round) % 2 == 0 ? new NullAudioOutput() : new CaptureAudioOutput();
+                if (round % 3 == 0) continue; // disposed right after it was made
+                var isRunning = output.Open(new AudioFormat(0, Channels)).Succeeded;
+                output.Write(new float[480 * Channels], deck: 0);
+                isRunning &= output.Start().Succeeded;
+                if (output is CaptureAudioOutput capture) capture.SimulateDeviceLost("gone"); // its thread is busy with that when it is to end
+                if (!isRunning) Interlocked.Increment(ref failures);
+            }
+        })).ToArray();
+        foreach (var thread in threads) thread.Start();
+        foreach (var thread in threads) thread.Join();
+        Assert.Equal(0, failures);
     }
 }

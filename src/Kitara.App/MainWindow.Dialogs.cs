@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Controls;
 using Kitara.App.Commands;
+using Kitara.App.Features.Equaliser;
 using Kitara.Platform;
 
 namespace Kitara.App;
@@ -41,7 +42,7 @@ public sealed partial class MainWindow
     /// </summary>
     private void Adopt(Window dialog)
     {
-        LocalHotkeys.AttachToDialog(dialog, Commands, Hotkeys, () => HostOs);
+        LocalHotkeys.AttachToDialog(dialog, Commands, Hotkeys, () => HostOs, combinationsFirst: dialog is EqualiserWindow);
         if (_hostOs == HostOs.MacOS && _macMenu is not null) NativeMenu.SetMenu(dialog, _macMenu);
     }
 }

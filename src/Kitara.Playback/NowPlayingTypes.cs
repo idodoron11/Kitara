@@ -34,7 +34,7 @@ public readonly record struct EntryId(long Value);
 public sealed record Entry(EntryId Id, TrackId? Track, string Path, FieldValues? FileFields = null);
 
 /// <summary>The <b>Entry</b> that plays, with the <b>Fields</b> to show for it.</summary>
-/// <param name="Fields">Its <see cref="NowPlaying.DisplayFields"/> (more for a file outside the Library); empty when nothing could be read.</param>
+/// <param name="Fields">Its <see cref="NowPlaying.DisplayFields"/>, and maybe more; empty when nothing could be read.</param>
 public sealed record PlayingEntry(Entry Entry, FieldValues Fields);
 
 /// <summary>What plays when a <b>Track</b> or the whole <b>Now Playing list</b> ends.</summary>
@@ -116,6 +116,24 @@ public sealed record NowPlayingSnapshot(
     /// </summary>
     public PlayerError? PassedOver { get; init; }
 
+    /// <summary>
+    /// The name of the chosen output device (<see cref="INowPlaying.SetOutputDevice"/>) when it was not there as playback started, so that the default
+    /// one plays. It stays until playback stops, also while paused; null when what is chosen plays.
+    /// </summary>
+    public string? MissingDevice { get; init; }
+
+    /// <summary>
+    /// Set when the chosen output device could not be opened exclusively, so that it plays in shared mode. It stays until playback stops, also while paused; null
+    /// when it plays as chosen.
+    /// </summary>
+    public SharedFallback? SharedFallback { get; init; }
+
+    /// <summary>Why playback is paused without an output, for as long as it stays paused or until another output device is chosen; else null. Each time is another object.</summary>
+    public OutputLoss? OutputLoss { get; init; }
+
+    /// <summary>As <see cref="PlayerSnapshot.OutputChoice"/>.</summary>
+    public int OutputChoice { get; init; }
+
     /// <summary>What plays when the playing Entry or the list ends.</summary>
     public RepeatMode Repeat { get; init; }
 
@@ -131,6 +149,9 @@ public sealed record NowPlayingSnapshot(
     /// <summary>The user's last change of the list, which <see cref="INowPlaying.Undo"/> takes back; null when there is none.</summary>
     public ListChange? LastChange { get; init; }
 
+    /// <summary>The equaliser of what plays or is paused.</summary>
+    internal NowPlaying.EntryEqualiser? Equaliser { get; init; }
+
     /// <summary>There is a playing Entry that plays, is paused, or can start again (not one that failed).</summary>
     [MemberNotNullWhen(true, nameof(Playing))]
     public bool HasPlayableEntry => Playing is not null && LastError is null;
@@ -141,3 +162,10 @@ public sealed record NowPlayingSnapshot(
     /// <summary>Playing or paused.</summary>
     public bool IsPlayingOrPaused => State is PlayerState.Playing or PlayerState.Paused;
 }
+
+/// <summary>How an <b>Entry</b> that follows by itself overlaps the end of the one before. With <see cref="WhenSkipping"/>, also how one that the user starts overlaps the one that plays.</summary>
+/// <param name="Period">How long the old one takes to fall silent, at its end or from the skip on.</param>
+/// <param name="FadeIn">How long the new one takes to full level.</param>
+/// <param name="ExceptAlbums">Consecutive <b>Tracks</b> of an album join without a gap instead, when one follows the other by itself.</param>
+/// <param name="WhenSkipping">An Entry that the user starts overlaps the one that plays; else that one falls silent first.</param>
+public sealed record CrossfadeSettings(TimeSpan Period, TimeSpan FadeIn, bool ExceptAlbums, bool WhenSkipping);

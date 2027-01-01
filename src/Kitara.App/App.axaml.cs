@@ -27,7 +27,7 @@ public sealed partial class App : Application
     /// <summary>Where the composition root gets loggers for the modules it constructs.</summary>
     public ILoggerFactory LoggerFactory { get; init; } = NullLoggerFactory.Instance;
 
-    /// <summary>Where the settings and the default <b>Library</b> are kept: installed, or beside Kitara in portable mode.</summary>
+    /// <summary>Where the settings, the user's <b>Equaliser presets</b> and the default <b>Library</b> are kept: installed, or beside Kitara in portable mode.</summary>
     public KitaraFolders Folders { get; init; } = KitaraFolders.ForCurrentOs();
 
     public override void Initialize()
@@ -42,7 +42,7 @@ public sealed partial class App : Application
 
     /// <summary>
     /// The composition root: hand-written, no container. It opens the settings
-    /// and shows Kitara in the language they hold. It opens the <see cref="KitaraModules"/> (shared output on the default device,
+    /// and shows Kitara in the language they hold. It opens the <see cref="KitaraModules"/> (shared output on the chosen device,
     /// the <b>Library</b> in the default folder) and builds the view models over them. At exit, once every window has
     /// closed and stored its UI state, it disposes what uses the modules, then the modules in their exit order, the settings last. When the Library cannot be
     /// opened (another Kitara holds it, or it is unreadable) it shows only the reason and exits.
@@ -63,9 +63,9 @@ public sealed partial class App : Application
             KitaraModules modules;
             try
             {
-                // The Library's lock keeps a second Kitara out; it only says so and exits. Passing
-                // its files to the running Kitara is milestone 15's.
-                modules = KitaraModules.Open(settings, LibraryFolderToOpen(), () => new DeviceAudioOutput(), LoggerFactory);
+                // The Library's lock keeps a second Kitara out; it only says so and exits.
+                // It doesn't pass its files to the running Kitara yet.
+                modules = KitaraModules.Open(settings, LibraryFolderToOpen(), Folders.Equaliser, () => new DeviceAudioOutput(), LoggerFactory);
             }
             catch (LibraryOpenException ex)
             {
@@ -82,7 +82,7 @@ public sealed partial class App : Application
                 return;
             }
 
-            var viewModel = new MainWindowViewModel(modules.NowPlaying, modules.Library, settings);
+            var viewModel = new MainWindowViewModel(modules.NowPlaying, modules.Library, settings, modules.EqualiserPresets);
             viewModel.Message.ShowSettingsRecoveries(settings.Recoveries);
             var exit = new DesktopApplicationExit(desktop);
             MainWindow mainWindow = null!;
@@ -97,7 +97,7 @@ public sealed partial class App : Application
                 [
                     new LanguageSection(languages), new ThemeModeSection(), new FontSection(),
                     new HotkeysSection(mainWindow.Commands, mainWindow.HostOs),
-                    new OnStartupSection(), new NowPlayingSection(mainWindow.Commands), new ShuffleSection(), new PlaybackSection(),
+                    new OutputDeviceSection(AudioDevice.List, AudioDevice.SupportsExclusive), new OnStartupSection(), new SoundEffectsSection(mainWindow.Commands), new NowPlayingSection(mainWindow.Commands), new ShuffleSection(), new PlaybackSection(),
                     new ConfirmCloseSection(), // General's last
                 ]),
             };

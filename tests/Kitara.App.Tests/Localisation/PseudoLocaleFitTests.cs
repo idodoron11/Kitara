@@ -10,24 +10,26 @@ using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Kitara.App.Controls.TrackList;
+using Kitara.App.Features.Equaliser;
 using Kitara.App.Features.Messages;
 using Kitara.App.Features.Preferences;
 using Kitara.App.Localisation;
+using Kitara.Audio;
+using Kitara.Fields;
+using Kitara.Library;
 using Kitara.Platform;
-using Kitara.Settings;
 using Kitara.Tags.Tests;
-using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Kitara.App.Tests.Localisation;
 
 /// <summary>
 /// Kitara in the pseudo-locale, headless: every string is at least 40 % longer, and none is cut off
-/// or runs out of its place. Each window part shown here is checked: the main window, the main
+/// or runs out of its place. Each window part shown here is checked: the main window, the volume pop-up, the main
 /// menu with every submenu, the quick menu with its theme list, the track list empty and filled,
 /// the Preferences dialog with its question on closing, and the header bar's context menus and
-/// button editor. Later windows add themselves here.
+/// button editor, and the equaliser window. Later windows add themselves here.
 /// </summary>
-public sealed class PseudoLocaleFitTests : PlaybackTestBase
+public sealed class PseudoLocaleFitTests : MainWindowTestBase
 {
     private readonly UiCulture _culture = UiCulture.Use(PseudoLocale.Culture.Name);
 
@@ -40,8 +42,7 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
     [AvaloniaFact]
     public void The_main_window_with_an_empty_library_fits()
     {
-        using var viewModel = new MainWindowViewModel(_nowPlaying, _library);
-        var window = Show(viewModel);
+        var window = ShowWindow();
 
         var texts = ShownTexts(window);
 
@@ -54,12 +55,9 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
     [AvaloniaFact]
     public void The_main_menu_and_every_submenu_fit()
     {
-        using var viewModel = new MainWindowViewModel(_nowPlaying, _library);
-        // With settings, so View > Import/Export's snapshot items show.
-        using var settings = SettingsStore.Open(Path.Combine(_folder, "settings"), NullLogger<SettingsStore>.Instance);
         // The Title button's menu, as on Windows and Linux. On macOS the main menu is the global menu
         // bar, which the OS draws, so there is no Kitara layout of it to check.
-        var window = Show(viewModel, HostOs.Windows, settings);
+        var window = ShowWindow(HostOs.Windows);
         var button = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "TitleButton");
         var menu = (MenuFlyout)button.Flyout!;
 
@@ -76,10 +74,8 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
     [AvaloniaFact]
     public void The_quick_menu_and_its_theme_list_fit()
     {
-        using var viewModel = new MainWindowViewModel(_nowPlaying, _library);
-        // With settings, so Theme shows. The Menu button's menu, as on Windows and Linux; macOS has none.
-        using var settings = SettingsStore.Open(Path.Combine(_folder, "settings"), NullLogger<SettingsStore>.Instance);
-        var window = Show(viewModel, HostOs.Windows, settings);
+        // The Menu button's menu, as on Windows and Linux; macOS has none.
+        var window = ShowWindow(HostOs.Windows);
         var button = window.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "MenuButton");
         var menu = (MenuFlyout)button.Flyout!;
 
@@ -93,16 +89,27 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
     }
 
     [AvaloniaFact]
+    public void The_volume_pop_up_fits()
+    {
+        var window = ShowWindow();
+        Click(window, Part<Button>(window, "VolumeButton"));
+
+        var texts = ShownTexts(TopLevel.GetTopLevel(VolumePopup(window))!);
+
+        Assert.Contains(texts, t => t.Block.Name == "VolumeText");
+        AssertFit(texts);
+        AssertTranslated(texts);
+        window.Close();
+    }
+
+    [AvaloniaFact]
     public async Task The_track_list_with_tracks_fits()
     {
-        var music = Directory.CreateDirectory(Path.Combine(_folder, "music")).FullName;
-        TaggedMedia.Mp3(music, "a.mp3", new TestTags(Title: "A title", Artist: "An artist"));
-        using var viewModel = new MainWindowViewModel(_nowPlaying, _library);
-        var window = Show(viewModel);
+        TaggedMedia.Mp3(_music, "a.mp3", new TestTags(Title: "A title", Artist: "An artist"));
+        var window = ShowWindow();
         var list = window.GetVisualDescendants().OfType<TrackListView>().Single();
 
-        await viewModel.TrackList.AddCommand.ExecuteAsync(new[] { music });
-        UiWaitUntil(() => list.Rows?.Count == 1, "the track is listed");
+        await AddMusicAsync(1);
 
         AssertHeadersFit(list);
         var texts = ShownTexts(window);
@@ -114,8 +121,7 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
     [AvaloniaFact]
     public void The_empty_track_list_headers_fit()
     {
-        using var viewModel = new MainWindowViewModel(_nowPlaying, _library);
-        var window = Show(viewModel);
+        var window = ShowWindow();
 
         AssertHeadersFit(window.GetVisualDescendants().OfType<TrackListView>().Single());
         window.Close();
@@ -124,24 +130,9 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
     [AvaloniaFact]
     public void The_preferences_dialog_and_its_question_on_closing_fit()
     {
-        using var settings = SettingsStore.Open(Path.Combine(_folder, "settings"), NullLogger<SettingsStore>.Instance);
         var languages = Languages.For(PseudoLocale.Culture, pseudoLocaleListed: true);
-        using var viewModel = new MainWindowViewModel(_nowPlaying, _library);
-        var exit = new NoExit();
-        MainWindow window = null!;
-        window = new MainWindow
-        {
-            DataContext = viewModel,
-            Settings = settings,
-            Preferences = new PreferencesDialog(new PreferencesContext(settings, exit), () =>
-                [new LanguageSection(languages), new ThemeModeSection(), new FontSection(), new HotkeysSection(window.Commands, window.HostOs), new OnStartupSection(), new NowPlayingSection(window.Commands), new ShuffleSection(), new PlaybackSection(), new ConfirmCloseSection()]),
-        };
-        window.Show();
-        Dispatcher.UIThread.RunJobs();
-
-        _ = window.Commands.RunAsync("EditPreferences");
-        Dispatcher.UIThread.RunJobs();
-        var preferences = window.OwnedWindows.OfType<PreferencesWindow>().Single();
+        var window = ShowWindow(sections: w => AllSections(w, languages));
+        var preferences = OpenPreferences(window);
         var texts = ShownTexts(preferences);
         AssertFit(texts);
         // Language names are written in each language itself, so they are never translated.
@@ -165,7 +156,7 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
         var list = preferences.GetVisualDescendants().OfType<ListBox>().Single(l => l.Name == "HotkeyList");
         var capture = preferences.GetVisualDescendants().OfType<TextBox>().Single(t => t.Name == "HotkeyCapture");
         capture.Focus();
-        preferences.KeyPress(Key.S, HotkeyModifier, PhysicalKey.None, null);
+        preferences.KeyPress(Key.S, Command, PhysicalKey.None, null);
         Dispatcher.UIThread.RunJobs();
         // A row the list has scrolled half out of view is not cut text, so only whole rows are checked.
         var hotkeyTexts = ShownTexts(preferences).Where(t => !IsScrolledPartlyOutOf(list, t.Block)).ToList();
@@ -176,7 +167,7 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
         // Keys are written as the OS writes them, so they have nothing to translate.
         var keys = list.Items.OfType<HotkeysSection.Row>().Select(r => r.Hotkey).Append(capture.Text).ToHashSet();
         AssertTranslated([.. hotkeyTexts.Where(t => !keys.Contains(t.Text))]);
-        preferences.KeyRelease(Key.S, HotkeyModifier, PhysicalKey.None, null);
+        preferences.KeyRelease(Key.S, Command, PhysicalKey.None, null);
         Dispatcher.UIThread.RunJobs();
 
         // Player and Now Playing, with the note about Queue Next.
@@ -211,16 +202,14 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
         AssertFit(questionTexts);
         AssertTranslated(questionTexts);
 
-        question.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "NoButton").RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-        Dispatcher.UIThread.RunJobs();
+        Click(question.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "NoButton"));
         window.Close();
     }
 
     [AvaloniaFact]
     public void The_header_bars_menus_and_its_button_editor_fit()
     {
-        using var viewModel = new MainWindowViewModel(_nowPlaying, _library);
-        var window = Show(viewModel);
+        var window = ShowWindow();
         window.Commands.Register("ToolsRipCd", () => { }); // a longer label among the commands
 
         // The window's context menu, and the header bar's.
@@ -246,10 +235,9 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
         var picker = editor.GetVisualDescendants().OfType<ListBox>().Single(l => l.Name == "CommandPicker");
         var add = editor.GetVisualDescendants().OfType<Button>().Single(b => b.Name == "AddButton");
         picker.SelectedIndex = 0;
-        add.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+        Click(add);
         picker.SelectedItem = picker.Items.OfType<Kitara.App.Features.Toolbar.ToolbarEditorWindow.Choice>().Single(c => c.Command == "ToolsRipCd");
-        add.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
-        Dispatcher.UIThread.RunJobs();
+        Click(add);
         var list = editor.GetVisualDescendants().OfType<ListBox>().Single(l => l.Name == "ButtonList");
         Assert.Equal(2, list.ItemCount);
 
@@ -269,35 +257,88 @@ public sealed class PseudoLocaleFitTests : PlaybackTestBase
         window.Close();
     }
 
+    [AvaloniaFact]
+    public async Task The_equaliser_window_fits()
+    {
+        var window = ShowWindow();
+        await window.Commands.RunAsync("ViewEqualiser");
+        Dispatcher.UIThread.RunJobs();
+        var equaliser = window.OwnedWindows.OfType<EqualiserWindow>().Single();
+
+        var texts = ShownTexts(equaliser);
+
+        Assert.Contains(texts, t => t.Block.Name == "PreAmpLabel");
+        AssertFit(texts);
+        // The number of a band has nothing to translate.
+        AssertTranslated([.. texts.Where(t => !t.Text.All(char.IsDigit))]);
+
+        // Fifteen bands, and a chosen preset that is gone.
+        _settings.Set(EqualiserSettings.Manual, new ManualCurve(0, new double[15]));
+        Dispatcher.UIThread.RunJobs();
+        AssertFit(ShownTexts(equaliser));
+        _settings.Set(EqualiserSettings.Preset, "Gone");
+        Dispatcher.UIThread.RunJobs();
+        texts = ShownTexts(equaliser);
+        Assert.Contains(texts, t => t.Text.Contains("“Gone”", StringComparison.Ordinal));
+        AssertFit(texts);
+
+        // A Track's own preset: in use, gone, and left for the user's curve, which says the most.
+        const string LongName = "The preset for the small speakers in the kitchen, with less treble because of the tiles";
+        var wideName = new string('W', 120);
+        _presets.Save("Small Speakers of Mine", EqualiserCurve.Flat);
+        TaggedMedia.Flac(_music, "own.flac", new TestTags(Title: "Own"));
+        await AddMusicAsync(1);
+        foreach (var (preset, leaves) in new[] { ("Small Speakers of Mine", false), ("Smaller Speakers of Mine", false), ("Small Speakers of Mine", true), (wideName, true), (LongName, true), (LongName, false) })
+        {
+            SetEqualiserName("Own", preset);
+            var list = await _library.ReadTrackListAsync(new TrackListQuery([FieldCode.Title]), TestContext.Current.CancellationToken);
+            await _nowPlaying.PlayNowAsync([list.TrackAt(0)], 0);
+            var said = Part<TextBlock>(equaliser, "TrackPreset");
+            UiWaitUntil(() => said.Text?.Contains($"“{preset[..Math.Min(preset.Length, 30)]}", StringComparison.Ordinal) == true, "it says so");
+            if (leaves) _viewModel.Equaliser.ResetCommand.Execute(null);
+            Dispatcher.UIThread.RunJobs();
+            texts = ShownTexts(equaliser);
+            Assert.Contains(texts, t => t.Block == said);
+            AssertFit(texts);
+        }
+
+        _nowPlaying.Stop();
+        _settings.Set(EqualiserSettings.ByGenre, true);
+        Dispatcher.UIThread.RunJobs();
+        texts = ShownTexts(equaliser);
+        Assert.Contains(texts, t => t.Text.Contains(Strings.EqualiserByGenre, StringComparison.Ordinal));
+        AssertFit(texts);
+        _settings.Set(EqualiserSettings.ByGenre, false);
+        Dispatcher.UIThread.RunJobs();
+
+        // Saving one, with the longest explanation.
+        Click(equaliser, Part<Button>(equaliser, "SavePresetButton"));
+        var save = equaliser.OwnedWindows.OfType<SavePresetWindow>().Single();
+        Part<TextBox>(save, "NameBox").Text = "a/b";
+        Click(Part<Button>(save, "SaveButton"));
+        texts = ShownTexts(save);
+        Assert.Contains(texts, t => t.Block.Name == "Problem");
+        AssertFit(texts);
+        AssertTranslated([.. texts.Where(t => t.Text != "a/b")]);
+
+        // The list's own entries are no names, in the user's language either.
+        foreach (var entry in new[] { Strings.EqualiserManual, Strings.EqualiserByGenre })
+        {
+            Part<TextBlock>(save, "Problem").Text = null; // that of the name before it
+            Part<TextBox>(save, "NameBox").Text = entry;
+            Click(Part<Button>(save, "SaveButton"));
+            Assert.Equal((Strings.EqualiserNameReserved, true), (Part<TextBlock>(save, "Problem").Text, save.IsVisible));
+        }
+
+        window.Close();
+    }
+
     private static bool IsScrolledPartlyOutOf(ListBox list, TextBlock block)
     {
         if (block.GetVisualAncestors().OfType<ListBoxItem>().FirstOrDefault() is not { } item) return false;
         var viewport = list.GetVisualDescendants().OfType<ScrollContentPresenter>().First();
         var box = item.TransformToVisual(viewport) is { } transform ? new Rect(item.Bounds.Size).TransformToAABB(transform) : default;
         return !new Rect(viewport.Bounds.Size).Inflate(0.5).Contains(box);
-    }
-
-    private static RawInputModifiers HotkeyModifier => Host.Os == HostOs.MacOS ? RawInputModifiers.Meta : RawInputModifiers.Control;
-
-    private sealed class NoExit : IApplicationExit
-    {
-        public void Exit()
-        {
-        }
-
-        public void Restart()
-        {
-        }
-    }
-
-    private static MainWindow Show(MainWindowViewModel viewModel, HostOs? os = null, ISettingsStore? settings = null)
-    {
-        var window = settings is null
-            ? new MainWindow { HostOs = os ?? Host.Os, DataContext = viewModel }
-            : new MainWindow { HostOs = os ?? Host.Os, DataContext = viewModel, Settings = settings };
-        window.Show();
-        Dispatcher.UIThread.RunJobs();
-        return window;
     }
 
     // Checks the open menu showing these items, then opens each submenu in turn and checks it.

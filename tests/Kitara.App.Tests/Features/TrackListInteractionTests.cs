@@ -5,10 +5,9 @@ using Avalonia.Headless.XUnit;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Threading;
-using Avalonia.VisualTree;
 using Kitara.App.Controls.TrackList;
 using Kitara.App.Theme;
-using Kitara.Platform;
+using Kitara.Audio.Tests;
 using Kitara.Playback;
 using Kitara.Tags.Tests;
 
@@ -19,44 +18,17 @@ namespace Kitara.App.Tests.Features;
 /// <b>Library</b> and the real Player: auto-fit widths, alignment, click and key selection, Enter,
 /// focus moves, hover, theme colours, rating stars and the playing marker.
 /// </summary>
-public sealed class TrackListInteractionTests : PlaybackTestBase
+public sealed class TrackListInteractionTests : MainWindowTestBase
 {
-    private static readonly RawInputModifiers Command = Host.Os == HostOs.MacOS ? RawInputModifiers.Meta : RawInputModifiers.Control;
-
-    private readonly MainWindowViewModel _viewModel;
-    private readonly string _music;
-
-    public TrackListInteractionTests()
-    {
-        _viewModel = new MainWindowViewModel(_nowPlaying, _library);
-        _music = Directory.CreateDirectory(Path.Combine(_folder, "music")).FullName;
-    }
-
-    public override void Dispose()
-    {
-        _viewModel.Dispose();
-        base.Dispose();
-    }
-
     private static Color Token(string key) => KitaraLight.Tokens.Single(t => t.Key == key).Color;
 
-    private MainWindow ShowWindow(double width = 1280, double height = 800, IScrollWake? wake = null)
-    {
-        var window = new MainWindow { DataContext = _viewModel, Width = width, Height = height, ScrollWake = wake ?? IScrollWake.None };
-        window.Show();
-        Dispatcher.UIThread.RunJobs();
-        return window;
-    }
-
     private static TrackListView ListOf(Window window) =>
-        window.GetVisualDescendants().OfType<TrackListView>().Single(c => c.Name == "TrackList");
+        Part<TrackListView>(window, "TrackList");
 
     private async Task<TrackListView> AddAsync(Window window, int count)
     {
         var list = ListOf(window);
-        await _viewModel.TrackList.AddCommand.ExecuteAsync(new[] { _music });
-        UiWaitUntil(() => list.Rows?.Count == count, $"the list shows {count} tracks");
-        Dispatcher.UIThread.RunJobs();
+        await AddMusicAsync(count);
         return list;
     }
 
@@ -86,29 +58,6 @@ public sealed class TrackListInteractionTests : PlaybackTestBase
     /// <summary>A point in the row's blank Genre cell (no track here has a genre).</summary>
     private static Point BlankOf(Window window, TrackListView list, int row) => CellRect(window, list, row, ColumnOf(list, "Genre")).Center;
 
-    private static void Click(Window window, TrackListView list, int row, RawInputModifiers modifiers = RawInputModifiers.None)
-    {
-        var point = BlankOf(window, list, row);
-        window.MouseDown(point, MouseButton.Left, modifiers);
-        window.MouseUp(point, MouseButton.Left, modifiers);
-    }
-
-    private static void Press(Window window, Key key, RawInputModifiers modifiers = RawInputModifiers.None)
-    {
-        var physical = key switch
-        {
-            Key.Up => PhysicalKey.ArrowUp,
-            Key.Down => PhysicalKey.ArrowDown,
-            Key.PageUp => PhysicalKey.PageUp,
-            Key.PageDown => PhysicalKey.PageDown,
-            Key.Home => PhysicalKey.Home,
-            Key.End => PhysicalKey.End,
-            Key.Enter => PhysicalKey.Enter,
-            _ => PhysicalKey.None,
-        };
-        window.KeyPress(key, modifiers, physical, null);
-    }
-
     private static int[] Selected(TrackListView list) => [.. Enumerable.Range(0, list.Rows!.Count).Where(list.IsSelected)];
 
     // Auto-fit over the factory total: the columns with a minimum or maximum (Status and
@@ -123,7 +72,7 @@ public sealed class TrackListInteractionTests : PlaybackTestBase
     [InlineData(1400, 1.5)]
     public void Columns_fit_the_panel_with_time_scaled_with_it_and_rating_fixed(double windowWidth, double scale)
     {
-        var window = ShowWindow(windowWidth, 600);
+        var window = ShowWindow(width: windowWidth, height: 600);
         window.SetRenderScaling(scale);
         Dispatcher.UIThread.RunJobs();
         var list = ListOf(window);
@@ -156,7 +105,7 @@ public sealed class TrackListInteractionTests : PlaybackTestBase
     [AvaloniaFact]
     public void Time_grows_on_a_wide_panel_and_stops_at_its_minimum_on_a_narrow_one()
     {
-        var window = ShowWindow(1400, 600);
+        var window = ShowWindow(width: 1400, height: 600);
         var list = ListOf(window);
         var time = ColumnOf(list, "Time");
         var rating = ColumnOf(list, "Rating");
@@ -198,17 +147,17 @@ public sealed class TrackListInteractionTests : PlaybackTestBase
         var window = ShowWindow();
         var list = await ShowMp3sAsync(window, 10);
 
-        Click(window, list, 2);
+        Click(window, BlankOf(window, list, 2));
         Assert.Equal([2], Selected(list));
-        Click(window, list, 5, Command);
+        Click(window, BlankOf(window, list, 5), modifiers: Command);
         Assert.Equal([2, 5], Selected(list));
-        Click(window, list, 7, RawInputModifiers.Shift);
+        Click(window, BlankOf(window, list, 7), modifiers: RawInputModifiers.Shift);
         Assert.Equal([5, 6, 7], Selected(list)); // from the anchor (the last plain or Ctrl/Cmd click)
-        Click(window, list, 6, Command);
+        Click(window, BlankOf(window, list, 6), modifiers: Command);
         Assert.Equal([5, 7], Selected(list));
-        Click(window, list, 9, Command | RawInputModifiers.Shift);
+        Click(window, BlankOf(window, list, 9), modifiers: Command | RawInputModifiers.Shift);
         Assert.Equal([5, 6, 7, 8, 9], Selected(list)); // Ctrl/Cmd+Shift adds the range from 6
-        Click(window, list, 0);
+        Click(window, BlankOf(window, list, 0));
         Assert.Equal([0], Selected(list));
         Assert.Equal(PlayerState.NoFile, _player.Current.State);
         window.Close();
@@ -221,35 +170,35 @@ public sealed class TrackListInteractionTests : PlaybackTestBase
         var window = ShowWindow(wake: wake);
         var list = await ShowMp3sAsync(window, 150);
         var page = (int)((list.Bounds.Height - list.RowHeight) / list.RowHeight) - 1;
-        Click(window, list, 0);
+        Click(window, BlankOf(window, list, 0));
 
         // Each key applies at once (no queued jump): checked straight after the key, before any queued work runs.
-        Press(window, Key.Down);
+        SendKeyDown(window, Key.Down);
         AssertFocus(list, 1, 1);
-        Press(window, Key.Down, RawInputModifiers.Shift);
-        Press(window, Key.Down, RawInputModifiers.Shift);
+        SendKeyDown(window, Key.Down, RawInputModifiers.Shift);
+        SendKeyDown(window, Key.Down, RawInputModifiers.Shift);
         AssertFocus(list, 3, 1, 2, 3);
-        Press(window, Key.Down, Command);
+        SendKeyDown(window, Key.Down, Command);
         AssertFocus(list, 4, 1, 2, 3); // Ctrl/Cmd moves the focus alone
 
         for (var i = 1; i <= 3; i++)
         {
-            Press(window, Key.PageDown);
+            SendKeyDown(window, Key.PageDown);
             AssertFocus(list, 4 + (i * page), 4 + (i * page));
             AssertShown(list, list.FocusedRow);
         }
 
-        Press(window, Key.End);
+        SendKeyDown(window, Key.End);
         AssertFocus(list, 149, 149);
         AssertShown(list, 149);
-        Press(window, Key.PageUp);
+        SendKeyDown(window, Key.PageUp);
         Assert.Equal(149 - page, list.FocusedRow);
-        Press(window, Key.Up);
+        SendKeyDown(window, Key.Up);
         Assert.Equal(148 - page, list.FocusedRow);
-        Press(window, Key.Home);
+        SendKeyDown(window, Key.Home);
         AssertFocus(list, 0, 0);
         Assert.Equal(0, list.VerticalOffset);
-        Press(window, Key.Up);
+        SendKeyDown(window, Key.Up);
         Assert.Equal(0, list.FocusedRow);
 
         Assert.Equal(12, wake.Pokes); // every key move wakes the timer
@@ -257,6 +206,14 @@ public sealed class TrackListInteractionTests : PlaybackTestBase
         Assert.Equal(0, list.FocusedRow); // nothing was left queued
         window.Close();
     }
+
+    /// <summary>
+    /// Sends a key-down and runs no queued work. The headless <c>KeyPress</c> runs it before it returns,
+    /// so with that a move that is only queued would look like one made at once.
+    /// </summary>
+    private static void SendKeyDown(Window window, Key key, RawInputModifiers modifiers = RawInputModifiers.None) =>
+        ((InputElement)window.FocusManager!.GetFocusedElement()!).RaiseEvent(
+            new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = (KeyModifiers)modifiers });
 
     private static void AssertFocus(TrackListView list, int focused, params int[] selected)
     {
@@ -275,7 +232,7 @@ public sealed class TrackListInteractionTests : PlaybackTestBase
     {
         var window = ShowWindow();
         var list = await ShowMp3sAsync(window, 3);
-        Click(window, list, 0);
+        Click(window, BlankOf(window, list, 0));
         Press(window, Key.Down);
 
         Press(window, Key.Enter);
@@ -292,8 +249,8 @@ public sealed class TrackListInteractionTests : PlaybackTestBase
     {
         var window = ShowWindow();
         var list = await ShowMp3sAsync(window, 10);
-        Click(window, list, 1);
-        Click(window, list, 3, Command);
+        Click(window, BlankOf(window, list, 1));
+        Click(window, BlankOf(window, list, 3), modifiers: Command);
 
         list.MoveFocus(6);
         AssertFocus(list, 6, 1, 3);
@@ -328,7 +285,7 @@ public sealed class TrackListInteractionTests : PlaybackTestBase
         Assert.True(RenderedFrame.Near(Token("K.ListBg"), frame.At(BlankOf(window, list, 2))), "the row left resets to its own colour");
         Assert.True(RenderedFrame.Near(hover, frame.At(BlankOf(window, list, 4))));
 
-        Click(window, list, 3);
+        Click(window, BlankOf(window, list, 3));
         window.MouseMove(BlankOf(window, list, 3));
         Assert.True(RenderedFrame.Near(selectionColour, RenderedFrame.Capture(window).At(BlankOf(window, list, 3))), "hover does not recolour a selected row");
 
@@ -381,11 +338,10 @@ public sealed class TrackListInteractionTests : PlaybackTestBase
         Assert.InRange(filled[3] * 2.0 / filled[4], 0.85, 1.15);
         Assert.True(unfilled[4] * 4 < unfilled[1], $"five stars leave no empty star ({unfilled[4]} edge pixels against {unfilled[1]})");
 
-        Click(window, list, 0);
+        Click(window, BlankOf(window, list, 0));
         var onStar = CellRect(window, list, 3, rating);
         var point = new Point(onStar.Left + list.CellPadding + 3, onStar.Center.Y);
-        window.MouseDown(point, MouseButton.Left);
-        window.MouseUp(point, MouseButton.Left);
+        Click(window, point);
         AssertFocus(list, 0, 0);
         window.Close();
     }
@@ -400,10 +356,7 @@ public sealed class TrackListInteractionTests : PlaybackTestBase
         Assert.Equal(0, Marker(1));
 
         var point = BlankOf(window, list, 1);
-        window.MouseDown(point, MouseButton.Left);
-        window.MouseUp(point, MouseButton.Left);
-        window.MouseDown(point, MouseButton.Left);
-        window.MouseUp(point, MouseButton.Left);
+        DoubleClick(window, point);
         UiWaitUntil(() => list.PlayingTrack == list.Rows!.TrackAt(1), "row 1 is marked playing");
         Assert.True(Marker(1) > 0, "the Status cell shows the marker");
         Assert.Equal(0, Marker(0));
@@ -428,9 +381,11 @@ public sealed class TrackListInteractionTests : PlaybackTestBase
         await _nowPlaying.PlayNowAsync(_viewModel.TrackList.Rows.Tracks, 0);
         UiWaitUntil(() => list.PlayingTrack == list.Rows!.TrackAt(0), "row 0 is marked playing");
 
+        var first = _player.Current.Path;
         UiWaitUntil(() =>
         {
-            while (_capture.Drain(new float[4800 * 2]) > 0) { }
+            // No further than into the next: that one would end before the list shows it.
+            while (_player.Current.Path == first && _capture.Drain(new float[4800 * 2]) > 0) { }
             return list.PlayingTrack == list.Rows!.TrackAt(1);
         }, "the marker moves on when the track ends");
         Assert.Equal("Artist - Title 001", _viewModel.PlayerBar.DisplayName);
@@ -443,6 +398,46 @@ public sealed class TrackListInteractionTests : PlaybackTestBase
         UiWaitUntil(() => list.PlayingTrack is null, "no row plays");
         Assert.Equal("Someone - Outside", _viewModel.PlayerBar.DisplayName);
         window.Close();
+    }
+
+    [AvaloniaFact]
+    public async Task At_a_join_the_marker_the_name_the_length_and_the_position_switch_together()
+    {
+        const int Rate = 48000;
+        foreach (var (title, seconds) in new[] { ("One", 5), ("Two", 8) })
+        {
+            TaggedMedia.Edit(EncodedMedia.Write(Path.Combine(_music, title + ".flac"), "flac", "flac", Rate, seconds * Rate), file => file.Tag.Title = title);
+        }
+
+        var window = ShowWindow();
+        var list = await AddAsync(window, 2);
+        var bar = _viewModel.PlayerBar;
+        var tracks = Enumerable.Range(0, 2).Select(list.Rows!.TrackAt).ToArray();
+        await _nowPlaying.PlayNowAsync(tracks, 0);
+        UiWaitUntil(() => list.PlayingTrack == tracks[0], "the first is marked playing");
+        var (name, length) = (bar.DisplayName, bar.TotalText);
+        var shown = new List<(string Name, string Length, string Elapsed)>();
+        bar.PropertyChanged += (_, _) => shown.Add((bar.DisplayName, bar.TotalText, bar.ElapsedText));
+
+        Assert.Equal(4 * Rate, Take(4 * Rate));
+        UiWaitUntil(() => bar.ElapsedText == "0:04", "it is near its end");
+        Assert.Equal((name, length, tracks[0]), (bar.DisplayName, bar.TotalText, list.PlayingTrack));
+        UiWaitUntil(() => _player.Current.Path is { } path && Take(Rate / 100) > 0 && _player.Current.Path != _nowPlaying.Current.Entries[0].Path, "the next has started");
+
+        UiWaitUntil(() => list.PlayingTrack == tracks[1], "the marker moves on");
+        Assert.NotEqual((name, length), (bar.DisplayName, bar.TotalText));
+        Assert.Equal(("0:00", PlayerState.Playing), (bar.ElapsedText, _nowPlaying.Current.State));
+        Assert.True(bar.IsPlaying);
+        Assert.DoesNotContain(shown, now => now.Name == name && now.Length == length && now.Elapsed == "0:00"); // it did not stop first
+        window.Close();
+    }
+
+    /// <summary>Has the output play so many frames; returns how many it did.</summary>
+    private int Take(int frames)
+    {
+        var taken = 0;
+        SpinWait.SpinUntil(() => (taken += _capture.Drain(new float[Math.Min(4800, frames - taken) * 2])) == frames, TimeSpan.FromSeconds(10));
+        return taken;
     }
 
     private sealed class CountingWake : IScrollWake
