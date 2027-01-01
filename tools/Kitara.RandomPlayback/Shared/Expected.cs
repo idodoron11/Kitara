@@ -134,7 +134,12 @@ internal sealed class Expected
         return !tried.TakeWhile(entry => !CanPlay(entry.Track)).Any(entry => entry.Track.Fate == TrackFate.Overwritten);
     }
 
-    private IEnumerable<ExpectedEntry> From(ExpectedEntry entry) => Upcoming.Contains(entry) ? Upcoming.SkipWhile(other => other != entry) : Entries.SkipWhile(other => other != entry);
+    /// <summary>What is tried, in order, when the user chooses this one.</summary>
+    private IEnumerable<ExpectedEntry> From(ExpectedEntry entry)
+    {
+        var order = (Upcoming.Contains(entry) ? Upcoming : Entries).SkipWhile(other => other != entry);
+        return Repeat == RepeatMode.All ? order.Union(Entries) : order;
+    }
 
     /// <summary>What is to be heard is a file, without a pause: whatever silence there is, is none of what was asked for.</summary>
     public bool IsSounding => State == PlayerState.Playing && _delay.High == 0;
@@ -438,9 +443,8 @@ internal sealed class Expected
 
     public void PlayEntry(ExpectedEntry entry)
     {
-        var order = From(entry);
         StopAfter = null;
-        Skip(Repeat == RepeatMode.All ? order.Union(Entries) : order);
+        Skip(From(entry));
     }
 
     public void SkipToNext()

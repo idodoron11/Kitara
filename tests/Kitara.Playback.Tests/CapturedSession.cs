@@ -75,8 +75,9 @@ internal sealed class CapturedSession : RandomSession
 
         // What fades out meanwhile has enough to do so: nothing more of it comes.
         if (Expected.State == PlayerState.Playing && _capture.Format is { SampleRate: > 0 and var rate } && !SpinWait.SpinUntil(() => HasPlenty(rate * 6 / 10), 1000)) return false;
+        Settle(LastCommand); // what waits now does so for a disk that works, and may take its time
         _engine.Patience = Patience;
-        Settle(LastCommand); // what waits now does so for a disk that works
+        Settle(LastCommand);
         _disksAnswer.Reset();
         Hangs++;
         return true;
