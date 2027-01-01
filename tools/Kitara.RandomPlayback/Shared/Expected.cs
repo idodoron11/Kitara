@@ -73,6 +73,70 @@ internal sealed class Expected
     private bool _oldFadesInFull; // that stopped because what was asked for can't play: the next start waits for its fade, and doesn't cut it as after a stop by the user
     private double _atFullLevel; // how long it plays since it last rose from silence
 
+    /// <summary>
+    /// The disks hang since the playing Entry was started or sought, so nothing of it is heard before they are back. All that is asked of it holds all the same.
+    /// </summary>
+    public bool Waits { get; private set; }
+
+    /// <summary>The disks hung while the last command was given.</summary>
+    /// <param name="asksDisk">It asked for something that only they can give.</param>
+    public void HangOn(bool asksDisk)
+    {
+        Waits = IsOpen && (Waits || asksDisk);
+        if (!Waits) return;
+        Overlap = 0; // nobody knows when the file comes, so it starts after a fade
+        _atFullLevel = 0;
+        if (State == PlayerState.Playing)
+        {
+            _delay = (0, Math.Max(_delay.High, FadeOfPause + Cut)); // the sound taken meanwhile may have been in that or not
+            return;
+        }
+
+        // A pause has nothing of it to fade out, so it is where it was sought.
+        _oldFade = Math.Max(_oldFade, _fade.High);
+        _fade = (0, 0);
+    }
+
+    /// <summary>The disks are back.</summary>
+    public void ComeBack()
+    {
+        _mayBeClosed = Waits && State == PlayerState.Paused;
+        _wasLate = Waits;
+        Waits = false;
+    }
+
+    private bool _wasLate; // the playing Entry, for its disk
+    private bool _mayBeClosed; // a file that was late for a pause is opened by Play, with its output. Nobody is told which it was
+
+    /// <summary>The output isn't open.</summary>
+    /// <returns>Whether that can be.</returns>
+    public bool SeeClosed()
+    {
+        if (_mayBeClosed) _hasOutput = false;
+        return !_hasOutput;
+    }
+
+    /// <summary>
+    /// Whether what this leads to can be said before the disks are back. Not when a file is tried that only fails as it is opened, nor for a place at which the next Entry, which may be
+    /// read already, is to start beside this one.
+    /// </summary>
+    /// <param name="chosen">For <see cref="CommandKind.PlayEntry"/>.</param>
+    /// <param name="place">For a seek.</param>
+    public bool IsKnownWithoutDisks(CommandKind kind, ExpectedEntry? chosen, double place)
+    {
+        if (kind is CommandKind.Seek or CommandKind.SeekNearEnd) return Playing is null || place < Playing.Track.PlaysFor - (Crossfade is null ? 0 : LongestCrossfade) - 0.2;
+        var tried = kind switch
+        {
+            CommandKind.PlayEntry => From(chosen!),
+            CommandKind.Next => Repeat == RepeatMode.All ? Upcoming.Union(Entries) : Upcoming,
+            CommandKind.Previous => Entries.Take(PlayingIndex).Reverse(),
+            _ => [],
+        };
+        return !tried.TakeWhile(entry => !CanPlay(entry.Track)).Any(entry => entry.Track.Fate == TrackFate.Overwritten);
+    }
+
+    private IEnumerable<ExpectedEntry> From(ExpectedEntry entry) => Upcoming.Contains(entry) ? Upcoming.SkipWhile(other => other != entry) : Entries.SkipWhile(other => other != entry);
+
     /// <summary>What is to be heard is a file, without a pause: whatever silence there is, is none of what was asked for.</summary>
     public bool IsSounding => State == PlayerState.Playing && _delay.High == 0;
 
@@ -268,6 +332,7 @@ internal sealed class Expected
     private void StopNow()
     {
         State = Playing is null ? PlayerState.NoFile : PlayerState.Stopped;
+        _mayBeClosed = false;
         _oldFade = Math.Max(_oldFade, _fade.High);
         Position = _delay = _fade = (0, 0);
         Overlap = 0;
@@ -294,6 +359,7 @@ internal sealed class Expected
 
         Playing = entry;
         State = PlayerState.Playing;
+        _mayBeClosed = _wasLate = false;
         Position = _delay = _fade = (0, 0);
         _atFullLevel = LevelIsFullAfter - 0.02; // a file starts at its level, but is silent until its first sound
         _playGoesOn = false;
@@ -373,7 +439,7 @@ internal sealed class Expected
 
     public void PlayEntry(ExpectedEntry entry)
     {
-        var order = Upcoming.Contains(entry) ? Upcoming.SkipWhile(other => other != entry) : Entries.SkipWhile(other => other != entry);
+        var order = From(entry);
         StopAfter = null;
         Skip(Repeat == RepeatMode.All ? order.Union(Entries) : order);
     }
@@ -406,6 +472,7 @@ internal sealed class Expected
         {
             if (!_hasOutput || _fade.High == 0) FindDevice(); // one that is there again is used from here on
             State = PlayerState.Playing;
+            _mayBeClosed = false;
             _saysDevice = true;
             Position = (Math.Max(Position.Low, _pausedAtLeast), Position.High);
             _fade = (0, 0);
@@ -430,6 +497,7 @@ internal sealed class Expected
         State = PlayerState.Paused;
         _fade = (isAtLevel ? FadeOfPause - Cut : 0, FadeOfPause + Cut + Lateness);
         _pausedAtLeast = Position.Low;
+        _mayBeClosed = _wasLate && _delay.High > 0; // it was still being opened
         _fadeBefore = _delay.High; // it began with the length that fades had then
         if (_delay.High > 0) _delay = (0, Math.Max(_delay.High, FadeOfPause + Cut)); // what was about to start begins after that fade now
     }
@@ -558,6 +626,9 @@ internal sealed class Expected
     /// <summary>The rate at which a device that is open exclusively has to run for what is heard; null for one in shared mode.</summary>
     public int? ExclusiveRate => RateFor(Playing!.Track) is > 0 and var rate ? rate : null;
 
+    /// <summary>The chosen device is there, if any is chosen.</summary>
+    public bool IsOnPresentDevice => Chosen is null || IsPluggedIn(Chosen);
+
     public bool IsPluggedIn(CaptureDevice device) => !_unplugged.Contains(device);
 
     /// <summary>The chosen device went.</summary>
@@ -627,11 +698,12 @@ internal sealed class Expected
         if (now.IsPlayingOrPaused && now.Next?.Id != AfterEnd.FirstOrDefault()?.Id) return $"the next Entry is {(now.Next is { } next ? NameOf(next) : "none")}, not {AfterEnd.FirstOrDefault()}";
         var at = now.Position.TotalSeconds;
         if (at < Position.Low - tolerance || at > Position.High + tolerance) return $"the position is {at:0.000}, not {Position.Low:0.000} to {Position.High:0.000}";
+        if (Waits) return null; // the output is opened with the file, and nothing is known of it before
         if (now.OutputLoss?.Device != _lost) return $"the lost device is {now.OutputLoss?.Device ?? "none"}, not {_lost ?? "any"}";
         var missing = (State == PlayerState.Playing ? IsMissing : _toldMissing) ? Chosen!.Device.Name : null;
         if (now.IsPlayingOrPaused && now.MissingDevice != missing) return $"the missing device is {now.MissingDevice ?? "none"}, not {missing ?? "any"}";
         var fallsBack = _hasOutput && _saysDevice && _isOnChosen && IsExclusive && (Chosen!.IsInUse || Chosen.RefusesExclusive);
-        if (now.IsPlayingOrPaused && now.SharedFallback is not null != fallsBack) return $"it {(fallsBack ? "doesn't say" : "says")} that it plays in shared mode instead";
+        if (now.IsPlayingOrPaused && now.SharedFallback is not null != fallsBack && !(_mayBeClosed && now.SharedFallback is null)) return $"it {(fallsBack ? "doesn't say" : "says")} that it plays in shared mode instead";
         return null;
     }
 
