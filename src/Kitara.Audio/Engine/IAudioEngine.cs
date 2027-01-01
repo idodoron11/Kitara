@@ -8,16 +8,20 @@ namespace Kitara.Audio;
 /// from its first frame directly after the last of the open one (<see cref="PrepareNextAsync"/>).
 /// </summary>
 /// <remarks>
+/// A call gives a disk only a moment. What a disk holds up longer is on its way: nothing waits for it, it is silent until it comes, and a later command, or
+/// <see cref="Close"/>, makes it never come. So a seek holds from the moment it is asked for, and a file that is still to be opened is finished by <see cref="FinishOpening"/>.
+/// <para>
 /// The control calls (<see cref="Open"/>, <see cref="Prepare"/>, <see cref="PrepareNextAsync"/>, <see cref="JoinPrepared"/>,
-/// <see cref="HoldJoin"/>, <see cref="FollowJoin"/>, <see cref="DropPrepared"/>, <see cref="PrepareSeek"/>, <see cref="SwitchToPrepared"/>,
+/// <see cref="FinishOpening"/>, <see cref="HoldJoin"/>, <see cref="FollowJoin"/>, <see cref="DropPrepared"/>, <see cref="PrepareSeek"/>, <see cref="SwitchToPrepared"/>,
 /// <see cref="EndCrossfadeAsync"/>, <see cref="CrossfadeToPrepared"/>,
-/// <see cref="CanJoinPrepared"/>, <see cref="HasJoined"/>, <see cref="IsCrossfadeHeldUp"/>, <see cref="HasEnded"/>, <see cref="OutputDevice"/>, <see cref="OutputIsExclusive"/>, <see cref="FixedRate"/>, <see cref="NeedsOtherRate"/>, <see cref="BufferLength"/>,
+/// <see cref="CanJoinPrepared"/>, <see cref="HasJoined"/>, <see cref="IsHeldUp"/>, <see cref="IsCrossfadeHeldUp"/>, <see cref="HasEnded"/>, <see cref="OutputDevice"/>, <see cref="OutputIsExclusive"/>, <see cref="FixedRate"/>, <see cref="NeedsOtherRate"/>, <see cref="BufferLength"/>,
 /// <see cref="ExclusiveDenial"/>, <see cref="TryExclusiveAgain"/>, <see cref="MissingDevice"/>, <see cref="HasMissingDeviceReturned"/>, <see cref="IsOutputDeviceGone"/>, <see cref="ReopenOutput"/>, <see cref="HasDefaultDeviceMoved"/>,
 /// <see cref="Play"/>, <see cref="FadeOut"/>, <see cref="Pause"/>, <see cref="Seek"/>, <see cref="Close"/>, <see cref="IDisposable.Dispose"/>)
 /// come from one thread at a time (Playback's own thread).
 /// <see cref="Position"/>, <see cref="IsFadedOut"/>, <see cref="HasOutputFailed"/> and <see cref="OutputTicks"/> may be read, and <see cref="SetVolume"/>, <see cref="UpdateEqualiser"/> and <see cref="StopWaiting"/> called, from any thread.
 /// <see cref="Ended"/>, <see cref="Joined"/>, <see cref="FadedOut"/>, <see cref="DurationChanged"/>, <see cref="DefaultDeviceChanged"/> and <see cref="Failed"/>
 /// are raised on Audio's own threads (a producer or the output's notification thread).
+/// </para>
 /// </remarks>
 public interface IAudioEngine : IDisposable
 {
@@ -25,6 +29,7 @@ public interface IAudioEngine : IDisposable
     /// Closes any open file, without waiting for a disk that holds that up, then opens <paramref name="path"/> and the output, and fills its deck. Does not start: call <see cref="Play"/>. Never throws for a bad file.
     /// </summary>
     /// <param name="equaliser">The file's own, which it has from its first frame, whatever plays beside it; null for none.</param>
+    /// <returns>Also <see cref="AudioOpenResult.IsOnItsWay"/>: nothing is open until <see cref="FinishOpening"/> says so.</returns>
     AudioOpenResult Open(string path, IFileEqualiser? equaliser = null);
 
     /// <summary>
@@ -34,8 +39,17 @@ public interface IAudioEngine : IDisposable
     /// this file; everything else stays about the open one until the switch.
     /// </summary>
     /// <param name="equaliser">As for <see cref="Open"/>.</param>
+    /// <returns>Also <see cref="AudioOpenResult.IsOnItsWay"/>: nothing is prepared until <see cref="FinishOpening"/> says so.</returns>
     /// <exception cref="InvalidOperationException">No file is open.</exception>
     AudioOpenResult Prepare(string path, IFileEqualiser? equaliser = null);
+
+    /// <summary>
+    /// Goes on with the <see cref="Open"/> or <see cref="Prepare"/> that a disk holds up, if the file is there by now, and says what became of it; without waiting for that disk.
+    /// Another <see cref="Open"/>, <see cref="Prepare"/> or <see cref="PrepareNextAsync"/>, <see cref="DropPrepared"/> and <see cref="Close"/> give it up.
+    /// </summary>
+    /// <returns>The result, or still <see cref="AudioOpenResult.IsOnItsWay"/>.</returns>
+    /// <exception cref="InvalidOperationException">Nothing is on its way.</exception>
+    AudioOpenResult FinishOpening();
 
     /// <summary>
     /// Opens <paramref name="path"/> and decodes its first frames on a thread of its own, so that a slow
@@ -86,7 +100,7 @@ public interface IAudioEngine : IDisposable
 
     /// <summary>
     /// As <see cref="Prepare"/>, for another position in the open file: finds it and decodes its first
-    /// frames while what is buffered still plays, so that a slow disk is not heard.
+    /// frames while what is buffered still plays, so that a slow disk is not heard. One that is slower still is heard as silence after <see cref="SwitchToPrepared"/>.
     /// Nothing more is decoded of the old place. A file that waits to follow stays prepared, but is held
     /// back (<see cref="HoldJoin"/>). Does nothing while no file is open. A failure is raised as <see cref="Failed"/>.
     /// </summary>
@@ -109,6 +123,9 @@ public interface IAudioEngine : IDisposable
     /// </summary>
     /// <returns>Completes, on any thread, once another file can take its place; at once when nothing is heard beside the open one.</returns>
     Task EndCrossfadeAsync();
+
+    /// <summary>The open file is to be heard, but its disk holds up the place asked for: it is silent until that comes.</summary>
+    bool IsHeldUp { get; }
 
     /// <summary>
     /// Whether a crossfade stands still, because the file before the open one has nothing left to play and its next frames are late. The two keep in step,
@@ -247,7 +264,7 @@ public interface IAudioEngine : IDisposable
 
     /// <summary>
     /// Stops the producer and closes the output and the file, also those that were left while their disk held them up. When it returns, as when Dispose does,
-    /// Audio has no file open any more. Not to be called from an event handler.
+    /// Audio has no file open any more, except one that a disk still holds up: a thread that plays nothing closes that as soon as it can. Not to be called from an event handler.
     /// </summary>
     void Close();
 

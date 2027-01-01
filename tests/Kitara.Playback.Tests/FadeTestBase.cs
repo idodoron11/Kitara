@@ -31,11 +31,12 @@ public abstract class FadeTestBase : IClassFixture<FadeTestBase.Files>, IDisposa
     private protected int? _endsAt; // the last frame of the brief file, while that plays: it may end at any level
 
     /// <param name="closingTime">As for <see cref="Player"/>.</param>
-    protected FadeTestBase(Files files, TimeProvider? closingTime = null)
+    /// <param name="patience">As for <see cref="AudioEngine"/>.</param>
+    protected FadeTestBase(Files files, TimeProvider? closingTime = null, TimeSpan? patience = null)
     {
         _files = files;
         _output = new ListenedOutput(_capture);
-        _engine = new AudioEngine(_output, NullLogger<AudioEngine>.Instance);
+        _engine = new AudioEngine(_output, NullLogger<AudioEngine>.Instance, patience: patience);
         _breaking = new BreakingEngine(_engine);
         _capture.Devices = [_speakers, _headphones];
         _player = new Player(_breaking, NullLogger<Player>.Instance, _time, closingTime);

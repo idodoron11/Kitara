@@ -34,6 +34,7 @@ internal abstract class RandomSession : IDisposable
     private readonly IDevices _devices;
     private readonly Queue<string> _log = [];
     private int _step;
+    private int _hangsFor; // so many commands more
     private string? _difference; // when it could last be compared
     private (int Starts, PlayingEntry? Playing) _agreed; // on what plays
 
@@ -93,6 +94,20 @@ internal abstract class RandomSession : IDisposable
     /// <summary>How long a change of the device may take, in which no other Entry is to start.</summary>
     protected virtual double ToOpenDevice => 0.05;
 
+    /// <summary>Has no disk give anything any more, or has them back; false when this can't.</summary>
+    protected virtual bool LetHang(bool hangs) => false;
+
+    /// <summary>A device takes what sound there is for so long, while the disks hang.</summary>
+    protected virtual void GoOnWithoutDisks(double seconds) { }
+
+    /// <summary>What can be expected without knowing what is on the disks, or on which device they will find the output.</summary>
+    private static bool CanHangIn(CommandKind kind) => StartsToHangIn(kind) || kind is CommandKind.Play or CommandKind.Pause or CommandKind.PlayOrPause or CommandKind.Stop
+        or CommandKind.Remove or CommandKind.Move or CommandKind.Repeat or CommandKind.StopAfter or CommandKind.Volume or CommandKind.SmoothFades
+        or CommandKind.Device or CommandKind.FixedRate;
+
+    /// <summary>It asks something of the disk.</summary>
+    private static bool StartsToHangIn(CommandKind kind) => kind is CommandKind.PlayEntry or CommandKind.Next or CommandKind.Previous or CommandKind.Seek or CommandKind.SeekNearEnd;
+
     private static bool IsTransport(CommandKind kind) => kind <= CommandKind.SeekNearEnd;
 
     protected static bool OpensDevice(CommandKind kind) =>
@@ -119,12 +134,21 @@ internal abstract class RandomSession : IDisposable
             _step++;
             try
             {
+                if (_hangsFor > 0 && !(CanHangIn(command.Kind) && IsKnownWithoutDisks(command))) ComeBack();
                 if (Prepare(command) is not { } prepared) continue;
                 var (what, act) = prepared;
-                (LastCommand, LastKind) = (what, command.Kind);
-                Note($"{_step}: {what}, {command.Seconds.ToString("0.###", CultureInfo.InvariantCulture)} s");
+                if (_hangsFor == 0 && command.Hangs > 0 && StartsToHangIn(command.Kind) && IsKnownWithoutDisks(command) && LetHang(true)) _hangsFor = command.Hangs;
+                (LastCommand, LastKind) = (_hangsFor > 0 ? $"{what} while the disks hang" : what, command.Kind);
+                Note($"{_step}: {LastCommand}, {command.Seconds.ToString("0.###", CultureInfo.InvariantCulture)} s");
                 Giving();
+                var starts = Expected.Starts;
                 act();
+                if (_hangsFor > 0)
+                {
+                    HangOn(command.Seconds, asksDisk: Expected.Starts != starts || command.Kind is CommandKind.Seek or CommandKind.SeekNearEnd);
+                    continue;
+                }
+
                 AwaitEvents();
                 Settle($"'{what}'");
                 Given();
@@ -145,6 +169,44 @@ internal abstract class RandomSession : IDisposable
                 throw Explain(exception);
             }
         }
+    }
+
+    /// <summary>The last command was given while the disks hang: it is done all the same, as far as can be seen, and nothing is heard of what it asks for.</summary>
+    private void HangOn(double seconds, bool asksDisk)
+    {
+        Settle($"'{LastCommand}'");
+        Expected.HangOn(asksDisk);
+        Check();
+        if (Expected.Waits)
+        {
+            GoOnWithoutDisks(Math.Min(seconds, 1));
+            Check();
+        }
+
+        if (--_hangsFor == 0 || !Expected.Waits) ComeBack();
+    }
+
+    private bool IsKnownWithoutDisks(Command command)
+    {
+        var chosen = command.Kind == CommandKind.PlayEntry && Expected.Entries.Count > 0 ? Pick(Expected.Entries, command.A) : null;
+        if (command.Kind == CommandKind.PlayEntry && chosen is null) return false;
+        return Expected.IsOnPresentDevice && Expected.IsKnownWithoutDisks(command.Kind, chosen, Expected.Playing is null ? 0 : PlaceOf(command, Expected.Playing.Track));
+    }
+
+    /// <summary>Where a seek goes, in seconds.</summary>
+    private static double PlaceOf(Command command, TestTrack track) =>
+        command.Kind == CommandKind.Seek ? command.A * (track.PlaysFor - 0.7) : Math.Max(0, track.PlaysFor - 0.7 - (command.A * 4));
+
+    private void ComeBack()
+    {
+        _hangsFor = 0;
+        LetHang(false);
+        LastCommand = $"{LastCommand}, now that they are back,";
+        Settle(LastCommand);
+        Expected.ComeBack();
+        Given();
+        Check();
+        if (Logged is { } logged) throw new PlaybackFault(logged, isHang: false);
     }
 
     /// <summary>What Kitara logged that it shouldn't have, if anything.</summary>
@@ -174,6 +236,8 @@ internal abstract class RandomSession : IDisposable
     public void StartAnew()
     {
         LastCommand = "starting anew";
+        _hangsFor = 0;
+        LetHang(false);
         Errors.Forget(); // first, so what is logged from here on is found after the next command
         _difference = null;
         AwaitEvents();
@@ -267,20 +331,21 @@ internal abstract class RandomSession : IDisposable
     private (string What, Action Act)? Prepare(Command command)
     {
         var near = command.Kind is CommandKind.Pause or CommandKind.PlayOrPause ? Expected.FadeOfPause + 0.1 : OpensDevice(command.Kind) ? ToOpenDevice : 0.05;
-        if (!IsTransport(command.Kind) && Expected.UntilSilentNearEnd(Margin) is > 0 and var fades)
+        if (_hangsFor == 0 && !IsTransport(command.Kind) && Expected.UntilSilentNearEnd(Margin) is > 0 and var fades)
         {
             GoOn(fades);
             Check();
         }
 
-        if (command.Kind is CommandKind.Play or CommandKind.PlayOrPause && Expected.UntilStillNearEnd(Margin) is > 0 and var rest)
+        if (_hangsFor == 0 && command.Kind is CommandKind.Play or CommandKind.PlayOrPause && Expected.UntilStillNearEnd(Margin) is > 0 and var rest)
         {
             GoOn(rest);
             Check();
         }
 
         int starts;
-        do
+        if (_hangsFor > 0) CatchUp(); // and nothing ends meanwhile
+        else do
         {
             if (!KeepFromEnd(near)) return null;
             starts = Expected.Starts;
@@ -325,8 +390,8 @@ internal abstract class RandomSession : IDisposable
                     else expected.Play();
                 });
             case CommandKind.Stop: return ("stop", () => { NowPlaying.Stop(); expected.Stop(); });
-            case CommandKind.Seek when isOpen: return Seek(a * (expected.Playing!.Track.PlaysFor - 0.7));
-            case CommandKind.SeekNearEnd when isOpen: return Seek(Math.Max(0, expected.Playing!.Track.PlaysFor - 0.7 - (a * 4)));
+            case CommandKind.Seek when isOpen: return Seek(PlaceOf(command, expected.Playing!.Track));
+            case CommandKind.SeekNearEnd when isOpen: return Seek(PlaceOf(command, expected.Playing!.Track));
             case CommandKind.QueueNext when entries.Count < MostEntries:
                 TestTrack[] next = b < 0.7 ? [Pick(_tracks, a)] : [Pick(_tracks, a), Pick(_tracks, command.C)];
                 return ($"queue {Names(next)} next", () => { Do(NowPlaying.QueueNextAsync([.. next.Select(track => track.Id)])); expected.QueueNext(next); });

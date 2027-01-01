@@ -9,6 +9,8 @@ internal abstract class ForwardingEngine(IAudioEngine inner) : IAudioEngine
 
     public virtual AudioOpenResult Prepare(string path, IFileEqualiser? equaliser) => inner.Prepare(path, equaliser);
 
+    public virtual AudioOpenResult FinishOpening() => inner.FinishOpening();
+
     public virtual Task<AudioOpenResult> PrepareNextAsync(string path, IFileEqualiser? equaliser) => inner.PrepareNextAsync(path, equaliser);
 
     /// <summary>How often a prepared file was let start by itself.</summary>
@@ -31,6 +33,8 @@ internal abstract class ForwardingEngine(IAudioEngine inner) : IAudioEngine
     public virtual void DropPrepared() => inner.DropPrepared();
 
     public virtual Task EndCrossfadeAsync() => inner.EndCrossfadeAsync();
+
+    public virtual bool IsHeldUp => inner.IsHeldUp;
 
     public virtual bool IsCrossfadeHeldUp => inner.IsCrossfadeHeldUp;
 

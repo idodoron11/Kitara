@@ -25,6 +25,8 @@ public sealed partial class Player
     private static readonly TimeSpan LongestLook = TimeSpan.FromSeconds(1);
 
     private TimeSpan? _resumesAt; // where the file goes on that had to close, as there is no output
+    private bool _isLate; // the disk holds up that file, which the engine still opens
+    private bool _isResuming; // it is to play since Play was asked for, but has not begun: without an output it is paused again
     private LostOutput? _lost; // while it plays: a loss that is not over yet
     private long _triedAt; // to open an output, since then
     private long _wentOnAt; // with an output, since then
@@ -39,6 +41,9 @@ public sealed partial class Player
 
     /// <summary>A file is played or paused, but closed: it is opened again once there is an output.</summary>
     private bool IsWithoutOutput => _resumesAt is not null;
+
+    /// <summary>A file is to play, and is opened with its output as soon as its disk lets it. So much is then the same as without an output: it waits at its place, and any command can change that.</summary>
+    private bool IsOpening => IsWithoutOutput && _isLate;
 
     /// <summary>The chosen device plays, or is to; not the default one in its place.</summary>
     private bool IsOnChosenDevice => _engine.OutputDevice is not null && _engine.MissingDevice is null;
@@ -250,16 +255,41 @@ public sealed partial class Player
         _engine.Close();
         _engine.TryExclusiveAgain();
         _sharedFallback = null;
-        _resumesAt = position;
+        (_resumesAt, _isLate) = (position, false);
         if (_next is { } next) (next.IsReady, next.Opening) = (false, null); // it is opened with the file
     }
 
-    /// <summary>Opens the file again where it was and plays it. When there is no output for that, <see cref="DoWithoutOutput"/>.</summary>
-    private void GoOnWithOutput(TimeSpan fadeIn)
+    /// <summary>Opens the file again where it was and plays it, now or once its disk lets it. When there is no output for that, <see cref="DoWithoutOutput"/>.</summary>
+    private void GoOnWithOutput(TimeSpan fadeIn) => GoOnWith(IsOpening ? _engine.FinishOpening() : OpenInEngine(_current.Path!), fadeIn);
+
+    /// <summary>A file that its disk held up plays once it is there.</summary>
+    private void FollowOpening()
+    {
+        if (!IsOpening) return;
+        var opened = _engine.FinishOpening();
+        if (!opened.IsOnItsWay) GoOnWith(opened, Fades.Cut);
+    }
+
+    /// <summary>The file that its disk holds up is not to play now: it is opened again when it is.</summary>
+    private void StopOpening()
+    {
+        if (!IsOpening) return;
+        (_isLate, _sharedFallback) = (false, null);
+        _engine.DropPrepared();
+    }
+
+    private void GoOnWith(AudioOpenResult opened, TimeSpan fadeIn)
     {
         var path = _current.Path!;
         var position = _resumesAt!.Value;
-        var opened = OpenInEngine(path);
+        if (opened.IsOnItsWay)
+        {
+            _isResuming |= _current.State == PlayerState.Paused;
+            Publish(_current with { State = PlayerState.Playing, Position = position });
+            return;
+        }
+
+        _isLate = false;
         if (!opened.Succeeded)
         {
             if (opened.Error is AudioError.NoOutputDevice or AudioError.OutputFailed) DoWithoutOutput(opened.Error);
@@ -267,6 +297,7 @@ public sealed partial class Player
             return;
         }
 
+        _resumesAt = null;
         if (position > TimeSpan.Zero) _engine.Seek(position);
         OpenNext();
         var from = _engine.Position;
@@ -278,6 +309,7 @@ public sealed partial class Player
             return;
         }
 
+        _isResuming = false;
         WatchOutputAnew(_time.GetTimestamp());
         var duration = _current.Duration > TimeSpan.Zero ? _current.Duration : opened.File!.Duration;
         Publish(_current with { State = PlayerState.Playing, Position = from, Duration = duration });
@@ -289,7 +321,12 @@ public sealed partial class Player
     /// </summary>
     private void DoWithoutOutput(AudioError why)
     {
-        if (_current.State == PlayerState.Paused)
+        if (_isResuming)
+        {
+            Volatile.Write(ref _current, _current with { State = PlayerState.Paused }); // as it was before Play was asked for
+            SayWhyNothingPlays();
+        }
+        else if (_current.State == PlayerState.Paused)
         {
             Publish(_current with { Position = _resumesAt!.Value });
         }
@@ -324,7 +361,7 @@ public sealed partial class Player
     /// <summary>While it plays: tries again when there is no output, for as long as that is worth it, and notices when the output has stopped by itself.</summary>
     private void WatchOutput()
     {
-        if (_current.State != PlayerState.Playing) return;
+        if (_current.State != PlayerState.Playing || IsOpening) return;
         if (IsWithoutOutput)
         {
             if (_time.GetElapsedTime(_triedAt) < RetryInterval) return;

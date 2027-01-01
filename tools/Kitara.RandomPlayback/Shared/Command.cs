@@ -16,7 +16,8 @@ internal enum CommandKind
 /// </summary>
 /// <param name="A">0 to 1, and so are <paramref name="B"/> and <paramref name="C"/>.</param>
 /// <param name="Seconds">How long playback goes on after it. Often 0, so that commands come together.</param>
-internal readonly record struct Command(CommandKind Kind, double A, double B, double C, double Seconds)
+/// <param name="Hangs">For how many commands, from this one on, no disk gives anything; 0 when they do.</param>
+internal readonly record struct Command(CommandKind Kind, double A, double B, double C, double Seconds, int Hangs = 0)
 {
     /// <summary>How often each comes. The transport and the list come most; what only changes the sound least.</summary>
     private static readonly (CommandKind Kind, int Weight)[] Weights =
@@ -50,7 +51,8 @@ internal readonly record struct Command(CommandKind Kind, double A, double B, do
                 < 9 => 0.6 + (random.NextDouble() * 3),
                 _ => 4 + (random.NextDouble() * 8), // over the end of some
             };
-            yield return new Command(kind, a, b, c, seconds);
+            var hangs = random.Next(8) == 0 ? 1 + random.Next(5) : 0;
+            yield return new Command(kind, a, b, c, seconds, hangs);
         }
     }
 }

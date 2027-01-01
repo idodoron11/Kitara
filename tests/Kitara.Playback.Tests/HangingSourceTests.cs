@@ -1,9 +1,10 @@
+using System.Diagnostics;
 using Kitara.Audio;
 using Kitara.Audio.Tests;
 
 namespace Kitara.Playback.Tests;
 
-/// <summary>A source that hangs in a read, as a share that is away: what was read ahead plays on, and what the user asks for is done meanwhile.</summary>
+/// <summary>A source that hangs, as a share that is away: what was read ahead plays on, and what the user asks for is done meanwhile.</summary>
 public sealed class HangingSourceTests : FadeTestBase
 {
     private const int ReadSeconds = 20;
@@ -13,19 +14,23 @@ public sealed class HangingSourceTests : FadeTestBase
     private readonly Lock _lock = new();
     private string? _hanging;
     private int _readsLeft;
+    private volatile bool _fails; // once it is back
+    private volatile Thread? _late; // the first that hung
 
-    public HangingSourceTests(Files files) : base(files)
+    public HangingSourceTests(Files files) : base(files, patience: TimeSpan.FromMilliseconds(100))
     {
         _player.SetBufferLength(TimeSpan.FromSeconds(30));
-        _engine.Reading = path =>
+        _engine.Reading = _engine.Opening = path =>
         {
             lock (_lock)
             {
                 if (path != _hanging || _readsLeft-- > 0) return;
             }
 
+            Interlocked.CompareExchange(ref _late, Thread.CurrentThread, null);
             _hangs.Set();
             _isBack.Wait(TimeSpan.FromSeconds(60));
+            if (_fails) throw new IOException("It went away.");
         };
     }
 
@@ -38,7 +43,7 @@ public sealed class HangingSourceTests : FadeTestBase
     /// <summary>From here on the source of the file hangs once so much of it has been read.</summary>
     private void LetHang(string path, double seconds)
     {
-        lock (_lock) (_hanging, _readsLeft) = (path, (int)(seconds * 10)); // 100 ms at a time
+        lock (_lock) (_hanging, _readsLeft) = (path, (int)(seconds * 10) + 1); // 100 ms at a time, after the open
     }
 
     private void WaitUntilItHangs() => Assert.True(_hangs.Wait(TimeSpan.FromSeconds(20)), "timed out waiting until it hangs");
@@ -62,6 +67,370 @@ public sealed class HangingSourceTests : FadeTestBase
             ListenUntil(() => _heard.Count(frame => frame.File == heard) >= Rate, "a second of it was heard");
             Assert.Equal(heard, _last.File);
         }
+    }
+
+    /// <summary>All commands given before have run, though the source hangs.</summary>
+    private async Task SettleAsync()
+    {
+        await _player.HoldNextAsync().WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Assert.False(_isBack.IsSet);
+    }
+
+    /// <summary>What the user asks for while it is waited for the source.</summary>
+    public enum Then
+    {
+        Nothing,
+        Pause,
+        PauseAndPlay,
+        Stop,
+        Seek,
+        AnotherFile,
+        AnotherDevice,
+    }
+
+    private static TheoryData<Then, bool> AllThen(params bool[] also)
+    {
+        var all = new TheoryData<Then, bool>();
+        foreach (var then in Enum.GetValues<Then>())
+        {
+            foreach (var value in also) all.Add(then, value);
+        }
+
+        return all;
+    }
+
+    public static TheoryData<Then, bool> AfterSeek => AllThen(true, false);
+
+    public static TheoryData<Then, bool> AfterOpen => AllThen(true, false);
+
+    /// <summary>Asks for it, lets the source come back, and checks that it is the same as with a source that had never hung.</summary>
+    /// <param name="file">What is waited for.</param>
+    /// <param name="place">And where in it.</param>
+    private async Task AskAndComeBackAsync(Then then, int file, TimeSpan place)
+    {
+        var (device, state) = (_speakers, PlayerState.Playing);
+        switch (then)
+        {
+            case Then.Pause:
+                Do(player => player.Pause(), PlayerState.Paused);
+                state = PlayerState.Paused;
+                break;
+            case Then.PauseAndPlay:
+                Do(player => player.Pause(), PlayerState.Paused);
+                Do(player => player.Play(), PlayerState.Playing);
+                break;
+            case Then.Stop:
+                Do(player => player.Stop(), PlayerState.Stopped);
+                (state, place) = (PlayerState.Stopped, TimeSpan.Zero);
+                break;
+            case Then.Seek:
+                place = TimeSpan.FromSeconds(12);
+                _player.Seek(place);
+                break;
+            case Then.AnotherFile:
+                await _player.OpenAsync(_files.Paths[2]).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+                ListenUntil(() => _last.File == 2, "the other plays, though the first still hangs", step: 1);
+                Assert.Equal(0, _last.Frame);
+                break;
+            case Then.AnotherDevice:
+                if (_capture.Format != default) MoveTo(_headphones);
+                else _player.SetOutputDevice(_headphones.Device);
+                device = _headphones;
+                break;
+        }
+
+        await SettleAsync();
+        if (then != Then.AnotherFile)
+        {
+            ListenToWhatIsLeft();
+            Assert.Equal((state, place, _files.Paths[file]), (_player.Current.State, _player.Current.Position, _player.Current.Path));
+        }
+
+        var silentFrom = _heard.Count;
+        ComeBack();
+        if (then == Then.AnotherFile)
+        {
+            Listen(Rate);
+            Assert.Equal(2, _last.File);
+            if (OperatingSystem.IsWindows()) WaitUntil(() => IsClosed(_files.Paths[file]), "the first is closed");
+            return;
+        }
+
+        if (state != PlayerState.Playing)
+        {
+            if (OperatingSystem.IsWindows() && state == PlayerState.Stopped) WaitUntil(() => IsClosed(_files.Paths[file]), "it is closed");
+            WaitUntil(() => !_late!.IsAlive, "the late thread has done all that it does");
+            await _player.HoldNextAsync(); // and the player what it makes of that,
+            await _player.HoldNextAsync(); // which comes after a command
+            Listen(Rate / 10);
+            Assert.DoesNotContain(_heard.Skip(silentFrom), heard => heard.Gain > 0);
+            Assert.Equal((state, place), (_player.Current.State, _player.Current.Position));
+            if (state == PlayerState.Stopped) return;
+            Do(player => player.Play(), PlayerState.Playing);
+        }
+
+        ListenUntil(() => _last.Gain == 1, "it plays");
+        var first = _heard.Skip(silentFrom).First(heard => heard.Gain > 0);
+        Assert.Equal(file, first.File);
+        Assert.InRange(first.Frame, FrameAt(place), FrameAt(place) + 1); // the first of a ramp is silent
+        WaitUntil(() => _player.Current is { State: PlayerState.Playing, Duration.TotalSeconds: 30 } now && now.Position > place, "the player is there");
+        Assert.Equal(device, _capture.OpenDevice);
+    }
+
+    /// <summary>What sounds while it is waited for is over: the cut of a seek, or the fade of the file before. After that the device goes on for a second and gets nothing.</summary>
+    private void ListenToWhatIsLeft()
+    {
+        for (var silence = 0; silence < 100; silence++)
+        {
+            if (Listen(480).Length > 0) silence = 0;
+            else if (silence % 10 == 0) Thread.Sleep(1); // for the player to follow
+        }
+
+        Assert.Equal(0, _last.Gain);
+    }
+
+    [Theory]
+    [MemberData(nameof(AfterSeek))]
+    public async Task A_seek_holds_at_once_and_it_plays_there_when_the_source_is_back(Then then, bool isFadedOut)
+    {
+        await PlayWhatHangsAsync();
+        var place = TimeSpan.FromSeconds(25);
+
+        _player.Seek(place);
+        WaitUntil(() => _player.Current.Position == place, "the position is there");
+        if (isFadedOut)
+        {
+            ListenToWhatIsLeft();
+            await SettleAsync();
+        }
+
+        await AskAndComeBackAsync(then, file: 0, place);
+    }
+
+    [Theory]
+    [MemberData(nameof(AfterOpen))]
+    public async Task A_file_starts_when_its_source_is_back(Then then, bool anotherPlays)
+    {
+        if (anotherPlays) await PlayAsync(0.1);
+        LetHang(_files.Paths[1], -0.1); // in the open
+
+        var opened = await _player.OpenAsync(_files.Paths[1]).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Assert.Equal((PlayerState.Playing, _files.Paths[1], null), (opened.State, opened.Path, opened.LastError));
+
+        await AskAndComeBackAsync(then, file: 1, TimeSpan.Zero);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_read_that_fails_in_the_end_is_an_error_unless_the_user_has_moved_on(bool hasMovedOn)
+    {
+        await PlayWhatHangsAsync();
+        _player.Seek(TimeSpan.FromSeconds(25));
+        await SettleAsync();
+        ListenToWhatIsLeft();
+        if (hasMovedOn) await _player.OpenAsync(_files.Paths[2]);
+
+        _fails = true;
+        ComeBack();
+
+        if (hasMovedOn)
+        {
+            ListenUntil(() => _heard.Count(heard => heard.File == 2) >= Rate, "the other plays");
+            Assert.Null(_player.Current.LastError);
+            return;
+        }
+
+        ListenUntil(() => _player.Current is { State: PlayerState.Stopped, LastError.Path: { } path } && path == _files.Paths[0], "it has failed");
+    }
+
+    /// <summary>The disk answers just when the cut is over: what it gave is decoded, but not in the deck yet.</summary>
+    [Fact]
+    public async Task A_place_that_comes_as_it_is_to_be_heard_is_heard_from_its_first_frame()
+    {
+        await PlayAsync(0.1);
+        WaitUntil(() => _output.LeftIn(0) == (30 * Rate) - _heard.Count, "all of it is read");
+        using ManualResetEventSlim isDecoded = new(), goesOn = new();
+        _engine.Decoded = _ =>
+        {
+            if (isDecoded.IsSet) return;
+            isDecoded.Set();
+            goesOn.Wait(TimeSpan.FromSeconds(60));
+        };
+        var place = TimeSpan.FromSeconds(25);
+
+        _player.Seek(place);
+        Assert.True(isDecoded.Wait(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken));
+        ListenToWhatIsLeft();
+        WaitUntil(() => _engine.IsHeldUp, "it waits for that");
+        var from = _heard.Count;
+        goesOn.Set();
+
+        ListenUntil(() => _heard.Count - from >= Rate, "it plays"); // which checks that its frames follow each other
+        Assert.InRange(_heard.Skip(from).First(heard => heard.Gain > 0).Frame, FrameAt(place), FrameAt(place) + 1);
+        WaitUntil(() => Math.Abs((_engine.Position - place).TotalSeconds - 1) < 0.05, "the position is that of the sound");
+    }
+
+    /// <summary>As when a Hotkey for a seek is held, or the user looks for a file that plays.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Many_commands_in_a_row_wait_only_once_for_a_source_that_is_known_to_hang(bool seeks)
+    {
+        const int Count = 60; // each with the whole wait: 6 s
+        await PlayWhatHangsAsync();
+        LetHang(_files.Paths[1], -0.1);
+        if (!seeks) await _player.OpenAsync(_files.Paths[1]);
+        using var process = Process.GetCurrentProcess();
+        var threads = process.Threads.Count;
+
+        var waited = TimeSpan.Zero;
+        for (var i = 1; i <= Count; i++)
+        {
+            var since = Stopwatch.GetTimestamp();
+            if (seeks) _player.Seek(TimeSpan.FromSeconds(i % 20));
+            else await _player.OpenAsync(_files.Paths[1]);
+            await _player.HoldNextAsync();
+            waited += Stopwatch.GetElapsedTime(since);
+            if (i % 2 == 0) ListenToWhatIsLeft(); // else the one before is still to be cut
+        }
+
+        Assert.InRange(waited, TimeSpan.Zero, TimeSpan.FromSeconds(4));
+        if (!seeks) return;
+        process.Refresh();
+        Assert.InRange(process.Threads.Count - threads, -Count, Count / 2); // not one for each
+
+        var place = TimeSpan.FromSeconds(7);
+        _player.Seek(place);
+        await SettleAsync();
+        ListenToWhatIsLeft();
+        var from = _heard.Count;
+        ComeBack();
+        ListenUntil(() => _heard.Count - from >= Rate, "it plays");
+        Assert.InRange(_heard.Skip(from).First(heard => heard.Gain > 0).Frame, FrameAt(place), FrameAt(place) + 1);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_place_in_the_crossfade_is_heard_before_the_next_file_starts(bool isPaused)
+    {
+        var crossfade = new Crossfade(TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(1));
+        await PlayWhatHangsAsync();
+        Assert.Null(await _player.PrepareNextAsync(_files.Paths[1], crossfade));
+        if (isPaused) Do(player => player.Pause(), PlayerState.Paused);
+        var place = TimeSpan.FromSeconds(27);
+
+        _player.Seek(place);
+        await SettleAsync();
+        _player.LetNextStart(crossfade);
+        if (isPaused) Do(player => player.Play(), PlayerState.Playing);
+        TakeSilence();
+        Assert.Equal((_files.Paths[0], place, 0), (_player.Current.Path, _player.Current.Position, _player.Current.JoinCount));
+
+        ComeBack();
+
+        var taken = new float[480 * 2];
+        var first = Array.Empty<float>();
+        WaitUntil(() => (first = [.. taken.AsSpan(0, _capture.Drain(taken) * 2)]).Any(sample => sample != 0), "something is heard");
+        var loud = Array.FindIndex(first, sample => sample != 0) / 2 * 2;
+        Assert.Equal(0, Files.FileOf(first[loud], first[loud + 1]));
+        Assert.InRange(Files.FrameOf(first[loud], first[loud + 1]), FrameAt(place), FrameAt(place) + 150); // the next may be in it already, by 1/200 at first, which makes another number of it
+        WaitUntil(() => _capture.Drain(taken) >= 0 && _player.Current is { JoinCount: 1 } now && now.Path == _files.Paths[1], "the next has started");
+    }
+
+    /// <summary>The device goes on for a while, in which what is left is over, and then gets nothing.</summary>
+    private void TakeSilence()
+    {
+        var taken = new float[480 * 2];
+        for (var silence = 0; silence < 100; silence++)
+        {
+            if (_capture.Drain(taken) > 0) silence = 0;
+            else if (silence % 10 == 0) Thread.Sleep(5); // for the player to follow. Asking it whether it has would hold the next file
+        }
+    }
+
+    [Fact]
+    public async Task A_file_that_opens_after_it_was_dropped_is_closed()
+    {
+        await PlayAsync(0.1);
+        using ManualResetEventSlim isOpen = new(), goesOn = new();
+        Thread? late = null;
+        _engine.Decoded = path =>
+        {
+            if (path != _files.Paths[1]) return;
+            late = Thread.CurrentThread;
+            isOpen.Set();
+            goesOn.Wait(TimeSpan.FromSeconds(60));
+        };
+        await _player.OpenAsync(_files.Paths[1]);
+        Assert.True(isOpen.Wait(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken));
+        await _player.OpenAsync(_files.Paths[2]);
+        if (OperatingSystem.IsWindows()) Assert.False(IsClosed(_files.Paths[1]));
+
+        goesOn.Set();
+
+        Assert.True(late!.Join(TimeSpan.FromSeconds(20)), "timed out waiting for the late thread");
+        if (OperatingSystem.IsWindows()) Assert.True(IsClosed(_files.Paths[1]));
+        ListenUntil(() => _last.File == 2, "the other plays");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task So_it_is_with_an_open(bool anotherPlays)
+    {
+        if (anotherPlays) await PlayAsync(0.1);
+        LetHang(_files.Paths[1], -0.1);
+        await _player.OpenAsync(_files.Paths[1]);
+        ListenToWhatIsLeft();
+        await SettleAsync();
+        Assert.Null(_player.Current.LastError);
+
+        _fails = true;
+        ComeBack();
+
+        WaitUntil(() => _player.Current is { State: PlayerState.Stopped, LastError.Path: { } path } && path == _files.Paths[1], "it has failed");
+        Assert.Equal(default, _capture.Format);
+    }
+
+    [Fact]
+    public async Task A_file_opened_paused_waits_at_its_place_without_its_source()
+    {
+        LetHang(_files.Paths[1], -0.1);
+        var place = TimeSpan.FromSeconds(7);
+
+        var opened = await _player.OpenPausedAsync(_files.Paths[1], place).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        Assert.Equal((PlayerState.Paused, place, null, null), (opened.State, opened.Position, opened.OutputLoss, opened.LastError));
+        Do(player => player.Play(), PlayerState.Playing);
+        await AskAndComeBackAsync(Then.Nothing, file: 1, place);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Closing_does_not_wait_for_a_source_that_never_answers(bool opens)
+    {
+        if (opens)
+        {
+            LetHang(_files.Paths[0], -0.1);
+            await PlayFileAsync(0);
+        }
+        else
+        {
+            await PlayWhatHangsAsync();
+            _player.Seek(TimeSpan.FromSeconds(25));
+        }
+
+        var since = Stopwatch.GetTimestamp();
+        _player.Dispose();
+        _engine.Dispose();
+
+        Assert.InRange(Stopwatch.GetElapsedTime(since), TimeSpan.Zero, TimeSpan.FromSeconds(1.5));
+        Assert.Equal(default, _capture.Format);
+        ComeBack();
+        if (OperatingSystem.IsWindows()) WaitUntil(() => IsClosed(_files.Paths[0]), "the file is closed");
     }
 
     private static bool IsClosed(string path)

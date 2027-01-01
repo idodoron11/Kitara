@@ -35,7 +35,7 @@ public sealed class RandomPlaybackTests : LibraryTestBase
         try
         {
             session.Run(Command.From(seed).Take(Commands));
-            TestContext.Current.TestOutputHelper?.WriteLine($"Seed {seed}: {session.Step} commands, {session.Joins} Entries started by themselves, listened {session.Listened} times, {session.LevelsHeard} of them also to how loud it is, {clock.Elapsed.TotalSeconds:0} s");
+            TestContext.Current.TestOutputHelper?.WriteLine($"Seed {seed}: {session.Step} commands, {session.Joins} Entries started by themselves, the disks hung {session.Hangs} times, listened {session.Listened} times, {session.LevelsHeard} of them also to how loud it is, {clock.Elapsed.TotalSeconds:0} s");
         }
         catch (PlaybackFault fault)
         {

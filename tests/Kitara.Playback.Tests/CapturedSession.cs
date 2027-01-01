@@ -14,6 +14,9 @@ internal sealed class CapturedSession : RandomSession
 {
     private const double Window = 0.1; // of the sound that is listened to
 
+    /// <summary>How long a call waits for a disk. Far less than that of a user would be: a disk that works answers in a moment here, and it is no fault when one is late.</summary>
+    private static readonly TimeSpan Patience = TimeSpan.FromMilliseconds(50);
+
     private readonly CaptureAudioOutput _capture;
     private readonly ListenedOutput _output;
     private readonly Lock _opening = new();
@@ -21,6 +24,7 @@ internal sealed class CapturedSession : RandomSession
     private readonly WatchedEngine _watched;
     private readonly IReadOnlyList<TestTrack> _tracks;
     private readonly List<(float Left, float Right)> _heard = []; // the last of it
+    private readonly ManualResetEventSlim _disksAnswer = new(initialState: true);
     private int _heardRate;
     private readonly FakeTime _time = new();
     private double _untold; // sound taken since _time was moved on
@@ -33,11 +37,12 @@ internal sealed class CapturedSession : RandomSession
     {
         (_tracks, _capture) = (tracks, capture);
         _output = new LockedOutput(capture, _opening);
-        _engine = new AudioEngine(_output, Errors.For<AudioEngine>());
+        _engine = new AudioEngine(_output, Errors.For<AudioEngine>(), patience: Patience);
+        _engine.Reading = _engine.Opening = _ => _disksAnswer.Wait();
         _watched = new WatchedEngine(_engine, _output);
         Player = new Player(_watched, Errors.For<Player>(), _time);
         _engine.FadedOut += (_, _) => _watched.HasFadedOut(); // after the player, which has it in its queue by then
-        NowPlaying = new NowPlaying(Player, library, Errors.For<NowPlaying>(), new Random(seed));
+        NowPlaying = new NowPlaying(Player, library, Errors.For<NowPlaying>(), new Random(seed), patience: Patience);
         _output.Listen = () =>
         {
             var got = Drain(48);
@@ -56,6 +61,40 @@ internal sealed class CapturedSession : RandomSession
     /// <summary>How often it was also checked how loud it is.</summary>
     public int LevelsHeard { get; private set; }
 
+    /// <summary>How often the disks hung.</summary>
+    public int Hangs { get; private set; }
+
+    protected override bool LetHang(bool hangs)
+    {
+        if (!hangs)
+        {
+            _disksAnswer.Set();
+            return true;
+        }
+
+        // What fades out meanwhile has enough to do so: nothing more of it comes.
+        if (Expected.State == PlayerState.Playing && _capture.Format is { SampleRate: > 0 and var rate } && !SpinWait.SpinUntil(() => HasPlenty(rate * 6 / 10), 1000)) return false;
+        _disksAnswer.Reset();
+        Hangs++;
+        return true;
+    }
+
+    /// <summary>A device takes silence where there is nothing, and its time goes on; here nothing counts as such.</summary>
+    protected override void GoOnWithoutDisks(double seconds)
+    {
+        var got = 0;
+        for (var left = seconds; left > 0; left -= 0.01)
+        {
+            var rate = _capture.Format.SampleRate;
+            got = rate == 0 ? 0 : Drain(rate / 100);
+            if (got == 0) Thread.Sleep(1); // for the player, which has something to do now
+            else _untold += got / (double)rate;
+        }
+
+        if (seconds > 0.6 && got > 0 && _heard[^1] != (0, 0)) throw new PlaybackFault($"After {LastCommand} something is still heard.", isHang: false);
+        CatchUp();
+    }
+
     /// <summary>How many Entries started by themselves.</summary>
     public int Joins => Player.Current.JoinCount;
 
@@ -63,9 +102,9 @@ internal sealed class CapturedSession : RandomSession
 
     protected override string? FindDifference(Expected expected)
     {
-        if (!expected.IsOpen) return null; // it may still fade out
+        if (!expected.IsOpen || expected.Waits) return null; // it may still fade out; or it is opened with the file
         var (open, wished) = (_capture.Format == default ? null : _capture.OpenDevice, expected.DeviceInUse(DefaultDevice));
-        if (open != wished) return $"the output is open on {open?.Device.Name ?? "no device"}, not {wished?.Device.Name ?? "any"}";
+        if (open != wished && !(open is null && expected.SeeClosed())) return $"the output is open on {open?.Device.Name ?? "no device"}, not {wished?.Device.Name ?? "any"}";
         if (LastKind != CommandKind.Buffer || open is null) return null;
         var ahead = _output.LeftIn(_output.PlayingDeck) / (double)_capture.Format.SampleRate;
         return ahead >= expected.LeastReadAhead ? null : $"only {ahead:0.0} s are read ahead, not {expected.LeastReadAhead:0.0}";
@@ -261,6 +300,7 @@ internal sealed class CapturedSession : RandomSession
 
     public override void Dispose()
     {
+        _disksAnswer.Set();
         NowPlaying.Dispose();
         Player.Dispose();
         _engine.Dispose();
@@ -345,6 +385,13 @@ internal sealed class CapturedSession : RandomSession
             StartsBeside = null;
             base.FadeOut(length);
             IsCutting = false; // it starts after that instead
+        }
+
+        public override AudioOpenResult Open(string path, IFileEqualiser? equaliser)
+        {
+            IsCutting = IsFading = false;
+            StartsBeside = null;
+            return base.Open(path, equaliser);
         }
 
         public override void Close()

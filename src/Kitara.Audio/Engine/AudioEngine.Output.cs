@@ -225,7 +225,7 @@ public sealed partial class AudioEngine
         {
             LogReopenFailed(_logger, output.Error);
             LeaveFile(next);
-            Close();
+            CloseAll();
             return ErrorOf(output);
         }
 
@@ -254,13 +254,14 @@ public sealed partial class AudioEngine
         // All that can take a while comes first: what is in the decks still plays.
         var device = FindOutputDevice();
         _next?.StopReading();
-        file.Producer.StopAndJoin();
+        file.Producer.MakeWay(_patience);
         var fading = TakeOverFading();
 
         WaitForSilence();
         lock (_positionLock) _heldPosition = PositionIn(file); // of every frame that the device has taken; nobody waits for the next one
         var fadingPosition = fading is null ? default : PositionIn(fading);
-        var place = _place is null ? default : TimeAt(_place.Frame);
+        TimeSpan? place = file.Place is { } sought ? TimeAt(sought.Frame) : null;
+        file.DropPlace();
 
         var output = OpenOutput(device, file.Info.SampleRate, (found, rate, isExclusive) => _output.Reopen(found, rate, isExclusive));
         if (!output.Succeeded)
@@ -272,7 +273,7 @@ public sealed partial class AudioEngine
                 fading.LeaveDeck();
             }
 
-            Close();
+            CloseAll();
             return ErrorOf(output);
         }
 
@@ -280,20 +281,13 @@ public sealed partial class AudioEngine
         Array.Clear(_written);
         GoOnAtNewRate(file, _heldPosition.Value);
         lock (_positionLock) _heldPosition = null;
-        if (_place is not null)
-        {
-            _place = new PreparedPlace(new Producer(this, file, _sampleRate), FramesIn(place));
-            _place.Producer.SeekAndDecode(place);
-        }
-
+        if (place is { } there) FindPlace(file, there, FramesIn(there));
         if (fading is not null)
         {
             GoOnAtNewRate(fading, fadingPosition);
-            fading.Producer.Start();
             _fileThreads.Add(fading.Producer.Thread!);
         }
 
-        file.Producer.Start();
         if (_next is { } next)
         {
             if (HasRateFor(next))
@@ -301,7 +295,7 @@ public sealed partial class AudioEngine
                 // It has time until it is heard, so its disk holds up nobody.
                 (next.StartFrame, next.StartWritten) = (0, 0);
                 next.ReadAgain(_sampleRate);
-                next.Producer.Start(opensAgain: true);
+                next.Producer.Start(next.Producer.OpenAgain);
             }
             else
             {
@@ -318,8 +312,8 @@ public sealed partial class AudioEngine
     {
         (next.StartFrame, next.StartWritten) = (0, 0);
         next.ReadAgain(_sampleRate); // once it is to be heard
-        _loading = new Loading();
-        _loading.Finish(next);
+        _loading = new Loading(next.Path);
+        _loading.Finish(new AudioOpenResult(AudioError.None, next.Info, null), next);
     }
 
     /// <summary>The file still heard beside the open one, with its producer stopped. One that is late with that isn't heard on the other device.</summary>
@@ -333,12 +327,12 @@ public sealed partial class AudioEngine
         return null;
     }
 
-    /// <summary>Puts the first frames from the position on in the deck of the file, which is empty.</summary>
+    /// <summary>Has the file go on from the position, with its first frames in its deck, which is empty, unless the disk holds them up.</summary>
     private void GoOnAtNewRate(OpenedFile file, TimeSpan position)
     {
         lock (_positionLock) (file.StartFrame, file.StartWritten) = (FramesIn(position), 0);
         file.Producer = file.Producer.AtRate(_sampleRate);
-        file.Producer.GoOnFrom(position);
+        file.Producer.GoOnFrom(position, _patience);
     }
 
     /// <summary>Where the output is in a file.</summary>

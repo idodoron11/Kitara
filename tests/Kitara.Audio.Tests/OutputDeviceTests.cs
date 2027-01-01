@@ -426,6 +426,7 @@ public sealed class OutputDeviceTests : IDisposable
             file.Write(new byte[100_000]);
         });
 
+        Assert.True(SpinWait.SpinUntil(() => { lock (failures) return failures.Count > 0; }, TimeSpan.FromSeconds(20)), "it has failed"); // on the file's thread
         var why = engine.Open(path); // the same said by an opening of its own
         Assert.NotEqual(AudioError.None, why.Error);
         var failure = Assert.Single(failures);

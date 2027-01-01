@@ -20,6 +20,12 @@ public sealed partial class KitaraModules : IDisposable
 {
     private static readonly TimeSpan LongestWaitForPresets = TimeSpan.FromSeconds(2);
 
+    /// <summary>
+    /// How long a command waits for a disk, several times at most, before it goes on without. Longer than a drive that works needs, so that what it gives is there in time; and
+    /// short enough for Kitara to end within 2 s though one hangs.
+    /// </summary>
+    private static readonly TimeSpan PatienceWithDisks = TimeSpan.FromMilliseconds(300);
+
     private readonly ILogger<KitaraModules> _logger;
     private readonly SettingsStore _settings;
     private readonly IAudioOutput _output;
@@ -35,7 +41,7 @@ public sealed partial class KitaraModules : IDisposable
         _library = library;
         EqualiserPresets = equaliserPresets;
         _output = output;
-        _engine = new AudioEngine(output, loggers.CreateLogger<AudioEngine>());
+        _engine = new AudioEngine(output, loggers.CreateLogger<AudioEngine>(), patience: PatienceWithDisks);
         _engine.SetVolume(VolumeSettings.GainIn(settings)); // before Now Playing, which may resume playback at once
         _player = new Player(_engine, loggers.CreateLogger<Player>());
         _player.SetSmoothFades(settings.Get(NowPlayingSettings.SmoothFades)); // before it too
@@ -43,8 +49,11 @@ public sealed partial class KitaraModules : IDisposable
         _player.SetOutputDevice(device, isExclusive, fixedRate);
         _player.SetBufferLength(NowPlayingSettings.BufferLengthIn(settings));
         _nowPlaying = new NowPlaying(_player, library, loggers.CreateLogger<NowPlaying>(), startUp: StartAndCloseSettings.StartUpModeOf(settings),
-            equaliser: EqualiserSettings.HeardIn(settings, equaliserPresets));
+            equaliser: EqualiserSettings.HeardIn(settings, equaliserPresets), patience: PatienceWithDisks);
     }
+
+    /// <summary>For tests, which have its disks hang.</summary>
+    internal AudioEngine Engine => _engine;
 
     public ILibrary Library => _library;
 
@@ -74,10 +83,10 @@ public sealed partial class KitaraModules : IDisposable
     /// <summary>Closes every module in the exit order; one that fails is logged and does not keep the others open.</summary>
     public void Dispose()
     {
-        Try(_settings.Save, nameof(SettingsStore)); // first: the others can wait for a drive that hangs, until the user ends the process
+        Try(_settings.Save, nameof(SettingsStore)); // first: the others can take a while when a drive hangs
         Close(_nowPlaying); // saves the list and where playback is, which needs the Library
         Close(_player);
-        Close(_engine);
+        Close(_engine); // without the threads that such a drive holds up: they end with the process
         Close(_output);
         Close(_library);
         Close(_settings); // last: any part may still change a setting as it closes

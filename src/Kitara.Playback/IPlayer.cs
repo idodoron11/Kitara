@@ -24,7 +24,8 @@ public interface IPlayer : IDisposable
     /// fades out over the period, or over what is left of it. What is still heard of a file before that is then cut first, so there are never
     /// more than two. Completes, without waiting for any of this, once
     /// the open has succeeded or failed; a failure leaves the player stopped with the error in the
-    /// snapshot. Never throws for a bad file.
+    /// snapshot. Never throws for a bad file. A disk that hangs holds up neither this nor anything else: the file is then the playing one all the same, of unknown length, and
+    /// starts when the disk gives it, or fails then.
     /// </summary>
     /// <param name="crossfade">How the two overlap; null for not at all. It does not count when nothing plays, or what plays is fading out already.</param>
     /// <param name="equaliser">The file's own, which it has from its first sample on, also when it starts again; null for none. What still sounds of another file keeps the one of that.</param>
@@ -34,7 +35,7 @@ public interface IPlayer : IDisposable
     /// <summary>
     /// Opens <paramref name="path"/>, replacing any open file, and pauses at <paramref name="position"/>
     /// without playing any of it. Stopped instead when nothing of the file is before or after that
-    /// position. Without an output that works it is paused there all the same (<see cref="PlayerSnapshot.OutputLoss"/>), and <see cref="Play"/> looks for one. Completes, and fails, as <see cref="OpenAsync"/> does.
+    /// position. Without an output that works it is paused there all the same (<see cref="PlayerSnapshot.OutputLoss"/>), and <see cref="Play"/> looks for one. So it is when its disk hangs, with nothing said of that. Completes, and fails, as <see cref="OpenAsync"/> does.
     /// </summary>
     /// <param name="equaliser">As for <see cref="OpenAsync"/>.</param>
     /// <returns>The snapshot the open led to.</returns>
@@ -54,7 +55,7 @@ public interface IPlayer : IDisposable
 
     /// <summary>
     /// Moves to <paramref name="position"/> (clamped to the track; only below when its length is unknown) while playing or paused, keeping
-    /// the state: paused stays paused. Ignored while stopped or with no file.
+    /// the state: paused stays paused. It is there at once; when the disk hangs, it is silent until that gives the place. Ignored while stopped or with no file.
     /// </summary>
     void Seek(TimeSpan position);
 

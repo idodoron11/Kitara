@@ -106,7 +106,7 @@ public sealed partial class NowPlaying
         }
 
         // Sooner than that nobody asks here whether a file is there, as a share that is away can take long to say so. The player finds out, on a thread of its own.
-        var files = new FileCheck();
+        var files = new FileCheck(_disks);
         foreach (var entry in _list.AfterEnd)
         {
             if (_cannotFollow.ContainsKey(entry.Id)) continue;

@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Kitara.App.Features.Equaliser;
 using Kitara.App.Features.NowPlaying;
 using Kitara.App.Features.Startup;
@@ -93,6 +94,59 @@ public sealed class KitaraModulesTests : IDisposable
         await closing;
         await playing;
         Assert.True(isSaved);
+    }
+
+    /// <summary>The place is one that was never reached: it is saved as the user asked for it.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_drive_that_never_answers_keeps_neither_the_list_from_being_saved_nor_Kitara_from_closing(bool hangsInSeek)
+    {
+        var path = TestMedia.WriteToneWav(_folder, "song.wav", 48000, 30 * 48000);
+        var (modules, _) = Open();
+        using var never = new ManualResetEventSlim();
+        try
+        {
+            if (hangsInSeek)
+            {
+                await modules.NowPlaying.PlayFileAsync(path);
+                await WaitForAsync(modules.NowPlaying, s => s.State == PlayerState.Playing);
+            }
+
+            void Hang(string _) => never.Wait(TimeSpan.FromSeconds(60));
+            modules.Engine.Reading = modules.Engine.Opening = Hang;
+            ((NowPlaying)modules.NowPlaying).AskingDisk = Hang;
+            if (!hangsInSeek) _ = modules.NowPlaying.PlayFileAsync(path);
+            modules.NowPlaying.Seek(TimeSpan.FromSeconds(20));
+            await WaitForAsync(modules.NowPlaying, s => s is { State: PlayerState.Playing, Position.TotalSeconds: 20 });
+
+            var since = Stopwatch.GetTimestamp();
+            modules.Dispose();
+            Assert.InRange(Stopwatch.GetElapsedTime(since), TimeSpan.Zero, TimeSpan.FromSeconds(2));
+
+            using var library = SqliteLibrary.Open(Path.Combine(_folder, "library"), new TagReader(), NullLogger<SqliteLibrary>.Instance);
+            var saved = await library.ReadNowPlayingAsync(TestContext.Current.CancellationToken);
+            Assert.Equal([new SavedEntry(null, path)], saved.Entries);
+            Assert.Equal(new SavedPlayback(0, path, TimeSpan.FromSeconds(20), SavedPlaybackState.Playing), saved.Playback);
+        }
+        finally
+        {
+            never.Set();
+            SpinWait.SpinUntil(() => IsClosed(path), TimeSpan.FromSeconds(10)); // the folder is deleted next
+        }
+    }
+
+    private static bool IsClosed(string path)
+    {
+        try
+        {
+            using var file = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None);
+            return true;
+        }
+        catch (IOException)
+        {
+            return false;
+        }
     }
 
     /// <summary>Takes the next frames that play, as many as fit: right after a seek they may still be decoding.</summary>

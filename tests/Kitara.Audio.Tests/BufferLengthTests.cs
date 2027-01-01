@@ -47,13 +47,9 @@ public sealed class BufferLengthTests : IDisposable
     /// <summary>While the source stalls nothing more reaches either deck; and it can break after so many frames.</summary>
     private sealed class SlowOutput(IAudioOutput inner) : ListenedOutput(inner)
     {
-        private readonly ThreadLocal<int> _writtenHere = new();
         private int _opened;
 
         public volatile bool Stalls;
-
-        /// <summary>What this thread wrote. The engine reads ahead on another one.</summary>
-        public int WrittenHere => _writtenHere.Value;
 
         public bool HasNoMemory { get; set; }
 
@@ -76,12 +72,7 @@ public sealed class BufferLengthTests : IDisposable
             return base.Reopen(device, sampleRate, isExclusive);
         }
 
-        public override int Write(ReadOnlySpan<float> interleavedFrames, int deck)
-        {
-            var written = Stalls ? 0 : WriteUnlessBroken(interleavedFrames, deck);
-            _writtenHere.Value += written;
-            return written;
-        }
+        public override int Write(ReadOnlySpan<float> interleavedFrames, int deck) => Stalls ? 0 : WriteUnlessBroken(interleavedFrames, deck);
 
         private int WriteUnlessBroken(ReadOnlySpan<float> interleavedFrames, int deck)
         {
@@ -198,14 +189,22 @@ public sealed class BufferLengthTests : IDisposable
     [Fact]
     public void A_file_starts_before_the_long_buffer_is_full()
     {
+        using var goesOn = new ManualResetEventSlim();
+        var (reads, waitedInVain) = (0, false);
+        _engine.Reading = _ =>
+        {
+            // The source gives 1.1 s, in parts of 100 ms, and then nothing before the file is heard.
+            if (++reads > 11 && !goesOn.Wait(TimeSpan.FromSeconds(20))) waitedInVain = true;
+        };
         _engine.BufferLength = Long;
 
         Assert.Equal(AudioError.None, _engine.Open(Write()).Error);
 
-        Assert.InRange(_output.WrittenHere, Rate, Rate + (Rate / 10)); // that is what the open took time for: a second, however far the engine reads by itself meanwhile
         Assert.Equal(AudioError.None, _engine.Play());
         Take(Rate);
         AssertHeardWithoutGap(Rate);
+        goesOn.Set();
+        Assert.False(waitedInVain, "the open took time for more than that");
     }
 
     [Theory]

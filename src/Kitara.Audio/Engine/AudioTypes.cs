@@ -61,7 +61,12 @@ public sealed record AudioFileInfo(string Path, string Codec, int SampleRate, in
 /// <param name="Message">A human-readable detail (FFmpeg's or the device's message), or null.</param>
 public sealed record AudioOpenResult(AudioError Error, AudioFileInfo? File, string? Message)
 {
-    public bool Succeeded => Error == AudioError.None;
+    /// <summary>The disk holds the file up: nothing is open or prepared yet, and nothing failed. <see cref="IAudioEngine.FinishOpening"/> goes on with it.</summary>
+    public bool IsOnItsWay { get; private init; }
+
+    public bool Succeeded => Error == AudioError.None && !IsOnItsWay;
+
+    internal static AudioOpenResult OnItsWay { get; } = new(AudioError.None, null, null) { IsOnItsWay = true };
 
     internal static AudioOpenResult Failed(AudioError error, string? message) => new(error, null, message);
 }
