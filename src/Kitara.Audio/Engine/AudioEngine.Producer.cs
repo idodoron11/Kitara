@@ -275,6 +275,7 @@ public sealed partial class AudioEngine
         {
             if (!waits) _mayGoOn.Set();
             Thread = new Thread(() => Run(begin)) { IsBackground = true, Name = "kitara-producer", Priority = ThreadPriority.AboveNormal };
+            engine.Starting?.Invoke(Thread);
             Thread.Start();
         }
 

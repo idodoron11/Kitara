@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
 using Kitara.App.Features.Equaliser;
 using Kitara.App.Features.NowPlaying;
 using Kitara.App.Features.Startup;
@@ -127,9 +126,15 @@ public sealed class KitaraModulesTests : IDisposable
             modules.NowPlaying.Seek(TimeSpan.FromSeconds(20));
             await WaitForAsync(modules.NowPlaying, s => s is { State: PlayerState.Playing, Position.TotalSeconds: 20 });
 
-            var since = Stopwatch.GetTimestamp();
-            modules.Dispose();
-            Assert.InRange(Stopwatch.GetElapsedTime(since), TimeSpan.Zero, TimeSpan.FromSeconds(2));
+            var waits = new WaitsInVain(modules.Engine.Patience, ((NowPlaying)modules.NowPlaying).Patience);
+            await Task.Run(modules.Dispose, TestContext.Current.CancellationToken).WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken); // a guard: the drive stays away longer
+
+            // It is to close within 2 s. What a clock says depends on how busy the computer is, so this counts how long it may wait for the drive at most: in Now Playing, in the
+            // player, and for the threads to end.
+            var most = 3 * modules.Engine.Patience.Each.TotalMilliseconds;
+            Assert.InRange(waits.Total, 1, most);
+            var others = Player.ClosingLimit + NowPlaying.LongestWaitForCurve; // for the sound to be cut, and for the curve of a next Track
+            Assert.InRange(most + others.TotalMilliseconds, 0, 2000);
 
             using var library = SqliteLibrary.Open(Path.Combine(_folder, "library"), new TagReader(), NullLogger<SqliteLibrary>.Instance);
             var saved = await library.ReadNowPlayingAsync(TestContext.Current.CancellationToken);

@@ -105,8 +105,11 @@ public sealed partial class AudioEngine : IAudioEngine
     /// <summary>For tests: called with its path after some of a file was decoded, on that thread, before the frames go anywhere.</summary>
     internal Action<string>? Decoded { get; set; }
 
-    /// <summary>For tests: as <see cref="DiskPatience.Each"/>.</summary>
-    internal TimeSpan Patience { set => _patience.Each = value; }
+    /// <summary>For tests.</summary>
+    internal DiskPatience Patience => _patience;
+
+    /// <summary>For tests: called with each thread that reads or opens a file, before it starts.</summary>
+    internal Action<Thread>? Starting { get; set; }
 
     public bool IsFadedOut => _output.IsFadedOut;
 
@@ -631,22 +634,20 @@ public sealed partial class AudioEngine : IAudioEngine
         var thread = new Thread(() => run()) { IsBackground = true, Name = name }; // not a low priority: Start and Close wait for it
         _fileThreads.RemoveAll(other => !other.IsAlive);
         _fileThreads.Add(thread);
+        Starting?.Invoke(thread);
         thread.Start();
     }
 
     /// <summary>Waits until none of the threads that were to stop has its file open. Those that the disk holds up are left: they touch nothing but their file any more, and close it. This has a limit of its own, whatever was waited before: the output is closed next, which one that isn't held up may be using until it stops.</summary>
     private void JoinFileThreads()
     {
-        var since = Stopwatch.GetTimestamp();
+        var patience = _patience.Anew();
         foreach (var thread in _fileThreads)
         {
-            if (_patience.IsEndless) thread.Join();
-            else if (!thread.Join(Max(_patience.Part(1) - Stopwatch.GetElapsedTime(since), TimeSpan.Zero))) LogThreadLeft(_logger, thread.Name);
+            if (!patience.Wait(thread.Join)) LogThreadLeft(_logger, thread.Name);
         }
 
         _fileThreads.Clear();
-
-        static TimeSpan Max(TimeSpan a, TimeSpan b) => a > b ? a : b;
     }
 
     public AudioError Play(TimeSpan fadeIn = default)

@@ -1,4 +1,4 @@
-using System.Diagnostics;
+using System.Collections.Concurrent;
 using Kitara.Audio;
 using Kitara.Audio.Tests;
 
@@ -9,6 +9,11 @@ public sealed class HangingSourceTests : FadeTestBase
 {
     private const int ReadSeconds = 20;
 
+    /// <summary>Only so that a test fails, and doesn't hang, when something waits for the source: that stays away longer.</summary>
+    private static readonly TimeSpan Guard = TimeSpan.FromSeconds(20);
+
+    private static readonly TimeSpan Patience = TimeSpan.FromMilliseconds(100);
+
     private readonly ManualResetEventSlim _isBack = new();
     private readonly ManualResetEventSlim _hangs = new();
     private readonly Lock _lock = new();
@@ -17,7 +22,7 @@ public sealed class HangingSourceTests : FadeTestBase
     private volatile bool _fails; // once it is back
     private volatile Thread? _late; // the first that hung
 
-    public HangingSourceTests(Files files) : base(files, patience: TimeSpan.FromMilliseconds(100))
+    public HangingSourceTests(Files files) : base(files, patience: Patience)
     {
         _player.SetBufferLength(TimeSpan.FromSeconds(30));
         _engine.Reading = _engine.Opening = path =>
@@ -39,6 +44,20 @@ public sealed class HangingSourceTests : FadeTestBase
         _isBack.Set();
         base.Dispose();
     }
+
+    private protected override async Task OpenAsync(string path)
+    {
+        await base.OpenAsync(path);
+        WaitUntilRead(path == _files.Brief ? Files.BriefFrames : Enough);
+    }
+
+    private const int Enough = Rate * 3 / 2; // more than an open waits for
+
+    /// <summary>
+    /// So much of what plays is in its deck. A device takes its time for that, and a slow disk gives it sooner; but here it is listened to at once. As a source that is late
+    /// isn't waited for then, it would be over too early.
+    /// </summary>
+    private void WaitUntilRead(int frames) => WaitUntil(() => _output.LeftIn(_output.PlayingDeck) >= frames, "enough of it is read");
 
     /// <summary>From here on the source of the file hangs once so much of it has been read.</summary>
     private void LetHang(string path, double seconds)
@@ -72,7 +91,7 @@ public sealed class HangingSourceTests : FadeTestBase
     /// <summary>All commands given before have run, though the source hangs.</summary>
     private async Task SettleAsync()
     {
-        await _player.HoldNextAsync().WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await _player.HoldNextAsync().WaitAsync(Guard, TestContext.Current.CancellationToken);
         Assert.False(_isBack.IsSet);
     }
 
@@ -128,9 +147,10 @@ public sealed class HangingSourceTests : FadeTestBase
                 _player.Seek(place);
                 break;
             case Then.AnotherFile:
-                await _player.OpenAsync(_files.Paths[2]).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+                await _player.OpenAsync(_files.Paths[2]).WaitAsync(Guard, TestContext.Current.CancellationToken);
                 ListenUntil(() => _last.File == 2, "the other plays, though the first still hangs", step: 1);
                 Assert.Equal(0, _last.Frame);
+                WaitUntilRead(Enough);
                 break;
             case Then.AnotherDevice:
                 if (_capture.Format != default) MoveTo(_headphones);
@@ -214,7 +234,7 @@ public sealed class HangingSourceTests : FadeTestBase
         if (anotherPlays) await PlayAsync(0.1);
         LetHang(_files.Paths[1], -0.1); // in the open
 
-        var opened = await _player.OpenAsync(_files.Paths[1]).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        var opened = await _player.OpenAsync(_files.Paths[1]).WaitAsync(Guard, TestContext.Current.CancellationToken);
         Assert.Equal((PlayerState.Playing, _files.Paths[1], null), (opened.State, opened.Path, opened.LastError));
 
         await AskAndComeBackAsync(then, file: 1, TimeSpan.Zero);
@@ -277,28 +297,35 @@ public sealed class HangingSourceTests : FadeTestBase
     [InlineData(false)]
     public async Task Many_commands_in_a_row_wait_only_once_for_a_source_that_is_known_to_hang(bool seeks)
     {
-        const int Count = 60; // each with the whole wait: 6 s
+        const int Count = 20;
         await PlayWhatHangsAsync();
         LetHang(_files.Paths[1], -0.1);
-        if (!seeks) await _player.OpenAsync(_files.Paths[1]);
-        using var process = Process.GetCurrentProcess();
-        var threads = process.Threads.Count;
+        if (!seeks)
+        {
+            await _player.OpenAsync(_files.Paths[1]);
+            ListenUntil(() => _capture.Format == default, "the one before is left, which takes a wait of its own");
+            await SettleAsync();
+        }
 
-        var waited = TimeSpan.Zero;
+        var waits = new WaitsInVain(_engine.Patience);
+        var threads = new ConcurrentBag<Thread>();
+        _engine.Starting = threads.Add;
         for (var i = 1; i <= Count; i++)
         {
-            var since = Stopwatch.GetTimestamp();
             if (seeks) _player.Seek(TimeSpan.FromSeconds(i % 20));
-            else await _player.OpenAsync(_files.Paths[1]);
-            await _player.HoldNextAsync();
-            waited += Stopwatch.GetElapsedTime(since);
+            else await _player.OpenAsync(_files.Paths[1]).WaitAsync(Guard, TestContext.Current.CancellationToken);
+            await SettleAsync();
             if (i % 2 == 0) ListenToWhatIsLeft(); // else the one before is still to be cut
         }
 
-        Assert.InRange(waited, TimeSpan.Zero, TimeSpan.FromSeconds(4));
-        if (!seeks) return;
-        process.Refresh();
-        Assert.InRange(process.Threads.Count - threads, -Count, Count / 2); // not one for each
+        if (!seeks)
+        {
+            Assert.InRange(waits.Total, 1, Count * Patience.TotalMilliseconds / 10); // a tenth for each: it may be another drive
+            return;
+        }
+
+        Assert.Equal([Patience.TotalMilliseconds], waits.Each);
+        WaitUntil(() => threads.Count(thread => thread.IsAlive) <= 2, "no more threads are left than the one that waits for the source and the one that sees to the deck");
 
         var place = TimeSpan.FromSeconds(7);
         _player.Seek(place);
@@ -400,7 +427,7 @@ public sealed class HangingSourceTests : FadeTestBase
         LetHang(_files.Paths[1], -0.1);
         var place = TimeSpan.FromSeconds(7);
 
-        var opened = await _player.OpenPausedAsync(_files.Paths[1], place).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        var opened = await _player.OpenPausedAsync(_files.Paths[1], place).WaitAsync(Guard, TestContext.Current.CancellationToken);
 
         Assert.Equal((PlayerState.Paused, place, null, null), (opened.State, opened.Position, opened.OutputLoss, opened.LastError));
         Do(player => player.Play(), PlayerState.Playing);
@@ -415,7 +442,7 @@ public sealed class HangingSourceTests : FadeTestBase
         if (opens)
         {
             LetHang(_files.Paths[0], -0.1);
-            await PlayFileAsync(0);
+            await _player.OpenAsync(_files.Paths[0]);
         }
         else
         {
@@ -423,11 +450,16 @@ public sealed class HangingSourceTests : FadeTestBase
             _player.Seek(TimeSpan.FromSeconds(25));
         }
 
-        var since = Stopwatch.GetTimestamp();
-        _player.Dispose();
-        _engine.Dispose();
+        var waits = new WaitsInVain(_engine.Patience);
+        await Task.Run(
+            () =>
+            {
+                _player.Dispose();
+                _engine.Dispose();
+            },
+            TestContext.Current.CancellationToken).WaitAsync(Guard, TestContext.Current.CancellationToken);
 
-        Assert.InRange(Stopwatch.GetElapsedTime(since), TimeSpan.Zero, TimeSpan.FromSeconds(1.5));
+        Assert.InRange(waits.Total, 0, 2 * Patience.TotalMilliseconds); // for all that was asked, and for the threads to end
         Assert.Equal(default, _capture.Format);
         ComeBack();
         if (OperatingSystem.IsWindows()) WaitUntil(() => IsClosed(_files.Paths[0]), "the file is closed");
@@ -481,11 +513,12 @@ public sealed class HangingSourceTests : FadeTestBase
             WaitUntil(() => _player.Current.Position == TimeSpan.FromSeconds(0.6), "it is paused there");
         }
 
-        await _player.OpenAsync(_files.Paths[1]).WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+        await _player.OpenAsync(_files.Paths[1]).WaitAsync(Guard, TestContext.Current.CancellationToken);
         if (!isPaused) Assert.Equal(Rate / 2, ListenToSilence().Length);
         ListenUntil(() => _last.Gain > 0, "the other plays", step: 1);
 
         Assert.Equal((1, 0), (_last.File, _last.Frame));
+        WaitUntilRead(Enough);
         ComeBack(heard: 1);
         if (OperatingSystem.IsWindows()) WaitUntil(() => IsClosed(_files.Paths[0]), "the first file is closed");
     }
@@ -499,7 +532,7 @@ public sealed class HangingSourceTests : FadeTestBase
         Assert.Null(await _player.PrepareNextAsync(_files.Paths[1]));
         WaitUntilItHangs();
 
-        await _player.OpenAsync(_files.Paths[2]).WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+        await _player.OpenAsync(_files.Paths[2]).WaitAsync(Guard, TestContext.Current.CancellationToken);
         Assert.Equal(Rate / 2, ListenToSilence().Length);
         ListenUntil(() => _last.Gain > 0, "the other plays", step: 1);
 
@@ -535,7 +568,7 @@ public sealed class HangingSourceTests : FadeTestBase
             await PlayAsync(0.2);
             Assert.Null(await _player.PrepareNextAsync(_files.Paths[1]));
             Assert.True(droppedHangs.Wait(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken), "timed out waiting until the next file hangs");
-            await _player.OpenAsync(_files.Paths[2]).WaitAsync(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
+            await _player.OpenAsync(_files.Paths[2]).WaitAsync(Guard, TestContext.Current.CancellationToken);
             ListenToSilence();
             ListenUntil(() => _last.File == 2, "the other plays");
             Assert.True(otherHangs.Wait(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken), "timed out waiting until the other hangs");

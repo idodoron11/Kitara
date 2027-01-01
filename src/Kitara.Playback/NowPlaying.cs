@@ -107,6 +107,9 @@ public sealed partial class NowPlaying : INowPlaying
     /// <summary>For tests: as <see cref="DiskQuestions.Asking"/>.</summary>
     internal Action<string>? AskingDisk { set => _disks.Asking = value; }
 
+    /// <summary>For tests.</summary>
+    internal DiskPatience Patience => _disks.Patience;
+
     public NowPlayingSnapshot Current => Volatile.Read(ref _current);
 
     public event EventHandler<NowPlayingSnapshot>? Changed;

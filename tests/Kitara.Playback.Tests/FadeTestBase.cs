@@ -204,7 +204,7 @@ public abstract class FadeTestBase : IClassFixture<FadeTestBase.Files>, IDisposa
     /// <summary>Plays the brief file up to <paramref name="frames"/>.</summary>
     private protected async Task PlayBriefAsync(int frames)
     {
-        await _player.OpenAsync(_files.Brief);
+        await OpenAsync(_files.Brief);
         _endsAt = Files.BriefFrames - 1;
         var until = _heard.Count + frames;
         ListenUntil(() => _heard.Count >= until, "the time is over", step: 48);
@@ -252,7 +252,10 @@ public abstract class FadeTestBase : IClassFixture<FadeTestBase.Files>, IDisposa
         }
     }
 
-    private protected async Task PlayFileAsync(int file) => await _player.OpenAsync(_files.Paths[file]);
+    private protected async Task PlayFileAsync(int file) => await OpenAsync(_files.Paths[file]);
+
+    /// <summary>Has the player open a file that is listened to next.</summary>
+    private protected virtual Task OpenAsync(string path) => _player.OpenAsync(path);
 
     /// <summary>Plays the first file for the given time, in full.</summary>
     private protected async Task PlayAsync(double seconds = 1)

@@ -26,7 +26,7 @@ public sealed partial class Player : IPlayer
     private static readonly TimeSpan HeldUpLimit = TimeSpan.FromMilliseconds(200);
 
     /// <summary>The longest that closing waits for its cut: a few periods of a device.</summary>
-    private static readonly TimeSpan ClosingLimit = TimeSpan.FromMilliseconds(50);
+    internal static readonly TimeSpan ClosingLimit = TimeSpan.FromMilliseconds(50);
 
     /// <summary>What becomes of the engine's file once it has faded out.</summary>
     private enum AfterFade
