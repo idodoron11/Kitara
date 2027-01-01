@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 
@@ -162,15 +163,33 @@ public sealed class AudioEngineTests : IDisposable
     [Fact]
     public void Forced_gen2_garbage_collections_during_playback_cause_no_underruns()
     {
-        // The null backend consumes in real time, as a device does; capture cannot underrun.
+        // A computer that gives this process no time for longer than the deck lasts causes underruns without any collection. Such a run proves nothing, so there is
+        // another. None passes with an underrun, and one that Kitara or a long collection caused fails at once.
         var path = TestMedia.WriteToneWav(_folder, "tone-3s.wav", 48000, 3 * 48000);
+        var halfOfDeck = BufferLengths.Normal / 2; // those who fill it and those who take from it can each be held up that long
+        for (var run = 1; ; run++)
+        {
+            var (gen2, underruns, heldUp, collected) = PlayWhileCollecting(path);
+            var result = $"{gen2} forced gen-2 collections during 3 s of playback, which stopped all threads for {collected.TotalMilliseconds:0} ms in all; "
+                + $"{underruns} underrun frames; held up by something else for {heldUp.TotalMilliseconds:0} ms at most";
+            TestContext.Current.SendDiagnosticMessage($"run {run}: {result}");
+            if (underruns > 0 && heldUp > halfOfDeck && run < 5) continue;
+            Assert.True(underruns == 0, result);
+            Assert.True(gen2 >= 20, $"only {gen2} gen-2 collections ran: too few to prove anything");
+            return;
+        }
+    }
+
+    private static (int Gen2, long Underruns, TimeSpan HeldUp, TimeSpan Collected) PlayWhileCollecting(string path)
+    {
+        // The null backend consumes in real time, as a device does; capture cannot underrun.
         using var output = new NullAudioOutput();
         using var engine = new AudioEngine(output, NullLogger<AudioEngine>.Instance);
         using var ended = new ManualResetEventSlim();
         engine.Ended += (_, _) => ended.Set();
         Assert.Equal(AudioError.None, engine.Open(path).Error);
 
-        var gen2Before = GC.CollectionCount(2);
+        var (gen2Before, collectedBefore) = (GC.CollectionCount(2), GC.GetTotalPauseDuration());
         using var stop = new CancellationTokenSource();
         var stress = new Thread(() =>
         {
@@ -182,19 +201,39 @@ public sealed class AudioEngineTests : IDisposable
                 Thread.Sleep(10);
             }
         }) { IsBackground = true };
+        var heldUp = TimeSpan.Zero;
+        var watch = new Thread(() => heldUp = LongestHoldUp(output, stop.Token)) { IsBackground = true, Priority = ThreadPriority.AboveNormal }; // as the producer
+        watch.Start();
         stress.Start();
         Assert.Equal(AudioError.None, engine.Play());
 
         var finished = ended.Wait(TimeSpan.FromSeconds(20), TestContext.Current.CancellationToken);
         stop.Cancel();
         stress.Join();
+        watch.Join();
 
-        var gen2 = GC.CollectionCount(2) - gen2Before;
-        TestContext.Current.SendDiagnosticMessage($"{gen2} forced gen-2 collections during 3 s of playback; {output.UnderrunFrames} underrun frames");
         Assert.True(finished, "the file did not end");
-        Assert.Equal(0, output.UnderrunFrames);
-        Assert.True(gen2 >= 20, $"only {gen2} gen-2 collections ran: too few to prove anything");
         Assert.Equal(TimeSpan.FromSeconds(3), engine.Position);
+        return (GC.CollectionCount(2) - gen2Before, output.UnderrunFrames, heldUp, GC.GetTotalPauseDuration() - collectedBefore);
+    }
+
+    /// <summary>
+    /// The longest time for which a thread that only rests as the producer does didn't come to its turn, or for which the device didn't: the null one then takes all
+    /// that it has missed at once. What collections took of it doesn't count: that they stop the sound is what the test is to find.
+    /// </summary>
+    private static TimeSpan LongestHoldUp(NullAudioOutput output, CancellationToken stop)
+    {
+        var (longest, looked, consumed, collected) = (TimeSpan.Zero, Stopwatch.GetTimestamp(), output.FramesConsumed, GC.GetTotalPauseDuration());
+        while (!stop.IsCancellationRequested)
+        {
+            stop.WaitHandle.WaitOne(5);
+            var (now, frames, collectedNow) = (Stopwatch.GetTimestamp(), output.FramesConsumed, GC.GetTotalPauseDuration());
+            var (waited, taken) = (Stopwatch.GetElapsedTime(looked, now), TimeSpan.FromSeconds((frames - consumed) / (double)output.Format.SampleRate));
+            longest = new[] { longest, waited - (collectedNow - collected), taken - (collectedNow - collected) }.Max();
+            (looked, consumed, collected) = (now, frames, collectedNow);
+        }
+
+        return longest;
     }
 
     [Fact]
