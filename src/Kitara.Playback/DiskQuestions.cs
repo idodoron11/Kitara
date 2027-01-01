@@ -1,0 +1,42 @@
+using System.Diagnostics;
+
+namespace Kitara.Playback;
+
+/// <summary>
+/// Asks the disks about files, and waits only so long for the answer: a drive or share that hangs can take long to say anything. While one owes an answer, it is
+/// asked nothing else. For one thread.
+/// </summary>
+/// <param name="patience">How long; <see cref="Timeout.InfiniteTimeSpan"/> for as long as it takes.</param>
+internal sealed class DiskQuestions(TimeSpan patience)
+{
+    /// <summary>How long an answer that nobody waited for any more still counts.</summary>
+    private static readonly TimeSpan Fresh = TimeSpan.FromSeconds(5);
+
+    private readonly Dictionary<string, (string Question, Task<(object? Answer, long At)> Asked)> _unanswered = []; // by drive or share
+
+    /// <summary>For tests: called before each question, with its path, on the thread that asks it. As long as it doesn't return, the disk hangs.</summary>
+    public Action<string>? Asking { get; set; }
+
+    /// <summary>The answer about the file at <paramref name="path"/>, or <paramref name="unknown"/> when its disk doesn't give one in time.</summary>
+    /// <param name="question">The same for the same question, whose answer may have come since it was asked.</param>
+    public T Ask<T>(string path, string question, Func<T> ask, T unknown)
+    {
+        if (patience == Timeout.InfiniteTimeSpan) return ask();
+        var disk = Path.GetPathRoot(path) ?? "";
+        if (_unanswered.TryGetValue(disk, out var before))
+        {
+            if (!before.Asked.IsCompleted) return unknown;
+            _unanswered.Remove(disk);
+            if (before.Question == question && before.Asked is { IsCompletedSuccessfully: true, Result: var late } && Stopwatch.GetElapsedTime(late.At) < Fresh) return (T)late.Answer!;
+        }
+
+        var asked = Task.Run<(object? Answer, long At)>(() =>
+        {
+            Asking?.Invoke(path);
+            return (ask(), Stopwatch.GetTimestamp());
+        });
+        if (Task.WaitAny([asked], patience) == 0) return (T)asked.GetAwaiter().GetResult().Answer!;
+        _unanswered[disk] = (question, asked);
+        return unknown;
+    }
+}

@@ -9,6 +9,8 @@ internal abstract class ForwardingEngine(IAudioEngine inner) : IAudioEngine
 
     public virtual AudioOpenResult Prepare(string path, IFileEqualiser? equaliser) => inner.Prepare(path, equaliser);
 
+    public virtual AudioOpenResult FinishOpening() => inner.FinishOpening();
+
     public virtual Task<AudioOpenResult> PrepareNextAsync(string path, IFileEqualiser? equaliser) => inner.PrepareNextAsync(path, equaliser);
 
     /// <summary>How often a prepared file was let start by itself.</summary>

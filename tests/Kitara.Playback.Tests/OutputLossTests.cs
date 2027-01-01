@@ -179,6 +179,33 @@ public sealed class OutputLossTests(FadeTestBase.Files files) : FadeTestBase(fil
         AssertPosition(1);
     }
 
+    /// <summary>What was asked for after the pause is still to come when Play is, and nothing of it has been heard.</summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task So_it_does_at_the_place_or_file_asked_for_after_the_pause(bool isOtherFile, bool isReported)
+    {
+        await PlayOnHeadphonesAsync();
+        Do(player => player.Pause(), PlayerState.Paused);
+        if (isOtherFile) await _player.OpenAsync(_files.Paths[1]);
+        else _player.Seek(TimeSpan.FromSeconds(12));
+        _player.Play();
+        await SettleAsync();
+        Assert.Equal(PlayerState.Playing, _player.Current.State); // it is to play
+        _breaking.FailsToPlayOnce = true;
+        _capture.Devices = [_speakers, _headphones with { IsTaken = true }];
+
+        if (isReported) _breaking.Break(AudioError.OutputFailed);
+        else ListenToSilence();
+
+        WaitForPause("Headphones");
+        Assert.True(_player.Current.OutputLoss!.IsThere);
+        AssertPosition(isOtherFile ? 0 : 12);
+        Assert.Equal(_files.Paths[isOtherFile ? 1 : 0], _player.Current.Path);
+    }
+
     [Fact]
     public async Task A_loss_while_stopped_changes_nothing()
     {

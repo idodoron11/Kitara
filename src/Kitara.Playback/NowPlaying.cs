@@ -33,6 +33,7 @@ public sealed partial class NowPlaying : INowPlaying
     private readonly EntryList _list;
     private readonly NowPlayingSaver _saver;
     private readonly StartUpMode _startUp;
+    private readonly DiskQuestions _disks;
     private readonly ITimer _positionSaveTimer;
     private SavedState _saved; // last given to the saver
     private bool _isSavingPosition; // the timer runs
@@ -52,11 +53,13 @@ public sealed partial class NowPlaying : INowPlaying
     /// <param name="startUp">What to do with the saved list.</param>
     /// <param name="time">What times the saves of the position.</param>
     /// <param name="equaliser">As for <see cref="SetEqualiser"/>: what resumes has its curve from the first sample.</param>
+    /// <param name="patience">How long a command waits to hear of a disk whether a file is there and what its tags say; then it goes on without. Null for as long as it takes.</param>
     public NowPlaying(
         IPlayer player, ILibrary library, ILogger<NowPlaying> logger,
         Random? random = null, StartUpMode startUp = StartUpMode.DoNothing, TimeProvider? time = null,
-        EqualiserChoice? equaliser = null)
+        EqualiserChoice? equaliser = null, TimeSpan? patience = null)
     {
+        _disks = new DiskQuestions(patience ?? Timeout.InfiniteTimeSpan);
         _equaliser = equaliser;
         _startUp = startUp;
         _positionSaveTimer = (time ?? TimeProvider.System).CreateTimer(_ => TryEnqueue(Save), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
@@ -100,6 +103,9 @@ public sealed partial class NowPlaying : INowPlaying
 
     /// <summary>The <see cref="RestartThreshold"/> with <see cref="RepeatMode.One"/>.</summary>
     public static TimeSpan RepeatOneRestartThreshold { get; } = TimeSpan.FromSeconds(1);
+
+    /// <summary>For tests: as <see cref="DiskQuestions.Asking"/>.</summary>
+    internal Action<string>? AskingDisk { set => _disks.Asking = value; }
 
     public NowPlayingSnapshot Current => Volatile.Read(ref _current);
 
@@ -175,7 +181,7 @@ public sealed partial class NowPlaying : INowPlaying
         ArgumentNullException.ThrowIfNull(path);
         return RunAsync(() =>
         {
-            var entry = _list.Create(track: null, path, Wait(_library.ReadFileFieldsAsync(path)));
+            var entry = _list.Create(track: null, path, ReadFileFields(path));
             _list.Replace([entry], entry);
             StartFirstPlayable(_list.PlayingAndFollowing);
         });
@@ -433,7 +439,7 @@ public sealed partial class NowPlaying : INowPlaying
     /// </summary>
     private void OpenPaused(Entry entry, TimeSpan position)
     {
-        if (new FileCheck().FindError(entry.Path) is not null) return;
+        if (new FileCheck(_disks).FindError(entry.Path) is not null) return;
         _playingEqualiser = EqualiserWith(_playing!.Fields);
         var opened = Wait(_player.OpenPausedAsync(entry.Path, position, _playingEqualiser));
         if (opened.State != PlayerState.Paused)
@@ -580,7 +586,7 @@ public sealed partial class NowPlaying : INowPlaying
     /// <param name="isChosen">As for <see cref="EntryList.MoveTo"/>.</param>
     private void StartFirstPlayable(IEnumerable<Entry> candidates, PlayerError? passedOver = null, Func<Entry, bool>? goesBack = null, bool isChosen = false)
     {
-        var files = new FileCheck();
+        var files = new FileCheck(_disks);
         PlayerError? playingFailed = null;
         var passed = 0;
         foreach (var entry in candidates)
@@ -682,7 +688,10 @@ public sealed partial class NowPlaying : INowPlaying
     }
 
     /// <summary>The Fields from the file's tags, for one that the Library does not know: a file outside it, or a Track that left it.</summary>
-    private FieldValues FileFieldsOf(Entry entry) => entry.FileFields ?? Wait(_library.ReadFileFieldsAsync(entry.Path));
+    private FieldValues FileFieldsOf(Entry entry) => entry.FileFields ?? ReadFileFields(entry.Path) ?? FieldValues.Empty;
+
+    /// <summary>Null when the disk doesn't give them in time.</summary>
+    private FieldValues? ReadFileFields(string path) => _disks.Ask(path, $"tags of {path}", () => Wait(_library.ReadFileFieldsAsync(path)), unknown: null);
 
     /// <summary>The <paramref name="fields"/> of each of <paramref name="entries"/>, in order, read from the Library in one go (more for a file that it does not know).</summary>
     private FieldValues[] FieldsOf(IReadOnlyList<Entry> entries, IReadOnlyList<FieldCode> fields)
@@ -762,10 +771,14 @@ public sealed partial class NowPlaying : INowPlaying
         StartFirstPlayable(_list.AfterEnd.Where(entry => !_broken.Contains(entry.Id)), error);
     }
 
+    /// <summary>The player's; until it knows that, as when a disk holds the file up, what the Library says.</summary>
+    private TimeSpan LengthToShow =>
+        _playerState.Duration == TimeSpan.Zero && _playerState.IsPlayingOrPaused ? _playing?.Fields[FieldCode.FileDuration].Time ?? TimeSpan.Zero : _playerState.Duration;
+
     private void Publish()
     {
         var snapshot = new NowPlayingSnapshot(
-            _list.Entries, _playing, _list.AfterPlaying, _playerState.State, _playerState.Duration, _playerState.Position, _playerState.LastError)
+            _list.Entries, _playing, _list.AfterPlaying, _playerState.State, LengthToShow, _playerState.Position, _playerState.LastError)
         {
             Queued = _list.Queued,
             Skipped = _list.Skipped,

@@ -5,7 +5,9 @@ namespace Kitara.Audio;
 public sealed partial class AudioEngine
 {
     /// <summary>The producer of one opened file: decode, write, and notice what the output has reached: the file's start when it joined, the end of a fade out, and the file's end.</summary>
-    private sealed class Producer(AudioEngine engine, OpenedFile file, int outputRate)
+    /// <param name="before">The one that had the decoder before, which is waited for on this one's thread.</param>
+    /// <param name="isInDeck">It may put frames in the deck from the start.</param>
+    private sealed class Producer(AudioEngine engine, OpenedFile file, int outputRate, Producer? before = null, bool isInDeck = true)
     {
         /// <summary>
         /// How long it works without a rest once it is a second ahead. Rests are at least 5 ms, so filling a long buffer takes about half of a core at most,
@@ -32,11 +34,21 @@ public sealed partial class AudioEngine
         private bool _hasLeftDeck;
         private bool _isHandedOver; // another producer goes on with the file, so this one doesn't close it; under the lock of the deck, as is:
         private bool _hasFinished;
+        private bool _isInDeck = isInDeck;
+        private bool _hasFirst;    // the first frames are decoded, or there are none
+        private volatile bool _isLate; // they were to be heard before that
+        private bool _hasSought;
+        private readonly ManualResetEventSlim _hasBegun = new(), _mayGoOn = new();
+        private volatile bool _isHeldUp; // the disk took longer for it than anybody waits, and isn't done yet
+        private Producer? _before = before is { Thread: null } ? before._before : before; // may still use the decoder
         private readonly ManualResetEventSlim _stopRequested = new(false, spinCount: 0);
 
         public Thread? Thread { get; private set; }
 
         public bool HasEnded => _ended;
+
+        /// <summary>Its disk holds up what is to be heard now.</summary>
+        public bool IsLate => _isLate;
 
         /// <summary>The output knows that nothing follows what is in the deck. For whoever has stopped this one.</summary>
         public bool IsEndMarked => _isEndMarked;
@@ -47,28 +59,90 @@ public sealed partial class AudioEngine
         /// </summary>
         private bool IsOpenFile => engine._file == file;
 
-        /// <summary>Seeks the decoder and decodes the first chunk, writing nothing. A failure is reported, and nothing follows then.</summary>
+        /// <summary>To begin with: seeks the decoder and decodes the first chunk, which goes to the deck if this may.</summary>
         public void SeekAndDecode(TimeSpan position)
         {
-            try
+            _hasSought = position > TimeSpan.Zero;
+            if (file.WaitsToBeOpened) OpenDecoderAgain();
+            else if (file.Decoder.OutputRate != outputRate && file.Decoder.ConfigureOutput(outputRate, Channels) is { Succeeded: false } failed)
+                throw new AudioDecodeException(failed.Error, failed.Message ?? "");
+            engine.Reading?.Invoke(file.Path);
+            file.Decoder.Seek(position);
+            Decode();
+            PutFirst();
+        }
+
+        private void OpenDecoderAgain()
+        {
+            engine.Opening?.Invoke(file.Path);
+            file.OpenDecoderAgain(outputRate);
+        }
+
+        /// <summary>What is decoded first goes to the deck, unless this one has to wait for that or has left it.</summary>
+        private void PutFirst()
+        {
+            lock (_deckLock)
             {
-                if (file.WaitsToBeOpened) file.OpenDecoderAgain(outputRate);
-                else if (file.Decoder.OutputRate != outputRate && file.Decoder.ConfigureOutput(outputRate, Channels) is { Succeeded: false } failed)
-                    throw new AudioDecodeException(failed.Error, failed.Message ?? "");
-                file.Decoder.Seek(position);
-                Decode();
+                _hasFirst = true;
+                _isHeldUp = false;
+                if (_isInDeck && !_hasLeftDeck) FlushOutput();
             }
-            catch (Exception ex)
+        }
+
+        /// <summary>
+        /// What it has decoded takes the place of what the deck holds, and the rest follows. When the disk still holds that up, the deck is silent until it comes.
+        /// </summary>
+        public void EnterDeck()
+        {
+            lock (_deckLock)
             {
-                Fail(ex);
+                _isInDeck = true;
+                FlushOutput();
             }
+
+            BeLate();
+            GoOn();
+        }
+
+        /// <summary>Its first frames are to be heard now. If they aren't there, nothing is missing until they come, and a fade can end without them.</summary>
+        public void BeLate()
+        {
+            lock (_deckLock)
+            {
+                if (_hasFirst || _hasLeftDeck || (_isEndMarked && _failure is null)) return;
+                _isLate = true;
+                engine._output.MarkEndOfStream(file.Deck, isComplete: false);
+            }
+        }
+
+        /// <summary>Waits until it has begun, which is not worth it when the disk is known to hold up the one before.</summary>
+        /// <returns>False when the disk holds it up.</returns>
+        public bool WaitForFirst(TimeSpan patience)
+        {
+            if (_before is not { _isHeldUp: true, Thread.IsAlive: true } && _hasBegun.Wait(patience)) return true;
+            lock (_deckLock) _isHeldUp = !_hasFirst;
+            return false;
         }
 
         /// <summary>Decodes the first chunk, writing nothing. Null, or why that failed.</summary>
         public AudioOpenResult? DecodeFirst() => FailureOf(Decode);
 
         /// <summary>Flushes the deck, with what is decoded and not written yet in place of what it held.</summary>
-        public void FlushOutput() => Wrote(engine._output.Flush(Pending, file.Deck));
+        public void FlushOutput()
+        {
+            RiseIfLate();
+            Wrote(engine._output.Flush(Pending, file.Deck));
+        }
+
+        /// <summary>Frames from the middle of a file that come after silence would click, so they rise over 5 ms. The fade in of the output was over before.</summary>
+        private void RiseIfLate()
+        {
+            if (!_isLate || _frames == 0) return;
+            _isLate = false;
+            if (!_hasSought) return;
+            var ramp = Math.Min(outputRate / 200, _frames);
+            for (var i = 0; i < ramp * Channels; i++) _buffer[(_offset * Channels) + i] *= (float)(i / Channels) / ramp;
+        }
 
         /// <summary>One to go on from this stopped one, which only notices ends: the decoder is no longer its own.</summary>
         public Producer WithoutDecoding() => new(engine, file, outputRate) { _isOver = true, _ended = _ended, _endOfFile = true, _isEndMarked = true };
@@ -78,18 +152,20 @@ public sealed partial class AudioEngine
         /// it knows too: a file that has ended, or failed, does not do that again. A failure that was still to be heard comes again, after what is before it.
         /// </summary>
         public Producer AtRate(int rate) =>
-            _isOver && _failure is null ? new(engine, file, rate) { _isOver = true, _ended = _ended, _endOfFile = true, _isEndMarked = true, _hasReadAll = true } : new(engine, file, rate);
+            _isOver && _failure is null ? new(engine, file, rate) { _isOver = true, _ended = _ended, _endOfFile = true, _isEndMarked = true, _hasReadAll = true } : file.ReadOn(rate);
 
-        /// <summary>Decodes the first chunk from the position on and puts it in the deck, which holds nothing. One that is over only says so there.</summary>
-        public void GoOnFrom(TimeSpan position)
+        /// <summary>Starts it, for a deck that holds nothing, with the first chunk from the position on. One that is over only says so there.</summary>
+        public void GoOnFrom(TimeSpan position, TimeSpan patience)
         {
-            if (!_isOver) SeekAndDecode(position);
-            lock (_deckLock)
+            if (_isOver)
             {
-                if (_hasLeftDeck) return;
-                if (_isOver) engine._output.MarkEndOfStream(file.Deck, isComplete: _ended);
-                else FlushOutput();
+                engine._output.MarkEndOfStream(file.Deck, isComplete: _ended);
+                Start();
+                return;
             }
+
+            Start(() => SeekAndDecode(position));
+            if (!WaitForFirst(patience)) BeLate();
         }
 
         /// <summary>
@@ -114,11 +190,17 @@ public sealed partial class AudioEngine
             }
         }
 
-        /// <summary>Writes until the deck is full or the file ends. Null, or why decoding failed.</summary>
-        public AudioOpenResult? Prefill() => FailureOf(() =>
+        /// <summary>To begin with: writes until the deck is full or the file ends.</summary>
+        public void Prefill()
         {
-            while (Pump()) { }
-        });
+            while (!_stopRequested.IsSet && Pump()) { }
+            lock (_deckLock) (_hasFirst, _isHeldUp) = (true, false);
+        }
+
+        /// <summary>Why decoding failed, when nobody was told. For one that has begun and waits.</summary>
+        public AudioOpenResult? Failure => _failure is { } failure ? FailureIn(failure) : null;
+
+        private static AudioOpenResult FailureIn(Exception ex) => AudioOpenResult.Failed(ErrorOf(ex), ex.Message);
 
         private static AudioOpenResult? FailureOf(Action decoding)
         {
@@ -129,7 +211,7 @@ public sealed partial class AudioEngine
             }
             catch (Exception ex)
             {
-                return AudioOpenResult.Failed(ErrorOf(ex), ex.Message);
+                return FailureIn(ex);
             }
         }
 
@@ -142,51 +224,32 @@ public sealed partial class AudioEngine
         }
 
         /// <summary>
-        /// One to make this one's frames again from the start of the file, at another rate, once <see cref="OpenAgain"/> is called. This one, whose
-        /// file nobody hears yet, puts nothing in the deck from here on, and is not waited for: it may be reading from a slow disk.
-        /// </summary>
-        public Producer Again(int rate)
-        {
-            LeaveDeck();
-            return new(engine, file, rate) { _before = Thread is null && _before is not null ? _before : this };
-        }
-
-        private Producer? _before; // which may still use the decoder
-
-        /// <summary>
-        /// Opens the file anew and puts its first frames in the deck, which holds nothing. A seek to the start isn't enough: in MP3 and AAC what an
+        /// To begin with: opens the file anew and puts its first frames in the deck, which holds nothing. A seek to the start isn't enough: in MP3 and AAC what an
         /// encoder put before the sound is then not cut off as it is when the file opens.
         /// </summary>
         public void OpenAgain()
         {
-            try
-            {
-                _before?.Thread?.Join();
-                _before = null;
-                if (_stopRequested.IsSet) return; // whoever goes on with the file opens it
-                file.OpenDecoderAgain(outputRate);
-                Decode();
-            }
-            catch (Exception ex)
-            {
-                Fail(ex);
-                return;
-            }
-
-            lock (_deckLock)
-            {
-                if (!_hasLeftDeck) FlushOutput();
-            }
+            OpenDecoderAgain();
+            Decode();
+            PutFirst();
         }
 
-        /// <param name="opensAgain">For one of <see cref="Again"/>: <see cref="OpenAgain"/> first, on its own thread, so that a slow disk holds up nobody.</param>
-        public void Start(bool opensAgain = false)
+        /// <param name="begin">What it does first, on its own thread, so that a slow disk holds up nobody.</param>
+        /// <param name="waits">After that it waits for <see cref="GoOn"/>.</param>
+        public void Start(Action? begin = null, bool waits = false)
         {
-            Thread = new Thread(() => Run(opensAgain)) { IsBackground = true, Name = "kitara-producer", Priority = ThreadPriority.AboveNormal };
+            if (!waits) _mayGoOn.Set();
+            Thread = new Thread(() => Run(begin)) { IsBackground = true, Name = "kitara-producer", Priority = ThreadPriority.AboveNormal };
             Thread.Start();
         }
 
-        public void RequestStop() => _stopRequested.Set();
+        public void GoOn() => _mayGoOn.Set();
+
+        public void RequestStop()
+        {
+            _stopRequested.Set();
+            _mayGoOn.Set();
+        }
 
         /// <summary>Nothing of it goes to the deck from here on. It stops as soon as the disk lets it.</summary>
         public void LeaveDeck()
@@ -208,19 +271,43 @@ public sealed partial class AudioEngine
         /// <summary>For a file that was left: one that never ran begins only to wait for the one before it, and to close the file then.</summary>
         public void CloseWhenStopped()
         {
-            if (Thread is null) Start(opensAgain: true);
+            if (Thread is null) Start(() => { });
+        }
+
+        /// <summary>Another is to go on with the file, which waits for this one. So does the caller, unless the disk holds this up. Nothing of it goes to the deck from here on.</summary>
+        public void MakeWay(TimeSpan patience)
+        {
+            RequestStop();
+            if (!_isHeldUp && Thread is { } thread) _isHeldUp = !thread.Join(patience);
+            LeaveDeck();
         }
 
         public void StopAndJoin()
         {
             RequestStop();
             Thread?.Join();
-            _before?.Thread?.Join(); // when this one never began
         }
 
-        private void Run(bool opensAgain)
+        private void Begin(Action begin)
         {
-            if (opensAgain) OpenAgain();
+            try
+            {
+                _before?.Thread!.Join();
+                _before = null;
+                if (!_stopRequested.IsSet) begin(); // else whoever goes on with the file does that
+            }
+            catch (Exception ex)
+            {
+                Fail(ex);
+            }
+
+            _hasBegun.Set();
+        }
+
+        private void Run(Action? begin)
+        {
+            if (begin is not null) Begin(begin);
+            _mayGoOn.Wait();
             while (!_stopRequested.IsSet && !(file.IsLeft && !engine._output.IsOverlapping))
             {
                 try
@@ -245,9 +332,10 @@ public sealed partial class AudioEngine
             lock (_deckLock)
             {
                 _hasFinished = true;
-                if (!file.IsLeft || _isHandedOver) return;
+                if (!file.IsLeft || _isHandedOver || file.Producer != this) return; // one of an earlier place: another sees to the file
             }
 
+            if (file.Reader != this) file.Reader.Thread?.Join(); // which has the decoder
             engine.CloseFile(file);
             file.LeaveDeck();
         }
@@ -338,6 +426,7 @@ public sealed partial class AudioEngine
             lock (_deckLock)
             {
                 if (_hasLeftDeck) return false;
+                RiseIfLate();
                 if (_frames > 0) return Wrote(engine._output.Write(Pending, file.Deck)) > 0;
                 if (!_isEndMarked) engine._output.MarkEndOfStream(file.Deck);
                 _isEndMarked = _hasReadAll = true;
@@ -369,18 +458,18 @@ public sealed partial class AudioEngine
         private void Fail(Exception ex)
         {
             if (_stopRequested.IsSet) return;
-            _endOfFile = _isEndMarked = _hasReadAll = _isOver = true;
-            _frames = 0;
             lock (_deckLock)
             {
                 if (_hasLeftDeck) return;
-                engine._output.MarkEndOfStream(file.Deck, isComplete: false);
+                _endOfFile = _isEndMarked = _hasReadAll = _isOver = true;
+                _frames = 0;
+                _failure = ex;
+                if (_isInDeck) engine._output.MarkEndOfStream(file.Deck, isComplete: false);
             }
 
             if (ex is AudioDecodeException) LogDecodeFailed(engine._logger, file.Path, ex.Message);
             else LogProducerCrashed(engine._logger, ex, file.Path);
-            _failure = ex;
-            if (IsOpenFile) ReportFailure();
+            if (IsOpenFile && _mayGoOn.IsSet) ReportFailure();
         }
 
         private void ReportFailure()
