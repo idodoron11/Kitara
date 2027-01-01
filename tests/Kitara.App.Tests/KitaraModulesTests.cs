@@ -133,8 +133,8 @@ public sealed class KitaraModulesTests : IDisposable
             // player, and for the threads to end.
             var most = 3 * modules.Engine.Patience.Each.TotalMilliseconds;
             Assert.InRange(waits.Total, 1, most);
-            const double CutAndCurve = 50 + 500; // the longest that the sound takes to be cut, and the curve of a next Track to be read
-            Assert.InRange(most + CutAndCurve, 0, 2000);
+            var others = Player.ClosingLimit + NowPlaying.LongestWaitForCurve; // for the sound to be cut, and for the curve of a next Track
+            Assert.InRange(most + others.TotalMilliseconds, 0, 2000);
 
             using var library = SqliteLibrary.Open(Path.Combine(_folder, "library"), new TagReader(), NullLogger<SqliteLibrary>.Instance);
             var saved = await library.ReadNowPlayingAsync(TestContext.Current.CancellationToken);

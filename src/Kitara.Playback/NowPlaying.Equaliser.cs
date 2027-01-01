@@ -10,7 +10,7 @@ public sealed partial class NowPlaying
     /// How long the next Entry waits for what the Library says about its curve. It is asked seconds before that Entry starts. A Library that takes
     /// longer must not leave a gap: the Entry then has its curve once it is known.
     /// </summary>
-    private static readonly TimeSpan LongestWaitForCurve = TimeSpan.FromMilliseconds(500);
+    internal static readonly TimeSpan LongestWaitForCurve = TimeSpan.FromMilliseconds(500);
 
     /// <summary>The equaliser of an Entry, from one start of it to the next.</summary>
     internal sealed class EntryEqualiser(NowPlaying nowPlaying) : IFileEqualiser

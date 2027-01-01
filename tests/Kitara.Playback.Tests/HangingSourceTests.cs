@@ -45,6 +45,20 @@ public sealed class HangingSourceTests : FadeTestBase
         base.Dispose();
     }
 
+    private protected override async Task OpenAsync(string path)
+    {
+        await base.OpenAsync(path);
+        WaitUntilRead(path == _files.Brief ? Files.BriefFrames : Enough);
+    }
+
+    private const int Enough = Rate * 3 / 2; // more than an open waits for
+
+    /// <summary>
+    /// So much of what plays is in its deck. A device takes its time for that, and a slow disk gives it sooner; but here it is listened to at once. As a source that is late
+    /// isn't waited for then, it would be over too early.
+    /// </summary>
+    private void WaitUntilRead(int frames) => WaitUntil(() => _output.LeftIn(_output.PlayingDeck) >= frames, "enough of it is read");
+
     /// <summary>From here on the source of the file hangs once so much of it has been read.</summary>
     private void LetHang(string path, double seconds)
     {
@@ -136,6 +150,7 @@ public sealed class HangingSourceTests : FadeTestBase
                 await _player.OpenAsync(_files.Paths[2]).WaitAsync(Guard, TestContext.Current.CancellationToken);
                 ListenUntil(() => _last.File == 2, "the other plays, though the first still hangs", step: 1);
                 Assert.Equal(0, _last.Frame);
+                WaitUntilRead(Enough);
                 break;
             case Then.AnotherDevice:
                 if (_capture.Format != default) MoveTo(_headphones);
@@ -427,7 +442,7 @@ public sealed class HangingSourceTests : FadeTestBase
         if (opens)
         {
             LetHang(_files.Paths[0], -0.1);
-            await PlayFileAsync(0);
+            await _player.OpenAsync(_files.Paths[0]);
         }
         else
         {
@@ -503,6 +518,7 @@ public sealed class HangingSourceTests : FadeTestBase
         ListenUntil(() => _last.Gain > 0, "the other plays", step: 1);
 
         Assert.Equal((1, 0), (_last.File, _last.Frame));
+        WaitUntilRead(Enough);
         ComeBack(heard: 1);
         if (OperatingSystem.IsWindows()) WaitUntil(() => IsClosed(_files.Paths[0]), "the first file is closed");
     }

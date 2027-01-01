@@ -179,7 +179,7 @@ internal abstract class RandomSession : IDisposable
         Check();
         if (Expected.Waits)
         {
-            GoOnWithoutDisks(Math.Min(seconds, 1));
+            GoOnWithoutDisks(Math.Clamp(seconds, 0.02, 1)); // what was still to fade is over then: if the disks came back in that very moment, what they give would be heard in it
             Check();
         }
 
