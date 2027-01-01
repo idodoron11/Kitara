@@ -600,6 +600,7 @@ public sealed partial class NowPlaying : INowPlaying
             if (error is null && IsClosing && _disks.OwesAnswer(entry.Path))
             {
                 // It would not be heard before the end, so the player isn't asked: many such starts would hold up the closing, most of all on a busy computer.
+                LeaveFileOfPlayer();
                 _playerState = _playerState with { State = PlayerState.Playing, Path = entry.Path, Duration = TimeSpan.Zero, Position = TimeSpan.Zero, LastError = null, HasEnded = false };
                 FollowStarted(entry, FieldValues.Empty, passed, passedOver, goesBack?.Invoke(entry) ?? false, isChosen);
                 return;
@@ -653,6 +654,13 @@ public sealed partial class NowPlaying : INowPlaying
         Publish();
     }
 
+    /// <summary>What the player has, and may have next, is not about the playing Entry any more.</summary>
+    private void LeaveFileOfPlayer()
+    {
+        _next = null; // the player discards it
+        _followFrom = Math.Max(_followFrom, _player.Current.OpenId) + 1; // what it still raises is about files that are over, also when the last one was opened again for another output
+    }
+
     private void KeepPlayed()
     {
         // With Repeat All they play again: without them, each round would be shorter than the last.
@@ -663,9 +671,8 @@ public sealed partial class NowPlaying : INowPlaying
     private void StopAtPlaying(PlayerError? playingFailed = null, PlayerError? passedOver = null)
     {
         _list.LetGoOfRemoved();
-        _next = null; // the player discards it
         _player.Stop();
-        _followFrom = Math.Max(_followFrom, _player.Current.OpenId) + 1; // what the player still raises is about files that are over, also when the last one was opened again for another output
+        LeaveFileOfPlayer();
         var isSame = _playing?.Entry.Id == _list.Playing?.Id;
         if (!isSame) _playing = _list.Playing is { } playing ? new PlayingEntry(playing, FieldsOf(playing)) : null;
         _playerState = new PlayerSnapshot(
